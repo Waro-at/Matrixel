@@ -1,0 +1,333 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidMemoryBlock(b) {
+      return b is map
+        && b.keys().hasAll(['id', 'fromMsgIndex', 'toMsgIndex', 'text', 'updatedAt'])
+        && b.keys().hasOnly(['id', 'fromMsgIndex', 'toMsgIndex', 'text', 'updatedAt'])
+        && b.id is string
+        && b.id.size() >= 1
+        && b.id.size() <= 128
+        && b.fromMsgIndex is int
+        && b.fromMsgIndex >= 1
+        && b.toMsgIndex is int
+        && b.toMsgIndex >= b.fromMsgIndex
+        && b.text is string
+        && b.text.size() <= 8000
+        && b.updatedAt is number
+        && b.updatedAt >= 0;
+    }
+
+    function isValidMemory(mem) {
+      return mem is map
+        && mem.keys().hasAll(['enabled', 'windowSize', 'chunkSize', 'styleAndFacts', 'summaryBlocks', 'lastCompressedMsgIndex'])
+        && mem.keys().hasOnly(['enabled', 'windowSize', 'chunkSize', 'styleAndFacts', 'summaryBlocks', 'lastCompressedMsgIndex', 'updatedAt'])
+        && mem.enabled is bool
+        && mem.windowSize is int
+        && mem.windowSize >= 4
+        && mem.windowSize <= 200
+        && mem.chunkSize is int
+        && mem.chunkSize >= 4
+        && mem.chunkSize <= 100
+        && mem.styleAndFacts is string
+        && mem.styleAndFacts.size() <= 4000
+        && mem.summaryBlocks is list
+        && mem.summaryBlocks.size() <= 200
+        && (mem.summaryBlocks.size() == 0 || isValidMemoryBlock(mem.summaryBlocks[0]))
+        && mem.lastCompressedMsgIndex is int
+        && mem.lastCompressedMsgIndex >= 0
+        && (!('updatedAt' in mem) || (mem.updatedAt is number && mem.updatedAt >= 0));
+    }
+
+    function isValidConversation(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'profileId', 'messageCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'profileId',
+          'modelOverride',
+          'temperatureOverride',
+          'numCtxOverride',
+          'thinkingMode',
+          'memory',
+          'lastMessagePreview',
+          'messageCount',
+          'pinned',
+          'category',
+          'archived',
+          'archivedAt',
+          'hasImages',
+          'hasDocuments',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.profileId is string
+        && data.profileId.size() >= 1
+        && data.profileId.size() <= 64
+        && (!('modelOverride' in data) || (data.modelOverride is string && data.modelOverride.size() <= 128))
+        && (!('temperatureOverride' in data) || (data.temperatureOverride is number && data.temperatureOverride >= 0 && data.temperatureOverride <= 2))
+        && (!('numCtxOverride' in data) || (data.numCtxOverride is int && data.numCtxOverride >= 0 && data.numCtxOverride <= 2097152))
+        && (!('thinkingMode' in data) || data.thinkingMode in ['auto', 'off_min', 'medium', 'high'])
+        && (!('memory' in data) || isValidMemory(data.memory))
+        && (!('lastMessagePreview' in data) || (data.lastMessagePreview is string && data.lastMessagePreview.size() <= 240))
+        && data.messageCount is int
+        && data.messageCount >= 0
+        && data.messageCount <= 10000
+        && (!('pinned' in data) || data.pinned is bool)
+        && (!('category' in data) || (data.category is string && data.category.size() <= 48))
+        && (!('archived' in data) || data.archived is bool)
+        && (!('archivedAt' in data) || (data.archivedAt is number && data.archivedAt >= 0))
+        && (!('hasImages' in data) || data.hasImages is bool)
+        && (!('hasDocuments' in data) || data.hasDocuments is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMetrics(m) {
+      return m is map
+        && m.keys().hasOnly([
+          'inputTokens',
+          'outputTokens',
+          'thinkingTokens',
+          'tokensPerSec',
+          'totalTokens',
+          'durationMs',
+          'ttftMs',
+          'thinkingMode',
+          'resolvedThinking',
+          'thinkingRoutedBy',
+          'memoryBlocksUsed',
+          'webSearchEnabled',
+          'groundingUsed'
+        ])
+        && (!('inputTokens' in m) || m.inputTokens is number)
+        && (!('outputTokens' in m) || m.outputTokens is number)
+        && (!('thinkingTokens' in m) || m.thinkingTokens is number)
+        && (!('tokensPerSec' in m) || m.tokensPerSec is number)
+        && (!('totalTokens' in m) || m.totalTokens is number)
+        && (!('durationMs' in m) || m.durationMs is number)
+        && (!('ttftMs' in m) || m.ttftMs is number)
+        && (!('thinkingMode' in m) || m.thinkingMode in ['auto', 'off_min', 'medium', 'high'])
+        && (!('resolvedThinking' in m) || m.resolvedThinking in ['off_min', 'medium', 'high'])
+        && (!('thinkingRoutedBy' in m) || m.thinkingRoutedBy in ['auto', 'manual', 'escalated'])
+        && (!('memoryBlocksUsed' in m) || (m.memoryBlocksUsed is int && m.memoryBlocksUsed >= 0))
+        && (!('webSearchEnabled' in m) || m.webSearchEnabled is bool)
+        && (!('groundingUsed' in m) || m.groundingUsed is bool);
+    }
+
+    function isValidAttachmentItem(att) {
+      return att is map
+        && att.keys().hasAll(['id', 'name', 'mimeType'])
+        && att.keys().hasOnly(['id', 'name', 'mimeType', 'dataBase64', 'textContent'])
+        && att.id is string
+        && att.id.size() >= 1
+        && att.id.size() <= 128
+        && att.name is string
+        && att.name.size() >= 1
+        && att.name.size() <= 255
+        && att.mimeType is string
+        && att.mimeType.size() >= 1
+        && att.mimeType.size() <= 128
+        && (!('dataBase64' in att) || (att.dataBase64 is string && att.dataBase64.size() <= 260000))
+        && (!('textContent' in att) || (att.textContent is string && att.textContent.size() <= 30000));
+    }
+
+    function isValidAttachments(list) {
+      return list is list
+        && list.size() <= 6
+        && (list.size() == 0 || isValidAttachmentItem(list[0]));
+    }
+
+    function isValidRecalledRange(r) {
+      return r is map
+        && r.keys().hasAll(['count', 'fromMsgIndex', 'toMsgIndex'])
+        && r.keys().hasOnly(['count', 'fromMsgIndex', 'toMsgIndex', 'reason'])
+        && r.count is int
+        && r.count >= 1
+        && r.count <= 200
+        && r.fromMsgIndex is int
+        && r.fromMsgIndex >= 1
+        && r.toMsgIndex is int
+        && r.toMsgIndex >= r.fromMsgIndex
+        && (!('reason' in r) || (r.reason is string && r.reason.size() <= 200));
+    }
+
+    function isValidMessage(data, userId, convId) {
+      return data.keys().hasAll(['ownerId', 'conversationId', 'role', 'content', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'conversationId',
+          'role',
+          'type',
+          'msgIndex',
+          'content',
+          'modelLabel',
+          'senderName',
+          'senderAvatar',
+          'modelProvider',
+          'modelName',
+          'isError',
+          'sortOrder',
+          'metrics',
+          'recalledRange',
+          'attachments',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.conversationId is string
+        && data.conversationId == convId
+        && isValidId(data.conversationId)
+        && data.role in ['user', 'assistant']
+        && (!('type' in data) || data.type in ['chat', 'system_notice'])
+        && (!('msgIndex' in data) || (data.msgIndex is int && data.msgIndex >= 1))
+        && data.content is string
+        && data.content.size() <= 200000
+        && (!('modelLabel' in data) || (data.modelLabel is string && data.modelLabel.size() <= 128))
+        && (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 100))
+        && (!('senderAvatar' in data) || (data.senderAvatar is string && data.senderAvatar.size() <= 45000))
+        && (!('modelProvider' in data) || (data.modelProvider is string && data.modelProvider.size() <= 64))
+        && (!('modelName' in data) || (data.modelName is string && data.modelName.size() <= 128))
+        && (!('isError' in data) || data.isError is bool)
+        && data.sortOrder is number
+        && data.sortOrder >= 0
+        && (!('metrics' in data) || isValidMetrics(data.metrics))
+        && (!('recalledRange' in data) || isValidRecalledRange(data.recalledRange))
+        && (!('attachments' in data) || isValidAttachments(data.attachments))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Master Gate helpers
+    function parentConversationExists(userId, convId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/conversations/$(convId))
+        && get(/databases/$(database)/documents/users/$(userId)/conversations/$(convId)).data.ownerId == request.auth.uid;
+    }
+
+    function parentConversationExistsAfter(userId, convId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId)/conversations/$(convId))
+        && getAfter(/databases/$(database)/documents/users/$(userId)/conversations/$(convId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId}/conversations/{conversationId} {
+      allow get: if isValidId(userId)
+        && isValidId(conversationId)
+        && isOwner(userId);
+
+      allow list: if isValidId(userId)
+        && isOwner(userId)
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isValidId(userId)
+        && isValidId(conversationId)
+        && isOwner(userId)
+        && isValidConversation(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isValidId(conversationId)
+        && isOwner(userId)
+        && isValidConversation(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'profileId', 'modelOverride', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['profileId', 'modelOverride', 'temperatureOverride', 'numCtxOverride', 'thinkingMode', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['memory', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['category', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'archivedAt', 'pinned', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'profileId', 'modelOverride', 'temperatureOverride', 'numCtxOverride', 'thinkingMode', 'category', 'lastMessagePreview', 'messageCount', 'hasImages', 'hasDocuments', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'profileId', 'modelOverride', 'category', 'lastMessagePreview', 'messageCount', 'hasImages', 'hasDocuments', 'updatedAt'])
+        );
+
+      allow delete: if isValidId(userId)
+        && isValidId(conversationId)
+        && isOwner(userId)
+        && existing().ownerId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(userId)
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && parentConversationExists(userId, conversationId);
+
+        allow list: if isValidId(userId)
+          && isValidId(conversationId)
+          && isOwner(userId)
+          && resource.data.ownerId == request.auth.uid
+          && resource.data.conversationId == conversationId;
+
+        allow create: if isValidId(userId)
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && isValidMessage(incoming(), userId, conversationId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentConversationExistsAfter(userId, conversationId);
+
+        allow update: if isValidId(userId)
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && isValidMessage(incoming(), userId, conversationId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().conversationId == existing().conversationId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentConversationExists(userId, conversationId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'modelLabel', 'senderName', 'senderAvatar', 'modelProvider', 'modelName', 'isError', 'metrics', 'recalledRange', 'attachments', 'msgIndex', 'updatedAt']);
+
+        allow delete: if isValidId(userId)
+          && isValidId(conversationId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && parentConversationExists(userId, conversationId);
+      }
+    }
+  }
+}

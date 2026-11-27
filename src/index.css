@@ -1,0 +1,404 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root,
+  [data-palette="ocean"] {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --lumina-bg: #ffffff;
+    --lumina-surface: #f0f4f9;
+    --lumina-surface-hover: #e4ebf5;
+    --lumina-surface-elevated: #ffffff;
+    --lumina-accent: #0b57d0;
+    --lumina-accent-fg: #ffffff;
+    --lumina-accent-soft: #d3e3fd;
+    --lumina-accent-soft-hover: #c2d7fb;
+    --lumina-accent-soft-fg: #041e49;
+    --lumina-accent-text: #0b57d0;
+    --lumina-accent-2: #06b6d4;
+    --lumina-glow-a: rgba(11, 87, 208, 0.12);
+    --lumina-glow-b: rgba(6, 182, 212, 0.10);
+  }
+
+  .dark,
+  .dark[data-palette="ocean"] {
+    --lumina-bg: #131314;
+    --lumina-surface: #1e1f20;
+    --lumina-surface-hover: #282a2c;
+    --lumina-surface-elevated: #1e1f20;
+    --lumina-accent: #a8c7fa;
+    --lumina-accent-fg: #062e6f;
+    --lumina-accent-soft: #0842a0;
+    --lumina-accent-soft-hover: #0c53c3;
+    --lumina-accent-soft-fg: #e3eeff;
+    --lumina-accent-text: #a8c7fa;
+    --lumina-accent-2: #38bdf8;
+    --lumina-glow-a: rgba(168, 199, 250, 0.14);
+    --lumina-glow-b: rgba(56, 189, 248, 0.12);
+  }
+
+  /* Nordlicht: Smaragd & Türkis */
+  [data-palette="aurora"] {
+    --lumina-bg: #f5fcf9;
+    --lumina-surface: #e6f5ef;
+    --lumina-surface-hover: #d7ede4;
+    --lumina-surface-elevated: #ffffff;
+    --lumina-accent: #047857;
+    --lumina-accent-fg: #ffffff;
+    --lumina-accent-soft: #c7efe0;
+    --lumina-accent-soft-hover: #b2e7d3;
+    --lumina-accent-soft-fg: #053325;
+    --lumina-accent-text: #047857;
+    --lumina-accent-2: #0891b2;
+    --lumina-glow-a: rgba(4, 120, 87, 0.14);
+    --lumina-glow-b: rgba(8, 145, 178, 0.12);
+  }
+
+  .dark[data-palette="aurora"] {
+    --lumina-bg: #0d1715;
+    --lumina-surface: #14221f;
+    --lumina-surface-hover: #1d302c;
+    --lumina-surface-elevated: #162623;
+    --lumina-accent: #34d399;
+    --lumina-accent-fg: #052e20;
+    --lumina-accent-soft: #0f4c3a;
+    --lumina-accent-soft-hover: #14634c;
+    --lumina-accent-soft-fg: #d1fae5;
+    --lumina-accent-text: #34d399;
+    --lumina-accent-2: #22d3ee;
+    --lumina-glow-a: rgba(52, 211, 153, 0.16);
+    --lumina-glow-b: rgba(34, 211, 238, 0.13);
+  }
+
+  /* Sonnenuntergang: Koralle & Bernstein */
+  [data-palette="sunset"] {
+    --lumina-bg: #fff9f6;
+    --lumina-surface: #fcece4;
+    --lumina-surface-hover: #f8dfd3;
+    --lumina-surface-elevated: #ffffff;
+    --lumina-accent: #c2410c;
+    --lumina-accent-fg: #ffffff;
+    --lumina-accent-soft: #fed7c3;
+    --lumina-accent-soft-hover: #fbc5aa;
+    --lumina-accent-soft-fg: #431407;
+    --lumina-accent-text: #c2410c;
+    --lumina-accent-2: #d97706;
+    --lumina-glow-a: rgba(194, 65, 12, 0.14);
+    --lumina-glow-b: rgba(217, 119, 6, 0.13);
+  }
+
+  .dark[data-palette="sunset"] {
+    --lumina-bg: #18110f;
+    --lumina-surface: #241916;
+    --lumina-surface-hover: #32231f;
+    --lumina-surface-elevated: #271b18;
+    --lumina-accent: #fb923c;
+    --lumina-accent-fg: #3a1303;
+    --lumina-accent-soft: #7c2d12;
+    --lumina-accent-soft-hover: #9a3412;
+    --lumina-accent-soft-fg: #ffedd5;
+    --lumina-accent-text: #fdba74;
+    --lumina-accent-2: #fbbf24;
+    --lumina-glow-a: rgba(251, 146, 60, 0.16);
+    --lumina-glow-b: rgba(251, 191, 36, 0.13);
+  }
+
+  /* Beere & Orchidee: Magenta & Indigo */
+  [data-palette="berry"] {
+    --lumina-bg: #fdf8fc;
+    --lumina-surface: #f7eaf5;
+    --lumina-surface-hover: #efe0ed;
+    --lumina-surface-elevated: #ffffff;
+    --lumina-accent: #a21caf;
+    --lumina-accent-fg: #ffffff;
+    --lumina-accent-soft: #f5d0fe;
+    --lumina-accent-soft-hover: #eeb8fc;
+    --lumina-accent-soft-fg: #4a044e;
+    --lumina-accent-text: #a21caf;
+    --lumina-accent-2: #6366f1;
+    --lumina-glow-a: rgba(162, 28, 175, 0.14);
+    --lumina-glow-b: rgba(99, 102, 241, 0.12);
+  }
+
+  .dark[data-palette="berry"] {
+    --lumina-bg: #161018;
+    --lumina-surface: #211824;
+    --lumina-surface-hover: #2e2233;
+    --lumina-surface-elevated: #241a28;
+    --lumina-accent: #e879f9;
+    --lumina-accent-fg: #3b0747;
+    --lumina-accent-soft: #701a75;
+    --lumina-accent-soft-hover: #86198f;
+    --lumina-accent-soft-fg: #fae8ff;
+    --lumina-accent-text: #f0abfc;
+    --lumina-accent-2: #818cf8;
+    --lumina-glow-a: rgba(232, 121, 249, 0.16);
+    --lumina-glow-b: rgba(129, 140, 248, 0.13);
+  }
+
+  /* Limette & Gold: Waldgrün & Sonnengelb */
+  [data-palette="citrus"] {
+    --lumina-bg: #fcfdf5;
+    --lumina-surface: #eff4dd;
+    --lumina-surface-hover: #e3eccb;
+    --lumina-surface-elevated: #ffffff;
+    --lumina-accent: #3f6212;
+    --lumina-accent-fg: #ffffff;
+    --lumina-accent-soft: #d9f99d;
+    --lumina-accent-soft-hover: #bef264;
+    --lumina-accent-soft-fg: #1a2e05;
+    --lumina-accent-text: #3f6212;
+    --lumina-accent-2: #ca8a04;
+    --lumina-glow-a: rgba(63, 98, 18, 0.13);
+    --lumina-glow-b: rgba(202, 138, 4, 0.14);
+  }
+
+  .dark[data-palette="citrus"] {
+    --lumina-bg: #13150e;
+    --lumina-surface: #1d2015;
+    --lumina-surface-hover: #282c1d;
+    --lumina-surface-elevated: #202317;
+    --lumina-accent: #bef264;
+    --lumina-accent-fg: #1a2e05;
+    --lumina-accent-soft: #365314;
+    --lumina-accent-soft-hover: #3f6212;
+    --lumina-accent-soft-fg: #ecfccb;
+    --lumina-accent-text: #bef264;
+    --lumina-accent-2: #facc15;
+    --lumina-glow-a: rgba(190, 242, 100, 0.15);
+    --lumina-glow-b: rgba(250, 204, 21, 0.12);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Safe area padding for Android/iOS notched viewports */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Subtle custom scrollbar for Linux desktop & Android */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 125, 135, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 125, 135, 0.45);
+}
+
+/* Markdown prose polish */
+.lumina-prose {
+  font-size: 0.96875rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.lumina-prose p + p {
+  margin-top: 0.85em;
+}
+
+.lumina-prose ul {
+  list-style-type: disc;
+  padding-left: 1.4em;
+  margin: 0.65em 0;
+}
+
+.lumina-prose ol {
+  list-style-type: decimal;
+  padding-left: 1.4em;
+  margin: 0.65em 0;
+}
+
+.lumina-prose li + li {
+  margin-top: 0.3em;
+}
+
+.lumina-prose h1, .lumina-prose h2, .lumina-prose h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  margin-top: 1.25em;
+  margin-bottom: 0.5em;
+  line-height: 1.3;
+}
+
+.lumina-prose h1 { font-size: 1.35rem; }
+.lumina-prose h2 { font-size: 1.15rem; }
+.lumina-prose h3 { font-size: 1.02rem; }
+
+.lumina-prose blockquote {
+  margin: 0.9em 0;
+  padding: 0.65em 1em;
+  border-radius: 0.75rem;
+  background: rgba(120, 130, 150, 0.08);
+  border: 1px solid rgba(120, 130, 150, 0.16);
+}
+
+.lumina-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.9em 0;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.lumina-prose th,
+.lumina-prose td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid rgba(120, 130, 150, 0.2);
+  text-align: left;
+}
+
+.lumina-prose th {
+  font-weight: 600;
+}
+
+.lumina-prose a {
+  color: var(--lumina-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Subtle phase-aware AI thinking & generation mark animations (compositor-only) */
+@keyframes matrixel-star-breathe {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes matrixel-star-think {
+  0% {
+    transform: rotate(0deg) scale(0.92);
+    opacity: 0.84;
+  }
+  50% {
+    transform: rotate(90deg) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(180deg) scale(0.92);
+    opacity: 0.84;
+  }
+}
+
+@keyframes matrixel-star-write {
+  0%, 100% {
+    transform: scale(0.96) rotate(0deg);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.07) rotate(6deg);
+    opacity: 1;
+  }
+}
+
+@keyframes matrixel-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.matrixel-star-connecting {
+  transform-box: view-box;
+  transform-origin: 16px 16px;
+  animation: matrixel-star-breathe 1.8s ease-in-out infinite;
+}
+
+.matrixel-star-thinking {
+  transform-box: view-box;
+  transform-origin: 16px 16px;
+  animation: matrixel-star-think 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.matrixel-star-writing {
+  transform-box: view-box;
+  transform-origin: 16px 16px;
+  animation: matrixel-star-write 1.15s ease-in-out infinite;
+}
+
+.matrixel-star-image {
+  transform-box: view-box;
+  transform-origin: 16px 16px;
+  animation: matrixel-star-think 2.1s ease-in-out infinite;
+}
+
+.matrixel-orbit-slow {
+  transform-box: view-box;
+  transform-origin: 16px 16px;
+  animation: matrixel-orbit 3.6s linear infinite;
+}
+
+.matrixel-orbit-fast {
+  transform-box: view-box;
+  transform-origin: 16px 16px;
+  animation: matrixel-orbit 2.2s linear infinite;
+}
+
+@keyframes matrixel-shake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(-8px);
+  }
+  36% {
+    transform: translateX(7px);
+  }
+  54% {
+    transform: translateX(-5px);
+  }
+  72% {
+    transform: translateX(4px);
+  }
+  90% {
+    transform: translateX(-2px);
+  }
+}
+
+.animate-matrixel-shake {
+  animation: matrixel-shake 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .matrixel-star-connecting,
+  .matrixel-star-thinking,
+  .matrixel-star-writing,
+  .matrixel-star-image,
+  .matrixel-orbit-slow,
+  .matrixel-orbit-fast,
+  .animate-matrixel-shake {
+    animation: none;
+  }
+}
+

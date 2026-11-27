@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Matrixel</string>
+    <string name="title_activity_main">Matrixel</string>
+    <string name="package_name">com.matrixel.app</string>
+    <string name="custom_url_scheme">com.matrixel.app</string>
+</resources>

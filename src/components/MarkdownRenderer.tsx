@@ -1,0 +1,351 @@
+import React, { useMemo, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import {
+  Brain,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  Copy,
+  Download,
+  Eye,
+  Maximize2,
+} from 'lucide-react';
+import { useTranslation } from '../i18n/LanguageContext';
+
+interface MarkdownRendererProps {
+  content: string;
+  isStreaming?: boolean;
+  hideThinking?: boolean;
+  modelLabel?: string;
+  onImageClick?: (src: string, alt?: string) => void;
+}
+
+interface ParsedContent {
+  thinking: string | null;
+  isThinkingOpen: boolean;
+  answer: string;
+}
+
+function splitThinkingBlocks(raw: string): ParsedContent {
+  const openIdx = raw.indexOf('<think>');
+  if (openIdx === -1) {
+    return { thinking: null, isThinkingOpen: false, answer: raw };
+  }
+
+  const closeIdx = raw.indexOf('</think>', openIdx + 7);
+  if (closeIdx === -1) {
+    const thinkingPart = raw.slice(openIdx + 7).trim();
+    const before = raw.slice(0, openIdx).trim();
+    return {
+      thinking: thinkingPart,
+      isThinkingOpen: true,
+      answer: before,
+    };
+  }
+
+  const thinkingPart = raw.slice(openIdx + 7, closeIdx).trim();
+  const answer = `${raw.slice(0, openIdx)}${raw.slice(closeIdx + 8)}`.trim();
+  return {
+    thinking: thinkingPart || null,
+    isThinkingOpen: false,
+    answer,
+  };
+}
+
+const SvgPreviewBlock: React.FC<{
+  code: string;
+  onImageClick?: (src: string, alt?: string) => void;
+}> = ({ code, onImageClick }) => {
+  const { t } = useTranslation();
+  const [showCode, setShowCode] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const svgDataUrl = useMemo(() => {
+    const trimmed = code.trim();
+    const withXmlns = trimmed.includes('xmlns=')
+      ? trimmed
+      : trimmed.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(withXmlns)}`;
+  }, [code]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  const handleDownload = () => {
+    const a = document.createElement('a');
+    a.href = svgDataUrl;
+    a.download = `matrixel-grafik-${Date.now()}.svg`;
+    a.click();
+  };
+
+  return (
+    <div className="my-3.5 overflow-hidden rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#1E1F20]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-black/8 dark:border-white/8 text-xs text-[#444746] dark:text-[#C4C7C5]">
+        <span className="font-mono">{t('md.svgGraphic')}</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setShowCode((p) => !p)}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10 text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors"
+          >
+            {showCode ? <Eye className="w-3.5 h-3.5" /> : <Code2 className="w-3.5 h-3.5" />}
+            <span>{showCode ? t('md.preview') : 'Code'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownload}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10 text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors"
+            title={t('md.downloadSvg')}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">SVG</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10 text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors"
+          >
+            {copied ? (
+              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {showCode ? (
+        <pre className="overflow-x-auto p-4 text-[13px] leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] font-mono">
+          <code>{code}</code>
+        </pre>
+      ) : (
+        <div className="relative p-4 flex items-center justify-center bg-white dark:bg-[#131314]">
+          <img
+            src={svgDataUrl}
+            alt="SVG"
+            onClick={() => onImageClick?.(svgDataUrl, 'SVG')}
+            className="max-h-96 max-w-full rounded-xl object-contain cursor-zoom-in"
+          />
+          {onImageClick && (
+            <button
+              type="button"
+              onClick={() => onImageClick(svgDataUrl, 'SVG')}
+              className="absolute bottom-3 right-3 rounded-xl bg-black/55 text-white p-2 hover:bg-black/75 transition-colors"
+              aria-label={t('messageList.zoomImageAria')}
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, code }) => {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard fallback ignored silently
+    }
+  };
+
+  return (
+    <div className="my-3.5 overflow-hidden rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#1E1F20]">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-black/8 dark:border-white/8 text-xs text-[#444746] dark:text-[#C4C7C5]">
+        <span className="font-mono lowercase">{language || 'code'}</span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10 text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>{t('common.copied')}</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5" />
+              <span>{t('common.copy')}</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-4 text-[13px] leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] font-mono">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+};
+
+const MarkdownImage: React.FC<{
+  src: string;
+  alt?: string;
+  onImageClick?: (src: string, alt?: string) => void;
+}> = ({ src, alt, onImageClick }) => {
+  const { t } = useTranslation();
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <span className="my-3 flex flex-col gap-1 rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#1E1F20] px-4 py-3 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+        <span className="font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
+          {t('messageList.imageLoadErrorTitle')}{alt ? `: ${alt}` : ''}
+        </span>
+        <span>
+          {t('messageList.imageLoadErrorDesc')}
+        </span>
+        {/^https?:\/\//i.test(src) && (
+          <a
+            href={src}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#0B57D0] dark:text-[#A8C7FA] underline break-all"
+          >
+            {src}
+          </a>
+        )}
+      </span>
+    );
+  }
+
+  return (
+    <span className="block my-3.5">
+      <img
+        src={src}
+        alt={alt || t('messageList.imagePreviewAria')}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        onClick={() => onImageClick?.(src, alt)}
+        className="max-h-96 max-w-full rounded-2xl border border-black/10 dark:border-white/10 object-contain bg-[#F8F9FA] dark:bg-[#1E1F20] cursor-zoom-in"
+        loading="lazy"
+      />
+      {alt && (
+        <span className="block mt-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+          {alt}
+        </span>
+      )}
+    </span>
+  );
+};
+
+export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
+  content,
+  isStreaming,
+  hideThinking = false,
+  modelLabel,
+  onImageClick,
+}) => {
+  const { t } = useTranslation();
+  const parsed = useMemo(() => splitThinkingBlocks(content), [content]);
+  const [expanded, setExpanded] = useState(false);
+
+  const onlyThinkingWithoutAnswer = !isStreaming && Boolean(parsed.thinking) && !parsed.answer.trim();
+  const isCloudModel = Boolean(
+    modelLabel && (modelLabel.startsWith('gemini-') || modelLabel.includes(':'))
+  );
+  const showThinking = parsed.isThinkingOpen || expanded || onlyThinkingWithoutAnswer;
+
+  return (
+    <div className="space-y-3">
+      {!hideThinking && parsed.thinking && (
+        <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#1E1F20] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="w-full min-h-[44px] flex items-center justify-between px-4 py-2.5 text-left text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Brain
+                className={`w-4 h-4 text-[#1A73E8] dark:text-[#A8C7FA] ${
+                  parsed.isThinkingOpen && isStreaming ? 'animate-pulse' : ''
+                }`}
+              />
+              <span>
+                {parsed.isThinkingOpen && isStreaming
+                  ? t('messageList.thinkingRunning')
+                  : t('messageList.thinkingDone')}
+              </span>
+            </span>
+            {showThinking ? (
+              <ChevronDown className="w-4 h-4 shrink-0" />
+            ) : (
+              <ChevronRight className="w-4 h-4 shrink-0" />
+            )}
+          </button>
+          {showThinking && (
+            <div className="px-4 pb-3.5 pt-2 text-xs leading-relaxed text-[#444746] dark:text-[#9AA0A6] border-t border-black/8 dark:border-white/8 whitespace-pre-wrap font-mono max-h-72 overflow-y-auto">
+              {parsed.thinking}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!hideThinking && onlyThinkingWithoutAnswer && (
+        <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300">
+          {isCloudModel ? t('md.cloudNoAnswerHint') : t('md.localNoAnswerHint')}
+        </div>
+      )}
+
+      {parsed.answer && (
+        <div className="lumina-prose text-[#1F1F1F] dark:text-[#E3E3E3]">
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              pre({ children }) {
+                return <>{children}</>;
+              },
+              img({ src, alt }) {
+                if (!src) return null;
+                return <MarkdownImage src={src} alt={alt} onImageClick={onImageClick} />;
+              },
+              code({ className, children, ...props }) {
+                const match = /language-(\w+)/.exec(className || '');
+                const lang = match?.[1]?.toLowerCase();
+                const rawCode = String(children).replace(/\n$/, '');
+                const isBlock = Boolean(match) || rawCode.includes('\n');
+                if (
+                  isBlock &&
+                  (lang === 'svg' || lang === 'xml') &&
+                  rawCode.trim().startsWith('<svg') &&
+                  rawCode.includes('</svg>')
+                ) {
+                  return <SvgPreviewBlock code={rawCode} onImageClick={onImageClick} />;
+                }
+                if (isBlock) {
+                  return <CodeBlock language={match?.[1]} code={rawCode} />;
+                }
+                return (
+                  <code
+                    className="rounded-md bg-black/6 dark:bg-white/10 px-1.5 py-0.5 text-[0.875em] font-mono text-[#0B57D0] dark:text-[#A8C7FA]"
+                    {...props}
+                  >
+                    {children}
+                  </code>
+                );
+              },
+            }}
+          >
+            {parsed.answer}
+          </ReactMarkdown>
+        </div>
+      )}
+    </div>
+  );
+};

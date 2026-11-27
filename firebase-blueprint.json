@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Metadata for a synchronized AI chat conversation owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated user UID who owns this conversation.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short conversation title displayed in the sidebar.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "profileId": {
+          "type": "string",
+          "description": "Identifier of the engine profile last used in this conversation.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "modelOverride": {
+          "type": "string",
+          "description": "Optional specific model name associated with this chat.",
+          "maxLength": 128
+        },
+        "temperatureOverride": {
+          "type": "number",
+          "description": "Optional per-chat temperature setting."
+        },
+        "numCtxOverride": {
+          "type": "integer",
+          "description": "Optional per-chat context window override (Ollama num_ctx)."
+        },
+        "thinkingMode": {
+          "type": "string",
+          "enum": ["auto", "off_min", "medium", "high"],
+          "description": "Per-chat thinking mode setting."
+        },
+        "memory": {
+          "type": "object",
+          "description": "Two-level hierarchical memory state (enabled, windowSize, chunkSize, styleAndFacts, summaryBlocks)."
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "description": "Short preview snippet of the latest message.",
+          "maxLength": 240
+        },
+        "messageCount": {
+          "type": "integer",
+          "description": "Total number of messages stored in this conversation."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the conversation is pinned to the top of the sidebar."
+        },
+        "category": {
+          "type": "string",
+          "description": "Optional folder or category name used to group the conversation in the sidebar.",
+          "maxLength": 48
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether the conversation is stored in the smart chat archive."
+        },
+        "archivedAt": {
+          "type": "number",
+          "description": "Epoch timestamp (ms) when the conversation was archived."
+        },
+        "hasImages": {
+          "type": "boolean",
+          "description": "Whether the conversation contains image attachments or generated images."
+        },
+        "hasDocuments": {
+          "type": "boolean",
+          "description": "Whether the conversation contains PDF or text document attachments."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the conversation was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the conversation was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "profileId",
+        "messageCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Individual user or assistant message inside a synchronized conversation.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated user UID who owns this message.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "conversationId": {
+          "type": "string",
+          "description": "Parent conversation document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "description": "Sender role of the message."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["chat", "system_notice"],
+          "description": "Display type distinguishing real chat turns from visual parameter change notices."
+        },
+        "msgIndex": {
+          "type": "integer",
+          "description": "Sequential 1-based index of non-notice messages for hierarchical memory addressing."
+        },
+        "content": {
+          "type": "string",
+          "description": "Markdown text content of the message.",
+          "maxLength": 200000
+        },
+        "modelLabel": {
+          "type": "string",
+          "description": "Model identifier used to generate assistant responses.",
+          "maxLength": 128
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the human participant or AI agent for multi-participant conference attribution.",
+          "maxLength": 100
+        },
+        "senderAvatar": {
+          "type": "string",
+          "description": "Avatar path (/avatars/*.png) or compact 128x128 JPEG Data URL.",
+          "maxLength": 45000
+        },
+        "modelProvider": {
+          "type": "string",
+          "description": "AI provider identifier (e.g. gemini, claude, ollama, openai, mistral, openrouter).",
+          "maxLength": 64
+        },
+        "modelName": {
+          "type": "string",
+          "description": "Exact model name used for the AI response.",
+          "maxLength": 128
+        },
+        "isError": {
+          "type": "boolean",
+          "description": "Whether this message represents a generation error."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Monotonic numeric timestamp (ms) used for deterministic message ordering."
+        },
+        "metrics": {
+          "type": "object",
+          "description": "Optional token usage, thinking routing, memory block count, web search / grounding flags (webSearchEnabled, groundingUsed), and latency metrics."
+        },
+        "recalledRange": {
+          "type": "object",
+          "description": "Metadata of uncompressed archive messages recalled for this response (count, fromMsgIndex, toMsgIndex, reason)."
+        },
+        "attachments": {
+          "type": "array",
+          "description": "Bounded list (max 6) of attachment metadata and compact synced image previews."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "conversationId",
+        "role",
+        "content",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": {
+        "$ref": "#/entities/Conversation"
+      },
+      "description": "User-owned synchronized conversations."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/Message"
+      },
+      "description": "Ordered messages belonging to a synchronized conversation."
+    }
+  }
+}

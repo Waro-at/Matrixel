@@ -1,0 +1,15 @@
+services:
+  matrixel:
+    build: .
+    container_name: matrixel
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

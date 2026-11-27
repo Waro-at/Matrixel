@@ -1,0 +1,1495 @@
+import type {
+  ChatMessage,
+  ConversationMemory,
+  MemorySummaryBlock,
+  RecalledRangeMetadata,
+  ResolvedThinkingTier,
+  ThinkingDepth,
+  ThinkingMode,
+} from '../types/chat';
+import { getFirebaseAuthHeaders } from '../firebase';
+import { stripLeadingAssistantPrefixes } from '../constants/avatars';
+import { hasApiKey, isNativeApp } from './secureKeyStore';
+import { nativeCompressMemoryChunk, nativeRouteThinking } from './nativeCloudClient';
+import {
+  getCurrentAppLanguage,
+  translateKey,
+  type LanguageCode,
+} from '../i18n/translations';
+
+export const DEFAULT_MEMORY_WINDOW = 20;
+export const DEFAULT_MEMORY_CHUNK = 10;
+export const MAX_ARCHIVE_RECALL_MESSAGES = 80;
+export const IMAGE_RETENTION_STORAGE_KEY = 'imageRetentionCount';
+export const DEFAULT_IMAGE_RETENTION_COUNT = 3;
+
+export type ImageRetentionSetting = number | 'all';
+
+export function loadImageRetentionCount(): ImageRetentionSetting {
+  if (typeof window === 'undefined') return DEFAULT_IMAGE_RETENTION_COUNT;
+  try {
+    const raw = window.localStorage.getItem(IMAGE_RETENTION_STORAGE_KEY)?.trim().toLowerCase();
+    if (!raw) return DEFAULT_IMAGE_RETENTION_COUNT;
+    if (raw === 'all') return 'all';
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return DEFAULT_IMAGE_RETENTION_COUNT;
+}
+
+export function saveImageRetentionCount(value: ImageRetentionSetting): ImageRetentionSetting {
+  const normalized: ImageRetentionSetting =
+    value === 'all' ? 'all' : Math.max(1, Math.floor(Number(value) || DEFAULT_IMAGE_RETENTION_COUNT));
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        IMAGE_RETENTION_STORAGE_KEY,
+        normalized === 'all' ? 'all' : String(normalized)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return normalized;
+}
+
+/**
+ * Strips Base64 image payloads from messages older than the newest N messages
+ * (counting the latest message in the list as 1) and replaces them with a concise text hint.
+ * Runs independently of whether Two-Level Memory compression is enabled.
+ */
+export function applyImageRetentionDiet(
+  messages: ChatMessage[],
+  retentionCount?: ImageRetentionSetting
+): ChatMessage[] {
+  const effectiveRetention = retentionCount ?? loadImageRetentionCount();
+  if (effectiveRetention === 'all') return messages;
+
+  const keepCount = Math.max(1, Math.floor(effectiveRetention));
+  if (messages.length <= keepCount) return messages;
+
+  const cutoffIndex = messages.length - keepCount;
+  let anyChanged = false;
+
+  const result = messages.map((msg, idx) => {
+    if (idx >= cutoffIndex) return msg;
+    const atts = msg.attachments;
+    if (!atts || atts.length === 0) return msg;
+
+    const strippedNotices: string[] = [];
+    const remainingAttachments = atts.filter((att) => {
+      if (att.mimeType.startsWith('image/') && att.dataBase64) {
+        const lang = getCurrentAppLanguage();
+        const fileName = att.name?.trim() || translateKey(lang, 'memory.attachmentImage');
+        strippedNotices.push(
+          translateKey(lang, 'memory.imageDietHint', { count: keepCount, name: fileName })
+        );
+        return false;
+      }
+      return true;
+    });
+
+    if (strippedNotices.length === 0) return msg;
+    anyChanged = true;
+
+    const dedupedNotices = strippedNotices.filter((n) => !(msg.content || '').includes(n));
+    const trimmedContent = (msg.content || '').trimEnd();
+    const nextContent =
+      dedupedNotices.length === 0
+        ? msg.content
+        : trimmedContent
+        ? `${trimmedContent}\n\n${dedupedNotices.join('\n')}`
+        : dedupedNotices.join('\n');
+
+    return {
+      ...msg,
+      content: nextContent,
+      attachments: remainingAttachments.length > 0 ? remainingAttachments : undefined,
+    };
+  });
+
+  return anyChanged ? result : messages;
+}
+
+export const UTILITY_MODEL_OPTIONS: Array<{
+  id: string;
+  name: string;
+  note: string;
+}> = [
+  {
+    id: 'gemini-3.1-flash-lite',
+    name: 'Gemini 3.1 Flash Lite',
+    note: 'Empfohlen · Ultra-günstig, Thinking deaktiviert (MINIMAL)',
+  },
+  {
+    id: 'gemini-2.5-flash-lite',
+    name: 'Gemini 2.5 Flash Lite',
+    note: 'Sehr günstig · thinkingBudget: 0 (mit Flash-Lite-Fallback)',
+  },
+  {
+    id: 'gemini-2.5-flash',
+    name: 'Gemini 2.5 Flash',
+    note: 'Präzise Zusammenfassung · thinkingBudget: 0',
+  },
+];
+
+export function createDefaultMemory(
+  overrides?: Partial<ConversationMemory>
+): ConversationMemory {
+  return {
+    enabled: overrides?.enabled ?? true,
+    windowSize: Math.max(4, Math.min(200, overrides?.windowSize ?? DEFAULT_MEMORY_WINDOW)),
+    chunkSize: Math.max(4, Math.min(100, overrides?.chunkSize ?? DEFAULT_MEMORY_CHUNK)),
+    styleAndFacts: overrides?.styleAndFacts ?? '',
+    summaryBlocks: Array.isArray(overrides?.summaryBlocks) ? overrides!.summaryBlocks : [],
+    lastCompressedMsgIndex: overrides?.lastCompressedMsgIndex ?? 0,
+    updatedAt: overrides?.updatedAt,
+  };
+}
+
+/**
+ * Ensures every real chat message (type !== 'system_notice') carries a sequential 1-based msgIndex.
+ * Visual system_notice items never receive a msgIndex.
+ * When `preserveBaseOffset` is true (partial/lazy history where older messages live in Firestore),
+ * existing monotonic server msgIndex values (>= nextIdx) are preserved instead of resetting to 1.
+ */
+export function ensureMessageIndices(
+  messages: ChatMessage[],
+  options?: { preserveBaseOffset?: boolean }
+): ChatMessage[] {
+  const preserveBaseOffset = options?.preserveBaseOffset ?? true;
+  let nextIdx = 1;
+  let changed = false;
+  const result = messages.map((m) => {
+    if (m.type === 'system_notice') {
+      if (m.msgIndex !== undefined) {
+        changed = true;
+        const { msgIndex: _drop, ...rest } = m;
+        return rest;
+      }
+      return m;
+    }
+    if (
+      preserveBaseOffset &&
+      typeof m.msgIndex === 'number' &&
+      Number.isFinite(m.msgIndex) &&
+      m.msgIndex >= nextIdx
+    ) {
+      nextIdx = Math.floor(m.msgIndex) + 1;
+      return m;
+    }
+    const assigned = nextIdx++;
+    if (m.msgIndex !== assigned) {
+      changed = true;
+      return { ...m, msgIndex: assigned };
+    }
+    return m;
+  });
+  return changed ? result : messages;
+}
+
+export function recalcLastCompressedIndex(blocks: MemorySummaryBlock[]): number {
+  if (blocks.length === 0) return 0;
+  return blocks.reduce((max, b) => Math.max(max, b.toMsgIndex), 0);
+}
+
+/**
+ * Adjusts summaryBlock ranges and lastCompressedMsgIndex after a single message is deleted.
+ * Does NOT trigger an automatic re-compression API call; affected blocks simply shrink by 1
+ * (or are dropped if empty) and subsequent blocks shift down by 1.
+ */
+export function adjustMemoryForDeletedMessage(
+  memory: ConversationMemory,
+  deletedMsgIndex: number,
+  deletedWasReal: boolean
+): { memory: ConversationMemory; changed: boolean; affectedBlockId?: string } {
+  if (!deletedWasReal || deletedMsgIndex <= 0 || memory.summaryBlocks.length === 0) {
+    return { memory, changed: false };
+  }
+
+  let changed = false;
+  let affectedBlockId: string | undefined;
+  const nextBlocks: MemorySummaryBlock[] = [];
+
+  for (const block of memory.summaryBlocks) {
+    if (deletedMsgIndex < block.fromMsgIndex) {
+      changed = true;
+      nextBlocks.push({
+        ...block,
+        fromMsgIndex: block.fromMsgIndex - 1,
+        toMsgIndex: block.toMsgIndex - 1,
+      });
+    } else if (deletedMsgIndex >= block.fromMsgIndex && deletedMsgIndex <= block.toMsgIndex) {
+      changed = true;
+      const nextTo = block.toMsgIndex - 1;
+      if (nextTo >= block.fromMsgIndex) {
+        affectedBlockId = block.id;
+        nextBlocks.push({
+          ...block,
+          toMsgIndex: nextTo,
+        });
+      }
+    } else {
+      nextBlocks.push(block);
+    }
+  }
+
+  const nextLast = recalcLastCompressedIndex(nextBlocks);
+  if (!changed && nextLast === memory.lastCompressedMsgIndex) {
+    return { memory, changed: false };
+  }
+
+  return {
+    memory: {
+      ...memory,
+      summaryBlocks: nextBlocks,
+      lastCompressedMsgIndex: nextLast,
+      updatedAt: Date.now(),
+    },
+    changed: true,
+    affectedBlockId,
+  };
+}
+
+/**
+ * Clamps or drops summaryBlocks when trailing messages beyond maxKeptMsgIndex are removed
+ * (e.g. regenerate-from-message or branching).
+ */
+export function truncateMemoryAfterIndex(
+  memory: ConversationMemory,
+  maxKeptMsgIndex: number
+): { memory: ConversationMemory; changed: boolean; clampedBlockId?: string } {
+  if (memory.summaryBlocks.length === 0 && memory.lastCompressedMsgIndex <= maxKeptMsgIndex) {
+    return { memory, changed: false };
+  }
+
+  let changed = false;
+  let clampedBlockId: string | undefined;
+  const nextBlocks: MemorySummaryBlock[] = [];
+
+  for (const block of memory.summaryBlocks) {
+    if (block.fromMsgIndex > maxKeptMsgIndex) {
+      changed = true;
+      continue;
+    }
+    if (block.toMsgIndex > maxKeptMsgIndex) {
+      changed = true;
+      if (maxKeptMsgIndex >= block.fromMsgIndex) {
+        clampedBlockId = block.id;
+        nextBlocks.push({
+          ...block,
+          toMsgIndex: maxKeptMsgIndex,
+        });
+      }
+      continue;
+    }
+    nextBlocks.push(block);
+  }
+
+  const nextLast = recalcLastCompressedIndex(nextBlocks);
+  if (!changed && nextLast === memory.lastCompressedMsgIndex) {
+    return { memory, changed: false };
+  }
+
+  return {
+    memory: {
+      ...memory,
+      summaryBlocks: nextBlocks,
+      lastCompressedMsgIndex: nextLast,
+      updatedAt: Date.now(),
+    },
+    changed: true,
+    clampedBlockId,
+  };
+}
+
+export function getUncompressedMessages(
+  messages: ChatMessage[],
+  memory: ConversationMemory
+): ChatMessage[] {
+  const indexed = ensureMessageIndices(messages, { preserveBaseOffset: true });
+  const real = indexed.filter((m) => m.type !== "system_notice" && !m.isError);
+  const direct = real.filter((m) => (m.msgIndex ?? 0) > memory.lastCompressedMsgIndex);
+  if (direct.length > 0 || real.length === 0) {
+    return direct;
+  }
+  const coveredCount = memory.summaryBlocks.reduce(
+    (sum, b) => sum + Math.max(0, b.toMsgIndex - b.fromMsgIndex + 1),
+    0
+  );
+  if (real.length > coveredCount) {
+    return real.slice(coveredCount);
+  }
+  return [];
+}
+
+export function getNextChunkToCompress(
+  messages: ChatMessage[],
+  memory: ConversationMemory
+): ChatMessage[] | null {
+  if (!memory.enabled) return null;
+  const uncompressed = getUncompressedMessages(messages, memory);
+  const windowSize = Math.max(4, memory.windowSize || DEFAULT_MEMORY_WINDOW);
+  const chunkSize = Math.max(4, memory.chunkSize || DEFAULT_MEMORY_CHUNK);
+  if (uncompressed.length < windowSize + chunkSize) {
+    return null;
+  }
+  return uncompressed.slice(0, chunkSize);
+}
+
+const RECALL_STOPWORDS = new Set([
+  'der', 'die', 'das', 'den', 'dem', 'des', 'ein', 'eine', 'einen', 'einem', 'einer', 'eines',
+  'und', 'oder', 'aber', 'doch', 'mit', 'von', 'vom', 'zum', 'zur', 'für', 'auf', 'aus', 'bei',
+  'nach', 'über', 'unter', 'vor', 'hinter', 'zwischen', 'durch', 'gegen', 'ohne', 'seit', 'bis',
+  'wie', 'was', 'wer', 'wen', 'wem', 'wo', 'wann', 'warum', 'wieso', 'weshalb', 'welche',
+  'welcher', 'welches', 'welchen', 'dass', 'weil', 'wenn', 'dann', 'also', 'auch', 'noch', 'schon',
+  'mehr', 'sehr', 'hier', 'dort', 'mein', 'meine', 'meinen', 'dein', 'deine', 'sein', 'seine',
+  'ihr', 'ihre', 'unser', 'unsere', 'euer', 'dies', 'diese', 'dieser', 'dieses', 'haben', 'hat',
+  'hatte', 'hatten', 'sind', 'ist', 'war', 'waren', 'wird', 'werden', 'wurde', 'wurden', 'kann',
+  'kannst', 'könnte', 'können', 'muss', 'müssen', 'soll', 'sollte', 'will', 'wollen', 'bitte',
+  'mal', 'nochmal', 'block', 'blöcke', 'erster', 'erste', 'ersten', 'erstes', 'allererste',
+  'allerersten', 'allererstes', 'letzte', 'letzten', 'letzter', 'letztes', 'nachricht',
+  'nachrichten', 'message', 'messages', 'msg', 'msgs', 'original', 'originalnachrichten',
+  'archiv', 'gedächtnis', 'bewusstsein', 'logbuch', 'lesen', 'lies', 'lese', 'hole', 'holen',
+  'lade', 'laden', 'nachladen', 'zeig', 'zeige', 'zeigen', 'such', 'suche', 'suchen', 'find',
+  'finde', 'finden', 'thema', 'wortlaut', 'zitat', 'damals', 'früher', 'anfang', 'beginn',
+  'zuerst', 'vorhin', 'vorkam', 'gesprochen', 'erwähnt', 'gesagt', 'geschrieben', 'gab', 'gibt',
+  'all', 'alle', 'alles', 'etwas', 'nichts', 'immer', 'wieder', 'einmal', 'the', 'and', 'for',
+  'with', 'from', 'that', 'this', 'what', 'when', 'where', 'which', 'read', 'last', 'first',
+  'older', 'into', 'about', 'ins', 'mir', 'mich', 'uns', 'dir', 'dich', 'euch', 'sich', 'man',
+]);
+
+function extractSearchKeywords(rawText: string): string[] {
+  return Array.from(
+    new Set(
+      rawText
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}_.-]+/gu, ' ')
+        .split(/\s+/)
+        .map((w) => w.replace(/^[._-]+|[._-]+$/g, ''))
+        .filter((w) => w.length >= 3 && !RECALL_STOPWORDS.has(w) && !/^\d+$/.test(w))
+    )
+  );
+}
+
+function hasTemporalFirstCue(text: string): boolean {
+  return /\b(erste[rnms]?|allererste[rnms]?|anfang|beginn|ursprung|zuerst|damals|früheste[rnms]?)\b/i.test(
+    text
+  );
+}
+
+interface ProactiveRecallResult {
+  recalledMessages: ChatMessage[];
+  recalledNotice?: string;
+  recalledRange?: RecalledRangeMetadata;
+}
+
+function formatFramedRecallMessages(
+  selected: ChatMessage[],
+  archivedMessages: ChatMessage[],
+  reasons: string[],
+  preferEarliest: boolean
+): ProactiveRecallResult {
+  if (selected.length === 0) {
+    return { recalledMessages: [] };
+  }
+
+  const ordered = [...selected].sort((a, b) => (a.msgIndex ?? 0) - (b.msgIndex ?? 0));
+  const capped = preferEarliest
+    ? ordered.slice(0, MAX_ARCHIVE_RECALL_MESSAGES)
+    : ordered.slice(-MAX_ARCHIVE_RECALL_MESSAGES);
+
+  // Ensure user-first turn alignment when budget allows
+  const firstIdx = archivedMessages.findIndex((m) => m.id === capped[0].id);
+  const aligned =
+    capped[0].role === 'assistant' &&
+    firstIdx > 0 &&
+    archivedMessages[firstIdx - 1]?.role === 'user' &&
+    capped.length < MAX_ARCHIVE_RECALL_MESSAGES
+      ? [archivedMessages[firstIdx - 1], ...capped]
+      : capped;
+
+  let keptBinaryCount = 0;
+  const framed: ChatMessage[] = aligned.map((m) => {
+    const keptAttachments = m.attachments?.map((a) => {
+      if ((a.mimeType.startsWith('image/') || a.mimeType === 'application/pdf') && a.dataBase64) {
+        if (keptBinaryCount < 2) {
+          keptBinaryCount += 1;
+          return a;
+        }
+        return { ...a, dataBase64: '' };
+      }
+      return a;
+    });
+    const lang = getCurrentAppLanguage();
+    const attNames = (m.attachments ?? []).map((a) => a.name).join(', ');
+    const recallTag = translateKey(lang, 'memory.recallPrefix', {
+      from: m.msgIndex ?? '?',
+      to: m.msgIndex ?? '?',
+    });
+    const prefix = `${recallTag}${attNames ? ` (${attNames})` : ''}\n`;
+    return {
+      ...m,
+      attachments: keptAttachments,
+      content: m.role === 'user' ? `${prefix}${m.content}` : m.content,
+    };
+  });
+
+  const indices = framed
+    .map((m) => m.msgIndex)
+    .filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+  const fromMsgIndex = indices.length > 0 ? Math.min(...indices) : 1;
+  const toMsgIndex = indices.length > 0 ? Math.max(...indices) : fromMsgIndex;
+  const uniqueReasons = Array.from(new Set(reasons.filter(Boolean))).slice(0, 2).join(', ');
+  const lang = getCurrentAppLanguage();
+  const baseRecallNotice = translateKey(lang, 'memory.recallPrefix', {
+    from: fromMsgIndex,
+    to: toMsgIndex,
+  });
+
+  return {
+    recalledMessages: framed,
+    recalledNotice: uniqueReasons ? `${baseRecallNotice} (${uniqueReasons})` : baseRecallNotice,
+    recalledRange: {
+      count: framed.length,
+      fromMsgIndex,
+      toMsgIndex,
+      ...(uniqueReasons ? { reason: uniqueReasons } : {}),
+    },
+  };
+}
+
+function selectProactiveRecallMessages(
+  archivedMessages: ChatMessage[],
+  sortedBlocks: MemorySummaryBlock[],
+  queryText: string
+): ProactiveRecallResult {
+  const cleanQuery = queryText.trim();
+  if (!cleanQuery || archivedMessages.length === 0) {
+    return { recalledMessages: [] };
+  }
+
+  const lowerQuery = cleanQuery.toLowerCase();
+  const matchedIndices = new Set<number>();
+  const matchedReasons: string[] = [];
+  const wantsFirstOccurrence = hasTemporalFirstCue(cleanQuery);
+  let preferEarliestSlice = wantsFirstOccurrence;
+
+  // 1. Quantity recall via natural language: "lies die letzten 35 Nachrichten", "ersten 12 Nachrichten"
+  const lastQtyMatch =
+    cleanQuery.match(
+      /\b(?:lies|lese|hole|lade|gib|zeig(?:e)?|nimm|pack(?:e)?|schau|prüf(?:e)?|erinnere?)?[\w\s,.:;-]{0,25}?\bletzt(?:e|en|er|es)?\s+(\d{1,3})\s*(?:älteren?\s+)?(?:original[-\s]*)?(?:nachricht(?:en)?|messages?|msgs?|einträge|beiträge)\b/i
+    ) ||
+    cleanQuery.match(
+      /\b(\d{1,3})\s*(?:ältesten|letzte[nrs]?)\s*(?:original[-\s]*)?(?:nachricht(?:en)?|messages?|msgs?)\b/i
+    );
+
+  if (lastQtyMatch) {
+    const requested = Math.max(
+      1,
+      Math.min(MAX_ARCHIVE_RECALL_MESSAGES, Number(lastQtyMatch[1]) || 1)
+    );
+    const slice = archivedMessages.slice(-requested);
+    for (const m of slice) {
+      if (m.msgIndex) matchedIndices.add(m.msgIndex);
+    }
+    matchedReasons.push(`Letzte ${slice.length} Originalnachrichten`);
+    preferEarliestSlice = false;
+  }
+
+  const firstQtyMatch = cleanQuery.match(
+    /\berst(?:e|en|er|es)\s+(\d{1,3})\s*(?:original[-\s]*)?(?:nachricht(?:en)?|messages?|msgs?|einträge|beiträge)\b/i
+  );
+  if (matchedIndices.size === 0 && firstQtyMatch) {
+    const requested = Math.max(
+      1,
+      Math.min(MAX_ARCHIVE_RECALL_MESSAGES, Number(firstQtyMatch[1]) || 1)
+    );
+    const slice = archivedMessages.slice(0, requested);
+    for (const m of slice) {
+      if (m.msgIndex) matchedIndices.add(m.msgIndex);
+    }
+    matchedReasons.push(`Erste ${slice.length} Originalnachrichten`);
+    preferEarliestSlice = true;
+  }
+
+  // 2. Explicit message/block references: "Msg 4", "Nachricht 1-10", "Block 2", "Block 11-20"
+  if (matchedIndices.size === 0) {
+    const blockRegex = /\bblock\s*#?\s*(\d+)(?:\s*[-–bis]+\s*(\d+))?/gi;
+    let bMatch: RegExpExecArray | null;
+    while ((bMatch = blockRegex.exec(cleanQuery)) !== null) {
+      const n1 = Number(bMatch[1]);
+      const n2 = bMatch[2] ? Number(bMatch[2]) : undefined;
+      if (!Number.isFinite(n1) || n1 < 1) continue;
+
+      if (n2 !== undefined && Number.isFinite(n2) && n2 >= n1) {
+        const exactBlock = sortedBlocks.find((b) => b.fromMsgIndex === n1 && b.toMsgIndex === n2);
+        if (exactBlock) {
+          for (const m of archivedMessages) {
+            if (m.msgIndex && m.msgIndex >= exactBlock.fromMsgIndex && m.msgIndex <= exactBlock.toMsgIndex) {
+              matchedIndices.add(m.msgIndex);
+            }
+          }
+          matchedReasons.push(`Msg ${exactBlock.fromMsgIndex}-${exactBlock.toMsgIndex}`);
+        } else if (n2 <= sortedBlocks.length && n2 - n1 <= 8) {
+          const loBlock = sortedBlocks[n1 - 1];
+          const hiBlock = sortedBlocks[n2 - 1];
+          for (const m of archivedMessages) {
+            if (m.msgIndex && m.msgIndex >= loBlock.fromMsgIndex && m.msgIndex <= hiBlock.toMsgIndex) {
+              matchedIndices.add(m.msgIndex);
+            }
+          }
+          matchedReasons.push(`Block ${n1}-${n2}`);
+        } else {
+          for (const m of archivedMessages) {
+            if (m.msgIndex && m.msgIndex >= n1 && m.msgIndex <= n2) {
+              matchedIndices.add(m.msgIndex);
+            }
+          }
+          matchedReasons.push(`Msg ${n1}-${n2}`);
+        }
+      } else if (n1 <= sortedBlocks.length) {
+        const blk = sortedBlocks[n1 - 1];
+        for (const m of archivedMessages) {
+          if (m.msgIndex && m.msgIndex >= blk.fromMsgIndex && m.msgIndex <= blk.toMsgIndex) {
+            matchedIndices.add(m.msgIndex);
+          }
+        }
+        matchedReasons.push(`Block ${n1} (Msg ${blk.fromMsgIndex}-${blk.toMsgIndex})`);
+      } else {
+        const containingBlock = sortedBlocks.find((b) => n1 >= b.fromMsgIndex && n1 <= b.toMsgIndex);
+        if (containingBlock) {
+          for (const m of archivedMessages) {
+            if (
+              m.msgIndex &&
+              m.msgIndex >= containingBlock.fromMsgIndex &&
+              m.msgIndex <= containingBlock.toMsgIndex
+            ) {
+              matchedIndices.add(m.msgIndex);
+            }
+          }
+          matchedReasons.push(`Msg ${containingBlock.fromMsgIndex}-${containingBlock.toMsgIndex}`);
+        }
+      }
+    }
+
+    const msgRangeRegex = /\b(?:msg|nachricht(?:en)?|messages?)\s*#?\s*(\d+)(?:\s*[-–bis]+\s*(\d+))?/gi;
+    let mMatch: RegExpExecArray | null;
+    while ((mMatch = msgRangeRegex.exec(cleanQuery)) !== null) {
+      const startIdx = Number(mMatch[1]);
+      const endIdx = mMatch[2] ? Number(mMatch[2]) : startIdx;
+      if (Number.isFinite(startIdx) && Number.isFinite(endIdx)) {
+        const lo = Math.min(startIdx, endIdx);
+        const hi = Math.max(startIdx, endIdx);
+        for (const m of archivedMessages) {
+          if (m.msgIndex && m.msgIndex >= lo && m.msgIndex <= hi) {
+            matchedIndices.add(m.msgIndex);
+          }
+        }
+        if (lo === hi) {
+          const containingBlock = sortedBlocks.find(
+            (b) => lo >= b.fromMsgIndex && lo <= b.toMsgIndex
+          );
+          if (containingBlock) {
+            for (const m of archivedMessages) {
+              if (
+                m.msgIndex &&
+                m.msgIndex >= containingBlock.fromMsgIndex &&
+                m.msgIndex <= containingBlock.toMsgIndex
+              ) {
+                matchedIndices.add(m.msgIndex);
+              }
+            }
+          }
+        }
+        matchedReasons.push(`Msg ${lo}${hi !== lo ? `-${hi}` : ''}`);
+      }
+    }
+  }
+
+  // 3. Explicit filename or attachment stem match
+  if (matchedIndices.size === 0) {
+    for (const m of archivedMessages) {
+      for (const att of m.attachments ?? []) {
+        const fullLower = att.name.toLowerCase();
+        const stem = fullLower.replace(/\.[^.]+$/, '');
+        if (
+          (fullLower.length >= 3 && lowerQuery.includes(fullLower)) ||
+          (stem.length >= 4 && lowerQuery.includes(stem))
+        ) {
+          if (m.msgIndex) {
+            matchedIndices.add(m.msgIndex);
+            matchedIndices.add(m.msgIndex + 1);
+            matchedReasons.push(att.name);
+          }
+        }
+      }
+    }
+  }
+
+  // 4. Keyword + summaryBlock search (including "erster Block mit <keyword>" & full block expansion)
+  const searchKeywords = extractSearchKeywords(cleanQuery);
+  const hasRecallCue =
+    /\b(erinner|original|vorhin|damals|früher|nochmal|genau|wortlaut|zitat|datei|dokument|pdf|bild|foto|screenshot|anhang|skript|code|tabelle|abschnitt|komprimiert|nachschau|nachseh|block|archiv|logbuch|bewusstsein|vorkam|erwähnt|gesprochen|gesagt)\w*/i.test(
+      cleanQuery
+    );
+  const mentionsBlockKeyword = /\bblock\b/i.test(cleanQuery);
+  const blockTextsLower = sortedBlocks.map((b) => ({
+    block: b,
+    lower: b.text.toLowerCase(),
+  }));
+  const hasDirectBlockKeywordHit =
+    searchKeywords.length > 0 &&
+    blockTextsLower.some((entry) => searchKeywords.some((kw) => entry.lower.includes(kw)));
+
+  if (
+    matchedIndices.size === 0 &&
+    (hasRecallCue || wantsFirstOccurrence || mentionsBlockKeyword || hasDirectBlockKeywordHit)
+  ) {
+    const wantsImage = /\b(bild|foto|screenshot|grafik|scan)\w*/i.test(cleanQuery);
+    const wantsFile = /\b(datei|dokument|pdf|skript|code|tabelle|csv|json|yaml|txt|anhang)\w*/i.test(
+      cleanQuery
+    );
+
+    if (searchKeywords.length > 0) {
+      // Score both summaryBlocks and archivedMessages
+      const blockHits = blockTextsLower
+        .map(({ block, lower }) => {
+          let score = 0;
+          for (const kw of searchKeywords) {
+            if (lower.includes(kw)) score += 4;
+          }
+          // Also check archived messages inside this block
+          const blockMsgs = archivedMessages.filter(
+            (m) => m.msgIndex && m.msgIndex >= block.fromMsgIndex && m.msgIndex <= block.toMsgIndex
+          );
+          for (const bm of blockMsgs) {
+            const hay = [
+              bm.content,
+              ...(bm.attachments ?? []).map((a) => `${a.name} ${(a.textContent ?? '').slice(0, 1200)}`),
+            ]
+              .join(' ')
+              .toLowerCase();
+            for (const kw of searchKeywords) {
+              if (hay.includes(kw)) score += 3;
+            }
+          }
+          return { block, score };
+        })
+        .filter((item) => item.score > 0);
+
+      const msgHits = archivedMessages
+        .map((m) => {
+          let score = 0;
+          const haystack = [
+            m.content,
+            ...(m.attachments ?? []).map((a) => `${a.name} ${(a.textContent ?? '').slice(0, 1500)}`),
+          ]
+            .join(' ')
+            .toLowerCase();
+
+          for (const kw of searchKeywords) {
+            if (haystack.includes(kw)) score += 3;
+          }
+          if (wantsImage && m.attachments?.some((a) => a.mimeType.startsWith('image/'))) {
+            score += 4;
+          }
+          if (wantsFile && m.attachments?.some((a) => !a.mimeType.startsWith('image/'))) {
+            score += 4;
+          }
+          return { msg: m, score };
+        })
+        .filter((item) => item.score > 0);
+
+      if (wantsFirstOccurrence && (blockHits.length > 0 || msgHits.length > 0)) {
+        // Earliest block/message ascending by msgIndex!
+        preferEarliestSlice = true;
+        if (blockHits.length > 0) {
+          blockHits.sort((a, b) => a.block.fromMsgIndex - b.block.fromMsgIndex);
+          const earliestBlock = blockHits[0].block;
+          for (const m of archivedMessages) {
+            if (
+              m.msgIndex &&
+              m.msgIndex >= earliestBlock.fromMsgIndex &&
+              m.msgIndex <= earliestBlock.toMsgIndex
+            ) {
+              matchedIndices.add(m.msgIndex);
+            }
+          }
+          matchedReasons.push(
+            `Erster Treffer · Msg ${earliestBlock.fromMsgIndex}-${earliestBlock.toMsgIndex}`
+          );
+        } else {
+          msgHits.sort((a, b) => (a.msg.msgIndex ?? 0) - (b.msg.msgIndex ?? 0));
+          const earliestMsg = msgHits[0].msg;
+          const idx = earliestMsg.msgIndex ?? 1;
+          const containingBlock = sortedBlocks.find(
+            (b) => idx >= b.fromMsgIndex && idx <= b.toMsgIndex
+          );
+          if (containingBlock) {
+            for (const m of archivedMessages) {
+              if (
+                m.msgIndex &&
+                m.msgIndex >= containingBlock.fromMsgIndex &&
+                m.msgIndex <= containingBlock.toMsgIndex
+              ) {
+                matchedIndices.add(m.msgIndex);
+              }
+            }
+            matchedReasons.push(
+              `Erster Treffer · Msg ${containingBlock.fromMsgIndex}-${containingBlock.toMsgIndex}`
+            );
+          } else {
+            for (const m of archivedMessages) {
+              if (m.msgIndex && m.msgIndex >= idx - 2 && m.msgIndex <= idx + 3) {
+                matchedIndices.add(m.msgIndex);
+              }
+            }
+            matchedReasons.push(`Erster Treffer · Msg ${idx}`);
+          }
+        }
+      } else if (blockHits.length > 0 || msgHits.length > 0) {
+        if (blockHits.length > 0) {
+          blockHits.sort(
+            (a, b) => b.score - a.score || b.block.fromMsgIndex - a.block.fromMsgIndex
+          );
+          const topBlocks = blockHits.slice(0, 2);
+          for (const { block } of topBlocks) {
+            for (const m of archivedMessages) {
+              if (m.msgIndex && m.msgIndex >= block.fromMsgIndex && m.msgIndex <= block.toMsgIndex) {
+                matchedIndices.add(m.msgIndex);
+              }
+            }
+          }
+          matchedReasons.push(
+            `Block-Suche (${topBlocks.map((b) => `Msg ${b.block.fromMsgIndex}-${b.block.toMsgIndex}`).join(', ')})`
+          );
+        } else {
+          msgHits.sort((a, b) => b.score - a.score || (b.msg.msgIndex ?? 0) - (a.msg.msgIndex ?? 0));
+          for (const item of msgHits.slice(0, 4)) {
+            if (item.msg.msgIndex) {
+              const containingBlock = sortedBlocks.find(
+                (b) => item.msg.msgIndex! >= b.fromMsgIndex && item.msg.msgIndex! <= b.toMsgIndex
+              );
+              if (containingBlock && matchedIndices.size < 25) {
+                for (const m of archivedMessages) {
+                  if (
+                    m.msgIndex &&
+                    m.msgIndex >= containingBlock.fromMsgIndex &&
+                    m.msgIndex <= containingBlock.toMsgIndex
+                  ) {
+                    matchedIndices.add(m.msgIndex);
+                  }
+                }
+              } else {
+                matchedIndices.add(item.msg.msgIndex);
+                matchedIndices.add(item.msg.msgIndex - 1);
+                matchedIndices.add(item.msg.msgIndex + 1);
+              }
+            }
+          }
+          matchedReasons.push('Themen-/Dateisuche');
+        }
+      }
+    }
+
+    // Handle explicit "erster Block" / "letzter Block" without specific keywords
+    if (matchedIndices.size === 0 && mentionsBlockKeyword && sortedBlocks.length > 0) {
+      const targetBlock = wantsFirstOccurrence
+        ? sortedBlocks[0]
+        : /\bletzt(?:e|en|er|es)?\b/i.test(cleanQuery)
+        ? sortedBlocks[sortedBlocks.length - 1]
+        : undefined;
+      if (targetBlock) {
+        for (const m of archivedMessages) {
+          if (
+            m.msgIndex &&
+            m.msgIndex >= targetBlock.fromMsgIndex &&
+            m.msgIndex <= targetBlock.toMsgIndex
+          ) {
+            matchedIndices.add(m.msgIndex);
+          }
+        }
+        matchedReasons.push(`Msg ${targetBlock.fromMsgIndex}-${targetBlock.toMsgIndex}`);
+      }
+    }
+
+    if (matchedIndices.size === 0 && (wantsImage || wantsFile)) {
+      const recentAttMsg = [...archivedMessages]
+        .reverse()
+        .find((m) =>
+          m.attachments?.some((a) =>
+            wantsImage ? a.mimeType.startsWith('image/') : !a.mimeType.startsWith('image/')
+          )
+        );
+      if (recentAttMsg?.msgIndex) {
+        matchedIndices.add(recentAttMsg.msgIndex);
+        matchedIndices.add(recentAttMsg.msgIndex + 1);
+        matchedReasons.push(recentAttMsg.attachments?.[0]?.name || 'Anhang');
+      }
+    }
+  }
+
+  if (matchedIndices.size === 0) {
+    return { recalledMessages: [] };
+  }
+
+  const selected = archivedMessages.filter(
+    (m) => m.msgIndex !== undefined && matchedIndices.has(m.msgIndex)
+  );
+  return formatFramedRecallMessages(selected, archivedMessages, matchedReasons, preferEarliestSlice);
+}
+
+export interface LocalRecallToolResolution {
+  found: boolean;
+  reasonLabel: string;
+  transcript: string;
+  recalledRange?: RecalledRangeMetadata;
+}
+
+/**
+ * Local resolver for the `recall_chat_history` tool call (OpenRouter / OpenAI-compatible / client-side).
+ */
+export function resolveArchiveRecallRequest(
+  archivedMessages: ChatMessage[],
+  sortedBlocks: MemorySummaryBlock[],
+  args?: Record<string, unknown>
+): LocalRecallToolResolution {
+  if (archivedMessages.length === 0) {
+    return {
+      found: false,
+      reasonLabel: 'Keine Archivdaten',
+      transcript: 'Keine älteren Originalnachrichten im Archiv vorhanden.',
+    };
+  }
+
+  const rawFrom =
+    typeof args?.fromMsgIndex === 'number' && Number.isFinite(args.fromMsgIndex)
+      ? Math.floor(args.fromMsgIndex)
+      : undefined;
+  const rawTo =
+    typeof args?.toMsgIndex === 'number' && Number.isFinite(args.toMsgIndex)
+      ? Math.floor(args.toMsgIndex)
+      : undefined;
+  const rawLastCount =
+    typeof args?.lastCount === 'number' && Number.isFinite(args.lastCount)
+      ? Math.max(1, Math.min(MAX_ARCHIVE_RECALL_MESSAGES, Math.floor(args.lastCount)))
+      : undefined;
+  const rawFilename = typeof args?.filename === 'string' ? args.filename.trim() : '';
+  const rawQuery = typeof args?.query === 'string' ? args.query.trim() : '';
+
+  let selected: ChatMessage[] = [];
+  let reasonLabel = '';
+
+  if (rawFilename) {
+    const needle = rawFilename.toLowerCase();
+    const hitIndices = new Set<number>();
+    archivedMessages.forEach((m, idx) => {
+      const hasHit = (m.attachments ?? []).some((a) =>
+        (a.name || '').toLowerCase().includes(needle)
+      );
+      if (hasHit) {
+        hitIndices.add(idx);
+        if (idx + 1 < archivedMessages.length) hitIndices.add(idx + 1);
+      }
+    });
+    selected = archivedMessages.filter((_m, idx) => hitIndices.has(idx));
+    reasonLabel = `Datei „${rawFilename}“`;
+  }
+
+  if (selected.length === 0 && rawLastCount !== undefined) {
+    selected = archivedMessages.slice(-rawLastCount);
+    reasonLabel = `Letzte ${selected.length} Originalnachrichten`;
+  }
+
+  if (selected.length === 0 && rawFrom !== undefined && rawFrom > 0) {
+    const lo = rawFrom;
+    const hi =
+      rawTo !== undefined && rawTo >= lo
+        ? Math.min(rawTo, lo + MAX_ARCHIVE_RECALL_MESSAGES - 1)
+        : lo + 19;
+    selected = archivedMessages.filter(
+      (m) => typeof m.msgIndex === 'number' && m.msgIndex >= lo && m.msgIndex <= hi
+    );
+    reasonLabel = `Msg ${lo}${hi !== lo ? `–${hi}` : ''}`;
+  }
+
+  if (selected.length === 0 && rawQuery) {
+    const proactive = selectProactiveRecallMessages(archivedMessages, sortedBlocks, rawQuery);
+    if (proactive.recalledMessages.length > 0) {
+      selected = proactive.recalledMessages;
+      reasonLabel = proactive.recalledRange?.reason || `Suche „${rawQuery.slice(0, 32)}“`;
+    } else {
+      const wantsFirst = hasTemporalFirstCue(rawQuery);
+      const words = extractSearchKeywords(rawQuery);
+      const fallbackWords =
+        words.length > 0
+          ? words
+          : Array.from(
+              new Set(
+                rawQuery
+                  .toLowerCase()
+                  .replace(/[^\p{L}\p{N}_.-]+/gu, ' ')
+                  .split(/\s+/)
+                  .filter((w) => w.length >= 3)
+              )
+            );
+      const scored = archivedMessages
+        .map((m, idx) => {
+          const haystack = [
+            m.content || '',
+            ...(m.attachments ?? []).map((a) => `${a.name || ''} ${(a.textContent ?? '').slice(0, 1000)}`),
+          ]
+            .join(' ')
+            .toLowerCase();
+          let score = 0;
+          for (const w of fallbackWords) {
+            if (haystack.includes(w)) score += 1;
+          }
+          return { idx, msgIndex: m.msgIndex ?? 0, score };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) =>
+          wantsFirst
+            ? a.msgIndex - b.msgIndex || b.score - a.score
+            : b.score - a.score || b.idx - a.idx
+        )
+        .slice(0, 4);
+
+      const hitIndices = new Set<number>();
+      for (const item of scored) {
+        const containingBlock = sortedBlocks.find(
+          (b) => item.msgIndex >= b.fromMsgIndex && item.msgIndex <= b.toMsgIndex
+        );
+        if (containingBlock) {
+          archivedMessages.forEach((m, idx) => {
+            if (
+              m.msgIndex &&
+              m.msgIndex >= containingBlock.fromMsgIndex &&
+              m.msgIndex <= containingBlock.toMsgIndex
+            ) {
+              hitIndices.add(idx);
+            }
+          });
+        } else {
+          if (item.idx > 0) hitIndices.add(item.idx - 1);
+          hitIndices.add(item.idx);
+          if (item.idx + 1 < archivedMessages.length) hitIndices.add(item.idx + 1);
+        }
+      }
+      const matched = archivedMessages.filter((_m, idx) => hitIndices.has(idx));
+      selected = wantsFirst
+        ? matched.slice(0, MAX_ARCHIVE_RECALL_MESSAGES)
+        : matched.slice(-MAX_ARCHIVE_RECALL_MESSAGES);
+      reasonLabel = `Suche „${rawQuery.slice(0, 32)}“`;
+    }
+  }
+
+  if (selected.length === 0) {
+    const availableRanges = archivedMessages
+      .map((m) => m.msgIndex)
+      .filter((n): n is number => typeof n === 'number');
+    const availableFiles = archivedMessages.flatMap((m) =>
+      (m.attachments ?? []).map(
+        (a) => `Msg ${m.msgIndex ?? '?'}: ${a.name || 'Datei'} (${a.mimeType})`
+      )
+    );
+    return {
+      found: false,
+      reasonLabel: 'Verlauf-Übersicht',
+      transcript:
+        availableRanges.length > 0
+          ? `Kein direkter Treffer. Verfügbare Originalnachrichten: Msg ${Math.min(...availableRanges)}–${Math.max(...availableRanges)}.${
+              availableFiles.length > 0 ? ` Verfügbare Dateien: ${availableFiles.join(', ')}.` : ''
+            }`
+          : 'Keine älteren Originalnachrichten vorhanden.',
+    };
+  }
+
+  const ordered = [...selected]
+    .sort((a, b) => (a.msgIndex ?? 0) - (b.msgIndex ?? 0))
+    .slice(0, MAX_ARCHIVE_RECALL_MESSAGES);
+
+  const transcriptLines = ordered.map((m) => {
+    const attDesc = (m.attachments ?? []).map((a) => {
+      const excerpt = a.textContent ? ` (Textauszug: ${a.textContent.slice(0, 1200)})` : '';
+      return `${a.name || 'Anhang'} (${a.mimeType})${excerpt}`;
+    });
+    const speaker = m.role === 'user' ? m.senderName || 'Nutzer' : m.senderName || 'KI';
+    const attHeader = attDesc.length > 0 ? ` · Anhänge: ${attDesc.join(', ')}` : '';
+    const cleanText =
+      m.role === 'assistant' ? stripLeadingAssistantPrefixes(m.content || '') : m.content || '';
+    return `[Msg ${m.msgIndex ?? '?'} · ${speaker}${attHeader}]:\n${cleanText || '(kein Text)'}`;
+  });
+
+  const indices = ordered
+    .map((m) => m.msgIndex)
+    .filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+  const fromMsgIndex = indices.length > 0 ? Math.min(...indices) : 1;
+  const toMsgIndex = indices.length > 0 ? Math.max(...indices) : fromMsgIndex;
+  const finalReason =
+    reasonLabel || `Msg ${fromMsgIndex}${toMsgIndex !== fromMsgIndex ? `–${toMsgIndex}` : ''}`;
+
+  return {
+    found: true,
+    reasonLabel: finalReason,
+    transcript: transcriptLines.join('\n\n'),
+    recalledRange: {
+      count: ordered.length,
+      fromMsgIndex,
+      toMsgIndex,
+      reason: finalReason,
+    },
+  };
+}
+
+export interface ArchiveRecallDemand {
+  needsRemoteLoad: boolean;
+  targetFromMsgIndex?: number;
+  desiredOlderCount?: number;
+}
+
+/**
+ * Checks whether a user prompt (when allowArchiveAccess is ON and older messages still sit
+ * unloaded in Firestore) explicitly targets messages or compressed summary blocks older than
+ * what is currently cached locally.
+ */
+export function analyzeArchiveRecallDemand(
+  queryText: string,
+  loadedMessages: ChatMessage[],
+  memory?: ConversationMemory
+): ArchiveRecallDemand {
+  const cleanQuery = queryText.trim();
+  if (!cleanQuery) return { needsRemoteLoad: false };
+
+  const realLoaded = loadedMessages.filter((m) => m.type !== 'system_notice' && !m.isError);
+  const loadedIndices = realLoaded
+    .map((m) => m.msgIndex)
+    .filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+  const lowestLoadedIdx =
+    loadedIndices.length > 0 ? Math.min(...loadedIndices) : Number.MAX_SAFE_INTEGER;
+
+  if (lowestLoadedIdx <= 1) {
+    return { needsRemoteLoad: false };
+  }
+
+  const sortedBlocks = [...(memory?.summaryBlocks ?? [])].sort(
+    (a, b) => a.fromMsgIndex - b.fromMsgIndex
+  );
+  const unloadedBlocks = sortedBlocks.filter((b) => b.fromMsgIndex < lowestLoadedIdx);
+
+  // 1. "letzte N Nachrichten" exceeding currently loaded history
+  const lastQtyMatch =
+    cleanQuery.match(
+      /\b(?:lies|lese|hole|lade|gib|zeig(?:e)?|nimm|pack(?:e)?|schau|prüf(?:e)?|erinnere?)?[\w\s,.:;-]{0,25}?\bletzt(?:e|en|er|es)?\s+(\d{1,3})\s*(?:älteren?\s+)?(?:original[-\s]*)?(?:nachricht(?:en)?|messages?|msgs?|einträge|beiträge)\b/i
+    ) ||
+    cleanQuery.match(
+      /\b(\d{1,3})\s*(?:ältesten|letzte[nrs]?)\s*(?:original[-\s]*)?(?:nachricht(?:en)?|messages?|msgs?)\b/i
+    );
+  if (lastQtyMatch) {
+    const requested = Math.max(
+      1,
+      Math.min(MAX_ARCHIVE_RECALL_MESSAGES, Number(lastQtyMatch[1]) || 1)
+    );
+    const windowSize = Math.max(4, memory?.windowSize || DEFAULT_MEMORY_WINDOW);
+    if (realLoaded.length < requested + windowSize) {
+      return { needsRemoteLoad: true, desiredOlderCount: requested };
+    }
+  }
+
+  // 2. "erste N Nachrichten" / temporal first cues
+  const firstQtyMatch = cleanQuery.match(
+    /\berst(?:e|en|er|es)\s+(\d{1,3})\s*(?:original[-\s]*)?(?:nachricht(?:en)?|messages?|msgs?|einträge|beiträge)\b/i
+  );
+  if (firstQtyMatch || hasTemporalFirstCue(cleanQuery)) {
+    return { needsRemoteLoad: true, targetFromMsgIndex: 1 };
+  }
+
+  // 3. Explicit Block # or Msg X-Y references pointing below lowestLoadedIdx
+  const blockRegex = /\bblock\s*#?\s*(\d+)(?:\s*[-–bis]+\s*(\d+))?/gi;
+  let bMatch: RegExpExecArray | null;
+  while ((bMatch = blockRegex.exec(cleanQuery)) !== null) {
+    const n1 = Number(bMatch[1]);
+    if (!Number.isFinite(n1) || n1 < 1) continue;
+    if (n1 <= sortedBlocks.length) {
+      const blk = sortedBlocks[n1 - 1];
+      if (blk && blk.fromMsgIndex < lowestLoadedIdx) {
+        return { needsRemoteLoad: true, targetFromMsgIndex: blk.fromMsgIndex };
+      }
+    } else if (n1 < lowestLoadedIdx) {
+      return { needsRemoteLoad: true, targetFromMsgIndex: n1 };
+    }
+  }
+
+  const msgRangeRegex = /\b(?:msg|nachricht(?:en)?|messages?)\s*#?\s*(\d+)(?:\s*[-–bis]+\s*(\d+))?/gi;
+  let mMatch: RegExpExecArray | null;
+  while ((mMatch = msgRangeRegex.exec(cleanQuery)) !== null) {
+    const startIdx = Number(mMatch[1]);
+    if (Number.isFinite(startIdx) && startIdx > 0 && startIdx < lowestLoadedIdx) {
+      return { needsRemoteLoad: true, targetFromMsgIndex: startIdx };
+    }
+  }
+
+  // 4. Keyword match in unloaded summaryBlocks or explicit archive/original cues
+  const searchKeywords = extractSearchKeywords(cleanQuery);
+  if (searchKeywords.length > 0 && unloadedBlocks.length > 0) {
+    const matchingBlocks = unloadedBlocks.filter((b) => {
+      const lower = b.text.toLowerCase();
+      return searchKeywords.some((kw) => lower.includes(kw));
+    });
+    if (matchingBlocks.length > 0) {
+      const target = hasTemporalFirstCue(cleanQuery)
+        ? matchingBlocks[0]
+        : matchingBlocks[matchingBlocks.length - 1];
+      return { needsRemoteLoad: true, targetFromMsgIndex: target.fromMsgIndex };
+    }
+  }
+
+  const hasExplicitArchiveCue =
+    /\b(original(?:nachricht|verlauf|text|wortlaut)?|archiv|logbuch|komprimiert|ganz\s+oben|nachladen|recall_chat_history)\w*/i.test(
+      cleanQuery
+    );
+  if (hasExplicitArchiveCue) {
+    return {
+      needsRemoteLoad: true,
+      desiredOlderCount: MAX_ARCHIVE_RECALL_MESSAGES,
+    };
+  }
+
+  return { needsRemoteLoad: false };
+}
+
+export function buildMemoryPayload(
+  messages: ChatMessage[],
+  baseSystemPrompt: string,
+  memory?: ConversationMemory,
+  options?: {
+    allowProactiveRecall?: boolean;
+    allowArchiveAccess?: boolean;
+    imageRetentionCount?: ImageRetentionSetting;
+    preserveBaseOffset?: boolean;
+    hasRemoteArchivedMessages?: boolean;
+  }
+): {
+  effectiveSystemPrompt: string;
+  apiMessages: ChatMessage[];
+  archivedMessages: ChatMessage[];
+  recalledNotice?: string;
+  recalledRange?: RecalledRangeMetadata;
+  memoryBlocksUsed: number;
+  memoryBlocks: MemorySummaryBlock[];
+} {
+  const indexed = ensureMessageIndices(messages, {
+    preserveBaseOffset: options?.preserveBaseOffset,
+  });
+  const realMessages = indexed.filter((m) => m.type !== 'system_notice' && !m.isError);
+  const archiveAccessAllowed = options?.allowArchiveAccess !== false;
+
+  if (!memory || !memory.enabled) {
+    return {
+      effectiveSystemPrompt: baseSystemPrompt,
+      apiMessages: applyImageRetentionDiet(realMessages, options?.imageRetentionCount),
+      archivedMessages: [],
+      memoryBlocksUsed: 0,
+      memoryBlocks: [],
+    };
+  }
+
+  const windowSize = Math.max(4, memory.windowSize || DEFAULT_MEMORY_WINDOW);
+  const chunkSize = Math.max(4, memory.chunkSize || DEFAULT_MEMORY_CHUNK);
+  const sortedBlocks = [...memory.summaryBlocks].sort(
+    (a, b) => a.fromMsgIndex - b.fromMsgIndex
+  );
+  const trimmedStyle = memory.styleAndFacts.trim();
+
+  // Include every message not covered by an existing summary block so nothing falls into a gap
+  // between lastCompressedMsgIndex and windowSize.
+  const isCoveredByBlock = (msgIndex?: number): boolean => {
+    if (!msgIndex) return false;
+    return sortedBlocks.some((b) => msgIndex >= b.fromMsgIndex && msgIndex <= b.toMsgIndex);
+  };
+
+  let uncoveredMessages = realMessages.filter((m) => !isCoveredByBlock(m.msgIndex));
+
+  // Ensure at least the latest `windowSize` messages remain verbatim if blocks overlap near the end
+  if (uncoveredMessages.length < Math.min(windowSize, realMessages.length)) {
+    let sliceStart = Math.max(0, realMessages.length - windowSize);
+    if (sliceStart > 0 && realMessages[sliceStart]?.role === 'assistant') {
+      sliceStart = Math.max(0, sliceStart - 1);
+    }
+    uncoveredMessages = realMessages.slice(sliceStart);
+  } else if (
+    sortedBlocks.length === 0 &&
+    !trimmedStyle &&
+    uncoveredMessages.length > windowSize + chunkSize * 2
+  ) {
+    // Safety cap only when compression cannot run (e.g. offline/local mode without Gemini)
+    let sliceStart = Math.max(0, realMessages.length - (windowSize + chunkSize));
+    if (sliceStart > 0 && realMessages[sliceStart]?.role === 'assistant') {
+      sliceStart = Math.max(0, sliceStart - 1);
+    }
+    uncoveredMessages = realMessages.slice(sliceStart);
+  }
+
+  // Keep user-first turn alignment for Gemini contents
+  if (uncoveredMessages.length > 0 && uncoveredMessages[0].role === 'assistant') {
+    const firstIdxInReal = realMessages.findIndex((m) => m.id === uncoveredMessages[0].id);
+    if (firstIdxInReal > 0 && realMessages[firstIdxInReal - 1]?.role === 'user') {
+      uncoveredMessages = [realMessages[firstIdxInReal - 1], ...uncoveredMessages];
+    }
+  }
+
+  const uncoveredIds = new Set(uncoveredMessages.map((m) => m.id));
+  const rawArchivedMessages = realMessages.filter(
+    (m) =>
+      !uncoveredIds.has(m.id) &&
+      (isCoveredByBlock(m.msgIndex) || (m.msgIndex ?? 0) <= memory.lastCompressedMsgIndex)
+  );
+  const exposedArchivedMessages = archiveAccessAllowed ? rawArchivedMessages : [];
+
+  if (!trimmedStyle && sortedBlocks.length === 0) {
+    return {
+      effectiveSystemPrompt: baseSystemPrompt,
+      apiMessages: applyImageRetentionDiet(uncoveredMessages, options?.imageRetentionCount),
+      archivedMessages: exposedArchivedMessages,
+      memoryBlocksUsed: 0,
+      memoryBlocks: sortedBlocks,
+    };
+  }
+
+  const lang = getCurrentAppLanguage();
+  const archivedAttachmentLines: string[] = [];
+  for (const m of rawArchivedMessages) {
+    for (const att of m.attachments ?? []) {
+      const kindLabel = att.mimeType.startsWith('image/')
+        ? translateKey(lang, 'memory.attachmentImage')
+        : att.mimeType === 'application/pdf'
+        ? translateKey(lang, 'memory.attachmentPdf')
+        : translateKey(lang, 'memory.attachmentFile');
+      archivedAttachmentLines.push(
+        `- Msg ${m.msgIndex ?? '?'}: ${kindLabel} "${att.name}" (${att.mimeType})`
+      );
+    }
+  }
+
+  let finalApiMessages = uncoveredMessages;
+  let recalledNotice: string | undefined;
+  let recalledRange: RecalledRangeMetadata | undefined;
+
+  if (
+    archiveAccessAllowed &&
+    options?.allowProactiveRecall !== false &&
+    rawArchivedMessages.length > 0
+  ) {
+    const lastUserMsg = [...uncoveredMessages].reverse().find((m) => m.role === 'user');
+    const recall = selectProactiveRecallMessages(
+      rawArchivedMessages,
+      sortedBlocks,
+      lastUserMsg?.content ?? ''
+    );
+    if (recall.recalledMessages.length > 0) {
+      finalApiMessages = [...recall.recalledMessages, ...uncoveredMessages];
+      recalledNotice = recall.recalledNotice;
+      recalledRange = recall.recalledRange;
+    }
+  }
+
+  const sections: string[] = [translateKey(lang, 'memory.payloadHeader')];
+  if (trimmedStyle) {
+    sections.push(translateKey(lang, 'memory.profileHeader'), trimmedStyle);
+  }
+  if (sortedBlocks.length > 0) {
+    sections.push(
+      translateKey(lang, 'memory.blocksHeader'),
+      ...sortedBlocks.map((b) =>
+        translateKey(lang, 'memory.blockLine', {
+          from: b.fromMsgIndex,
+          to: b.toMsgIndex,
+          summary: b.text.trim(),
+        })
+      )
+    );
+  }
+  if (archivedAttachmentLines.length > 0) {
+    sections.push(...archivedAttachmentLines);
+  }
+  if (!archiveAccessAllowed) {
+    sections.push(translateKey(lang, 'memory.archiveLockedLine'));
+  } else if (rawArchivedMessages.length > 0 || options?.hasRemoteArchivedMessages) {
+    sections.push(
+      translateKey(lang, 'memory.archiveOpenLine', {
+        recent: DEFAULT_MEMORY_WINDOW,
+      })
+    );
+  }
+  sections.push(translateKey(lang, 'memory.recallNotice'));
+  sections.push('=========================================');
+
+  const memoryHeader = sections.join('\n');
+  const effectiveSystemPrompt = baseSystemPrompt.trim()
+    ? `${baseSystemPrompt.trim()}\n\n${memoryHeader}`
+    : memoryHeader;
+
+  return {
+    effectiveSystemPrompt,
+    apiMessages: applyImageRetentionDiet(finalApiMessages, options?.imageRetentionCount),
+    archivedMessages: exposedArchivedMessages,
+    recalledNotice,
+    recalledRange,
+    memoryBlocksUsed: sortedBlocks.length,
+    memoryBlocks: sortedBlocks,
+  };
+}
+
+export function mapTierToThinkingDepth(
+  tier: ResolvedThinkingTier,
+  modelId: string,
+  useXHigh = false
+): ThinkingDepth {
+  if (tier === 'off_min') {
+    if (modelId === 'gemini-3.1-flash-lite' || modelId.startsWith('gemini-2.5')) {
+      return 'MINIMAL';
+    }
+    return 'LOW';
+  }
+  if (tier === 'medium') return 'MEDIUM';
+  if (useXHigh && (modelId === 'gemini-4-hydrogen' || modelId === 'gemini-4-neon')) {
+    return 'XHIGH';
+  }
+  return 'HIGH';
+}
+
+export function formatThinkingModeLabel(
+  mode: ThinkingMode,
+  lang: LanguageCode = getCurrentAppLanguage()
+): string {
+  switch (mode) {
+    case 'auto':
+      return translateKey(lang, 'memory.thinkingLabelAuto');
+    case 'off_min':
+      return translateKey(lang, 'memory.thinkingLabelOff');
+    case 'medium':
+      return translateKey(lang, 'memory.thinkingLabelMedium');
+    case 'high':
+      return translateKey(lang, 'memory.thinkingLabelHigh');
+  }
+}
+
+export function formatResolvedThinkingShort(
+  tier: ResolvedThinkingTier,
+  _modelId?: string,
+  lang: LanguageCode = getCurrentAppLanguage()
+): string {
+  if (tier === 'off_min') {
+    return translateKey(lang, 'memory.resolvedShortOff');
+  }
+  if (tier === 'medium') return translateKey(lang, 'memory.resolvedShortMedium');
+  return translateKey(lang, 'memory.resolvedShortHigh');
+}
+
+export async function classifyThinkingRoute(params: {
+  userMessage: string;
+  lastAssistantMessage?: string;
+  utilityModel?: string;
+  signal?: AbortSignal;
+}): Promise<{ tier: ResolvedThinkingTier; modelUsed: string }> {
+  try {
+    if (isNativeApp() && (await hasApiKey('gemini'))) {
+      return await nativeRouteThinking(params);
+    }
+
+    const authHeaders = await getFirebaseAuthHeaders();
+    const res = await fetch('/api/gemini/route-thinking', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({
+        userMessage: params.userMessage,
+        lastAssistantMessage: params.lastAssistantMessage || '',
+        utilityModel: params.utilityModel,
+      }),
+      signal: params.signal,
+    });
+    if (!res.ok) {
+      return { tier: 'off_min', modelUsed: 'fallback' };
+    }
+    const data = (await res.json()) as {
+      tier?: ResolvedThinkingTier;
+      modelUsed?: string;
+    };
+    const tier: ResolvedThinkingTier =
+      data.tier === 'high' || data.tier === 'medium' ? data.tier : 'off_min';
+    return { tier, modelUsed: data.modelUsed || 'router' };
+  } catch {
+    return { tier: 'off_min', modelUsed: 'fallback' };
+  }
+}
+
+export async function compressMemoryChunk(params: {
+  messages: ChatMessage[];
+  currentStyleAndFacts: string;
+  utilityModel?: string;
+  mode?: 'chunk' | 'recompress';
+  recalledTopics?: string[];
+}): Promise<{ summaryText: string; updatedStyleAndFacts: string; modelUsed?: string }> {
+  const payloadMessages = params.messages.map((m, idx) => ({
+    msgIndex: m.msgIndex ?? idx + 1,
+    role: m.role,
+    content:
+      m.role === 'assistant' ? stripLeadingAssistantPrefixes(m.content || '') : m.content || '',
+    attachments: (m.attachments ?? []).map((a) => ({
+      name: a.name,
+      mimeType: a.mimeType,
+      excerpt: a.textContent ? a.textContent.slice(0, 1200) : undefined,
+    })),
+  }));
+
+  const activeLanguage = getCurrentAppLanguage();
+
+  if (isNativeApp() && (await hasApiKey('gemini'))) {
+    return await nativeCompressMemoryChunk({
+      messages: payloadMessages,
+      currentStyleAndFacts: params.currentStyleAndFacts,
+      utilityModel: params.utilityModel,
+      mode: params.mode ?? 'chunk',
+      recalledTopics: params.recalledTopics,
+      language: activeLanguage,
+    });
+  }
+
+  const authHeaders = await getFirebaseAuthHeaders();
+  const res = await fetch('/api/gemini/memory/compress', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders },
+    body: JSON.stringify({
+      messages: payloadMessages,
+      currentStyleAndFacts: params.currentStyleAndFacts,
+      utilityModel: params.utilityModel,
+      mode: params.mode ?? 'chunk',
+      language: activeLanguage,
+      ...(params.recalledTopics && params.recalledTopics.length > 0
+        ? { recalledTopics: params.recalledTopics }
+        : {}),
+    }),
+  });
+
+  const data = (await res.json().catch(() => null)) as {
+    summaryText?: string;
+    updatedStyleAndFacts?: string;
+    modelUsed?: string;
+    error?: string;
+  } | null;
+
+  if (!res.ok) {
+    throw new Error(data?.error || translateKey(activeLanguage, 'app.errorMemoryCompress'));
+  }
+
+  return {
+    summaryText: (data?.summaryText || '').trim(),
+    updatedStyleAndFacts: (data?.updatedStyleAndFacts || params.currentStyleAndFacts).trim(),
+    modelUsed: data?.modelUsed,
+  };
+}

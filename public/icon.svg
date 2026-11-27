@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#131314"/>
+  <rect x="24" y="24" width="464" height="464" rx="96" fill="#1E1F20" stroke="#2D3035" stroke-width="4"/>
+  <path d="M256 108C268 188 324 244 404 256C324 268 268 324 256 404C244 324 188 268 108 256C188 244 244 188 256 108Z" fill="url(#lumina_grad)"/>
+  <circle cx="364" cy="148" r="18" fill="#A8C7FA" opacity="0.9"/>
+  <defs>
+    <linearGradient id="lumina_grad" x1="108" y1="108" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A8C7FA"/>
+      <stop offset="0.55" stop-color="#4C8DF6"/>
+      <stop offset="1" stop-color="#1A73E8"/>
+    </linearGradient>
+  </defs>
+</svg>
