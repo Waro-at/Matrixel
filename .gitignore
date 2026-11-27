@@ -1,18 +1,23 @@
+# Dependencies & build outputs
 node_modules/
+build/
 dist/
 dist-server/
-dist-ssr/
+dev-dist/
 release-linux/
-android/app/build/
-android/.gradle/
-.capacitor/
+coverage/
+
+# Environment & secrets
 .env
 .env.*
 !.env.example
-*.local
-*.log
+
+# Mobile / Desktop packages & signing keys
 *.apk
 *.AppImage
-*.exe
-*.zip
-*.tar.gz
+*.keystore
+*.jks
+
+# OS & logs
+.DS_Store
+*.log

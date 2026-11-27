@@ -107,6 +107,11 @@ import {
   removeApiKey,
   setApiKey,
 } from '../services/secureKeyStore';
+import {
+  decryptAndRestoreSettingsBackup,
+  encryptSettingsBackup,
+  SETTINGS_BACKUP_FILENAME,
+} from '../services/settingsBackupCrypto';
 import { testNativeCloudApiKey } from '../services/nativeCloudClient';
 import { linkPasswordToCurrentUser } from '../firebase';
 import {
@@ -643,8 +648,131 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const appLockInputRef = useRef<HTMLInputElement>(null);
 
   const importInputRef = useRef<HTMLInputElement>(null);
+  const settingsBackupFileInputRef = useRef<HTMLInputElement>(null);
+  const [settingsBackupPassword, setSettingsBackupPassword] = useState('');
+  const [showSettingsBackupPassword, setShowSettingsBackupPassword] = useState(false);
+  const [settingsBackupBusy, setSettingsBackupBusy] = useState<'save' | 'load' | null>(null);
+  const [settingsBackupFeedback, setSettingsBackupFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
   const modelDefaultsEditorRef = useRef<HTMLDivElement>(null);
   const savedDefaultsTimerRef = useRef<number | null>(null);
+
+  const handleExportEncryptedSettings = async () => {
+    const pw = settingsBackupPassword.trim();
+    if (!pw) {
+      setSettingsBackupFeedback({
+        ok: false,
+        message: l(
+          'Bitte zuerst ein Passwort für die AES-256-Verschlüsselung eingeben.',
+          'Please enter a password for AES-256 encryption first.'
+        ),
+      });
+      return;
+    }
+    setSettingsBackupBusy('save');
+    setSettingsBackupFeedback(null);
+    try {
+      const envelope = await encryptSettingsBackup(pw);
+      const blob = new Blob([JSON.stringify(envelope, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = SETTINGS_BACKUP_FILENAME;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setSettingsBackupFeedback({
+        ok: true,
+        message: l(
+          `Verschlüsselte Datei "${SETTINGS_BACKUP_FILENAME}" wurde erstellt und heruntergeladen.`,
+          `Encrypted file "${SETTINGS_BACKUP_FILENAME}" was created and downloaded.`
+        ),
+      });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      setSettingsBackupFeedback({
+        ok: false,
+        message:
+          code === 'WEB_CRYPTO_UNAVAILABLE'
+            ? l(
+                'Web Crypto API ist in dieser Umgebung nicht verfügbar (HTTPS oder localhost erforderlich).',
+                'Web Crypto API is unavailable in this environment (HTTPS or localhost required).'
+              )
+            : l(
+                'Einstellungen konnten nicht verschlüsselt gespeichert werden.',
+                'Failed to encrypt and save settings.'
+              ),
+      });
+    } finally {
+      setSettingsBackupBusy(null);
+    }
+  };
+
+  const handleImportEncryptedSettingsFile = async (file: File) => {
+    const pw = settingsBackupPassword.trim();
+    if (!pw) {
+      setSettingsBackupFeedback({
+        ok: false,
+        message: l(
+          'Bitte zuerst das Backup-Passwort eingeben, bevor du eine Datei lädst.',
+          'Please enter the backup password before loading a file.'
+        ),
+      });
+      return;
+    }
+    setSettingsBackupBusy('load');
+    setSettingsBackupFeedback(null);
+    try {
+      const text = await file.text();
+      const { restoredStorageCount, restoredKeyCount } =
+        await decryptAndRestoreSettingsBackup(text, pw);
+      setSettingsBackupFeedback({
+        ok: true,
+        message: l(
+          `Einstellungen wiederhergestellt (${restoredStorageCount} Einträge${
+            restoredKeyCount > 0 ? `, ${restoredKeyCount} API-Schlüssel` : ''
+          }). App wird neu geladen…`,
+          `Settings restored (${restoredStorageCount} entries${
+            restoredKeyCount > 0 ? `, ${restoredKeyCount} API keys` : ''
+          }). Reloading app…`
+        ),
+      });
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 900);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      let msg: string;
+      if (code === 'DECRYPT_FAILED') {
+        msg = l(
+          'Entschlüsselung fehlgeschlagen – falsches Passwort oder beschädigte Datei.',
+          'Decryption failed – wrong password or corrupted file.'
+        );
+      } else if (code === 'INVALID_FORMAT' || code === 'INVALID_PAYLOAD') {
+        msg = l(
+          'Ungültige Backup-Datei. Erwartet wird eine Matrixel-Datei (matrixel-encrypted-settings-v1).',
+          'Invalid backup file. Expected a Matrixel encrypted settings file (matrixel-encrypted-settings-v1).'
+        );
+      } else if (code === 'WEB_CRYPTO_UNAVAILABLE') {
+        msg = l(
+          'Web Crypto API ist in dieser Umgebung nicht verfügbar (HTTPS oder localhost erforderlich).',
+          'Web Crypto API is unavailable in this environment (HTTPS or localhost required).'
+        );
+      } else {
+        msg = l(
+          'Einstellungen konnten nicht geladen werden.',
+          'Failed to load settings backup.'
+        );
+      }
+      setSettingsBackupFeedback({ ok: false, message: msg });
+      setSettingsBackupBusy(null);
+    }
+  };
 
   const activeProfile =
     profiles.find((p) => p.id === settings.activeProfileId) ?? profiles[0];
@@ -3548,7 +3676,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }}
                         placeholder={
                           activeProfile.provider === 'ollama'
-                            ? 'http://192.168.0.217:11434'
+                            ? 'http://192.168.1.100:11434'
                             : 'http://localhost:1234/v1'
                         }
                         className="w-full min-h-[44px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-3 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
@@ -3578,8 +3706,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }}
                         placeholder={
                           activeProfile.provider === 'ollama'
-                            ? `http://100.66.42.109:11434 (${t('modal.common.optional')})`
-                            : `http://100.66.42.109:1234/v1 (${t('modal.common.optional')})`
+                            ? `http://100.64.0.1:11434 (${t('modal.common.optional')})`
+                            : `http://100.64.0.1:1234/v1 (${t('modal.common.optional')})`
                         }
                         className="w-full min-h-[44px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-3 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
@@ -3638,8 +3766,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   Tailscale / Headscale:
                                 </strong>{' '}
                                 {l(
-                                  'Virtuelle 100.x.x.x:11434 IP eintragen (z. B. http://100.66.42.109:11434). Bestehende Tailscale-Setups laufen unverändert mit automatischem 1,5s-Failover weiter.',
-                                  'Enter your virtual 100.x.x.x:11434 IP (e.g. http://100.66.42.109:11434). Existing Tailscale setups keep working with automatic 1.5s failover.'
+                                  'Virtuelle 100.x.x.x:11434 IP eintragen (z. B. http://100.64.0.1:11434). Bestehende Tailscale-Setups laufen unverändert mit automatischem 1,5s-Failover weiter.',
+                                  'Enter your virtual 100.x.x.x:11434 IP (e.g. http://100.64.0.1:11434). Existing Tailscale setups keep working with automatic 1.5s failover.'
                                 )}
                               </span>
                             )}
@@ -5472,6 +5600,144 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span>{t('settings.data.importJson')}</span>
                   </button>
                 </div>
+              </div>
+
+              {/* AES-256-GCM Encrypted Settings Backup & Restore */}
+              <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#1A1C20] p-4 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-[var(--lumina-accent-soft)]/70 flex items-center justify-center shrink-0 mt-0.5">
+                    <Lock className="w-4 h-4 text-[var(--lumina-accent)]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                      {l(
+                        '🔒 Einstellungen sichern & wiederherstellen (AES-256 verschlüsselt)',
+                        '🔒 Back up & restore settings (AES-256 encrypted)'
+                      )}
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
+                      {l(
+                        'Sichert alle App-Einstellungen (Profil, Avatar, Sprache, Theme, Ollama-/VPN-URLs, Wake-on-LAN, Sync-/Supabase-Daten, Raum-Code, E2EE & API-Keys) clientseitig mit AES-256-GCM – ohne große Chat-Verläufe.',
+                        'Client-side AES-256-GCM backup of all app settings (profile, avatar, language, theme, Ollama/VPN URLs, Wake-on-LAN, sync/Supabase config, room code, E2EE & API keys) — excluding large chat histories.'
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                    {l('Backup-Passwort (AES-256-GCM)', 'Backup password (AES-256-GCM)')}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showSettingsBackupPassword ? 'text' : 'password'}
+                      value={settingsBackupPassword}
+                      onChange={(e) => {
+                        setSettingsBackupPassword(e.target.value);
+                        if (settingsBackupFeedback) setSettingsBackupFeedback(null);
+                      }}
+                      autoComplete="new-password"
+                      placeholder={l(
+                        'Sicheres Passwort zum Verschlüsseln / Entschlüsseln…',
+                        'Strong password to encrypt / decrypt…'
+                      )}
+                      className="w-full min-h-[42px] rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#131417] pl-3.5 pr-11 py-2 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#80868B] focus:outline-none focus:border-[var(--lumina-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSettingsBackupPassword((prev) => !prev)}
+                      aria-label={
+                        showSettingsBackupPassword
+                          ? l('Passwort verbergen', 'Hide password')
+                          : l('Passwort anzeigen', 'Show password')
+                      }
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                    >
+                      {showSettingsBackupPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={settingsBackupBusy !== null}
+                    onClick={() => {
+                      void handleExportEncryptedSettings();
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-[var(--lumina-accent)]/40 bg-[var(--lumina-accent-soft)]/50 hover:bg-[var(--lumina-accent-soft)]/80 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors disabled:opacity-50"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>
+                      {settingsBackupBusy === 'save'
+                        ? l('Verschlüssele…', 'Encrypting…')
+                        : l(
+                            '💾 Einstellungen verschlüsselt speichern',
+                            '💾 Save encrypted settings'
+                          )}
+                    </span>
+                  </button>
+
+                  <input
+                    ref={settingsBackupFileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        void handleImportEncryptedSettingsFile(file);
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={settingsBackupBusy !== null}
+                    onClick={() => {
+                      if (!settingsBackupPassword.trim()) {
+                        setSettingsBackupFeedback({
+                          ok: false,
+                          message: l(
+                            'Bitte zuerst das Backup-Passwort eingeben, bevor du eine Datei lädst.',
+                            'Please enter the backup password before loading a file.'
+                          ),
+                        });
+                        return;
+                      }
+                      settingsBackupFileInputRef.current?.click();
+                    }}
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#131417] hover:bg-black/5 dark:hover:bg-white/5 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors disabled:opacity-50"
+                  >
+                    <Upload className="w-4 h-4 shrink-0" />
+                    <span>
+                      {settingsBackupBusy === 'load'
+                        ? l('Entschlüssele…', 'Decrypting…')
+                        : l('📂 Einstellungen laden', '📂 Load settings')}
+                    </span>
+                  </button>
+                </div>
+
+                {settingsBackupFeedback && (
+                  <div
+                    className={`rounded-xl border px-3 py-2 text-xs leading-relaxed flex items-start gap-2 ${
+                      settingsBackupFeedback.ok
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+                        : 'border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200'
+                    }`}
+                  >
+                    {settingsBackupFeedback.ok ? (
+                      <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    )}
+                    <span>{settingsBackupFeedback.message}</span>
+                  </div>
+                )}
               </div>
 
               <div className="rounded-2xl border border-black/10 dark:border-white/10 p-4 text-xs leading-relaxed text-[#444746] dark:text-[#C4C7C5]">

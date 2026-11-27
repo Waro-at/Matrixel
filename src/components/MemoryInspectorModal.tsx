@@ -150,11 +150,21 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     setStyleDraft(memory.styleAndFacts);
   }, [isOpen, memory.styleAndFacts]);
 
-  const indexedMessages = useMemo(() => ensureMessageIndices(messages), [messages]);
+  const indexedMessages = useMemo(
+    () => ensureMessageIndices(messages, { preserveBaseOffset: true }),
+    [messages]
+  );
   const realMessages = useMemo(
     () => indexedMessages.filter((m) => m.type !== 'system_notice' && !m.isError),
     [indexedMessages]
   );
+  const totalOriginalMessagesCount = useMemo(() => {
+    const highestIndex = realMessages.reduce(
+      (max, m) => Math.max(max, typeof m.msgIndex === 'number' ? m.msgIndex : 0),
+      0
+    );
+    return Math.max(realMessages.length, highestIndex, memory.lastCompressedMsgIndex || 0);
+  }, [realMessages, memory.lastCompressedMsgIndex]);
   const uncompressedMessages = useMemo(
     () => getUncompressedMessages(indexedMessages, memory),
     [indexedMessages, memory]
@@ -687,7 +697,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                   {t('modal.mem.metricOrigMsgs')}
                 </div>
                 <div className="font-mono font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                  {realMessages.length}
+                  {totalOriginalMessagesCount}
                 </div>
               </div>
               <div className="rounded-xl bg-white dark:bg-[#1E1F20] border border-black/6 dark:border-white/6 px-3 py-2">

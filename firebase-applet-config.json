@@ -1,12 +1,12 @@
 {
-  "projectId": "gen-lang-client-0377965392",
-  "appId": "1:316167662017:web:badd30d9c339916c632740",
-  "apiKey": "AIzaSyBJUOfscp5SZNfstTvvjZayIB3QzcaBu5Y",
-  "authDomain": "gen-lang-client-0377965392.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-nexuschat-6060f60a-705b-4519-8dc3-c24cf805598e",
-  "storageBucket": "gen-lang-client-0377965392.firebasestorage.app",
-  "messagingSenderId": "316167662017",
+  "projectId": "your-project-id",
+  "appId": "1:000000000000:web:0000000000000000",
+  "apiKey": "YOUR_FIREBASE_API_KEY",
+  "authDomain": "your-project-id.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "your-project-id.firebasestorage.app",
+  "messagingSenderId": "000000000000",
   "measurementId": "",
-  "oAuthClientId": "316167662017-npts2khrenrquge1atbs3ningtf0jccl.apps.googleusercontent.com",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }

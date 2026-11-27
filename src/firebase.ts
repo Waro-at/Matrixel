@@ -63,7 +63,9 @@ function resolveFirebaseConfig(): FirebaseAppletConfig | null {
     fileConfig?.projectId &&
     fileConfig?.appId &&
     !fileConfig.projectId.includes('remixed-project-id') &&
-    !fileConfig.apiKey.startsWith('MY_')
+    !fileConfig.projectId.startsWith('your-') &&
+    !fileConfig.apiKey.startsWith('MY_') &&
+    !fileConfig.apiKey.startsWith('YOUR_')
   ) {
     return fileConfig;
   }

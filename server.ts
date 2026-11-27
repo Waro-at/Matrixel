@@ -5,21 +5,19 @@ import { spawn } from 'child_process';
 import dgram from 'dgram';
 import dns from 'dns/promises';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import http from 'http';
 import net from 'net';
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type { FunctionDeclaration, Part } from '@google/genai';
 import { getApp, getApps, initializeApp, type App as FirebaseAdminApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { extractText } from 'unpdf';
 
-const __filename = (typeof import.meta !== "undefined" && import.meta.url) ? fileURLToPath(import.meta.url) : (__dirname + "/server.ts");
-const _serverDir = path.dirname(__filename);
+const SERVER_DIR = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
 
 const DYNAMIC_ENV_KEYS = new Set([
   'GEMINI_API_KEY',
@@ -37,7 +35,7 @@ let lastLocalEnvMtimeMs = -1;
 const loadedFromLocalEnvKeys = new Set<string>();
 
 function syncLocalEnvFromFile(): void {
-  const envPath = path.join(__dirname, '.env');
+  const envPath = path.join(SERVER_DIR, '.env');
   try {
     if (!fs.existsSync(envPath)) return;
     const stat = fs.statSync(envPath);
@@ -995,14 +993,15 @@ function resolveFirebaseProjectIdForServer(): string | null {
   }
 
   try {
-    const configPath = path.join(__dirname, 'firebase-applet-config.json');
+    const configPath = path.join(SERVER_DIR, 'firebase-applet-config.json');
     if (fs.existsSync(configPath)) {
       const raw = fs.readFileSync(configPath, 'utf8');
       const parsed = JSON.parse(raw) as { projectId?: unknown };
       if (
         typeof parsed.projectId === 'string' &&
         parsed.projectId.trim() &&
-        !parsed.projectId.includes('remixed-project-id')
+        !parsed.projectId.includes('remixed-project-id') &&
+        !parsed.projectId.trim().startsWith('your-')
       ) {
         return parsed.projectId.trim();
       }
@@ -4467,7 +4466,7 @@ async function createServer() {
     if (rawMac && !normalizedMac) {
       res.status(400).json({
         ok: false,
-        error: 'Ungültiges MAC-Adressformat. Erwartet z. B. 30:c5:99:cf:5f:db.',
+        error: 'Ungültiges MAC-Adressformat. Erwartet z. B. AA:BB:CC:DD:EE:FF.',
       });
       return;
     }
@@ -4933,16 +4932,25 @@ async function createServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = fs.existsSync(path.resolve(__dirname, "dist"))
-      ? path.resolve(__dirname, "dist")
-      : path.resolve(__dirname, "..", "dist");
+    const distCandidates = [
+      path.resolve(SERVER_DIR, 'dist'),
+      path.resolve(SERVER_DIR, '..', 'dist'),
+      path.resolve(process.cwd(), 'dist'),
+    ];
+    const distPath =
+      distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) ??
+      distCandidates[0];
     app.use(express.static(distPath));
-    app.use((_req: Request, res: Response) => {
-      const indexFile = path.join(distPath, "index.html");
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      const indexFile = path.join(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {
         res.sendFile(indexFile);
       } else {
-        res.status(404).send("Build output not found. Run npm run build first.");
+        res.status(404).send('Build output not found. Run npm run build first.');
       }
     });
   }
@@ -4957,5 +4965,6 @@ async function createServer() {
 }
 
 createServer().catch((err) => {
-  console.error("Failed to start Matrixel server:", err);
+  console.error('Failed to start Matrixel server:', err);
+  process.exit(1);
 });

@@ -1,8 +1,10 @@
-# 🦉🦊 Matrixel v2.5.1 (Welt-Edition)
+# 🦉🦊 Matrixel v2.5.2 (Welt-Edition)
 
 **Souveräne Multi-Provider-KI-Oberfläche · Zwei-Ebenen-Langzeitgedächtnis (-93,9 % Tokens) · Multi-Mensch-/Multi-KI-Konferenzraum · P2P- & Zero-Knowledge-E2EE**
 
 Matrixel ist eine plattformübergreifende Open-Source-Oberfläche (**Linux `.AppImage`**, **Windows Portable `.exe`**, **Android `.apk`**, **Web/Docker**), die lokale Sprachmodelle auf der eigenen Grafikkarte (**Ollama, LM Studio, llama.cpp**) nahtlos mit führenden Cloud-KIs (**Google Gemini, Anthropic Claude, OpenAI, Mistral, OpenRouter**) in einer einzigen, datensouveränen Umgebung vereint.
+
+🔗 **GitHub-Repository:** [https://github.com/Waro-at/Matrixel](https://github.com/Waro-at/Matrixel)
 
 ---
 
@@ -46,8 +48,9 @@ Matrixel löst drei fundamentale Probleme heutiger KI- und Messenger-Systeme in 
 
 ---
 
-## ✨ Weitere Highlights von Matrixel v2.5.1
+## ✨ Weitere Highlights von Matrixel v2.5.2
 
+* **🔒 Verschlüsseltes Einstellungs-Backup (AES-256-GCM):** Sichert und überträgt alle App-Einstellungen (Profil, Avatar, Sprache, Theme, Ollama-/VPN-URLs, Wake-on-LAN, Sync-/Supabase-Zugangsdaten, Raum-Code, E2EE & hinterlegte API-Keys – ohne große Chat-Verläufe) clientseitig verschlüsselt (`PBKDF2` + `AES-256-GCM`) als `matrixel-settings-encrypted.json` für den blitzschnellen Gerätewechsel.
 * **🌍 13 Oberflächen-Sprachen (i18n):** Deutsch, Englisch, Französisch, Spanisch, Italienisch, Niederländisch, Polnisch, Portugiesisch, Ukrainisch, Russisch, Türkisch, Japanisch und Chinesisch – gekoppelt an eine **mehrsprachige native Rechtschreibprüfung** im Eingabefeld.
 * **🔎 4-stufige Tiefen-Recherche (Agentic Web Search):** Konfigurierbare Live-Web-Recherche (*Aus · Schnell · Gründlich · Tief*) mit automatischer Volltext-Extraktion, auch für lokale Ollama-Modelle.
 * **🎨 Zwei Bedien-Modi & 11 Kosmos-Avatare:** Umschaltbar zwischen dem **Voll-Modus** (für Entwickler & Power-User) und einer klaren, ablenkungsfreien **Einfach-Ansicht** (ideal für Einsteiger oder ältere Angehörige).

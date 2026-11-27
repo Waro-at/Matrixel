@@ -161,8 +161,36 @@ export function ensureMessageIndices(
   messages: ChatMessage[],
   options?: { preserveBaseOffset?: boolean }
 ): ChatMessage[] {
-  const preserveBaseOffset = options?.preserveBaseOffset ?? true;
+  const hasExistingOffset = messages.some(
+    (m) =>
+      m.type !== 'system_notice' &&
+      typeof m.msgIndex === 'number' &&
+      Number.isFinite(m.msgIndex) &&
+      m.msgIndex > 1
+  );
+  const preserveBaseOffset =
+    options?.preserveBaseOffset !== undefined
+      ? options.preserveBaseOffset
+      : true || hasExistingOffset;
+
   let nextIdx = 1;
+  if (preserveBaseOffset) {
+    let realSeen = 0;
+    for (const m of messages) {
+      if (m.type === 'system_notice') continue;
+      if (
+        typeof m.msgIndex === 'number' &&
+        Number.isFinite(m.msgIndex) &&
+        m.msgIndex >= 1
+      ) {
+        const anchorIndex = Math.floor(m.msgIndex);
+        nextIdx = Math.max(1, anchorIndex - realSeen);
+        break;
+      }
+      realSeen += 1;
+    }
+  }
+
   let changed = false;
   const result = messages.map((m) => {
     if (m.type === 'system_notice') {
@@ -179,7 +207,12 @@ export function ensureMessageIndices(
       Number.isFinite(m.msgIndex) &&
       m.msgIndex >= nextIdx
     ) {
-      nextIdx = Math.floor(m.msgIndex) + 1;
+      const normalized = Math.floor(m.msgIndex);
+      nextIdx = normalized + 1;
+      if (m.msgIndex !== normalized) {
+        changed = true;
+        return { ...m, msgIndex: normalized };
+      }
       return m;
     }
     const assigned = nextIdx++;
@@ -312,19 +345,13 @@ export function getUncompressedMessages(
   memory: ConversationMemory
 ): ChatMessage[] {
   const indexed = ensureMessageIndices(messages, { preserveBaseOffset: true });
-  const real = indexed.filter((m) => m.type !== "system_notice" && !m.isError);
-  const direct = real.filter((m) => (m.msgIndex ?? 0) > memory.lastCompressedMsgIndex);
-  if (direct.length > 0 || real.length === 0) {
-    return direct;
-  }
-  const coveredCount = memory.summaryBlocks.reduce(
-    (sum, b) => sum + Math.max(0, b.toMsgIndex - b.fromMsgIndex + 1),
-    0
+  const lastCompressed = Math.max(0, memory?.lastCompressedMsgIndex ?? 0);
+  return indexed.filter(
+    (m) =>
+      m.type !== 'system_notice' &&
+      !m.isError &&
+      (m.msgIndex ?? 0) > lastCompressed
   );
-  if (real.length > coveredCount) {
-    return real.slice(coveredCount);
-  }
-  return [];
 }
 
 export function getNextChunkToCompress(
@@ -1184,7 +1211,7 @@ export function buildMemoryPayload(
   memoryBlocks: MemorySummaryBlock[];
 } {
   const indexed = ensureMessageIndices(messages, {
-    preserveBaseOffset: options?.preserveBaseOffset,
+    preserveBaseOffset: options?.preserveBaseOffset ?? true,
   });
   const realMessages = indexed.filter((m) => m.type !== 'system_notice' && !m.isError);
   const archiveAccessAllowed = options?.allowArchiveAccess !== false;

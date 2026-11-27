@@ -778,8 +778,8 @@ export const WOL_URL_VPN_STORAGE_KEY = 'matrixel_wol_url_vpn';
 export const WOL_URL_LAN_STORAGE_KEY = 'matrixel_wol_url_lan';
 export const WOL_MAC_STORAGE_KEY = 'matrixel_wol_mac';
 
-export const DEFAULT_WOL_URL_VPN = 'http://100.112.111.51:8080/wake';
-export const DEFAULT_WOL_MAC = '30:c5:99:cf:5f:db';
+export const DEFAULT_WOL_URL_VPN = 'http://100.64.0.2:8080/wake';
+export const DEFAULT_WOL_MAC = 'AA:BB:CC:DD:EE:FF';
 
 export interface WolConfig {
   enabled: boolean;
