@@ -29,6 +29,7 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  Wrench,
   X,
   Zap,
   ZoomIn,
@@ -102,6 +103,9 @@ interface ChatMessageListProps {
   isCloudQuotaPaused?: boolean;
   onReconnectP2P?: () => void;
   isReconnectingP2P?: boolean;
+  workbenchModuleEnabled?: boolean;
+  isWorkbenchRunning?: boolean;
+  onExecuteInWorkbench?: (message: ChatMessage) => void;
 }
 
 const DOWNLOAD_SERVER_STORAGE_KEY = 'matrixel_download_server_url';
@@ -708,6 +712,9 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   isCloudQuotaPaused = false,
   onReconnectP2P,
   isReconnectingP2P = false,
+  workbenchModuleEnabled = false,
+  isWorkbenchRunning = false,
+  onExecuteInWorkbench,
 }) => {
   const { language, locale, t } = useTranslation();
   const showAvatars = userProfile.showChatAvatars !== false;
@@ -2264,6 +2271,32 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                           >
                             <Brain className="w-3.5 h-3.5 shrink-0" />
                             <span>{t('messageList.thinkDeeperBtn')}</span>
+                          </button>
+                        )}
+
+                      {!simpleMode &&
+                        !isGenerating &&
+                        workbenchModuleEnabled &&
+                        onExecuteInWorkbench &&
+                        !msg.isError &&
+                        msg.content.trim().length > 0 && (
+                          <button
+                            type="button"
+                            disabled={isWorkbenchRunning}
+                            onClick={() => onExecuteInWorkbench(msg)}
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/50 transition-colors disabled:opacity-50"
+                            title={
+                              language === 'de'
+                                ? 'Destilliert diesen Plan durch die Gequatsche-Firewall und führt ihn direkt rechts in der Werkbank aus'
+                                : 'Distills this plan and executes it directly in the right-hand Workbench'
+                            }
+                          >
+                            <Wrench className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {language === 'de'
+                                ? 'In Werkbank ausführen'
+                                : 'Run in Workbench'}
+                            </span>
                           </button>
                         )}
 

@@ -1,7 +1,14 @@
-import { getApiKey, setApiKey } from './secureKeyStore';
+import { getFirebaseAuthHeaders } from '../firebase';
+import {
+  GLOBAL_MEMORY_STORAGE_KEY,
+  loadGlobalMemory,
+  saveGlobalMemory,
+  type GlobalCrossChatMemory,
+} from './memoryService';
+import { getApiKey, isNativeApp, setApiKey } from './secureKeyStore';
 
 export const SETTINGS_BACKUP_FORMAT = 'matrixel-encrypted-settings-v1' as const;
-export const SETTINGS_BACKUP_FILENAME = 'matrixel-settings-encrypted.json';
+export const SETTINGS_BACKUP_FILENAME = 'matrixel-tresor-config.enc.json';
 
 const PBKDF2_ITERATIONS = 100_000;
 const SALT_BYTE_LENGTH = 16;
@@ -9,8 +16,8 @@ const IV_BYTE_LENGTH = 12;
 
 const BACKUP_PROVIDER_IDS = [
   'gemini',
-  'anthropic',
   'openai',
+  'anthropic',
   'openrouter',
   'mistral',
 ] as const;
@@ -43,15 +50,19 @@ export interface EncryptedSettingsEnvelope {
 }
 
 export interface SettingsBackupPayload {
-  version: 1;
+  version: 2;
   exportedAt: string;
   localStorage: Record<string, string>;
-  secureApiKeys: Partial<Record<BackupProviderId, string>>;
+  apiKeys: Partial<Record<BackupProviderId, string>>;
+  secureApiKeys?: Partial<Record<BackupProviderId, string>>;
+  globalMemory?: GlobalCrossChatMemory;
 }
 
 export interface RestoreSettingsResult {
   restoredStorageCount: number;
   restoredKeyCount: number;
+  serverSyncedKeyCount: number;
+  restoredGlobalMemory: boolean;
 }
 
 export function isExcludedSettingsStorageKey(key: string): boolean {
@@ -118,6 +129,72 @@ async function deriveAes256GcmKey(
   );
 }
 
+async function fetchServerExportedApiKeys(): Promise<Partial<Record<BackupProviderId, string>>> {
+  if (isNativeApp()) return {};
+  try {
+    const authHeaders = await getFirebaseAuthHeaders();
+    const res = await fetch('/api/config/export-keys', {
+      method: 'GET',
+      headers: {
+        ...authHeaders,
+        'X-Requested-With': 'Matrixel',
+      },
+      cache: 'no-store',
+    });
+    if (!res.ok) return {};
+    const data = (await res.json().catch(() => null)) as {
+      keys?: Record<string, unknown>;
+    } | null;
+    if (!data?.keys || typeof data.keys !== 'object' || Array.isArray(data.keys)) {
+      return {};
+    }
+    const result: Partial<Record<BackupProviderId, string>> = {};
+    for (const provider of BACKUP_PROVIDER_IDS) {
+      const val = data.keys[provider];
+      if (typeof val === 'string' && val.trim().length > 0) {
+        result[provider] = val.trim();
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+async function pushImportedApiKeysToServer(
+  keys: Partial<Record<BackupProviderId, string>>
+): Promise<number> {
+  const nonEmptyEntries = Object.entries(keys).filter(
+    ([provider, val]) =>
+      ALLOWED_PROVIDER_SET.has(provider) && typeof val === 'string' && val.trim().length > 0
+  );
+  if (nonEmptyEntries.length === 0) return 0;
+
+  try {
+    const authHeaders = await getFirebaseAuthHeaders();
+    const res = await fetch('/api/config/import-keys', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+        'X-Requested-With': 'Matrixel',
+      },
+      body: JSON.stringify({
+        keys: Object.fromEntries(nonEmptyEntries),
+      }),
+    });
+    if (!res.ok) return 0;
+    const data = (await res.json().catch(() => null)) as {
+      importedCount?: number;
+    } | null;
+    return typeof data?.importedCount === 'number'
+      ? data.importedCount
+      : nonEmptyEntries.length;
+  } catch {
+    return 0;
+  }
+}
+
 export async function collectSettingsBackupPayload(): Promise<SettingsBackupPayload> {
   const collectedStorage: Record<string, string> = Object.create(null);
 
@@ -132,23 +209,39 @@ export async function collectSettingsBackupPayload(): Promise<SettingsBackupPayl
     }
   }
 
-  const collectedKeys: Partial<Record<BackupProviderId, string>> = Object.create(null);
+  // Ensure Level 3 Global Cross-Chat Memory is always included cleanly
+  const globalMemory = loadGlobalMemory();
+  if (!collectedStorage[GLOBAL_MEMORY_STORAGE_KEY]) {
+    collectedStorage[GLOBAL_MEMORY_STORAGE_KEY] = JSON.stringify(globalMemory);
+  }
+
+  // Collect API keys from both local SecureStorage and (on Desktop/Web) local server .env
+  const serverKeys = await fetchServerExportedApiKeys();
+  const mergedKeys: Partial<Record<BackupProviderId, string>> = Object.create(null);
+
   for (const provider of BACKUP_PROVIDER_IDS) {
+    if (serverKeys[provider]) {
+      mergedKeys[provider] = serverKeys[provider];
+    }
     try {
       const storedKey = await getApiKey(provider);
       if (typeof storedKey === 'string' && storedKey.trim().length > 0) {
-        collectedKeys[provider] = storedKey.trim();
+        mergedKeys[provider] = storedKey.trim();
       }
     } catch {
       // Ignore unavailable keystore provider on web / locked environment
     }
   }
 
+  const normalizedKeys = { ...mergedKeys };
+
   return {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     localStorage: { ...collectedStorage },
-    secureApiKeys: { ...collectedKeys },
+    apiKeys: normalizedKeys,
+    secureApiKeys: normalizedKeys,
+    globalMemory,
   };
 }
 
@@ -275,6 +368,8 @@ export async function decryptAndRestoreSettingsBackup(
   }
 
   let restoredStorageCount = 0;
+  let restoredGlobalMemory = false;
+
   if (typeof window !== 'undefined' && window.localStorage) {
     for (const [key, value] of Object.entries(payload.localStorage)) {
       if (typeof key !== 'string' || typeof value !== 'string') continue;
@@ -282,34 +377,57 @@ export async function decryptAndRestoreSettingsBackup(
       try {
         window.localStorage.setItem(key, value);
         restoredStorageCount += 1;
+        if (key === GLOBAL_MEMORY_STORAGE_KEY) {
+          restoredGlobalMemory = true;
+        }
       } catch {
         // Skip entries if browser storage quota rejects a single key
       }
     }
   }
 
-  let restoredKeyCount = 0;
   if (
-    payload.secureApiKeys &&
-    typeof payload.secureApiKeys === 'object' &&
-    !Array.isArray(payload.secureApiKeys)
+    payload.globalMemory &&
+    typeof payload.globalMemory === 'object' &&
+    !Array.isArray(payload.globalMemory)
   ) {
-    for (const [provider, apiKey] of Object.entries(payload.secureApiKeys)) {
+    saveGlobalMemory(payload.globalMemory);
+    restoredGlobalMemory = true;
+  }
+
+  // Merge apiKeys (v2) and secureApiKeys (v1 backwards compatibility)
+  const mergedKeysToRestore: Partial<Record<BackupProviderId, string>> = {};
+  const keySources = [payload.secureApiKeys, payload.apiKeys];
+  for (const source of keySources) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+    for (const [provider, apiKey] of Object.entries(source)) {
       if (!ALLOWED_PROVIDER_SET.has(provider)) continue;
       if (typeof apiKey !== 'string' || !apiKey.trim()) continue;
-      try {
-        const saved = await setApiKey(provider as BackupProviderId, apiKey.trim());
-        if (saved) {
-          restoredKeyCount += 1;
-        }
-      } catch {
-        // Ignore keystore write failure on non-native environments
-      }
+      mergedKeysToRestore[provider as BackupProviderId] = apiKey.trim();
     }
   }
+
+  // a) Save every key to local SecureStorage (instant restore on Android smartphones & tablets)
+  let restoredKeyCount = 0;
+  for (const [provider, apiKey] of Object.entries(mergedKeysToRestore)) {
+    if (!apiKey) continue;
+    try {
+      const saved = await setApiKey(provider as BackupProviderId, apiKey);
+      if (saved) {
+        restoredKeyCount += 1;
+      }
+    } catch {
+      // Ignore keystore write failure on non-native environments
+    }
+  }
+
+  // b) Push keys to local server (/api/config/import-keys) so PCs/Laptops update process.env & .env
+  const serverSyncedKeyCount = await pushImportedApiKeysToServer(mergedKeysToRestore);
 
   return {
     restoredStorageCount,
     restoredKeyCount,
+    serverSyncedKeyCount,
+    restoredGlobalMemory,
   };
 }

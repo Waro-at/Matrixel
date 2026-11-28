@@ -5,7 +5,10 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Globe,
   Loader2,
+  Pin,
+  Plus,
   RefreshCw,
   Sliders,
   Sparkles,
@@ -16,14 +19,32 @@ import {
 import type { ChatMessage, ConversationMemory, MemorySummaryBlock } from '../types/chat';
 import {
   DEFAULT_MEMORY_WINDOW,
+  distillChatToGlobalMemory,
   ensureMessageIndices,
   getUncompressedMessages,
+  hasGlobalMemoryContent,
+  loadGlobalMemory,
   loadImageRetentionCount,
+  pinBlockToGlobalMemory,
   recalcLastCompressedIndex,
+  removeGlobalMemoryPin,
+  saveGlobalMemory,
   saveImageRetentionCount,
+  subscribeGlobalMemoryChange,
   UTILITY_MODEL_OPTIONS,
+  type GlobalCrossChatMemory,
   type ImageRetentionSetting,
 } from '../services/memoryService';
+import {
+  loadEnabledModules,
+  subscribeModuleRegistryChange,
+} from '../modules/moduleRegistry';
+import {
+  getWorkbenchDbStats,
+  loadWorkbenchDb,
+  subscribeWorkbenchDbChange,
+} from '../modules/workbench/workbenchDb';
+import { WorkbenchMemoryTab } from './WorkbenchMemoryTab';
 import { useTranslation } from '../i18n/LanguageContext';
 
 interface MemoryInspectorModalProps {
@@ -43,6 +64,7 @@ interface MemoryInspectorModalProps {
   onCompressNow: () => void;
   onRecompressBlock: (blockId: string) => void;
   onOpenSettings: () => void;
+  initialTab?: 'conversation' | 'workbench';
 }
 
 const VISION_TOKENS_PER_IMAGE = 1100;
@@ -89,6 +111,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   onCompressNow,
   onRecompressBlock,
   onOpenSettings,
+  initialTab,
 }) => {
   const { t, language, locale } = useTranslation();
   const l = (de: string, en: string) => (language === 'de' ? de : en);
@@ -101,8 +124,75 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   const [statsOpen, setStatsOpen] = useState(true);
   const [blockDrafts, setBlockDrafts] = useState<Record<string, string>>({});
   const [savedFlag, setSavedFlag] = useState<string | null>(null);
+  const [globalSectionOpen, setGlobalSectionOpen] = useState(true);
+  const [globalMemory, setGlobalMemory] = useState<GlobalCrossChatMemory>(() =>
+    loadGlobalMemory()
+  );
+  const [coreEssenceDraft, setCoreEssenceDraft] = useState(
+    () => loadGlobalMemory().coreEssence
+  );
+  const [projectStenogramDraft, setProjectStenogramDraft] = useState(
+    () => loadGlobalMemory().projectStenogram
+  );
+  const [isDistillingGlobal, setIsDistillingGlobal] = useState(false);
+  const [distillError, setDistillError] = useState<string | null>(null);
+  const [newPinLabel, setNewPinLabel] = useState('');
+  const [newPinContent, setNewPinContent] = useState('');
+  const [showNewPinForm, setShowNewPinForm] = useState(false);
+  const [workbenchModuleEnabled, setWorkbenchModuleEnabled] = useState<boolean>(
+    () => loadEnabledModules().workbench
+  );
+  const [inspectorTab, setInspectorTab] = useState<'conversation' | 'workbench'>(
+    'conversation'
+  );
+  const [workbenchBlockCount, setWorkbenchBlockCount] = useState<number>(0);
   const prevScopeRef = React.useRef<string>('');
   const prevBlockTextsRef = React.useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    return subscribeModuleRegistryChange((next) => {
+      setWorkbenchModuleEnabled(next.workbench);
+      if (!next.workbench) {
+        setInspectorTab('conversation');
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialTab === 'workbench' && workbenchModuleEnabled) {
+      setInspectorTab('workbench');
+    } else if (initialTab === 'conversation') {
+      setInspectorTab('conversation');
+    }
+  }, [isOpen, initialTab, workbenchModuleEnabled]);
+
+  useEffect(() => {
+    if (!isOpen || !workbenchModuleEnabled) return;
+    let cancelled = false;
+    void loadWorkbenchDb().then((db) => {
+      if (!cancelled) {
+        setWorkbenchBlockCount(getWorkbenchDbStats(db).blockCount);
+      }
+    });
+    const unsub = subscribeWorkbenchDbChange((db) => {
+      if (!cancelled) {
+        setWorkbenchBlockCount(getWorkbenchDbStats(db).blockCount);
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [isOpen, workbenchModuleEnabled]);
+
+  useEffect(() => {
+    const syncGlobal = () => {
+      const fresh = loadGlobalMemory();
+      setGlobalMemory(fresh);
+    };
+    return subscribeGlobalMemoryChange(syncGlobal);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
@@ -110,6 +200,11 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
       prevBlockTextsRef.current = {};
       return;
     }
+    const freshGlobal = loadGlobalMemory();
+    setGlobalMemory(freshGlobal);
+    setCoreEssenceDraft(freshGlobal.coreEssence);
+    setProjectStenogramDraft(freshGlobal.projectStenogram);
+    setDistillError(null);
     setImageRetention(loadImageRetentionCount());
     const scopeKey = `${conversationId}`;
     const scopeChanged = prevScopeRef.current !== scopeKey;
@@ -358,6 +453,15 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     language,
   ]);
 
+  const globalWordCount = useMemo(() => {
+    const parts = [
+      globalMemory.coreEssence,
+      globalMemory.projectStenogram,
+      ...globalMemory.pinnedBlocks.map((p) => `${p.label} ${p.content}`),
+    ];
+    return parts.reduce((sum, text) => sum + countWords(text), 0);
+  }, [globalMemory]);
+
   if (!isOpen) return null;
 
   const sortedBlocks = [...memory.summaryBlocks].sort(
@@ -463,13 +567,124 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     }
   };
 
+  const globalHasActiveContent = hasGlobalMemoryContent(globalMemory);
+  const globalApproxTokens = Math.round(globalWordCount * TOKENS_PER_WORD);
+  const coreEssenceDirty = coreEssenceDraft !== globalMemory.coreEssence;
+  const projectStenogramDirty = projectStenogramDraft !== globalMemory.projectStenogram;
+
+  const handleToggleGlobalEnabled = () => {
+    const updated = saveGlobalMemory({
+      ...globalMemory,
+      enabled: !globalMemory.enabled,
+      updatedAt: Date.now(),
+    });
+    setGlobalMemory(updated);
+  };
+
+  const handleSaveGlobalCoreEssence = () => {
+    const updated = saveGlobalMemory({
+      ...globalMemory,
+      coreEssence: coreEssenceDraft.trim(),
+      updatedAt: Date.now(),
+    });
+    setGlobalMemory(updated);
+    setCoreEssenceDraft(updated.coreEssence);
+    flashSaved('global-core');
+  };
+
+  const handleSaveGlobalStenogram = () => {
+    const updated = saveGlobalMemory({
+      ...globalMemory,
+      projectStenogram: projectStenogramDraft.trim(),
+      updatedAt: Date.now(),
+    });
+    setGlobalMemory(updated);
+    setProjectStenogramDraft(updated.projectStenogram);
+    flashSaved('global-steno');
+  };
+
+  const handleDistillChatToGlobal = async () => {
+    if (isDistillingGlobal) return;
+    setIsDistillingGlobal(true);
+    setDistillError(null);
+    try {
+      const updated = await distillChatToGlobalMemory({
+        chatTitle: conversationTitle,
+        styleAndFacts: styleDraft.trim() || memory.styleAndFacts,
+        summaryBlocks: memory.summaryBlocks,
+        existingGlobal: {
+          ...globalMemory,
+          coreEssence: coreEssenceDraft,
+          projectStenogram: projectStenogramDraft,
+        },
+        utilityModel,
+      });
+      setGlobalMemory(updated);
+      setCoreEssenceDraft(updated.coreEssence);
+      setGlobalSectionOpen(true);
+      flashSaved('global-distill');
+    } catch (err) {
+      setDistillError(
+        err instanceof Error
+          ? err.message
+          : l(
+              'Destillation ins Über-Gedächtnis fehlgeschlagen.',
+              'Failed to distill chat into global memory.'
+            )
+      );
+    } finally {
+      setIsDistillingGlobal(false);
+    }
+  };
+
+  const handlePinBlockToGlobal = (block: MemorySummaryBlock) => {
+    const textToPin = (blockDrafts[block.id] ?? block.text).trim();
+    if (!textToPin) return;
+    const updated = pinBlockToGlobalMemory({
+      label: `Msg #${block.fromMsgIndex}–#${block.toMsgIndex}`,
+      content: textToPin,
+      sourceChatTitle: hasActiveConversation ? conversationTitle : undefined,
+    });
+    setGlobalMemory(updated);
+    flashSaved(`pin-${block.id}`);
+  };
+
+  const handleCreateManualPin = () => {
+    if (!newPinContent.trim()) return;
+    const updated = pinBlockToGlobalMemory({
+      label: newPinLabel.trim() || l('Notiz / Regel', 'Note / Rule'),
+      content: newPinContent.trim(),
+      sourceChatTitle: hasActiveConversation ? conversationTitle : undefined,
+    });
+    setGlobalMemory(updated);
+    setNewPinLabel('');
+    setNewPinContent('');
+    setShowNewPinForm(false);
+    flashSaved('global-pin-added');
+  };
+
+  const handleDeleteGlobalPin = (pinId: string) => {
+    const updated = removeGlobalMemoryPin(pinId);
+    setGlobalMemory(updated);
+  };
+
+  const canDistillCurrentChat =
+    hasActiveConversation &&
+    !isDistillingGlobal &&
+    !isCompressing &&
+    (styleDraft.trim().length > 0 || memory.summaryBlocks.length > 0);
+
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={t('memoryInspector.title')}
-        className="w-full sm:max-w-3xl max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-2xl overflow-hidden"
+        className={`w-full ${
+          workbenchModuleEnabled && inspectorTab === 'workbench'
+            ? 'sm:max-w-4xl'
+            : 'sm:max-w-3xl'
+        } max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-2xl overflow-hidden transition-[max-width] duration-200`}
       >
         {/* Mobile Drag Handle */}
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
@@ -487,9 +702,14 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                 {t('memoryInspector.title')}
               </h2>
               <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] truncate">
-                {hasActiveConversation
-                  ? conversationTitle
-                  : t('modal.mem.defaultForNextChat')}
+                {workbenchModuleEnabled && inspectorTab === 'workbench'
+                  ? l(
+                      'Isoliertes Werkbank-Gedächtnis (Code-Datenbank & Versionierung)',
+                      'Isolated Workbench Memory (Code Database & Version Control)'
+                    )
+                  : hasActiveConversation
+                    ? conversationTitle
+                    : t('modal.mem.defaultForNextChat')}
               </p>
             </div>
           </div>
@@ -503,8 +723,390 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
           </button>
         </div>
 
+        {/* Prominent Tab Switcher when Workbench Module is active */}
+        {workbenchModuleEnabled && (
+          <div className="px-5 pt-3 pb-2.5 border-b border-black/8 dark:border-white/8 bg-[var(--lumina-surface-elevated)]">
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--lumina-surface)] border border-black/6 dark:border-white/6">
+              <button
+                type="button"
+                onClick={() => setInspectorTab('conversation')}
+                className={`min-h-[40px] flex items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-semibold transition-all ${
+                  inspectorTab === 'conversation'
+                    ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs ring-1 ring-black/6 dark:ring-white/10'
+                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                }`}
+              >
+                <span>{l('💬 Gesprächs-Gedächtnis', '💬 Conversation Memory')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectorTab('workbench')}
+                className={`min-h-[40px] flex items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-semibold transition-all ${
+                  inspectorTab === 'workbench'
+                    ? 'bg-white dark:bg-[#282A2C] text-[var(--lumina-accent-text)] shadow-xs ring-1 ring-[var(--lumina-accent)]/35'
+                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                }`}
+              >
+                <span>{l('🛠️ Werkbank-Gedächtnis', '🛠️ Workbench Memory')}</span>
+                {workbenchBlockCount > 0 && (
+                  <span className="rounded-md bg-[var(--lumina-accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--lumina-accent-text)] tabular-nums">
+                    {workbenchBlockCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5 pb-safe">
+          {workbenchModuleEnabled && inspectorTab === 'workbench' ? (
+            <WorkbenchMemoryTab isActive={isOpen && inspectorTab === 'workbench'} />
+          ) : (
+            <>
+          {/* Ebene 3: Chat-übergreifendes Über-Gedächtnis (ausgeblendet) */}
+          <div className="hidden">
+            <div className="flex items-start justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setGlobalSectionOpen((prev) => !prev)}
+                aria-expanded={globalSectionOpen}
+                className="flex items-start gap-2.5 text-left flex-1 min-w-0 group"
+              >
+                <div className="w-8 h-8 rounded-xl bg-[var(--lumina-accent-soft)]/70 flex items-center justify-center shrink-0 mt-0.5">
+                  <Globe className="w-4 h-4 text-[var(--lumina-accent-text)]" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                      {l(
+                        '🌐 Ebene 3: Chat-übergreifendes Über-Gedächtnis (Gilt über alle Chats hinweg)',
+                        '🌐 Level 3: Cross-Chat Global Memory (Applies across all chats)'
+                      )}
+                    </span>
+                    <span className="rounded-md border border-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/50 px-2 py-0.5 text-[11px] font-mono tabular-nums text-[var(--lumina-accent-text)]">
+                      {globalWordCount > 0
+                        ? `~${formatCompactTokens(globalApproxTokens, locale)} Tokens`
+                        : l('Leer', 'Empty')}
+                    </span>
+                    {globalHasActiveContent && (
+                      <span
+                        className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
+                        title={l('Über-Gedächtnis aktiv', 'Global memory active')}
+                      />
+                    )}
+                  </div>
+                  <p className="text-xs leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
+                    {l(
+                      'Wird automatisch in jeden Chat (auch brandneue Chats & beim Modellwechsel) injiziert.',
+                      'Automatically injected into every chat (including brand-new chats and across model switches).'
+                    )}
+                  </p>
+                </div>
+              </button>
+
+              <div className="flex items-center gap-2 shrink-0 pt-0.5">
+                <span
+                  className={`text-xs font-medium tabular-nums transition-colors ${
+                    globalMemory.enabled
+                      ? 'text-[var(--lumina-accent-text)]'
+                      : 'text-[#5F6368] dark:text-[#9AA0A6]'
+                  }`}
+                >
+                  {globalMemory.enabled ? t('modal.mem.on') : t('modal.mem.off')}
+                </span>
+                <button
+                  id="global-memory-enabled-switch"
+                  type="button"
+                  role="switch"
+                  aria-checked={globalMemory.enabled}
+                  aria-label={l('Ebene 3 Über-Gedächtnis umschalten', 'Toggle Level 3 Global Memory')}
+                  onClick={handleToggleGlobalEnabled}
+                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ${
+                    globalMemory.enabled
+                      ? 'bg-[var(--lumina-accent)]'
+                      : 'bg-black/20 dark:bg-white/20'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition-transform duration-200 ${
+                      globalMemory.enabled ? 'translate-x-5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGlobalSectionOpen((prev) => !prev)}
+                  className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5"
+                  aria-label={globalSectionOpen ? l('Einklappen', 'Collapse') : l('Ausklappen', 'Expand')}
+                >
+                  {globalSectionOpen ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {globalSectionOpen && (
+              <div className="space-y-4 pt-3 border-t border-black/8 dark:border-white/8">
+                {/* Distill Current Chat Button */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={!canDistillCurrentChat}
+                    onClick={() => {
+                      void handleDistillChatToGlobal();
+                    }}
+                    className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-3.5 py-2 text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-45 disabled:cursor-not-allowed"
+                    title={
+                      !hasActiveConversation ||
+                      (styleDraft.trim().length === 0 && memory.summaryBlocks.length === 0)
+                        ? l(
+                            'Benötigt ein Chat-Profil oder mindestens einen Logbuch-Block im aktuellen Chat.',
+                            'Requires a chat profile or at least one logbook block in the current chat.'
+                          )
+                        : l(
+                            'Destilliert Profil & Logbuch-Blöcke dieses Chats in die übergreifende Kern-Essenz',
+                            'Distills this chat profile & logbook blocks into the cross-chat Core Essence'
+                          )
+                    }
+                  >
+                    {isDistillingGlobal ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>{l('Destilliere ins Über-Gedächtnis…', 'Distilling into global memory…')}</span>
+                      </>
+                    ) : savedFlag === 'global-distill' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        <span>{l('Ins Über-Gedächtnis destilliert', 'Distilled into global memory')}</span>
+                      </>
+                    ) : (
+                      <span>
+                        {l(
+                          '⚗️ Diesen Chat ins Über-Gedächtnis destillieren',
+                          '⚗️ Distill this chat into Global Memory'
+                        )}
+                      </span>
+                    )}
+                  </button>
+                  <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                    {l(`Modell: ${utilityLabel}`, `Model: ${utilityLabel}`)}
+                  </span>
+                </div>
+
+                {distillError && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                    <span>{distillError}</span>
+                  </div>
+                )}
+
+                {/* Core Essence */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="global-core-essence"
+                      className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]"
+                    >
+                      {l(
+                        'Übergreifende Essenz (Beziehung, Kern-Fakten & Regeln über alle Chats)',
+                        'Cross-Chat Core Essence (Relationship, Core Facts & Rules)'
+                      )}
+                    </label>
+                    <span className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                      {countWords(coreEssenceDraft)} {l('Wörter', 'words')}
+                    </span>
+                  </div>
+                  <textarea
+                    id="global-core-essence"
+                    rows={3}
+                    value={coreEssenceDraft}
+                    onChange={(e) => setCoreEssenceDraft(e.target.value)}
+                    placeholder={l(
+                      'z. B. Arbeitsstil, feste Architektur-Grundsätze, bevorzugte Sprache/Stack, zentrale Projektregeln…',
+                      'e.g. Working style, permanent architecture principles, preferred stack/language, core project rules…'
+                    )}
+                    className="w-full rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 p-3 text-xs sm:text-sm leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                  />
+                  <div className="flex items-center justify-end">
+                    <button
+                      type="button"
+                      onClick={handleSaveGlobalCoreEssence}
+                      disabled={!coreEssenceDirty && savedFlag !== 'global-core'}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-1 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] disabled:opacity-45 transition-colors"
+                    >
+                      {savedFlag === 'global-core' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>{t('common.saved')}</span>
+                        </>
+                      ) : (
+                        <span>{t('common.save')}</span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Project Stenogram */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="global-project-stenogram"
+                      className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]"
+                    >
+                      {l(
+                        '📐 Projekt-Stenogramm & Fertigungsplan (Brücke zum Werkstatt-Chat)',
+                        '📐 Project Stenogram & Build Plan (Bridge to Workshop Chat)'
+                      )}
+                    </label>
+                    <span className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                      {countWords(projectStenogramDraft)} {l('Wörter', 'words')}
+                    </span>
+                  </div>
+                  <textarea
+                    id="global-project-stenogram"
+                    rows={3}
+                    value={projectStenogramDraft}
+                    onChange={(e) => setProjectStenogramDraft(e.target.value)}
+                    placeholder={l(
+                      'Kompaktes Code-/Projekt-Inhaltsverzeichnis, Dateipfade, offene Meilensteine & nächster Fertigungsschritt…',
+                      'Compact code/project index, key file paths, active milestones & next build step…'
+                    )}
+                    className="w-full rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 p-3 text-xs sm:text-sm leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                  />
+                  <div className="flex items-center justify-end">
+                    <button
+                      type="button"
+                      onClick={handleSaveGlobalStenogram}
+                      disabled={!projectStenogramDirty && savedFlag !== 'global-steno'}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-1 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] disabled:opacity-45 transition-colors"
+                    >
+                      {savedFlag === 'global-steno' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>{t('common.saved')}</span>
+                        </>
+                      ) : (
+                        <span>{t('common.save')}</span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Pinned Cross-Chat Blocks */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                      {l(
+                        `Angeheftete Wissens-Blöcke (${globalMemory.pinnedBlocks.length})`,
+                        `Pinned Knowledge Blocks (${globalMemory.pinnedBlocks.length})`
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPinForm((prev) => !prev)}
+                      className="min-h-[32px] inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-2.5 py-1 text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{l('Neuer Pin', 'New Pin')}</span>
+                    </button>
+                  </div>
+
+                  {showNewPinForm && (
+                    <div className="rounded-xl border border-[var(--lumina-accent)]/35 bg-white dark:bg-[#1E1F20] p-3 space-y-2">
+                      <input
+                        type="text"
+                        value={newPinLabel}
+                        onChange={(e) => setNewPinLabel(e.target.value)}
+                        placeholder={l('Titel / Thema des Pins…', 'Pin title / label…')}
+                        className="w-full min-h-[36px] rounded-lg bg-[#F8F9FA] dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                      />
+                      <textarea
+                        rows={2}
+                        value={newPinContent}
+                        onChange={(e) => setNewPinContent(e.target.value)}
+                        placeholder={l(
+                          'Wichtige Entscheidung, API-Vertrag oder kompakter Wissenseintrag…',
+                          'Important decision, API contract, or compact knowledge block…'
+                        )}
+                        className="w-full rounded-lg bg-[#F8F9FA] dark:bg-[#131314] border border-black/12 dark:border-white/12 p-2.5 text-xs leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNewPinForm(false);
+                            setNewPinLabel('');
+                            setNewPinContent('');
+                          }}
+                          className="min-h-[32px] rounded-lg px-2.5 py-1 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5"
+                        >
+                          {l('Abbrechen', 'Cancel')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCreateManualPin}
+                          disabled={!newPinContent.trim()}
+                          className="min-h-[32px] inline-flex items-center gap-1 rounded-lg bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-3 py-1 text-xs font-medium disabled:opacity-45"
+                        >
+                          <Pin className="w-3 h-3" />
+                          <span>{l('Anheften', 'Pin')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {globalMemory.pinnedBlocks.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-black/12 dark:border-white/12 px-3.5 py-3 text-center text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      {l(
+                        'Noch keine Blöcke angeheftet. Klicke unten bei einem Logbuch-Block auf „📌 Ins Über-Gedächtnis“ oder erstelle einen eigenen Pin.',
+                        'No pinned blocks yet. Click "📌 To Global Memory" on any logbook block below or create a manual pin.'
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {globalMemory.pinnedBlocks.map((pin) => (
+                        <div
+                          key={pin.id}
+                          className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <Pin className="w-3.5 h-3.5 text-[var(--lumina-accent-text)] shrink-0" />
+                              <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+                                {pin.label}
+                              </span>
+                              {pin.sourceChatTitle && (
+                                <span className="rounded-md bg-black/5 dark:bg-white/8 px-2 py-0.5 text-[10px] text-[#5F6368] dark:text-[#9AA0A6] truncate max-w-[200px]">
+                                  {pin.sourceChatTitle}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteGlobalPin(pin.id)}
+                              className="min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors shrink-0"
+                              title={l('Pin entfernen', 'Remove pin')}
+                              aria-label={l('Pin entfernen', 'Remove pin')}
+                            >
+                              ×
+                            </button>
+                          </div>
+                          <p className="text-xs leading-relaxed text-[#444746] dark:text-[#C4C7C5] whitespace-pre-wrap">
+                            {pin.content}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {isCompressing && (
             <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--lumina-accent)]/35 bg-[var(--lumina-accent-soft)]/35 px-4 py-2.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]">
               <Loader2 className="w-4 h-4 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
@@ -1100,6 +1702,25 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                           })}
                         </span>
                         <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handlePinBlockToGlobal(block)}
+                            className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] px-2.5 py-1 text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] transition-colors"
+                            title={l(
+                              'Diesen Block in Ebene 3 (Über-Gedächtnis) anheften',
+                              'Pin this block to Level 3 (Global Memory)'
+                            )}
+                          >
+                            {savedFlag === `pin-${block.id}` ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                <span>{l('Angeheftet', 'Pinned')}</span>
+                              </>
+                            ) : (
+                              <span>{l('📌 Ins Über-Gedächtnis', '📌 To Global Memory')}</span>
+                            )}
+                          </button>
+
                           {hasActiveConversation && (
                             <button
                               type="button"
@@ -1216,6 +1837,8 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
               </details>
             )}
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>

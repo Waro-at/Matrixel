@@ -23,6 +23,7 @@ import {
   Star,
   Sun,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import { WakePcIcon } from './components/WakePcIcon';
@@ -189,10 +190,37 @@ import {
   formatThinkingModeLabel,
   getNextChunkToCompress,
   getUncompressedMessages,
+  hasGlobalMemoryContent,
+  loadGlobalMemory,
   mapTierToThinkingDepth,
   recalcLastCompressedIndex,
+  saveGlobalMemory,
+  subscribeGlobalMemoryChange,
   truncateMemoryAfterIndex,
+  type GlobalCrossChatMemory,
 } from './services/memoryService';
+import {
+  countMessagesInVaultConversations,
+  loadStateFromLocalVault,
+  saveStateToLocalVault,
+} from './services/localDiskVault';
+import {
+  loadEnabledModules,
+  subscribeModuleRegistryChange,
+  type EnabledModulesState,
+} from './modules/moduleRegistry';
+import {
+  getWorkbenchDbStats,
+  loadWorkbenchDb,
+  subscribeWorkbenchDbChange,
+  type WorkbenchDbStats,
+} from './modules/workbench/workbenchDb';
+import {
+  executeWorkbenchTask,
+  extractDistilledRequirement,
+} from './modules/workbench/workbenchAgent';
+import { WorkbenchPanel } from './modules/workbench/WorkbenchPanel';
+import { exportFileCrossPlatform } from './utils/exportFile';
 import { Sidebar } from './components/Sidebar';
 import { ChatMessageList } from './components/ChatMessageList';
 import {
@@ -1212,6 +1240,212 @@ export default function App() {
     }
     saveOfflineConversationsMirror(cloudUserRef.current?.uid ?? null, conversations);
   }, [conversations]);
+
+  // Unlimited Local Disk & IndexedDB Offline Vault (bypasses 5 MB localStorage quota)
+  const localVaultHydratedRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const vault = await loadStateFromLocalVault();
+        if (cancelled) return;
+
+        const currentConvs = conversationsRef.current;
+        const currentMsgCount = countMessagesInVaultConversations(currentConvs);
+        const vaultConvs = Array.isArray(vault?.conversations)
+          ? (vault.conversations as Conversation[])
+          : [];
+        const vaultMsgCount = countMessagesInVaultConversations(vaultConvs);
+
+        if (
+          vaultConvs.length > 0 &&
+          (vaultMsgCount > currentMsgCount ||
+            (currentConvs.length === 0 && vaultConvs.length > 0))
+        ) {
+          const restored = vaultConvs.map((c) => {
+            const rawMsgs = Array.isArray(c?.messages) ? c.messages : [];
+            const sanitizedMsgs: ChatMessage[] = rawMsgs.map((m) => {
+              const isOrphanedEmptyAssistant =
+                m.role === 'assistant' &&
+                m.type !== 'system_notice' &&
+                !(m.content ?? '').trim() &&
+                !(m.attachments && m.attachments.length > 0) &&
+                !m.isError;
+              if (isOrphanedEmptyAssistant) {
+                return {
+                  ...m,
+                  content: t('messageList.stoppedBeforeOutput'),
+                  isError: true,
+                  statusText: undefined,
+                  activitySteps: undefined,
+                  startedAt: undefined,
+                };
+              }
+              if (
+                m.statusText !== undefined ||
+                m.activitySteps !== undefined ||
+                m.startedAt !== undefined
+              ) {
+                return {
+                  ...m,
+                  statusText: undefined,
+                  activitySteps: undefined,
+                  startedAt: undefined,
+                };
+              }
+              return m;
+            });
+            const firstRealMsgIndex = sanitizedMsgs.find(
+              (m) => m.type !== 'system_notice'
+            )?.msgIndex;
+            const isPartial =
+              (c.messageCount ?? 0) > sanitizedMsgs.length ||
+              (typeof firstRealMsgIndex === 'number' && firstRealMsgIndex > 1);
+            return {
+              ...c,
+              messages: ensureMessageIndices(sanitizedMsgs, {
+                preserveBaseOffset: isPartial,
+              }),
+            };
+          });
+
+          conversationsRef.current = restored;
+          setConversations(restored);
+
+          const targetActiveId =
+            vault?.activeConvId && restored.some((c) => c.id === vault.activeConvId)
+              ? vault.activeConvId
+              : (restored.find((c) => !c.archived)?.id ?? restored[0]?.id ?? null);
+          if (targetActiveId) {
+            activeConversationIdRef.current = targetActiveId;
+            setActiveConversationId(targetActiveId);
+          }
+        } else if (currentMsgCount > vaultMsgCount && currentMsgCount > 1) {
+          saveStateToLocalVault({
+            conversations: currentConvs,
+            activeConvId: activeConversationIdRef.current,
+            globalMemory: loadGlobalMemory(),
+            settings: settingsRef.current,
+          });
+        }
+
+        if (vault?.globalMemory && typeof vault.globalMemory === 'object') {
+          const vaultGlobal = vault.globalMemory as GlobalCrossChatMemory;
+          const currentGlobal = loadGlobalMemory();
+          if (
+            hasGlobalMemoryContent(vaultGlobal) &&
+            (!hasGlobalMemoryContent(currentGlobal) ||
+              (vaultGlobal.updatedAt ?? 0) > (currentGlobal.updatedAt ?? 0))
+          ) {
+            saveGlobalMemory(vaultGlobal);
+          }
+        }
+      } catch {
+        // Offline vault hydration is best-effort
+      } finally {
+        if (!cancelled) {
+          localVaultHydratedRef.current = true;
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!localVaultHydratedRef.current) return;
+    saveStateToLocalVault({
+      conversations,
+      activeConvId: activeConversationId,
+      globalMemory: loadGlobalMemory(),
+      settings,
+    });
+  }, [conversations, activeConversationId, settings]);
+
+  useEffect(() => {
+    return subscribeGlobalMemoryChange(() => {
+      if (!localVaultHydratedRef.current) return;
+      saveStateToLocalVault({
+        conversations: conversationsRef.current,
+        activeConvId: activeConversationIdRef.current,
+        globalMemory: loadGlobalMemory(),
+        settings: settingsRef.current,
+      });
+    });
+  }, []);
+
+  // Matrixel OS Modular Add-on Registry & Workbench Split-Screen State
+  const [enabledModules, setEnabledModules] = useState<EnabledModulesState>(() =>
+    loadEnabledModules()
+  );
+  const [workbenchDbStats, setWorkbenchDbStats] = useState<WorkbenchDbStats>(() =>
+    getWorkbenchDbStats(null)
+  );
+  const [workbenchPanelOpen, setWorkbenchPanelOpen] = useState(false);
+  const [workbenchAutoWrite, setWorkbenchAutoWrite] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('matrixel_workbench_autowrite_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [isWorkbenchRunning, setIsWorkbenchRunning] = useState(false);
+  const [workbenchElapsedSec, setWorkbenchElapsedSec] = useState(0);
+  const [memoryInspectorInitialTab, setMemoryInspectorInitialTab] = useState<
+    'conversation' | 'workbench'
+  >('conversation');
+  const workbenchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!isWorkbenchRunning) {
+      setWorkbenchElapsedSec(0);
+      return;
+    }
+    setWorkbenchElapsedSec(0);
+    const timer = window.setInterval(() => {
+      setWorkbenchElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isWorkbenchRunning]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('matrixel_workbench_autowrite_v1', String(workbenchAutoWrite));
+    } catch {
+      // ignore
+    }
+  }, [workbenchAutoWrite]);
+
+  useEffect(() => {
+    return subscribeModuleRegistryChange((next) => {
+      setEnabledModules(next);
+      if (!next.workbench) {
+        setWorkbenchPanelOpen(false);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!enabledModules.workbench) return;
+    let cancelled = false;
+    void loadWorkbenchDb().then((db) => {
+      if (!cancelled) {
+        setWorkbenchDbStats(getWorkbenchDbStats(db));
+      }
+    });
+    const unsub = subscribeWorkbenchDbChange((db) => {
+      if (!cancelled) {
+        setWorkbenchDbStats(getWorkbenchDbStats(db));
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [enabledModules.workbench]);
 
   // Apply theme class & colorful palette attribute to <html>
   useEffect(() => {
@@ -6680,16 +6914,16 @@ export default function App() {
       conversations,
       profiles,
       settings,
+      globalMemory: loadGlobalMemory(),
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json',
+    const filename = `matrixel-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    void exportFileCrossPlatform(
+      filename,
+      JSON.stringify(payload, null, 2),
+      'application/json'
+    ).catch((err) => {
+      console.warn('Export backup failed:', err);
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `matrixel-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const handleImportJSON = (file: File) => {
@@ -6699,6 +6933,7 @@ export default function App() {
         const parsed = JSON.parse(String(reader.result || '{}')) as {
           conversations?: Conversation[];
           profiles?: EngineProfile[];
+          globalMemory?: GlobalCrossChatMemory;
         };
         if (Array.isArray(parsed.conversations)) {
           const imported = parsed.conversations;
@@ -6713,6 +6948,9 @@ export default function App() {
         }
         if (Array.isArray(parsed.profiles)) {
           setProfiles(parsed.profiles);
+        }
+        if (parsed.globalMemory && typeof parsed.globalMemory === 'object') {
+          saveGlobalMemory(parsed.globalMemory);
         }
       } catch {
         // Invalid JSON ignored
@@ -6749,6 +6987,241 @@ export default function App() {
 
   const activePaletteId: ColorPaletteId = settings.palette ?? 'ocean';
   const simpleMode = settings.uiMode === 'simple';
+
+  const markConversationWorkbenchLinked = (convId: string) => {
+    conversationsRef.current = conversationsRef.current.map((c) =>
+      c.id === convId ? { ...c, workbenchLinked: true } : c
+    );
+    setConversations((prev) =>
+      prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: true } : c))
+    );
+  };
+
+  const handleStopWorkbenchRun = () => {
+    if (workbenchAbortRef.current) {
+      workbenchAbortRef.current.abort();
+      workbenchAbortRef.current = null;
+    }
+    setIsWorkbenchRunning(false);
+  };
+
+  const runWorkbenchHandoff = async (params: {
+    conversationId?: string;
+    conversationTitle?: string;
+    historyMessages?: ChatMessage[];
+    targetAssistantMessage?: ChatMessage | null;
+    explicitUserInstruction?: string;
+    reportBackToMainChat: boolean;
+  }) => {
+    if (isWorkbenchRunning || workbenchAbortRef.current || !enabledModules.workbench) return;
+    if (
+      activeProfile.provider === 'none' ||
+      activeProfile.id === 'none' ||
+      activeProfile.selectedModel === 'none'
+    ) {
+      openSettings('engines');
+      return;
+    }
+
+    if (params.conversationId) {
+      markConversationWorkbenchLinked(params.conversationId);
+    }
+    setWorkbenchPanelOpen(true);
+
+    const distilledRequirement =
+      params.historyMessages && params.historyMessages.length > 0
+        ? extractDistilledRequirement({
+            messages: params.historyMessages,
+            targetAssistantMessage: params.targetAssistantMessage,
+            explicitUserInstruction: params.explicitUserInstruction,
+          })
+        : (params.explicitUserInstruction || '').trim();
+
+    if (!distilledRequirement) return;
+
+    const controller = new AbortController();
+    workbenchAbortRef.current = controller;
+    setIsWorkbenchRunning(true);
+
+    try {
+      const thinkingLevel: ThinkingDepth =
+        activeThinkingMode === 'high'
+          ? 'HIGH'
+          : activeThinkingMode === 'off_min'
+            ? 'LOW'
+            : 'MEDIUM';
+
+      const result = await executeWorkbenchTask({
+        requirement: distilledRequirement,
+        sourceConversationId: params.conversationId,
+        sourceConversationTitle: params.conversationTitle,
+        profile: activeProfile,
+        model: activeProfile.selectedModel,
+        thinkingLevel,
+        autoWrite: workbenchAutoWrite,
+        signal: controller.signal,
+      });
+
+      setWorkbenchDbStats(getWorkbenchDbStats(result.db));
+
+      // Rückmeldung in den linken Haupt-Chat (Vollzugs-Meldung)
+      if (params.reportBackToMainChat && params.conversationId && result.summaryForMainChat) {
+        const targetConv = conversationsRef.current.find(
+          (c) => c.id === params.conversationId
+        );
+        if (targetConv) {
+          const doneNow = Date.now();
+          const highestIdx = targetConv.messages
+            .filter((m) => m.type !== 'system_notice')
+            .reduce(
+              (max, m, idx) =>
+                Math.max(max, typeof m.msgIndex === 'number' ? m.msgIndex : idx + 1),
+              0
+            );
+          const assistantSenderInfo = resolveAssistantSenderInfo(
+            activeProfile,
+            activeProfile.selectedModel,
+            settingsRef.current.customCloudModels
+          );
+          const completionMsg: ChatMessage = {
+            id: `a-wb-${doneNow}`,
+            role: 'assistant',
+            type: 'chat',
+            msgIndex: highestIdx + 1,
+            content: result.summaryForMainChat,
+            modelLabel: activeProfile.selectedModel,
+            ...assistantSenderInfo,
+            createdAt: doneNow,
+          };
+
+          const updatedMsgs = [...targetConv.messages, completionMsg];
+          conversationsRef.current = conversationsRef.current.map((c) =>
+            c.id === targetConv.id
+              ? {
+                  ...c,
+                  workbenchLinked: true,
+                  updatedAt: doneNow,
+                  messageCount: Math.max((c.messageCount ?? 0) + 1, updatedMsgs.length),
+                  messages: updatedMsgs,
+                }
+              : c
+          );
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === targetConv.id
+                ? {
+                    ...c,
+                    workbenchLinked: true,
+                    updatedAt: doneNow,
+                    messageCount: Math.max((c.messageCount ?? 0) + 1, c.messages.length + 1),
+                    messages: [...c.messages, completionMsg],
+                  }
+                : c
+            )
+          );
+        }
+      }
+    } finally {
+      if (workbenchAbortRef.current === controller) {
+        workbenchAbortRef.current = null;
+      }
+      setIsWorkbenchRunning(false);
+    }
+  };
+
+  const handleExecuteInWorkbench = (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (!trimmed || !enabledModules.workbench || isWorkbenchRunning || workbenchAbortRef.current) return;
+    if (
+      activeProfile.provider === 'none' ||
+      activeProfile.id === 'none' ||
+      activeProfile.selectedModel === 'none'
+    ) {
+      openSettings('engines');
+      return;
+    }
+
+    const now = Date.now();
+    const priorMessages = activeConversation?.messages ?? [];
+    const highestIdx = priorMessages
+      .filter((m) => m.type !== 'system_notice')
+      .reduce(
+        (max, m, idx) =>
+          Math.max(max, typeof m.msgIndex === 'number' ? m.msgIndex : idx + 1),
+        0
+      );
+
+    const userMessage: ChatMessage = {
+      id: `u-wb-${now}`,
+      role: 'user',
+      type: 'chat',
+      msgIndex: highestIdx + 1,
+      content: /^🔧/.test(trimmed) ? trimmed : `🔧 **[An Werkbank]:** ${trimmed}`,
+      createdAt: now,
+    };
+
+    let wbConvId = activeConversation?.id ?? null;
+    const wbConvTitle =
+      activeConversation?.title ??
+      makeTitleFromPrompt(trimmed || t('common.untitled'), t('common.untitled'));
+
+    if (!activeConversation) {
+      const newId = `chat-${now}`;
+      wbConvId = newId;
+      const newConv: Conversation = {
+        id: newId,
+        title: wbConvTitle,
+        updatedAt: now,
+        messages: [userMessage],
+        profileId: activeProfile.id,
+        modelOverride: activeProfile.selectedModel,
+        temperatureOverride: activeProfile.temperature,
+        numCtxOverride: activeProfile.numCtx,
+        workbenchLinked: true,
+        category: draftCategory,
+        messageCount: 1,
+        memory: createDefaultMemory(),
+      };
+      conversationsRef.current = [newConv, ...conversationsRef.current];
+      setConversations((prev) => [newConv, ...prev]);
+      activeConversationIdRef.current = newId;
+      setActiveConversationId(newId);
+    } else {
+      const nextMsgs = [...activeConversation.messages, userMessage];
+      conversationsRef.current = conversationsRef.current.map((c) =>
+        c.id === activeConversation.id
+          ? {
+              ...c,
+              workbenchLinked: true,
+              updatedAt: now,
+              messageCount: Math.max((c.messageCount ?? 0) + 1, nextMsgs.length),
+              messages: nextMsgs,
+            }
+          : c
+      );
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConversation.id
+            ? {
+                ...c,
+                workbenchLinked: true,
+                updatedAt: now,
+                messageCount: Math.max((c.messageCount ?? 0) + 1, c.messages.length + 1),
+                messages: [...c.messages, userMessage],
+              }
+            : c
+        )
+      );
+    }
+
+    void runWorkbenchHandoff({
+      conversationId: wbConvId ?? undefined,
+      conversationTitle: wbConvTitle,
+      historyMessages: priorMessages,
+      explicitUserInstruction: trimmed,
+      reportBackToMainChat: true,
+    });
+  };
 
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors duration-200">
@@ -6796,6 +7269,17 @@ export default function App() {
         onSignOutGoogle={() => void handleSignOutGoogle()}
         e2eeActive={e2eeActive}
         simpleMode={simpleMode}
+        workbenchModuleEnabled={enabledModules.workbench}
+        workbenchBadgeActive={enabledModules.workbench && workbenchDbStats.isPopulated}
+        workbenchBlockCount={workbenchDbStats.blockCount}
+        onOpenWorkbenchForConversation={(convId) => {
+          if (isGenerating) handleStop();
+          setDraftChatConfig(null);
+          setDraftCategory(undefined);
+          setActiveConversationId(convId);
+          markConversationWorkbenchLinked(convId);
+          setWorkbenchPanelOpen(true);
+        }}
       />
 
       {/* Main Column */}
@@ -8030,7 +8514,7 @@ export default function App() {
                 )}
               </button>
             )}
-            {(() => {
+            {enabledModules.conference && (() => {
               const rememberedRoom =
                 p2pStatus.roomCode ||
                 p2pSync.getLastRoomCode() ||
@@ -8075,10 +8559,46 @@ export default function App() {
                 <span>{t('modal.app.e2eeBadgeShort')}</span>
               </button>
             )}
+            {!simpleMode && enabledModules.workbench && (
+              <button
+                type="button"
+                onClick={() => {
+                  setWorkbenchPanelOpen((prev) => {
+                    const nextOpen = !prev;
+                    if (nextOpen && activeConversation?.id) {
+                      markConversationWorkbenchLinked(activeConversation.id);
+                    }
+                    return nextOpen;
+                  });
+                }}
+                className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 transition-colors ${
+                  workbenchPanelOpen || workbenchDbStats.isPopulated
+                    ? 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
+                    : 'text-[var(--lumina-accent-text)]/45 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/35'
+                }`}
+                title={
+                  language === 'de'
+                    ? 'Werkbank-Entwickler-Chat (Split-Screen) ein-/ausblenden'
+                    : 'Toggle Workbench Developer Chat (Split-Screen)'
+                }
+                aria-label={language === 'de' ? 'Werkbank umschalten' : 'Toggle Workbench'}
+                aria-pressed={workbenchPanelOpen}
+              >
+                <Wrench className={`w-5 h-5 shrink-0 ${isWorkbenchRunning ? 'animate-pulse' : ''}`} />
+                {workbenchDbStats.blockCount > 0 && (
+                  <span className="text-[11px] font-mono font-semibold tabular-nums">
+                    {workbenchDbStats.blockCount}
+                  </span>
+                )}
+              </button>
+            )}
             {!simpleMode && (
               <button
                 type="button"
-                onClick={() => setMemoryModalOpen(true)}
+                onClick={() => {
+                  setMemoryInspectorInitialTab('conversation');
+                  setMemoryModalOpen(true);
+                }}
                 className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 transition-colors ${
                   activeMemory.enabled
                     ? 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
@@ -8240,7 +8760,7 @@ export default function App() {
         </header>
 
         {/* Dedicated Slim Conference Status Bar (directly below header so top bar stays roomy) */}
-        {(() => {
+        {enabledModules.conference && (() => {
           const rememberedRoom =
             p2pStatus.roomCode ||
             p2pSync.getLastRoomCode() ||
@@ -8365,6 +8885,9 @@ export default function App() {
           );
         })()}
 
+        {/* Split-Screen Workspace: Left Conversation Chat + Right Live Workbench Developer Panel */}
+        <div className="flex flex-1 min-h-0 overflow-hidden">
+          <div className="flex flex-1 flex-col min-w-0 min-h-0">
         {/* Scrollable Chat Viewport */}
         <main
           ref={mainScrollRef}
@@ -8638,6 +9161,18 @@ export default function App() {
                 isCloudQuotaPaused={Boolean(quotaGuardEnabled && quotaMutedUntil)}
                 onReconnectP2P={() => void handleReconnectConference()}
                 isReconnectingP2P={isReconnectingP2P}
+                workbenchModuleEnabled={enabledModules.workbench}
+                isWorkbenchRunning={isWorkbenchRunning}
+                onExecuteInWorkbench={(msg) => {
+                  if (!activeConversation) return;
+                  void runWorkbenchHandoff({
+                    conversationId: activeConversation.id,
+                    conversationTitle: activeConversation.title,
+                    historyMessages: activeConversation.messages,
+                    targetAssistantMessage: msg,
+                    reportBackToMainChat: true,
+                  });
+                }}
               />
               <div ref={messagesEndRef} className="h-4" />
             </>
@@ -8682,6 +9217,38 @@ export default function App() {
               </div>
             </div>
           )}
+          {isWorkbenchRunning && (
+            <div className="max-w-3xl mx-auto px-4 sm:px-6 pb-2">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--lumina-accent)]/40 bg-[var(--lumina-accent-soft)]/50 px-3.5 py-2 text-xs font-semibold text-[var(--lumina-accent-text)] animate-pulse">
+                <div className="flex items-center gap-2 min-w-0">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span className="truncate">
+                    {language === 'de'
+                      ? `⚙️ Werkbank arbeitet gerade... (${workbenchElapsedSec}s) – Bitte kurz warten!`
+                      : `⚙️ Workbench is working... (${workbenchElapsedSec}s) – Please wait!`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!workbenchPanelOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setWorkbenchPanelOpen(true)}
+                      className="rounded-lg border border-[var(--lumina-accent)]/35 bg-white/80 dark:bg-black/30 px-2 py-0.5 text-[11px] font-semibold hover:opacity-90"
+                    >
+                      {language === 'de' ? 'Werkbank öffnen' : 'Open Workbench'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleStopWorkbenchRun}
+                    className="rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2 py-0.5 text-[11px] font-semibold"
+                  >
+                    {language === 'de' ? 'Stopp' : 'Stop'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           <ChatComposer
             conversationId={activeConversationId}
             onSend={handleSend}
@@ -8722,8 +9289,37 @@ export default function App() {
             simpleMode={simpleMode}
             onOpenSettings={() => openSettings('engines')}
             quoteInsert={quoteInsert}
+            showWorkbenchToggle={enabledModules.workbench}
+            onSendToWorkbench={handleExecuteInWorkbench}
+            isWorkbenchRunning={isWorkbenchRunning}
           />
         </footer>
+          </div>
+
+          {enabledModules.workbench && (
+            <WorkbenchPanel
+              isOpen={workbenchPanelOpen}
+              onClose={() => setWorkbenchPanelOpen(false)}
+              autoWrite={workbenchAutoWrite}
+              onToggleAutoWrite={() => setWorkbenchAutoWrite((prev) => !prev)}
+              isRunning={isWorkbenchRunning}
+              activeModelLabel={activeProfile.selectedModel}
+              onRunDirectOrder={(orderText) => {
+                void runWorkbenchHandoff({
+                  conversationId: activeConversation?.id,
+                  conversationTitle: activeConversation?.title,
+                  explicitUserInstruction: orderText,
+                  reportBackToMainChat: false,
+                });
+              }}
+              onStopRun={handleStopWorkbenchRun}
+              onOpenWorkbenchInspector={() => {
+                setMemoryInspectorInitialTab('workbench');
+                setMemoryModalOpen(true);
+              }}
+            />
+          )}
+        </div>
       </div>
 
       <SettingsModal
@@ -8842,6 +9438,7 @@ export default function App() {
       <MemoryInspectorModal
         isOpen={memoryModalOpen}
         onClose={() => setMemoryModalOpen(false)}
+        initialTab={memoryInspectorInitialTab}
         conversationId={activeConversationId ?? '__new__'}
         conversationTitle={activeConversation?.title ?? t('common.untitled')}
         hasActiveConversation={Boolean(activeConversation)}

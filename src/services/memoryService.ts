@@ -16,14 +16,371 @@ import {
   translateKey,
   type LanguageCode,
 } from '../i18n/translations';
+import { getCachedWorkbenchDb } from '../modules/workbench/workbenchDb';
+
+export const WORKBENCH_CONTEXT_STORAGE_KEY = 'matrixel_workbench_context_enabled';
+export const WORKBENCH_BRIDGE_STORAGE_KEY = 'matrixel_workbench_bridge_enabled';
+export const WORKBENCH_CONTEXT_CHANGE_EVENT = 'matrixel-workbench-context-change';
+
+export function isWorkbenchContextEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const ctxVal = window.localStorage.getItem(WORKBENCH_CONTEXT_STORAGE_KEY);
+    const bridgeVal = window.localStorage.getItem(WORKBENCH_BRIDGE_STORAGE_KEY);
+    if (ctxVal !== null) return ctxVal === 'true';
+    if (bridgeVal !== null) return bridgeVal === 'true';
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function setWorkbenchContextEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const serialized = enabled ? 'true' : 'false';
+    window.localStorage.setItem(WORKBENCH_CONTEXT_STORAGE_KEY, serialized);
+    window.localStorage.setItem(WORKBENCH_BRIDGE_STORAGE_KEY, serialized);
+    window.dispatchEvent(
+      new CustomEvent(WORKBENCH_CONTEXT_CHANGE_EVENT, { detail: { enabled } })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function subscribeWorkbenchContextChange(listener: (enabled: boolean) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => listener(isWorkbenchContextEnabled());
+  window.addEventListener(WORKBENCH_CONTEXT_CHANGE_EVENT, handler);
+  window.addEventListener('storage', handler);
+  return () => {
+    window.removeEventListener(WORKBENCH_CONTEXT_CHANGE_EVENT, handler);
+    window.removeEventListener('storage', handler);
+  };
+}
+
+function buildWorkbenchLiveContextForChat(messages: ChatMessage[]): string {
+  try {
+    if (
+      typeof window === 'undefined' ||
+      (window.localStorage.getItem(WORKBENCH_CONTEXT_STORAGE_KEY) !== 'true' &&
+        window.localStorage.getItem(WORKBENCH_BRIDGE_STORAGE_KEY) !== 'true')
+    ) {
+      return '';
+    }
+    if (!isWorkbenchContextEnabled()) return '';
+    const db = getCachedWorkbenchDb();
+    if (!db || !Array.isArray(db.sources) || db.sources.length === 0) return '';
+    const latest = db.sources.filter((s) => s.isLatest);
+    if (!latest.length) return '';
+    const recentText = messages
+      .slice(-6)
+      .map((m) => m.content || '')
+      .join('\n');
+    const out: string[] = [
+      '=== 🛠️ LIVE-BRÜCKE ZUR MATRIXEL-WERKBANK (🔧 Werkbank: EIN — DIREKTER QUELLCODE-ZUGRIFF) ===',
+      `Status: ${latest.length} aktuelle Projektdateien (${db.stenoBlocks?.length || 0} Stenoblöcke) im Speicher. Du hast direkten Lese-Zugriff auf die Werkbank-Datenbank (workbenchDb)!`,
+    ];
+    const logs = (db.workLogMessages || []).slice(-4);
+    if (logs.length) {
+      out.push('[Letzte Werkbank-Protokolle]:');
+      for (const l of logs) {
+        out.push(
+          `• [${l.kind}] ${l.title}: ${(l.body || '').replace(/\s+/g, ' ').slice(0, 220)}`
+        );
+      }
+    }
+
+    // Kompaktes Datei- & Symbol-Verzeichnis aller aktuellen Dateien
+    const catalogLines: string[] = ['[Werkbank Datei- & Symbol-Katalog (isLatest)]:'];
+    for (const src of latest) {
+      const topSyms = (src.symbols || [])
+        .slice(0, 6)
+        .map((sym) => `${sym.name}[Z.${sym.line}]`)
+        .join(', ');
+      catalogLines.push(
+        `- ${src.sourceId}: ${src.filePath} (v${src.version}, ${src.lineCount} Z.)${topSyms ? ` · Symbole: ${topSyms}` : ''}`
+      );
+    }
+    out.push(catalogLines.join('\n'));
+
+    let budget = 18000;
+    for (const src of latest) {
+      if (budget <= 0) break;
+      const base = src.filePath.split('/').pop() || src.filePath;
+      const esc = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const srcIdEsc = src.sourceId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const rng = recentText.match(
+        new RegExp(
+          `(?:${esc}|${srcIdEsc})(?:\\s*[:#]\\s*|\\s+Zeile[n]?\\s+|\\s+Z\\.\\s*)(\\d{1,5})(?:\\s*[-–bis]+\\s*(\\d{1,5}))?`,
+          'i'
+        )
+      );
+      const mentionedByFileOrId =
+        new RegExp(`\\b${esc}\\b`, 'i').test(recentText) ||
+        new RegExp(`\\b${srcIdEsc}\\b`, 'i').test(recentText);
+      const mentionedSymbol = (src.symbols || []).find(
+        (sym) =>
+          sym.name.length >= 6 &&
+          new RegExp(`\\b${sym.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(recentText)
+      );
+
+      if (rng) {
+        const lines = src.rawCode.split(/\r?\n/);
+        const s = Math.max(1, parseInt(rng[1], 10));
+        const e = rng[2]
+          ? Math.min(lines.length, parseInt(rng[2], 10))
+          : Math.min(lines.length, s + 90);
+        const code = lines
+          .slice(s - 1, Math.max(s, e))
+          .map((l, i) => `${s + i}: ${l}`)
+          .join('\n')
+          .slice(0, 7000);
+        const blk = `\n[LIVE-QUELLCODE: ${src.filePath} (${src.sourceId}, v${src.version}, Z.${s}–${e})]:\n\`\`\`tsx\n${code}\n\`\`\``;
+        out.push(blk);
+        budget -= blk.length;
+      } else if (mentionedByFileOrId || mentionedSymbol) {
+        const lines = src.rawCode.split(/\r?\n/);
+        const startLine = mentionedSymbol ? Math.max(1, mentionedSymbol.line - 15) : 1;
+        const endLine = Math.min(lines.length, startLine + 130);
+        const code = lines
+          .slice(startLine - 1, endLine)
+          .map((l, i) => `${startLine + i}: ${l}`)
+          .join('\n');
+        const blk = `\n[LIVE-QUELLCODE: ${src.filePath} (${src.sourceId}, v${src.version}, Z.${startLine}–${endLine} von ${lines.length})]:\n\`\`\`tsx\n${code}\n\`\`\``;
+        out.push(blk);
+        budget -= blk.length;
+      }
+    }
+    return out.join('\n');
+  } catch {
+    return '';
+  }
+}
 
 export const DEFAULT_MEMORY_WINDOW = 20;
 export const DEFAULT_MEMORY_CHUNK = 10;
 export const MAX_ARCHIVE_RECALL_MESSAGES = 80;
 export const IMAGE_RETENTION_STORAGE_KEY = 'imageRetentionCount';
 export const DEFAULT_IMAGE_RETENTION_COUNT = 3;
+export const GLOBAL_MEMORY_STORAGE_KEY = 'matrixel_global_memory_v1';
 
 export type ImageRetentionSetting = number | 'all';
+
+export interface GlobalMemoryPin {
+  id: string;
+  sourceChatTitle?: string;
+  label: string;
+  content: string;
+  updatedAt: number;
+}
+
+export interface GlobalCrossChatMemory {
+  enabled: boolean;
+  coreEssence: string; // Destillierte Essenz über mehrere Chats hinweg (Beziehung, Architektur, Regeln)
+  projectStenogram: string; // Kompaktes Code-/Projekt-Inhaltsverzeichnis & aktueller Fertigungsplan
+  pinnedBlocks: GlobalMemoryPin[];
+  updatedAt: number;
+}
+
+const GLOBAL_MEMORY_CHANGE_EVENT = 'matrixel:global-memory-changed';
+
+export function createDefaultGlobalMemory(
+  overrides?: Partial<GlobalCrossChatMemory>
+): GlobalCrossChatMemory {
+  return {
+    enabled: overrides?.enabled ?? true,
+    coreEssence: typeof overrides?.coreEssence === 'string' ? overrides.coreEssence : '',
+    projectStenogram:
+      typeof overrides?.projectStenogram === 'string' ? overrides.projectStenogram : '',
+    pinnedBlocks: Array.isArray(overrides?.pinnedBlocks) ? overrides.pinnedBlocks : [],
+    updatedAt:
+      typeof overrides?.updatedAt === 'number' && Number.isFinite(overrides.updatedAt)
+        ? overrides.updatedAt
+        : 0,
+  };
+}
+
+function sanitizeGlobalMemoryPin(raw: unknown): GlobalMemoryPin | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
+  const label = typeof obj.label === 'string' ? obj.label.trim() : '';
+  const content = typeof obj.content === 'string' ? obj.content.trim() : '';
+  if (!id || (!label && !content)) return null;
+  const sourceChatTitle =
+    typeof obj.sourceChatTitle === 'string' && obj.sourceChatTitle.trim()
+      ? obj.sourceChatTitle.trim()
+      : undefined;
+  const updatedAt =
+    typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+      ? obj.updatedAt
+      : Date.now();
+  return {
+    id,
+    ...(sourceChatTitle ? { sourceChatTitle } : {}),
+    label: label || 'Pin',
+    content,
+    updatedAt,
+  };
+}
+
+export function loadGlobalMemory(): GlobalCrossChatMemory {
+  if (typeof window === 'undefined') return createDefaultGlobalMemory();
+  try {
+    const raw = window.localStorage.getItem(GLOBAL_MEMORY_STORAGE_KEY);
+    if (!raw) return createDefaultGlobalMemory();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return createDefaultGlobalMemory();
+    }
+    const obj = parsed as Record<string, unknown>;
+    const rawPins = Array.isArray(obj.pinnedBlocks) ? obj.pinnedBlocks : [];
+    const pinnedBlocks = rawPins
+      .map(sanitizeGlobalMemoryPin)
+      .filter((p): p is GlobalMemoryPin => p !== null);
+
+    return {
+      enabled: typeof obj.enabled === 'boolean' ? obj.enabled : true,
+      coreEssence: typeof obj.coreEssence === 'string' ? obj.coreEssence : '',
+      projectStenogram:
+        typeof obj.projectStenogram === 'string' ? obj.projectStenogram : '',
+      pinnedBlocks,
+      updatedAt:
+        typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+          ? obj.updatedAt
+          : 0,
+    };
+  } catch {
+    return createDefaultGlobalMemory();
+  }
+}
+
+export function saveGlobalMemory(mem: GlobalCrossChatMemory): GlobalCrossChatMemory {
+  const sanitizedPins = (Array.isArray(mem.pinnedBlocks) ? mem.pinnedBlocks : [])
+    .map(sanitizeGlobalMemoryPin)
+    .filter((p): p is GlobalMemoryPin => p !== null);
+
+  const normalized: GlobalCrossChatMemory = {
+    enabled: Boolean(mem.enabled),
+    coreEssence: typeof mem.coreEssence === 'string' ? mem.coreEssence : '',
+    projectStenogram:
+      typeof mem.projectStenogram === 'string' ? mem.projectStenogram : '',
+    pinnedBlocks: sanitizedPins,
+    updatedAt:
+      typeof mem.updatedAt === 'number' && Number.isFinite(mem.updatedAt)
+        ? mem.updatedAt
+        : Date.now(),
+  };
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(GLOBAL_MEMORY_STORAGE_KEY, JSON.stringify(normalized));
+      window.dispatchEvent(new CustomEvent(GLOBAL_MEMORY_CHANGE_EVENT));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return normalized;
+}
+
+export function subscribeGlobalMemoryChange(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const onCustom = () => listener();
+  const onStorage = (ev: StorageEvent) => {
+    if (ev.key === GLOBAL_MEMORY_STORAGE_KEY) listener();
+  };
+  window.addEventListener(GLOBAL_MEMORY_CHANGE_EVENT, onCustom);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(GLOBAL_MEMORY_CHANGE_EVENT, onCustom);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+export function pinBlockToGlobalMemory(pin: {
+  sourceChatTitle?: string;
+  label: string;
+  content: string;
+}): GlobalCrossChatMemory {
+  const current = loadGlobalMemory();
+  const trimmedLabel = pin.label.trim() || 'Pin';
+  const trimmedContent = pin.content.trim();
+  if (!trimmedContent) return current;
+
+  const newPin: GlobalMemoryPin = {
+    id: `gpin_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    ...(pin.sourceChatTitle?.trim()
+      ? { sourceChatTitle: pin.sourceChatTitle.trim() }
+      : {}),
+    label: trimmedLabel,
+    content: trimmedContent,
+    updatedAt: Date.now(),
+  };
+
+  return saveGlobalMemory({
+    ...current,
+    pinnedBlocks: [newPin, ...current.pinnedBlocks],
+    updatedAt: Date.now(),
+  });
+}
+
+export function removeGlobalMemoryPin(id: string): GlobalCrossChatMemory {
+  const current = loadGlobalMemory();
+  return saveGlobalMemory({
+    ...current,
+    pinnedBlocks: current.pinnedBlocks.filter((p) => p.id !== id),
+    updatedAt: Date.now(),
+  });
+}
+
+export const loadGlobalCrossChatMemory = loadGlobalMemory;
+export const saveGlobalCrossChatMemory = saveGlobalMemory;
+export const addPinToGlobalMemory = pinBlockToGlobalMemory;
+export const removePinFromGlobalMemory = removeGlobalMemoryPin;
+
+export function hasGlobalMemoryContent(
+  globalMem?: GlobalCrossChatMemory | null
+): boolean {
+  if (!globalMem || !globalMem.enabled) return false;
+  if (globalMem.coreEssence.trim().length > 0) return true;
+  if (globalMem.projectStenogram.trim().length > 0) return true;
+  return globalMem.pinnedBlocks.some((p) => p.content.trim().length > 0);
+}
+
+export function buildGlobalMemoryPromptSection(
+  globalMem?: GlobalCrossChatMemory | null
+): string {
+  if (!globalMem || !globalMem.enabled) return '';
+
+  const core = globalMem.coreEssence.trim();
+  const steno = globalMem.projectStenogram.trim();
+  const pins = globalMem.pinnedBlocks.filter((p) => p.content.trim().length > 0);
+
+  if (!core && !steno && pins.length === 0) return '';
+
+  const lines: string[] = [
+    '=== EBENE 3: CHAT-ÜBERGREIFENDES ÜBER-GEDÄCHTNIS (GLOBALER WISSENS-KERN) ===',
+  ];
+
+  if (core) {
+    lines.push(`[Übergreifende Essenz & Langzeit-Kern]\n${core}`);
+  }
+  if (steno) {
+    lines.push(`[Projekt-Stenogramm & Aktueller Fertigungsplan]\n${steno}`);
+  }
+  if (pins.length > 0) {
+    lines.push('[Angeheftete Wissens-Blöcke aus anderen Verläufen]');
+    for (const pin of pins) {
+      const origin = pin.sourceChatTitle ? ` · ${pin.sourceChatTitle}` : '';
+      lines.push(`• [${pin.label}${origin}]: ${pin.content.trim()}`);
+    }
+  }
+
+  lines.push('============================================================================');
+  return lines.join('\n');
+}
 
 export function loadImageRetentionCount(): ImageRetentionSetting {
   if (typeof window === 'undefined') return DEFAULT_IMAGE_RETENTION_COUNT;
@@ -1200,6 +1557,7 @@ export function buildMemoryPayload(
     imageRetentionCount?: ImageRetentionSetting;
     preserveBaseOffset?: boolean;
     hasRemoteArchivedMessages?: boolean;
+    globalMemory?: GlobalCrossChatMemory | null;
   }
 ): {
   effectiveSystemPrompt: string;
@@ -1209,6 +1567,7 @@ export function buildMemoryPayload(
   recalledRange?: RecalledRangeMetadata;
   memoryBlocksUsed: number;
   memoryBlocks: MemorySummaryBlock[];
+  globalMemoryActive: boolean;
 } {
   const indexed = ensureMessageIndices(messages, {
     preserveBaseOffset: options?.preserveBaseOffset ?? true,
@@ -1216,13 +1575,30 @@ export function buildMemoryPayload(
   const realMessages = indexed.filter((m) => m.type !== 'system_notice' && !m.isError);
   const archiveAccessAllowed = options?.allowArchiveAccess !== false;
 
+  const activeGlobalMemory =
+    options?.globalMemory !== undefined
+      ? options.globalMemory
+      : loadGlobalMemory();
+  const hasGlobalMemory = hasGlobalMemoryContent(activeGlobalMemory);
+  const globalMemorySection = buildGlobalMemoryPromptSection(activeGlobalMemory);
+  const globalMemoryActive = hasGlobalMemory && globalMemorySection.length > 0;
+
+  const workbenchLiveSection = buildWorkbenchLiveContextForChat(realMessages);
+  const attachGlobalSection = (promptText: string): string => {
+    let out = promptText.trim();
+    if (globalMemorySection) out = out ? `${out}\n\n${globalMemorySection}` : globalMemorySection;
+    if (workbenchLiveSection) out = out ? `${out}\n\n${workbenchLiveSection}` : workbenchLiveSection;
+    return out;
+  };
+
   if (!memory || !memory.enabled) {
     return {
-      effectiveSystemPrompt: baseSystemPrompt,
+      effectiveSystemPrompt: attachGlobalSection(baseSystemPrompt),
       apiMessages: applyImageRetentionDiet(realMessages, options?.imageRetentionCount),
       archivedMessages: [],
       memoryBlocksUsed: 0,
       memoryBlocks: [],
+      globalMemoryActive,
     };
   }
 
@@ -1278,13 +1654,14 @@ export function buildMemoryPayload(
   );
   const exposedArchivedMessages = archiveAccessAllowed ? rawArchivedMessages : [];
 
-  if (!trimmedStyle && sortedBlocks.length === 0) {
+  if (!trimmedStyle && sortedBlocks.length === 0 && !hasGlobalMemory && !workbenchLiveSection) {
     return {
       effectiveSystemPrompt: baseSystemPrompt,
       apiMessages: applyImageRetentionDiet(uncoveredMessages, options?.imageRetentionCount),
       archivedMessages: exposedArchivedMessages,
       memoryBlocksUsed: 0,
       memoryBlocks: sortedBlocks,
+      globalMemoryActive: false,
     };
   }
 
@@ -1325,50 +1702,60 @@ export function buildMemoryPayload(
     }
   }
 
-  const sections: string[] = [translateKey(lang, 'memory.payloadHeader')];
-  if (trimmedStyle) {
-    sections.push(translateKey(lang, 'memory.profileHeader'), trimmedStyle);
+  const sections: string[] = [];
+  if (hasGlobalMemory && globalMemorySection) {
+    sections.push(globalMemorySection);
   }
-  if (sortedBlocks.length > 0) {
-    sections.push(
-      translateKey(lang, 'memory.blocksHeader'),
-      ...sortedBlocks.map((b) =>
-        translateKey(lang, 'memory.blockLine', {
-          from: b.fromMsgIndex,
-          to: b.toMsgIndex,
-          summary: b.text.trim(),
+  if (workbenchLiveSection) {
+    sections.push(workbenchLiveSection);
+  }
+  if (trimmedStyle || sortedBlocks.length > 0) {
+    sections.push(translateKey(lang, 'memory.payloadHeader'));
+    if (trimmedStyle) {
+      sections.push(translateKey(lang, 'memory.profileHeader'), trimmedStyle);
+    }
+    if (sortedBlocks.length > 0) {
+      sections.push(
+        translateKey(lang, 'memory.blocksHeader'),
+        ...sortedBlocks.map((b) =>
+          translateKey(lang, 'memory.blockLine', {
+            from: b.fromMsgIndex,
+            to: b.toMsgIndex,
+            summary: b.text.trim(),
+          })
+        )
+      );
+    }
+    if (archivedAttachmentLines.length > 0) {
+      sections.push(...archivedAttachmentLines);
+    }
+    if (!archiveAccessAllowed) {
+      sections.push(translateKey(lang, 'memory.archiveLockedLine'));
+    } else if (rawArchivedMessages.length > 0 || options?.hasRemoteArchivedMessages) {
+      sections.push(
+        translateKey(lang, 'memory.archiveOpenLine', {
+          recent: DEFAULT_MEMORY_WINDOW,
         })
-      )
-    );
+      );
+    }
+    sections.push(translateKey(lang, 'memory.recallNotice'));
+    sections.push('=========================================');
   }
-  if (archivedAttachmentLines.length > 0) {
-    sections.push(...archivedAttachmentLines);
-  }
-  if (!archiveAccessAllowed) {
-    sections.push(translateKey(lang, 'memory.archiveLockedLine'));
-  } else if (rawArchivedMessages.length > 0 || options?.hasRemoteArchivedMessages) {
-    sections.push(
-      translateKey(lang, 'memory.archiveOpenLine', {
-        recent: DEFAULT_MEMORY_WINDOW,
-      })
-    );
-  }
-  sections.push(translateKey(lang, 'memory.recallNotice'));
-  sections.push('=========================================');
 
-  const memoryHeader = sections.join('\n');
-  const effectiveSystemPrompt = baseSystemPrompt.trim()
-    ? `${baseSystemPrompt.trim()}\n\n${memoryHeader}`
-    : memoryHeader;
+  const memoryHeader = sections.join('\n\n');
+  const combinedPrompt = [baseSystemPrompt.trim(), memoryHeader]
+    .filter((part) => part.length > 0)
+    .join('\n\n');
 
   return {
-    effectiveSystemPrompt,
+    effectiveSystemPrompt: combinedPrompt,
     apiMessages: applyImageRetentionDiet(finalApiMessages, options?.imageRetentionCount),
     archivedMessages: exposedArchivedMessages,
     recalledNotice,
     recalledRange,
     memoryBlocksUsed: sortedBlocks.length,
     memoryBlocks: sortedBlocks,
+    globalMemoryActive,
   };
 }
 
@@ -1520,3 +1907,82 @@ export async function compressMemoryChunk(params: {
     modelUsed: data?.modelUsed,
   };
 }
+
+export async function distillChatToGlobalMemory(params: {
+  chatTitle: string;
+  styleAndFacts: string;
+  summaryBlocks: MemorySummaryBlock[];
+  existingGlobal: GlobalCrossChatMemory;
+  utilityModel?: string;
+}): Promise<GlobalCrossChatMemory> {
+  const safeTitle = params.chatTitle.trim() || 'Aktueller Chat';
+  const sortedBlocks = [...(params.summaryBlocks ?? [])].sort(
+    (a, b) => a.fromMsgIndex - b.fromMsgIndex
+  );
+
+  // Pick up to the 24 most recent/substantive summary blocks within a safe character budget
+  const recentBlocks = sortedBlocks.slice(-24);
+  const blockLines: string[] = [];
+  let charBudget = 14_000;
+  for (let i = recentBlocks.length - 1; i >= 0; i -= 1) {
+    const b = recentBlocks[i];
+    const line = `[Msg #${b.fromMsgIndex}–#${b.toMsgIndex}]: ${b.text.trim()}`;
+    if (line.length > charBudget && blockLines.length > 0) break;
+    blockLines.unshift(line);
+    charBudget -= line.length;
+  }
+
+  const trimmedStyle = params.styleAndFacts.trim();
+  if (!trimmedStyle && blockLines.length === 0) {
+    throw new Error(
+      'Dieser Chat enthält noch kein komprimiertes Profil oder Logbuch-Blöcke zum Destillieren.'
+    );
+  }
+
+  const now = Date.now();
+  const syntheticMessages: ChatMessage[] = [
+    {
+      id: `distill_u_${now}`,
+      role: 'user',
+      msgIndex: 1,
+      createdAt: now,
+      content: [
+        `AUFGABE: Destilliere aus dem Chat "${safeTitle}" NUR die zeitlose, chat-übergreifende Kern-Essenz (wichtige Langzeit-Fakten, Beziehungs-/Arbeitsstil, geltende Architektur-Entscheidungen und verbindliche Regeln) und verschmelze sie ballastfrei mit der bisherigen übergreifenden Essenz.`,
+        'Lasse temporäre Tagesdetails, Einmal-Fehler und Smalltalk weg. Formuliere klar, kompakt und strukturiert.',
+        trimmedStyle ? `\n[Aktuelles Chat-Profil (Ebene 1)]:\n${trimmedStyle}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    },
+  ];
+
+  if (blockLines.length > 0) {
+    syntheticMessages.push({
+      id: `distill_a_${now}`,
+      role: 'assistant',
+      msgIndex: 2,
+      createdAt: now + 1,
+      content: `[Wichtigste Logbuch-Blöcke aus "${safeTitle}"]:\n${blockLines.join('\n')}`,
+    });
+  }
+
+  const result = await compressMemoryChunk({
+    messages: syntheticMessages,
+    currentStyleAndFacts: params.existingGlobal.coreEssence || '',
+    utilityModel: params.utilityModel,
+    mode: 'chunk',
+  });
+
+  const nextEssence =
+    result.updatedStyleAndFacts.trim() ||
+    result.summaryText.trim() ||
+    params.existingGlobal.coreEssence;
+
+  return saveGlobalMemory({
+    ...params.existingGlobal,
+    enabled: true,
+    coreEssence: nextEssence,
+    updatedAt: Date.now(),
+  });
+}
+

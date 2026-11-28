@@ -28,6 +28,7 @@ import {
   Search,
   Settings,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { CloudUser, Conversation, EngineProfile } from '../types/chat';
@@ -79,6 +80,10 @@ interface SidebarProps {
   onSignOutGoogle: () => void;
   e2eeActive?: boolean;
   simpleMode?: boolean;
+  workbenchModuleEnabled?: boolean;
+  workbenchBadgeActive?: boolean;
+  workbenchBlockCount?: number;
+  onOpenWorkbenchForConversation?: (conversationId: string) => void;
 }
 
 function groupUncategorizedByTime(items: Conversation[]) {
@@ -154,6 +159,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSignOutGoogle,
   e2eeActive = false,
   simpleMode = false,
+  workbenchModuleEnabled = false,
+  workbenchBadgeActive = false,
+  workbenchBlockCount = 0,
+  onOpenWorkbenchForConversation,
 }) => {
   const { locale, t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
@@ -645,6 +654,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
               </div>
             </button>
+
+            {workbenchModuleEnabled &&
+              ((Boolean(conv.workbenchLinked) &&
+                !/^(kopie von|copy of|rettung)\b/i.test(conv.title.trim())) ||
+                (isActive && workbenchBadgeActive)) && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (onOpenWorkbenchForConversation) {
+                      onOpenWorkbenchForConversation(conv.id);
+                    } else {
+                      onSelectConversation(conv.id);
+                    }
+                    onCloseMobile();
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold font-mono tabular-nums text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
+                  title={
+                    workbenchBlockCount > 0
+                      ? `Werkbank öffnen (${workbenchBlockCount} Stenoblöcke)`
+                      : 'Werkbank öffnen (Split-Screen Entwickler-Chat)'
+                  }
+                  aria-label="Werkbank-Split-Screen öffnen"
+                >
+                  <Wrench className="w-3.5 h-3.5 shrink-0" />
+                  {workbenchBlockCount > 0 && <span>{workbenchBlockCount}</span>}
+                </button>
+              )}
 
             <button
               type="button"

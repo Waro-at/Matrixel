@@ -28,29 +28,112 @@ interface ParsedContent {
   answer: string;
 }
 
+function maskInlineCode(input: string): string {
+  return input.replace(/`[^`\n]*`/g, (match) => ' '.repeat(match.length));
+}
+
 function splitThinkingBlocks(raw: string): ParsedContent {
-  const openIdx = raw.indexOf('<think>');
-  if (openIdx === -1) {
-    return { thinking: null, isThinkingOpen: false, answer: raw };
+  const thinkingParts: string[] = [];
+  let isThinkingOpen = false;
+
+  // Echte KI-Denkblöcke stehen ausschließlich vor dem ersten Markdown-Codeblock (```).
+  // Alles ab dem ersten ``` bleibt unangetastet, damit Codebeispiele mit Think-Tags nie verschluckt werden.
+  const firstFenceIdx = raw.indexOf('```');
+  let prefix = firstFenceIdx >= 0 ? raw.slice(0, firstFenceIdx) : raw;
+  const tailFromFirstCodeBlock = firstFenceIdx >= 0 ? raw.slice(firstFenceIdx) : '';
+
+  const openTagRegex = /<(think|thought)>|\[thought\b[^\]]*\]/i;
+  const closeTagRegex = /<\/(think|thought)>|\[\/thought\]/i;
+
+  let safety = 0;
+  while (safety < 12) {
+    safety += 1;
+    const searchablePrefix = maskInlineCode(prefix);
+    const openMatch = openTagRegex.exec(searchablePrefix);
+    const closeMatch = closeTagRegex.exec(searchablePrefix);
+
+    // Fall A: Verwaistes schließendes Tag ganz am Nachrichtenanfang (vor einem öffnenden Tag)
+    if (closeMatch && (!openMatch || closeMatch.index < openMatch.index)) {
+      if (thinkingParts.length > 0) {
+        break;
+      }
+      const beforeClose = prefix
+        .slice(0, closeMatch.index)
+        .replace(/^\[thought\b[^\]]*\]/i, '')
+        .trim();
+      if (beforeClose) {
+        thinkingParts.push(beforeClose);
+      }
+      prefix = prefix.slice(closeMatch.index + closeMatch[0].length).trimStart();
+      continue;
+    }
+
+    // Fall B: Reguläres öffnendes Tag am Nachrichtenanfang (kein sichtbarer Text davor)
+    if (openMatch) {
+      const textBeforeOpen = prefix.slice(0, openMatch.index).trim();
+      if (textBeforeOpen.length > 0) {
+        break;
+      }
+
+      const actualOpenTag = prefix.slice(openMatch.index, openMatch.index + openMatch[0].length);
+      const isBracketOpen = actualOpenTag.startsWith('[');
+      const afterOpenIdx = openMatch.index + openMatch[0].length;
+      const restAfterOpen = prefix.slice(afterOpenIdx);
+      const searchableRest = maskInlineCode(restAfterOpen);
+      const nextClose = closeTagRegex.exec(searchableRest);
+
+      if (!nextClose) {
+        // Bei bloßem [thought] ohne schließendes Tag oder wenn bereits ein Codeblock folgt, nicht die Antwort verschlucken
+        if (isBracketOpen || tailFromFirstCodeBlock.length > 0) {
+          prefix = restAfterOpen.trimStart();
+          continue;
+        }
+        const openThinking = restAfterOpen.trim();
+        if (openThinking) {
+          thinkingParts.push(openThinking);
+        }
+        prefix = '';
+        isThinkingOpen = true;
+        break;
+      }
+
+      const innerThinking = restAfterOpen.slice(0, nextClose.index).trim();
+      if (innerThinking) {
+        thinkingParts.push(innerThinking);
+      }
+      const afterCloseIdx = afterOpenIdx + nextClose.index + nextClose[0].length;
+      prefix = prefix.slice(afterCloseIdx).trimStart();
+      continue;
+    }
+
+    break;
   }
 
-  const closeIdx = raw.indexOf('</think>', openIdx + 7);
-  if (closeIdx === -1) {
-    const thinkingPart = raw.slice(openIdx + 7).trim();
-    const before = raw.slice(0, openIdx).trim();
-    return {
-      thinking: thinkingPart,
-      isThinkingOpen: true,
-      answer: before,
-    };
+  let working = `${prefix}${tailFromFirstCodeBlock}`.trim();
+
+  // Eiserne Sicherheitsregel: Wenn kein offener Stream-Tag vorliegt, darf answer NIEMALS leer werden,
+  // solange raw sichtbaren Text enthielt.
+  if (!working.trim() && raw.trim() && !isThinkingOpen && thinkingParts.length > 0) {
+    const combined = thinkingParts.join('\n\n').trim();
+    const lastParagraphBreak = combined.lastIndexOf('\n\n');
+    if (lastParagraphBreak > 0 && lastParagraphBreak < combined.length - 2) {
+      const recoveredAnswer = combined.slice(lastParagraphBreak + 2).trim();
+      const remainingThought = combined.slice(0, lastParagraphBreak).trim();
+      thinkingParts.length = 0;
+      if (remainingThought) {
+        thinkingParts.push(remainingThought);
+      }
+      working = recoveredAnswer;
+    } else {
+      working = combined;
+      thinkingParts.length = 0;
+    }
   }
 
-  const thinkingPart = raw.slice(openIdx + 7, closeIdx).trim();
-  const answer = `${raw.slice(0, openIdx)}${raw.slice(closeIdx + 8)}`.trim();
   return {
-    thinking: thinkingPart || null,
-    isThinkingOpen: false,
-    answer,
+    thinking: thinkingParts.length > 0 ? thinkingParts.join('\n\n') : null,
+    isThinkingOpen,
+    answer: working,
   };
 }
 

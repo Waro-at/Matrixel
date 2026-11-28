@@ -21,6 +21,7 @@ import {
   Sparkles,
   Square,
   TextSelect,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { Attachment, EngineProfile, ThinkingMode } from '../types/chat';
@@ -98,6 +99,9 @@ interface ChatComposerProps {
     model: string;
     showButton: boolean;
   };
+  showWorkbenchToggle?: boolean;
+  onSendToWorkbench?: (text: string) => void;
+  isWorkbenchRunning?: boolean;
 }
 
 // Thinking mode options are built dynamically inside ChatComposer via t()
@@ -716,6 +720,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   quoteInsert,
   onSendWithVisionModel,
   visionTarget,
+  showWorkbenchToggle = false,
+  onSendToWorkbench,
+  isWorkbenchRunning = false,
 }) => {
   const { language, locale, t } = useTranslation();
   const l = (de: string, en: string) => (language === 'de' ? de : en);
@@ -846,6 +853,31 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [activeLocalRoute, setActiveLocalRoute] = useState<ResolvedLocalRouteInfo | null>(() =>
     getActiveLocalRouteInfo(activeProfile.id)
   );
+  const [workbenchContextEnabled, setWorkbenchContextEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('matrixel_workbench_context_enabled') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const syncWorkbenchContext = () => {
+      try {
+        setWorkbenchContextEnabled(
+          localStorage.getItem('matrixel_workbench_context_enabled') === 'true'
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    };
+    window.addEventListener('matrixel-workbench-context-change', syncWorkbenchContext);
+    window.addEventListener('storage', syncWorkbenchContext);
+    return () => {
+      window.removeEventListener('matrixel-workbench-context-change', syncWorkbenchContext);
+      window.removeEventListener('storage', syncWorkbenchContext);
+    };
+  }, []);
 
   useEffect(() => {
     setActiveLocalRoute(getActiveLocalRouteInfo(activeProfile.id));
@@ -1964,6 +1996,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     onSendWithVisionModel(trimmed, attachments);
   };
 
+  const handleWorkbenchSubmit = () => {
+    if (isNoAiMode || isGenerating || isWorkbenchRunning || !onSendToWorkbench) return;
+    const trimmed = input.trim();
+    if (!trimmed) return;
+    saveDraftText(conversationId, '');
+    setInput('');
+    setAttachments([]);
+    setImageMode(false);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
+    onSendToWorkbench(trimmed);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // Desktop Enter sends; Shift+Enter adds newline. On touch devices, Enter stays natural unless meta/ctrl used.
     const isCoarsePointer =
@@ -1980,6 +2026,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     !isGenerating &&
     hasImageAttachment &&
     Boolean(visionTarget?.showButton && visionTarget.model && onSendWithVisionModel);
+  const showWorkbenchSendButton =
+    !isNoAiMode && Boolean(showWorkbenchToggle && onSendToWorkbench);
+  const canSendWorkbench =
+    !isGenerating && !isWorkbenchRunning && input.trim().length > 0;
   const canSend = isGenerating || input.trim().length > 0 || attachments.length > 0;
 
   return (
@@ -2521,6 +2571,83 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   {/* Sendepfeil nach oben aus/über Staffelei */}
                   <path d="M24 18 L24 3" />
                   <path d="M20 7 L24 3 L28 7" />
+                </svg>
+              </button>
+            )}
+
+            {!simpleMode && !isNoAiMode && showWorkbenchSendButton && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !workbenchContextEnabled;
+                  setWorkbenchContextEnabled(next);
+                  try {
+                    localStorage.setItem(
+                      'matrixel_workbench_context_enabled',
+                      next ? 'true' : 'false'
+                    );
+                  } catch {
+                    // Ignore storage errors
+                  }
+                  window.dispatchEvent(new CustomEvent('matrixel-workbench-context-change'));
+                }}
+                className={getUnifiedSwitchClass(workbenchContextEnabled)}
+                title={
+                  workbenchContextEnabled
+                    ? l(
+                        'Werkbank-Gedächtnis im Hauptchat aktiv: KI sieht automatisch das Code-Inhaltsverzeichnis & relevante Quelldateien (Klicken zum Ausschalten)',
+                        'Workbench memory active in main chat: AI automatically sees the code directory & relevant source files (Click to disable)'
+                      )
+                    : l(
+                        'Werkbank-Gedächtnis im Hauptchat ausgeschaltet (Klicken zum Einschalten)',
+                        'Workbench memory disabled in main chat (Click to enable)'
+                      )
+                }
+                aria-pressed={workbenchContextEnabled}
+              >
+                <Wrench className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">
+                  {workbenchContextEnabled
+                    ? l('Werkbank: EIN', 'Workbench: ON')
+                    : l('Werkbank: AUS', 'Workbench: OFF')}
+                </span>
+              </button>
+            )}
+
+            {showWorkbenchSendButton && (
+              <button
+                type="button"
+                onClick={handleWorkbenchSubmit}
+                disabled={!canSendWorkbench}
+                className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-all ${
+                  canSendWorkbench
+                    ? 'bg-[var(--lumina-accent-soft)] hover:bg-[var(--lumina-accent-soft-hover)] text-[var(--lumina-accent-soft-fg)] border border-[var(--lumina-accent)]/45 shadow-sm active:scale-95'
+                    : 'bg-black/6 dark:bg-white/6 text-[#9AA0A6] dark:text-[#5F6368] cursor-not-allowed'
+                }`}
+                title={l(
+                  'Direkt als Fertigungsauftrag an die Werkbank senden',
+                  'Send directly as a build order to the Workbench'
+                )}
+                aria-label={l(
+                  'Direkt als Fertigungsauftrag an die Werkbank senden',
+                  'Send directly as a build order to the Workbench'
+                )}
+              >
+                <svg
+                  viewBox="0 0 36 36"
+                  className="w-6 h-6"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  {/* Schraubenschlüssel links */}
+                  <path d="M14.5 13.9 a0.85 0.85 0 0 0 0 1.19 l1.36 1.36 a0.85 0.85 0 0 0 1.19 0 l3.2 -3.2 a5.1 5.1 0 0 1 -6.75 6.75 l-5.87 5.87 a1.8 1.8 0 0 1 -2.55 -2.55 l5.87 -5.87 a5.1 5.1 0 0 1 6.75 -6.75 l-3.2 3.2 z" />
+                  {/* Sende-Pfeil nach oben rechts */}
+                  <path d="M27.5 27.5 L27.5 8.5" />
+                  <path d="M22.5 13.5 L27.5 8.5 L32.5 13.5" />
                 </svg>
               </button>
             )}

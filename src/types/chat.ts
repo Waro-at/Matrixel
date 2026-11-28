@@ -159,6 +159,7 @@ export interface Conversation {
   modelOverride?: string;
   temperatureOverride?: number;
   numCtxOverride?: number;
+  workbenchLinked?: boolean;
   thinkingMode?: ThinkingMode;
   memory?: ConversationMemory;
   lastMessagePreview?: string;

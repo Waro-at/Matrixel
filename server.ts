@@ -1215,7 +1215,7 @@ async function createServer() {
   app.get('/api/download-bridge/:id', handleDownloadBridgeGet);
   app.get('/api/download-bridge/:id/:filename', handleDownloadBridgeGet);
 
-  app.use(express.json({ limit: '35mb' }));
+  app.use(express.json({ limit: '250mb' }));
 
   const buildHealthPayload = () => {
     syncLocalEnvFromFile();
@@ -1520,6 +1520,865 @@ async function createServer() {
         error: 'Anmeldung abgelaufen oder ungültig. Bitte melde dich erneut mit Google an.',
       });
     }
+  });
+
+  const EXPORTABLE_PROVIDER_ENV_MAP: ReadonlyArray<{
+    provider: 'gemini' | 'openai' | 'anthropic' | 'openrouter' | 'mistral';
+    envVar: string;
+    placeholder?: string;
+  }> = [
+    { provider: 'gemini', envVar: 'GEMINI_API_KEY', placeholder: 'MY_GEMINI_API_KEY' },
+    { provider: 'openai', envVar: 'OPENAI_API_KEY' },
+    { provider: 'anthropic', envVar: 'ANTHROPIC_API_KEY' },
+    { provider: 'openrouter', envVar: 'OPENROUTER_API_KEY' },
+    { provider: 'mistral', envVar: 'MISTRAL_API_KEY' },
+  ];
+
+  const isSameOriginOrLocalKeyRequest = (req: Request): boolean => {
+    const requestedWith = (req.header('x-requested-with') || '').trim().toLowerCase();
+    const hasBearerAuth = /^Bearer\s+\S+/i.test((req.header('authorization') || '').trim());
+    if (requestedWith !== 'matrixel' && !hasBearerAuth) {
+      return false;
+    }
+    const origin = (req.header('origin') || '').trim();
+    if (origin) {
+      try {
+        const parsedOrigin = new URL(origin);
+        const expectedHost = (
+          req.header('x-forwarded-host') ||
+          req.header('host') ||
+          ''
+        )
+          .split(',')[0]
+          .trim()
+          .toLowerCase();
+        if (expectedHost && parsedOrigin.host.toLowerCase() !== expectedHost) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const formatSafeDotEnvValue = (rawValue: string): string => {
+    if (/^[A-Za-z0-9_.:@/+=-]+$/.test(rawValue)) {
+      return rawValue;
+    }
+    const escaped = rawValue.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return `"${escaped}"`;
+  };
+
+  const upsertLocalEnvFileKeys = (updates: Record<string, string>): void => {
+    const entries = Object.entries(updates);
+    if (entries.length === 0) return;
+
+    const envPath = path.join(SERVER_DIR, '.env');
+    const existingRaw = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+    const lines = existingRaw.length > 0 ? existingRaw.split(/\r?\n/) : [];
+    const remaining = new Map<string, string>(entries);
+
+    const nextLines = lines.map((line) => {
+      const match = /^\s*([A-Z0-9_]+)\s*=/.exec(line);
+      if (!match) return line;
+      const keyName = match[1];
+      if (!remaining.has(keyName)) return line;
+      const val = remaining.get(keyName)!;
+      remaining.delete(keyName);
+      return `${keyName}=${formatSafeDotEnvValue(val)}`;
+    });
+
+    for (const [keyName, val] of remaining.entries()) {
+      nextLines.push(`${keyName}=${formatSafeDotEnvValue(val)}`);
+    }
+
+    const finalContent = `${nextLines.join('\n').replace(/\n+$/, '')}\n`;
+    fs.writeFileSync(envPath, finalContent, { encoding: 'utf8', mode: 0o600 });
+    lastLocalEnvMtimeMs = -1;
+    syncLocalEnvFromFile();
+  };
+
+  app.get('/api/config/export-keys', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin key export rejected.' });
+      return;
+    }
+    syncLocalEnvFromFile();
+    const keys: Record<string, string> = {};
+    for (const { provider, envVar, placeholder } of EXPORTABLE_PROVIDER_ENV_MAP) {
+      const raw = process.env[envVar];
+      keys[provider] = hasConfiguredEnvKey(raw, placeholder) ? raw!.trim() : '';
+    }
+    res.json({ keys });
+  });
+
+  app.post('/api/config/import-keys', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin key import rejected.' });
+      return;
+    }
+    const body = req.body as { keys?: unknown } | undefined;
+    if (!body || !body.keys || typeof body.keys !== 'object' || Array.isArray(body.keys)) {
+      res.status(400).json({ error: 'Invalid keys payload.' });
+      return;
+    }
+
+    const inputKeys = body.keys as Record<string, unknown>;
+    const envUpdates: Record<string, string> = {};
+    const importedProviders: string[] = [];
+
+    for (const { provider, envVar } of EXPORTABLE_PROVIDER_ENV_MAP) {
+      if (!Object.prototype.hasOwnProperty.call(inputKeys, provider)) continue;
+      const raw = inputKeys[provider];
+      if (typeof raw !== 'string') continue;
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      if (trimmed.length > 512 || /[\r\n\0]/.test(trimmed)) {
+        res.status(400).json({ error: `Invalid API key format for provider "${provider}".` });
+        return;
+      }
+      envUpdates[envVar] = trimmed;
+      process.env[envVar] = trimmed;
+      loadedFromLocalEnvKeys.add(envVar);
+      importedProviders.push(provider);
+    }
+
+    try {
+      if (Object.keys(envUpdates).length > 0) {
+        upsertLocalEnvFileKeys(envUpdates);
+      }
+      res.json({
+        ok: true,
+        importedCount: importedProviders.length,
+        providers: importedProviders,
+      });
+    } catch {
+      res.status(500).json({
+        error: 'Keys wurden im Arbeitsspeicher aktiviert, konnten aber nicht in .env gespeichert werden.',
+        importedCount: importedProviders.length,
+        providers: importedProviders,
+      });
+    }
+  });
+
+  // --- Unlimited Local Disk Vault (~/Matrixel-Tresor/local-vault) ---
+  let cachedLocalVaultDir: string | null = null;
+  const resolveLocalVaultDir = (): string => {
+    if (cachedLocalVaultDir && fs.existsSync(cachedLocalVaultDir)) {
+      return cachedLocalVaultDir;
+    }
+    const homeDir = os.homedir();
+    const candidates = [
+      path.join(homeDir, 'Matrixel-Tresor', 'local-vault'),
+      path.join(homeDir, '.config', 'Matrixel', 'local-vault'),
+      path.join(SERVER_DIR, '.matrixel-local-vault'),
+    ];
+    for (const dir of candidates) {
+      try {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        fs.accessSync(dir, fs.constants.W_OK | fs.constants.R_OK);
+        cachedLocalVaultDir = dir;
+        return dir;
+      } catch {
+        // Try next candidate
+      }
+    }
+    throw new Error('Kein beschreibbarer Ordner für den lokalen Festplatten-Tresor gefunden.');
+  };
+
+  const countMessagesInConversationList = (conversations: unknown): number => {
+    if (!Array.isArray(conversations)) return 0;
+    let total = 0;
+    for (const conv of conversations) {
+      if (!conv || typeof conv !== 'object') continue;
+      const msgs = (conv as { messages?: unknown }).messages;
+      if (Array.isArray(msgs)) {
+        total += msgs.length;
+      }
+    }
+    return total;
+  };
+
+  const LOCAL_VAULT_FILENAME = 'matrixel-offline-state.json';
+
+  app.post('/api/local-vault/save', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin local vault write rejected.' });
+      return;
+    }
+
+    const body = req.body as {
+      conversations?: unknown;
+      activeConvId?: unknown;
+      globalMemory?: unknown;
+      settings?: unknown;
+    } | null;
+
+    if (!body || !Array.isArray(body.conversations)) {
+      res.status(400).json({ error: 'Invalid vault payload: conversations array required.' });
+      return;
+    }
+
+    const incomingMsgCount = countMessagesInConversationList(body.conversations);
+    if (body.conversations.length <= 1 && incomingMsgCount <= 1) {
+      res.json({ ok: true, skippedEmptyOverwrite: true });
+      return;
+    }
+
+    try {
+      const vaultDir = resolveLocalVaultDir();
+      const targetPath = path.join(vaultDir, LOCAL_VAULT_FILENAME);
+
+      // Protect an existing larger vault from accidental overwrite by a tiny/empty client state
+      if (fs.existsSync(targetPath) && incomingMsgCount === 0) {
+        res.json({ ok: true, skippedEmptyOverwrite: true });
+        return;
+      }
+
+      const payload = {
+        savedAt: Date.now(),
+        conversations: body.conversations,
+        activeConvId:
+          typeof body.activeConvId === 'string' || body.activeConvId === null
+            ? body.activeConvId
+            : null,
+        ...(body.globalMemory !== undefined ? { globalMemory: body.globalMemory } : {}),
+        ...(body.settings !== undefined ? { settings: body.settings } : {}),
+      };
+
+      const serialized = JSON.stringify(payload);
+      const tmpPath = path.join(
+        vaultDir,
+        `${LOCAL_VAULT_FILENAME}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+      );
+      fs.writeFileSync(tmpPath, serialized, { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, targetPath);
+
+      res.json({
+        ok: true,
+        savedAt: payload.savedAt,
+        conversationCount: body.conversations.length,
+        messageCount: incomingMsgCount,
+        sizeBytes: Buffer.byteLength(serialized, 'utf8'),
+      });
+    } catch {
+      res.status(500).json({ error: 'Lokaler Festplatten-Tresor konnte nicht gespeichert werden.' });
+    }
+  });
+
+  app.get('/api/local-vault/load', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin local vault read rejected.' });
+      return;
+    }
+
+    try {
+      const vaultDir = resolveLocalVaultDir();
+      const targetPath = path.join(vaultDir, LOCAL_VAULT_FILENAME);
+      if (!fs.existsSync(targetPath)) {
+        res.json({ exists: false });
+        return;
+      }
+      const raw = fs.readFileSync(targetPath, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      res.json({
+        exists: true,
+        ...parsed,
+      });
+    } catch {
+      res.json({ exists: false });
+    }
+  });
+
+  app.post('/api/local-vault/export-file', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin export rejected.' });
+      return;
+    }
+
+    const body = req.body as {
+      filename?: unknown;
+      content?: unknown;
+      mimeType?: unknown;
+    } | null;
+
+    const rawContent = typeof body?.content === 'string' ? body.content : '';
+    if (!rawContent) {
+      res.status(400).json({ error: 'Keine Exportdaten übergeben.' });
+      return;
+    }
+
+    const fileName = sanitizeDownloadFilename(body?.filename);
+    const mimeType = sanitizeDownloadMimeType(body?.mimeType || 'application/json');
+    const buffer = Buffer.from(rawContent, 'utf8');
+
+    let savedOnDisk = false;
+    try {
+      const vaultDir = resolveLocalVaultDir();
+      const exportsDir = path.resolve(vaultDir, 'exports');
+      fs.mkdirSync(exportsDir, { recursive: true, mode: 0o700 });
+      const resolvedTarget = path.resolve(exportsDir, fileName);
+      if (resolvedTarget.startsWith(exportsDir + path.sep)) {
+        const tmpPath = `${resolvedTarget}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+        fs.writeFileSync(tmpPath, buffer, { mode: 0o600 });
+        fs.renameSync(tmpPath, resolvedTarget);
+        savedOnDisk = true;
+      }
+    } catch {
+      savedOnDisk = false;
+    }
+
+    let downloadPath: string | undefined;
+    if (buffer.length > 0 && buffer.length <= 70 * 1024 * 1024) {
+      const now = Date.now();
+      purgeExpiredDownloads(now);
+      const id = crypto.randomBytes(16).toString('hex');
+      downloadBridgeStore.set(id, {
+        id,
+        buffer,
+        fileName,
+        mimeType,
+        expiresAt: now + DOWNLOAD_BRIDGE_TTL_MS,
+      });
+      downloadPath = `/api/download-bridge/${id}/${encodeURIComponent(fileName)}`;
+    }
+
+    res.json({
+      ok: true,
+      fileName,
+      sizeBytes: buffer.length,
+      savedOnDisk,
+      ...(downloadPath ? { downloadPath } : {}),
+    });
+  });
+
+  // --- Isolated Workbench Database & Code Scanner/Writer (Matrixel OS v2.7.0) ---
+  const WORKBENCH_DB_FILENAME = 'workbench-db.json';
+  const WORKBENCH_ALLOWED_EXTENSIONS = new Set([
+    '.ts',
+    '.tsx',
+    '.cjs',
+    '.mjs',
+    '.json',
+    '.sh',
+    '.css',
+    '.html',
+  ]);
+  const WORKBENCH_IGNORED_DIRS = new Set([
+    'node_modules',
+    'dist',
+    'dist-server',
+    '.git',
+    'android',
+    '.matrixel-local-vault',
+    '.cache',
+    '.vite',
+    'coverage',
+    'build',
+  ]);
+  const WORKBENCH_IGNORED_FILES = new Set([
+    'package-lock.json',
+    'bun.lock',
+    'bun.lockb',
+    'yarn.lock',
+    'pnpm-lock.yaml',
+  ]);
+  const WORKBENCH_MAX_SCAN_FILES = 2000;
+  const WORKBENCH_MAX_SINGLE_FILE_BYTES = 5 * 1024 * 1024;
+
+  const isWorkbenchIgnoredDirName = (name: string): boolean => {
+    const lower = name.toLowerCase();
+    return WORKBENCH_IGNORED_DIRS.has(lower) || lower.startsWith('release');
+  };
+
+  const isWorkbenchEligibleFileName = (fileName: string): boolean => {
+    const lower = fileName.toLowerCase();
+    if (WORKBENCH_IGNORED_FILES.has(lower)) return false;
+    if (lower.startsWith('.env') && lower !== '.env.example') return false;
+    if (lower.endsWith('.enc.json')) return false;
+    if (lower.includes('serviceaccount') && lower.endsWith('.json')) return false;
+    const ext = path.extname(lower);
+    return WORKBENCH_ALLOWED_EXTENSIONS.has(ext);
+  };
+
+  let cachedWorkbenchBackupDir: string | null = null;
+  const resolveWorkbenchBackupDir = (): string => {
+    if (cachedWorkbenchBackupDir && fs.existsSync(cachedWorkbenchBackupDir)) {
+      return cachedWorkbenchBackupDir;
+    }
+    const homeDir = os.homedir();
+    const candidates = [
+      path.join(homeDir, 'Matrixel-Tresor', 'workbench-backups'),
+      path.join(homeDir, '.config', 'Matrixel', 'workbench-backups'),
+      path.join(SERVER_DIR, '.matrixel-local-vault', 'workbench-backups'),
+    ];
+    for (const dir of candidates) {
+      try {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        fs.accessSync(dir, fs.constants.W_OK | fs.constants.R_OK);
+        cachedWorkbenchBackupDir = dir;
+        return dir;
+      } catch {
+        // Try next candidate
+      }
+    }
+    throw new Error('Kein beschreibbarer Backup-Ordner für die Werkbank gefunden.');
+  };
+
+  app.get('/api/local-vault/workbench-db', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin workbench DB read rejected.' });
+      return;
+    }
+
+    try {
+      const vaultDir = resolveLocalVaultDir();
+      const targetPath = path.join(vaultDir, WORKBENCH_DB_FILENAME);
+      if (!fs.existsSync(targetPath)) {
+        res.json({ exists: false });
+        return;
+      }
+      const raw = fs.readFileSync(targetPath, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      res.json({
+        exists: true,
+        ...parsed,
+      });
+    } catch {
+      res.json({ exists: false });
+    }
+  });
+
+  app.post('/api/local-vault/workbench-db', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin workbench DB write rejected.' });
+      return;
+    }
+
+    const body = req.body as {
+      schemaVersion?: unknown;
+      nextSourceSeq?: unknown;
+      nextBlockId?: unknown;
+      projectName?: unknown;
+      lastScanAt?: unknown;
+      updatedAt?: unknown;
+      sources?: unknown;
+      stenoBlocks?: unknown;
+      workLogMessages?: unknown;
+      allowClear?: unknown;
+    } | null;
+
+    if (!body || !Array.isArray(body.sources) || !Array.isArray(body.stenoBlocks)) {
+      res.status(400).json({ error: 'Ungültige Werkbank-Datenbankstruktur.' });
+      return;
+    }
+
+    try {
+      const vaultDir = resolveLocalVaultDir();
+      const targetPath = path.join(vaultDir, WORKBENCH_DB_FILENAME);
+      const isIncomingEmpty =
+        body.sources.length === 0 &&
+        body.stenoBlocks.length === 0 &&
+        (!Array.isArray(body.workLogMessages) || body.workLogMessages.length === 0);
+
+      if (isIncomingEmpty && body.allowClear !== true && fs.existsSync(targetPath)) {
+        res.json({ ok: true, skippedEmptyOverwrite: true });
+        return;
+      }
+
+      const payload = {
+        schemaVersion: 1,
+        nextSourceSeq:
+          typeof body.nextSourceSeq === 'number' && body.nextSourceSeq >= 1
+            ? Math.floor(body.nextSourceSeq)
+            : body.sources.length + 1,
+        nextBlockId:
+          typeof body.nextBlockId === 'number' && body.nextBlockId >= 1
+            ? Math.floor(body.nextBlockId)
+            : body.stenoBlocks.length + 1,
+        projectName:
+          typeof body.projectName === 'string' && body.projectName.trim()
+            ? body.projectName.trim().slice(0, 120)
+            : 'Matrixel',
+        lastScanAt: typeof body.lastScanAt === 'number' ? body.lastScanAt : null,
+        updatedAt: Date.now(),
+        sources: body.sources,
+        stenoBlocks: body.stenoBlocks,
+        workLogMessages: Array.isArray(body.workLogMessages)
+          ? body.workLogMessages.slice(-200)
+          : [],
+      };
+
+      const serialized = JSON.stringify(payload);
+      const tmpPath = path.join(
+        vaultDir,
+        `${WORKBENCH_DB_FILENAME}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+      );
+      fs.writeFileSync(tmpPath, serialized, { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, targetPath);
+
+      res.json({
+        ok: true,
+        updatedAt: payload.updatedAt,
+        sourceCount: body.sources.length,
+        blockCount: body.stenoBlocks.length,
+        sizeBytes: Buffer.byteLength(serialized, 'utf8'),
+      });
+    } catch {
+      res.status(500).json({ error: 'Werkbank-Datenbank konnte nicht gespeichert werden.' });
+    }
+  });
+
+  app.get('/api/workbench/scan-project', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin project scan rejected.' });
+      return;
+    }
+
+    try {
+      const projectRoot = path.resolve(SERVER_DIR);
+      const projectRealRoot = fs.realpathSync(projectRoot);
+      const scannedFiles: Array<{ filePath: string; content: string }> = [];
+
+      const walkDir = (currentDir: string, relPrefix: string) => {
+        if (scannedFiles.length >= WORKBENCH_MAX_SCAN_FILES) return;
+        let entries: fs.Dirent[];
+        try {
+          entries = fs.readdirSync(currentDir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        entries.sort((a, b) => a.name.localeCompare(b.name));
+
+        for (const entry of entries) {
+          if (scannedFiles.length >= WORKBENCH_MAX_SCAN_FILES) break;
+          if (entry.isSymbolicLink()) continue;
+
+          const entryName = entry.name;
+          const relPath = relPrefix ? `${relPrefix}/${entryName}` : entryName;
+          const fullPath = path.resolve(currentDir, entryName);
+          if (!fullPath.startsWith(projectRoot + path.sep)) continue;
+
+          if (entry.isDirectory()) {
+            if (isWorkbenchIgnoredDirName(entryName)) continue;
+            walkDir(fullPath, relPath);
+            continue;
+          }
+
+          if (!entry.isFile()) continue;
+          if (!isWorkbenchEligibleFileName(entryName)) continue;
+
+          try {
+            const realFilePath = fs.realpathSync(fullPath);
+            if (!realFilePath.startsWith(projectRealRoot + path.sep)) continue;
+            const stat = fs.statSync(realFilePath);
+            if (stat.size > WORKBENCH_MAX_SINGLE_FILE_BYTES) continue;
+            const buf = fs.readFileSync(realFilePath);
+            if (buf.includes(0)) continue; // Skip binary files
+            scannedFiles.push({
+              filePath: relPath.replace(/\\/g, '/'),
+              content: buf.toString('utf8'),
+            });
+          } catch {
+            // Skip unreadable file
+          }
+        }
+      };
+
+      walkDir(projectRoot, '');
+
+      res.json({
+        ok: true,
+        projectName: path.basename(projectRoot) || 'Matrixel',
+        fileCount: scannedFiles.length,
+        files: scannedFiles,
+      });
+    } catch {
+      res.status(500).json({ error: 'Projektverzeichnis konnte nicht gescannt werden.' });
+    }
+  });
+
+  app.post('/api/workbench/write-file', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin project write rejected.' });
+      return;
+    }
+
+    const body = req.body as {
+      filePath?: unknown;
+      content?: unknown;
+    } | null;
+
+    if (!body || typeof body.filePath !== 'string' || typeof body.content !== 'string') {
+      res.status(400).json({ error: 'filePath und content (String) sind erforderlich.' });
+      return;
+    }
+
+    const normalizedRel = body.filePath
+      .replace(/\\/g, '/')
+      .replace(/^\.\/+/, '')
+      .trim();
+
+    if (
+      !normalizedRel ||
+      normalizedRel.startsWith('/') ||
+      /^[A-Za-z]:/.test(normalizedRel) ||
+      normalizedRel.includes('\0')
+    ) {
+      res.status(400).json({ error: 'Ungültiger relativer Dateipfad.' });
+      return;
+    }
+
+    const segments = normalizedRel.split('/').filter(Boolean);
+    if (segments.length === 0 || segments.some((s) => s === '.' || s === '..')) {
+      res.status(400).json({ error: 'Pfad-Traversal ist nicht erlaubt.' });
+      return;
+    }
+    for (let i = 0; i < segments.length - 1; i += 1) {
+      if (isWorkbenchIgnoredDirName(segments[i])) {
+        res.status(403).json({ error: 'Schreiben in geschützte Verzeichnisse ist blockiert.' });
+        return;
+      }
+    }
+
+    const fileName = segments[segments.length - 1];
+    if (!isWorkbenchEligibleFileName(fileName)) {
+      res.status(403).json({ error: 'Dateityp oder Dateiname ist für Werkbank-Schreibzugriffe gesperrt.' });
+      return;
+    }
+
+    if (Buffer.byteLength(body.content, 'utf8') > WORKBENCH_MAX_SINGLE_FILE_BYTES) {
+      res.status(413).json({ error: 'Datei überschreitet die maximale Größe von 5 MB.' });
+      return;
+    }
+
+    try {
+      const projectRoot = path.resolve(SERVER_DIR);
+      const projectRealRoot = fs.realpathSync(projectRoot);
+      const resolvedTarget = path.resolve(projectRoot, normalizedRel);
+
+      if (!resolvedTarget.startsWith(projectRoot + path.sep)) {
+        res.status(403).json({ error: 'Zielpfad liegt außerhalb des Projektverzeichnisses.' });
+        return;
+      }
+
+      const targetDir = path.dirname(resolvedTarget);
+      if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+      }
+      const realTargetDir = fs.realpathSync(targetDir);
+      if (
+        realTargetDir !== projectRealRoot &&
+        !realTargetDir.startsWith(projectRealRoot + path.sep)
+      ) {
+        res.status(403).json({ error: 'Zielverzeichnis verweist außerhalb des Projekts.' });
+        return;
+      }
+
+      let backupCreated = false;
+      let backupFileName: string | undefined;
+
+      if (fs.existsSync(resolvedTarget)) {
+        const lstat = fs.lstatSync(resolvedTarget);
+        if (lstat.isSymbolicLink() || !lstat.isFile()) {
+          res.status(403).json({ error: 'Symlinks oder Verzeichnisse können nicht überschrieben werden.' });
+          return;
+        }
+        const backupDir = resolveWorkbenchBackupDir();
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const safeRelTag = normalizedRel.replace(/[^A-Za-z0-9._-]/g, '__').slice(0, 140);
+        backupFileName = `${stamp}__${safeRelTag}.bak`;
+        const resolvedBackupPath = path.resolve(backupDir, backupFileName);
+        if (resolvedBackupPath.startsWith(backupDir + path.sep)) {
+          const prevContent = fs.readFileSync(resolvedTarget);
+          fs.writeFileSync(resolvedBackupPath, prevContent, { mode: 0o600 });
+          backupCreated = true;
+        }
+      }
+
+      const tmpTarget = path.join(
+        realTargetDir,
+        `.${path.basename(resolvedTarget)}.${crypto.randomBytes(4).toString('hex')}.tmp`
+      );
+      fs.writeFileSync(tmpTarget, body.content, { encoding: 'utf8' });
+      fs.renameSync(tmpTarget, resolvedTarget);
+
+      res.json({
+        ok: true,
+        filePath: normalizedRel,
+        backupCreated,
+        ...(backupFileName ? { backupFileName } : {}),
+        bytesWritten: Buffer.byteLength(body.content, 'utf8'),
+      });
+    } catch {
+      res.status(500).json({ error: 'Datei konnte nicht sicher ins Projekt geschrieben werden.' });
+    }
+  });
+
+  app.post('/api/workbench/backup-tresor', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin workbench tresor backup rejected.' });
+      return;
+    }
+
+    try {
+      const backupRoot = resolveWorkbenchBackupDir();
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const snapshotDir = path.join(backupRoot, `tresor-snapshot-${stamp}`);
+      fs.mkdirSync(snapshotDir, { recursive: true, mode: 0o700 });
+
+      const body = (req.body || {}) as {
+        db?: Record<string, unknown>;
+        files?: Array<{ filePath?: string; content?: string }>;
+      };
+
+      const vaultDir = resolveLocalVaultDir();
+      const dbPayload =
+        body.db && typeof body.db === 'object'
+          ? body.db
+          : fs.existsSync(path.join(vaultDir, WORKBENCH_DB_FILENAME))
+            ? (JSON.parse(
+                fs.readFileSync(path.join(vaultDir, WORKBENCH_DB_FILENAME), 'utf8')
+              ) as Record<string, unknown>)
+            : null;
+
+      let snapshotFilePath = '';
+      if (dbPayload) {
+        snapshotFilePath = path.join(snapshotDir, 'workbench-db-snapshot.json');
+        fs.writeFileSync(snapshotFilePath, JSON.stringify(dbPayload, null, 2), {
+          encoding: 'utf8',
+          mode: 0o600,
+        });
+      }
+
+      const rawFiles = Array.isArray(body.files) ? body.files : [];
+      let filesSaved = 0;
+      for (const f of rawFiles) {
+        if (!f || typeof f.filePath !== 'string' || typeof f.content !== 'string') continue;
+        const safeRel = f.filePath
+          .replace(/\\/g, '/')
+          .replace(/^\.\/+/, '')
+          .split('/')
+          .filter((seg) => seg && seg !== '.' && seg !== '..')
+          .join('/');
+        if (!safeRel) continue;
+        const destPath = path.resolve(snapshotDir, safeRel);
+        if (!destPath.startsWith(snapshotDir + path.sep)) continue;
+        fs.mkdirSync(path.dirname(destPath), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(destPath, f.content, { encoding: 'utf8', mode: 0o600 });
+        filesSaved += 1;
+      }
+
+      res.json({
+        ok: true,
+        backupDir: snapshotDir,
+        snapshotFilePath,
+        filesSaved,
+        timestamp: Date.now(),
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Tresor-Sicherung der Werkbank konnte nicht erstellt werden.',
+      });
+    }
+  });
+
+  let workbenchBuildInFlight = false;
+
+  app.post('/api/workbench/test-build', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin build check rejected.' });
+      return;
+    }
+
+    if (workbenchBuildInFlight) {
+      res.status(409).json({
+        ok: false,
+        error: 'Ein Build-Lauf ist bereits aktiv. Bitte kurz warten.',
+      });
+      return;
+    }
+
+    workbenchBuildInFlight = true;
+    const projectRoot = path.resolve(SERVER_DIR);
+    const startedAt = Date.now();
+    const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    const MAX_LOG_BYTES = 128 * 1024;
+    let stdout = '';
+    let stderr = '';
+    let finished = false;
+
+    const child = spawn(npmBin, ['run', 'build'], {
+      cwd: projectRoot,
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, CI: 'true' },
+    });
+
+    const appendLimited = (current: string, chunk: Buffer): string => {
+      if (current.length >= MAX_LOG_BYTES) return current;
+      const next = current + chunk.toString('utf8');
+      return next.length > MAX_LOG_BYTES ? `${next.slice(0, MAX_LOG_BYTES)}\n…[truncated]` : next;
+    };
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout = appendLimited(stdout, chunk);
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr = appendLimited(stderr, chunk);
+    });
+
+    const timeout = setTimeout(() => {
+      if (finished) return;
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+    }, 90_000);
+
+    const finalize = (exitCode: number | null, errMessage?: string) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeout);
+      workbenchBuildInFlight = false;
+      const durationMs = Date.now() - startedAt;
+      const ok = exitCode === 0 && !errMessage;
+      res.status(200).json({
+        ok,
+        exitCode: exitCode ?? -1,
+        durationMs,
+        stdout: stdout.trim(),
+        stderr: (errMessage ? `${errMessage}\n${stderr}` : stderr).trim(),
+        summary: ok
+          ? `npm run build erfolgreich (${(durationMs / 1000).toFixed(1)} s)`
+          : `npm run build fehlgeschlagen (Exit-Code ${exitCode ?? -1})`,
+      });
+    };
+
+    child.on('error', (err) => {
+      finalize(-1, err instanceof Error ? err.message : 'Build-Prozess konnte nicht gestartet werden.');
+    });
+
+    child.on('close', (code) => {
+      finalize(code);
+    });
   });
 
   const fetchLiveGeminiModels = async (apiKey: string) => {

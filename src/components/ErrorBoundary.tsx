@@ -41,7 +41,19 @@ export class ErrorBoundary extends React.Component<
                 type="button"
                 onClick={() => {
                   try {
-                    localStorage.clear();
+                    sessionStorage.clear();
+                    // Only remove volatile UI/draft flags — never touch chats, memory, settings, or API keys
+                    const volatilePrefixes = ['matrixel.ui.', 'matrixel.draft.', 'matrixel.transient.'];
+                    const keysToRemove: string[] = [];
+                    for (let i = 0; i < localStorage.length; i += 1) {
+                      const k = localStorage.key(i);
+                      if (k && volatilePrefixes.some((p) => k.startsWith(p))) {
+                        keysToRemove.push(k);
+                      }
+                    }
+                    for (const k of keysToRemove) {
+                      localStorage.removeItem(k);
+                    }
                   } catch {
                     // ignore
                   }

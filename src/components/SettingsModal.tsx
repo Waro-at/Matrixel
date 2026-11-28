@@ -47,6 +47,21 @@ import {
   localizeUtilityModelNote,
 } from '../i18n/modalTranslations';
 import { ConfirmDialog } from './ConfirmDialog';
+import { exportFileCrossPlatform } from '../utils/exportFile';
+import {
+  loadEnabledModules,
+  MATRIXEL_MODULES,
+  setModuleEnabled,
+  subscribeModuleRegistryChange,
+  type EnabledModulesState,
+  type MatrixelModuleId,
+} from '../modules/moduleRegistry';
+import {
+  getWorkbenchDbStats,
+  loadWorkbenchDb,
+  subscribeWorkbenchDbChange,
+  type WorkbenchDbStats,
+} from '../modules/workbench/workbenchDb';
 import type {
   AppSettings,
   CloudProviderId,
@@ -222,7 +237,7 @@ interface SettingsModalProps {
   onStopConference: () => void;
 }
 
-import { APP_VERSION } from '../version';
+import { APP_FULL_VERSION } from '../version';
 
 const LINUX_ANDROID_PRESETS = [
   {
@@ -305,7 +320,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<'engines' | 'behavior' | 'data' | 'conference'>(
     initialTab
   );
+  const [enabledModules, setEnabledModules] = useState<EnabledModulesState>(() =>
+    loadEnabledModules()
+  );
+  const [workbenchDbStats, setWorkbenchDbStats] = useState<WorkbenchDbStats>(() =>
+    getWorkbenchDbStats(null)
+  );
   const [testingId, setTestingId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    return subscribeModuleRegistryChange((next) => {
+      setEnabledModules(next);
+      if (!next.conference) {
+        setActiveTab((prev) => (prev === 'conference' ? 'data' : prev));
+      }
+    });
+  }, []);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void loadWorkbenchDb().then((db) => {
+      if (!cancelled) {
+        setWorkbenchDbStats(getWorkbenchDbStats(db));
+      }
+    });
+    const unsub = subscribeWorkbenchDbChange((db) => {
+      if (!cancelled) {
+        setWorkbenchDbStats(getWorkbenchDbStats(db));
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [isOpen]);
   const [testStatus, setTestStatus] = useState<{
     ok: boolean;
     message: string;
@@ -675,23 +724,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setSettingsBackupFeedback(null);
     try {
       const envelope = await encryptSettingsBackup(pw);
-      const blob = new Blob([JSON.stringify(envelope, null, 2)], {
-        type: 'application/json',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = SETTINGS_BACKUP_FILENAME;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const exportResult = await exportFileCrossPlatform(
+        SETTINGS_BACKUP_FILENAME,
+        JSON.stringify(envelope, null, 2),
+        'application/json'
+      );
+      if (exportResult.cancelled) {
+        return;
+      }
       setSettingsBackupFeedback({
         ok: true,
-        message: l(
-          `Verschlüsselte Datei "${SETTINGS_BACKUP_FILENAME}" wurde erstellt und heruntergeladen.`,
-          `Encrypted file "${SETTINGS_BACKUP_FILENAME}" was created and downloaded.`
-        ),
+        message:
+          exportResult.method === 'share'
+            ? l(
+                `Verschlüsselte Datei "${SETTINGS_BACKUP_FILENAME}" über den System-Teilen-Dialog bereitgestellt.`,
+                `Encrypted file "${SETTINGS_BACKUP_FILENAME}" shared via the system share sheet.`
+              )
+            : exportResult.method === 'clipboard'
+              ? l(
+                  `Verschlüsseltes Backup "${SETTINGS_BACKUP_FILENAME}" wurde in die Zwischenablage kopiert.`,
+                  `Encrypted backup "${SETTINGS_BACKUP_FILENAME}" was copied to your clipboard.`
+                )
+              : l(
+                  `Verschlüsselte Datei "${SETTINGS_BACKUP_FILENAME}" wurde erstellt und heruntergeladen.`,
+                  `Encrypted file "${SETTINGS_BACKUP_FILENAME}" was created and downloaded.`
+                ),
       });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -729,17 +786,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setSettingsBackupFeedback(null);
     try {
       const text = await file.text();
-      const { restoredStorageCount, restoredKeyCount } =
-        await decryptAndRestoreSettingsBackup(text, pw);
+      const {
+        restoredStorageCount,
+        restoredKeyCount,
+        serverSyncedKeyCount,
+        restoredGlobalMemory,
+      } = await decryptAndRestoreSettingsBackup(text, pw);
+      const effectiveKeys = Math.max(restoredKeyCount, serverSyncedKeyCount);
+      if (serverSyncedKeyCount > 0) {
+        await Promise.resolve(onRefreshCloudHealth?.()).catch(() => {});
+      }
+      const extras: string[] = [];
+      if (effectiveKeys > 0) {
+        extras.push(l(`${effectiveKeys} API-Schlüssel`, `${effectiveKeys} API keys`));
+      }
+      if (restoredGlobalMemory) {
+        extras.push(l('Ebene-3-Über-Gedächtnis', 'Level 3 Global Memory'));
+      }
+      const extraSuffix = extras.length > 0 ? `, ${extras.join(', ')}` : '';
       setSettingsBackupFeedback({
         ok: true,
         message: l(
-          `Einstellungen wiederhergestellt (${restoredStorageCount} Einträge${
-            restoredKeyCount > 0 ? `, ${restoredKeyCount} API-Schlüssel` : ''
-          }). App wird neu geladen…`,
-          `Settings restored (${restoredStorageCount} entries${
-            restoredKeyCount > 0 ? `, ${restoredKeyCount} API keys` : ''
-          }). Reloading app…`
+          `Einstellungen wiederhergestellt (${restoredStorageCount} Einträge${extraSuffix}). App wird neu geladen…`,
+          `Settings restored (${restoredStorageCount} entries${extraSuffix}). Reloading app…`
         ),
       });
       window.setTimeout(() => {
@@ -1885,7 +1954,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {settings.uiMode === 'simple' ? t('settings.titleSimple') : t('settings.title')}
             </h2>
             <div className="text-[11px] font-mono text-[#5F6368] dark:text-[#9AA0A6] select-none">
-              {t('modal.set.versionEdition', { version: APP_VERSION })}
+              {APP_FULL_VERSION}
             </div>
           </div>
           <button
@@ -1901,7 +1970,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Segmented Tabs */}
         {settings.uiMode !== 'simple' ? (
           <div className="px-5 pt-3 pb-2 border-b border-black/8 dark:border-white/8">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-2xl bg-[var(--lumina-surface)]">
+            <div
+              className={`grid grid-cols-2 ${
+                enabledModules.conference ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+              } gap-1 p-1 rounded-2xl bg-[var(--lumina-surface)]`}
+            >
               <button
                 type="button"
                 onClick={() => setActiveTab('engines')}
@@ -1938,28 +2011,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <Database className="w-4 h-4 shrink-0" />
                 <span>{t('settings.tabData')}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('conference')}
-                className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl px-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
-                  activeTab === 'conference'
-                    ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
-                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
-                }`}
-              >
-                <Users className="w-4 h-4 shrink-0" />
-                <span>{ct(language, 'tabConference')}</span>
-                {p2pStatus.connectedPeers.length > 0 && (
-                  <span className="inline-flex items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                    {p2pStatus.connectedPeers.length + 1}
-                  </span>
-                )}
-              </button>
+              {enabledModules.conference && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('conference')}
+                  className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl px-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                    activeTab === 'conference'
+                      ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
+                      : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                  }`}
+                >
+                  <Users className="w-4 h-4 shrink-0" />
+                  <span>{ct(language, 'tabConference')}</span>
+                  {p2pStatus.connectedPeers.length > 0 && (
+                    <span className="inline-flex items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      {p2pStatus.connectedPeers.length + 1}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         ) : (
           <div className="px-5 pt-3 pb-2 border-b border-black/8 dark:border-white/8">
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[var(--lumina-surface)]">
+            <div
+              className={`grid ${
+                enabledModules.conference ? 'grid-cols-2' : 'grid-cols-1'
+              } gap-1 p-1 rounded-2xl bg-[var(--lumina-surface)]`}
+            >
               <button
                 type="button"
                 onClick={() => setActiveTab('engines')}
@@ -1972,30 +2051,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <Settings className="w-4 h-4 shrink-0" />
                 <span>{t('settings.title')}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('conference')}
-                className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl px-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
-                  activeTab === 'conference'
-                    ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
-                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
-                }`}
-              >
-                <Users className="w-4 h-4 shrink-0" />
-                <span>{ct(language, 'tabConference')}</span>
-                {p2pStatus.connectedPeers.length > 0 && (
-                  <span className="inline-flex items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                    {p2pStatus.connectedPeers.length + 1}
-                  </span>
-                )}
-              </button>
+              {enabledModules.conference && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('conference')}
+                  className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl px-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                    activeTab === 'conference'
+                      ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
+                      : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                  }`}
+                >
+                  <Users className="w-4 h-4 shrink-0" />
+                  <span>{ct(language, 'tabConference')}</span>
+                  {p2pStatus.connectedPeers.length > 0 && (
+                    <span className="inline-flex items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      {p2pStatus.connectedPeers.length + 1}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         )}
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-6 pb-safe">
-          {activeTab === 'conference' ? (
+          {activeTab === 'conference' && enabledModules.conference ? (
             <div className="space-y-4">
               {/* a) Kurze Erklärung Box oben */}
               <div className="rounded-2xl border border-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/30 p-4 text-xs leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3]">
@@ -4544,6 +4625,114 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </select>
               </div>
 
+              {/* 🧩 Erweiterungs-Module (Matrixel Modules Add-ons) */}
+              <div className="rounded-2xl border border-[var(--lumina-accent)]/30 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
+                <div className="space-y-0.5">
+                  <h3 className="text-xs sm:text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                    {l('🧩 Erweiterungs-Module (Add-ons)', '🧩 Extension Modules (Add-ons)')}
+                  </h3>
+                  <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+                    {l(
+                      'Aktiviere oder deaktiviere nachladbare Matrixel-OS-Module je nach Gerät und Einsatzzweck. Gespeicherte Daten bleiben beim Deaktivieren sicher erhalten.',
+                      'Enable or disable modular Matrixel OS add-ons per device and workflow. Stored data stays safely preserved when disabled.'
+                    )}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {MATRIXEL_MODULES.map((mod) => {
+                    const isEnabled = enabledModules[mod.id];
+                    const statusLabel =
+                      mod.id === 'workbench'
+                        ? isEnabled
+                          ? workbenchDbStats.isPopulated
+                            ? l(
+                                `Datenbank aktiv • ${workbenchDbStats.blockCount} Blöcke / ${workbenchDbStats.fileCount} Dateien`,
+                                `Database active • ${workbenchDbStats.blockCount} blocks / ${workbenchDbStats.fileCount} files`
+                              )
+                            : l('Modul geladen • Datenbank bereit', 'Module loaded • Database ready')
+                          : l('Deaktiviert', 'Disabled')
+                        : isEnabled
+                          ? l('Modul geladen • Aktiv', 'Module loaded • Active')
+                          : l('Deaktiviert', 'Disabled');
+
+                    return (
+                      <div
+                        key={mod.id}
+                        className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
+                          isEnabled
+                            ? 'border-[var(--lumina-accent)]/35 bg-white dark:bg-[#1E1F20]'
+                            : 'border-black/10 dark:border-white/10 bg-white/60 dark:bg-[#1E1F20]/55 opacity-80'
+                        }`}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="min-w-0">
+                              <div className="text-xs sm:text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                                {mod.icon} {language === 'de' ? mod.nameDe : mod.nameEn}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                <span className="rounded-md border border-black/10 dark:border-white/12 bg-black/4 dark:bg-white/6 px-1.5 py-0.5 text-[10px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                                  {language === 'de'
+                                    ? mod.platformBadgeDe
+                                    : mod.platformBadgeEn}
+                                </span>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={isEnabled}
+                              aria-label={language === 'de' ? mod.nameDe : mod.nameEn}
+                              onClick={() => {
+                                const updated = setModuleEnabled(
+                                  mod.id as MatrixelModuleId,
+                                  !isEnabled
+                                );
+                                setEnabledModules(updated);
+                              }}
+                              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ${
+                                isEnabled
+                                  ? 'bg-[var(--lumina-accent)]'
+                                  : 'bg-black/20 dark:bg-white/20'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                                  isEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
+                            {language === 'de' ? mod.descriptionDe : mod.descriptionEn}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-2 border-t border-black/6 dark:border-white/8 text-[11px]">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              isEnabled ? 'bg-emerald-500' : 'bg-zinc-400 dark:bg-zinc-600'
+                            }`}
+                          />
+                          <span
+                            className={`font-medium truncate ${
+                              isEnabled
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : 'text-[#5F6368] dark:text-[#9AA0A6]'
+                            }`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Cross-Device Personal Cloud Sync (Firebase / Supabase / Lokal) */}
               <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
                 <div className="flex items-start justify-between gap-3">
@@ -5617,8 +5806,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                     <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
                       {l(
-                        'Sichert alle App-Einstellungen (Profil, Avatar, Sprache, Theme, Ollama-/VPN-URLs, Wake-on-LAN, Sync-/Supabase-Daten, Raum-Code, E2EE & API-Keys) clientseitig mit AES-256-GCM – ohne große Chat-Verläufe.',
-                        'Client-side AES-256-GCM backup of all app settings (profile, avatar, language, theme, Ollama/VPN URLs, Wake-on-LAN, sync/Supabase config, room code, E2EE & API keys) — excluding large chat histories.'
+                        'Sichert alle App-Einstellungen (Profil, Avatar, Sprache, Theme, Ollama-/VPN-URLs, Wake-on-LAN, Sync-/Supabase-Daten, Raum-Code, E2EE, Ebene-3-Über-Gedächtnis & alle 5 Provider-API-Keys inkl. Server-.env) clientseitig mit AES-256-GCM – ohne große Chat-Verläufe.',
+                        'Client-side AES-256-GCM backup of all app settings (profile, avatar, language, theme, Ollama/VPN URLs, Wake-on-LAN, sync/Supabase config, room code, E2EE, Level 3 Global Memory & all 5 provider API keys incl. server .env) — excluding large chat histories.'
                       )}
                     </p>
                   </div>
@@ -5793,7 +5982,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Footer */}
         <div className="px-5 py-2.5 border-t border-black/8 dark:border-white/8 bg-[var(--lumina-surface)]/50 flex items-center justify-between text-[11px] text-[#5F6368] dark:text-[#9AA0A6] select-none">
           <span className="font-mono">
-            {t('modal.set.versionEdition', { version: APP_VERSION })}
+            {APP_FULL_VERSION}
           </span>
           <span>{t('settings.footerVault')}</span>
         </div>
