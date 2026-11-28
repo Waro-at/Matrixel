@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Matrixel OS v2.7.24 • Sovereign Multi-Provider AI Workspace & Two-Chamber Code Workbench</title>
+  <link rel="icon" type="image/png" href="screenshots/matrixel-logo.png" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --card: #0f172a;
+      --card-border: #1e293b;
+      --accent: #10b981;
+      --accent-glow: rgba(16, 185, 129, 0.25);
+      --gold: #f59e0b;
+      --sky: #0ea5e9;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at 50% 0%, #0f292a 0%, var(--bg) 55%);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    .container { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 22px 0; border-bottom: 1px solid var(--card-border);
+      position: sticky; top: 0; background: rgba(7, 11, 20, 0.88); backdrop-filter: blur(12px); z-index: 50;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; font-weight: 800; font-size: 1.35rem; letter-spacing: -0.02em; }
+    .brand img { width: 42px; height: 42px; border-radius: 12px; box-shadow: 0 0 18px var(--accent-glow); }
+    .lang-switch { display: flex; gap: 8px; align-items: center; }
+    .lang-btn {
+      background: var(--card); color: var(--text); border: 1px solid var(--card-border);
+      padding: 8px 16px; border-radius: 999px; cursor: pointer; font-weight: 600; font-size: 0.9rem; transition: 0.2s;
+    }
+    .lang-btn.active, .lang-btn:hover { border-color: var(--accent); background: rgba(16, 185, 129, 0.15); color: #34d399; }
+    .hero { text-align: center; padding: 64px 0 48px; }
+    .hero-logo {
+      width: 148px; height: 148px; border-radius: 32px;
+      box-shadow: 0 0 45px var(--accent-glow); margin-bottom: 24px; border: 2px solid rgba(16,185,129,0.4);
+    }
+    .badge-pill {
+      display: inline-block; background: rgba(16, 185, 129, 0.14); color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.35); padding: 6px 18px; border-radius: 999px;
+      font-size: 0.88rem; font-weight: 700; margin-bottom: 18px;
+    }
+    h1 { font-size: clamp(2.1rem, 4.5vw, 3.4rem); font-weight: 900; letter-spacing: -0.03em; margin-bottom: 18px; }
+    .subtitle { max-width: 860px; margin: 0 auto 38px; color: var(--muted); font-size: 1.18rem; }
+    .dl-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 20px; max-width: 960px; margin: 0 auto 26px;
+    }
+    .dl-card {
+      background: linear-gradient(145deg, #111c33, #0b1222);
+      border: 1px solid var(--card-border); border-radius: 20px; padding: 26px 22px;
+      text-decoration: none; color: var(--text); transition: 0.25s; display: flex; flex-direction: column; align-items: center;
+    }
+    .dl-card:hover { transform: translateY(-4px); border-color: var(--accent); box-shadow: 0 12px 32px var(--accent-glow); }
+    .dl-icon { font-size: 2.5rem; margin-bottom: 10px; }
+    .dl-title { font-size: 1.2rem; font-weight: 800; margin-bottom: 4px; }
+    .dl-sub { color: var(--muted); font-size: 0.86rem; margin-bottom: 16px; }
+    .dl-btn {
+      background: var(--accent); color: #04130e; font-weight: 800; padding: 10px 22px;
+      border-radius: 12px; font-size: 0.95rem; width: 100%; text-align: center;
+    }
+    .stats-bar {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 18px; margin: 48px 0;
+    }
+    .stat-box {
+      background: var(--card); border: 1px solid var(--card-border); border-radius: 18px;
+      padding: 22px; text-align: center;
+    }
+    .stat-num { font-size: 2rem; font-weight: 900; color: #34d399; }
+    .stat-num.gold { color: #fbbf24; }
+    .stat-label { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    section { padding: 44px 0; border-top: 1px solid var(--card-border); }
+    h2 { font-size: 1.9rem; font-weight: 800; margin-bottom: 14px; text-align: center; }
+    .sec-desc { text-align: center; color: var(--muted); max-width: 780px; margin: 0 auto 34px; }
+    .feat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 22px; }
+    .feat-card { background: var(--card); border: 1px solid var(--card-border); border-radius: 18px; padding: 26px; }
+    .feat-card h3 { font-size: 1.2rem; margin-bottom: 10px; color: #38bdf8; }
+    .feat-card p { color: var(--muted); font-size: 0.96rem; }
+    .shot-grid { display: grid; grid-template-columns: 1fr; gap: 32px; margin-top: 28px; }
+    .shot-card {
+      background: var(--card); border: 1px solid var(--card-border); border-radius: 20px;
+      padding: 18px; text-align: center;
+    }
+    .shot-card img { width: 100%; border-radius: 12px; border: 1px solid #1e293b; margin-top: 12px; }
+    .avatar-strip {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-top: 24px;
+    }
+    .avatar-strip img {
+      width: 68px; height: 68px; border-radius: 50%; border: 2px solid rgba(245, 158, 11, 0.45);
+      box-shadow: 0 0 16px rgba(245, 158, 11, 0.2); transition: 0.2s;
+    }
+    .avatar-strip img:hover { transform: scale(1.15); border-color: var(--accent); }
+    footer {
+      text-align: center; padding: 42px 0; border-top: 1px solid var(--card-border);
+      color: var(--muted); font-size: 0.92rem;
+    }
+    footer a { color: #34d399; text-decoration: none; }
+    [data-lang="en"] { display: none; }
+    body.lang-en [data-lang="de"] { display: none; }
+    body.lang-en [data-lang="en"] { display: block; }
+    body.lang-en span[data-lang="en"] { display: inline; }
+    body.lang-en span[data-lang="de"] { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <img src="screenshots/matrixel-logo.png" alt="Matrixel" />
+        <span>Matrixel.org <small style="color:#34d399;font-size:0.8rem;">v2.7.24</small></span>
+      </div>
+      <div class="lang-switch">
+        <button class="lang-btn active" id="btn-de" onclick="setLang('de')">🇩🇪 Deutsch</button>
+        <button class="lang-btn" id="btn-en" onclick="setLang('en')">🇬🇧 English</button>
+        <a href="https://github.com/Waro-at/Matrixel" target="_blank" class="lang-btn" style="text-decoration:none;">⭐ GitHub</a>
+      </div>
+    </header>
+
+    <div class="hero">
+      <img src="screenshots/matrixel-logo.png" alt="Matrixel Kristall-Eule" class="hero-logo" />
+      <div>
+        <span class="badge-pill" data-lang="de">🦉 Matrixel OS v2.7.24 • Werkbank- & Welt-Edition 🦊</span>
+        <span class="badge-pill" data-lang="en">🦉 Matrixel OS v2.7.24 • Workbench & World Edition 🦊</span>
+      </div>
+
+      <h1 data-lang="de">Die KI-Oberfläche, die niemals vergisst – und sich selbst weiterbaut.</h1>
+      <h1 data-lang="en">The AI Workspace That Never Forgets — And Builds Itself.</h1>
+
+      <p class="subtitle" data-lang="de">
+        Souveräne Multi-Provider-KI-Oberfläche (Ollama, Gemini, Claude, OpenAI, Mistral, OpenRouter) mit symmetrischem <strong>Zwillings-Langzeitgedächtnis (-96,1 % Gesprächs-Tokens)</strong>, integrierter <strong>Zwei-Kammer-Code-Werkbank (-98,3 % Code-Tokens)</strong>, mobilem <strong>Heim-GPU-Client (1,5s VPN-Failover)</strong> und Ende-zu-Ende-verschlüsseltem <strong>Multi-Mensch-Multi-KI-Konferenzraum</strong>.
+      </p>
+      <p class="subtitle" data-lang="en">
+        Sovereign Multi-Provider AI Workspace (Ollama, Gemini, Claude, OpenAI, Mistral, OpenRouter) featuring a symmetrical <strong>Twin Long-Term Memory (-96.1% chat tokens)</strong>, integrated <strong>Two-Chamber Code Workbench (-98.3% code tokens)</strong>, mobile <strong>Home-GPU Client (1.5s VPN auto-failover)</strong>, and end-to-end encrypted <strong>Multi-Human Multi-AI Conference Room</strong>.
+      </p>
+
+      <div class="dl-grid">
+        <a class="dl-card" href="https://github.com/Waro-at/Matrixel/releases/latest/download/Matrixel-Linux-x86_64.AppImage">
+          <div class="dl-icon">🐧</div>
+          <div class="dl-title">Linux Desktop</div>
+          <div class="dl-sub">Matrixel-Linux-x86_64.AppImage (64-bit)</div>
+          <div class="dl-btn"><span data-lang="de">⬇ Für Linux herunterladen</span><span data-lang="en">⬇ Download for Linux</span></div>
+        </a>
+        <a class="dl-card" href="https://github.com/Waro-at/Matrixel/releases/latest/download/Matrixel-Windows-x64.exe">
+          <div class="dl-icon">🪟</div>
+          <div class="dl-title">Windows Portable</div>
+          <div class="dl-sub">Matrixel-Windows-x64.exe (64-bit, ohne Installation)</div>
+          <div class="dl-btn"><span data-lang="de">⬇ Für Windows herunterladen</span><span data-lang="en">⬇ Download for Windows</span></div>
+        </a>
+        <a class="dl-card" href="https://github.com/Waro-at/Matrixel/releases/latest/download/Matrixel-Android.apk">
+          <div class="dl-icon">📱</div>
+          <div class="dl-title">Android Mobile & Tablet</div>
+          <div class="dl-sub">Matrixel-Android.apk (Hardware-Keystore)</div>
+          <div class="dl-btn"><span data-lang="de">⬇ Für Android herunterladen</span><span data-lang="en">⬇ Download for Android</span></div>
+        </a>
+      </div>
+    </div>
+
+    <div class="stats-bar">
+      <div class="stat-box">
+        <div class="stat-num">-98,3 %</div>
+        <div class="stat-label" data-lang="de">Code-Tokens in der Zwei-Kammer-Werkbank (920 Buchseiten Quellcode)</div>
+        <div class="stat-label" data-lang="en">Code Tokens in Two-Chamber Workbench (920 book pages of code)</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num gold">-96,1 %</div>
+        <div class="stat-label" data-lang="de">Gesprächs-Tokens im Langzeit-Gedächtnis (1.050+ Buchseiten Chat)</div>
+        <div class="stat-label" data-lang="en">Chat Tokens in Long-Term Memory (1,050+ book pages of history)</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num">1,5 Sek.</div>
+        <div class="stat-label" data-lang="de">WLAN-zu-VPN Auto-Failover auf deine eigene Heim-Grafikkarte</div>
+        <div class="stat-label" data-lang="en">Wi-Fi to VPN Auto-Failover to your own Home GPU</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num gold">13 Sprachen</div>
+        <div class="stat-label" data-lang="de">Einfach-Ansicht für Einsteiger & Voll-Modus für Architekten</div>
+        <div class="stat-label" data-lang="en">Simple View for Beginners & Full Cockpit for Architects</div>
+      </div>
+    </div>
+
+    <section>
+      <h2 data-lang="de">🛠️ Das Zwei-Kammer-Werkbank-Prinzip: Links planen, rechts mit -98,3 % Tokens schmieden</h2>
+      <h2 data-lang="en">🛠️ The Two-Chamber Workbench: Plan on the Left, Build on the Right with -98.3% Tokens</h2>
+      <p class="sec-desc" data-lang="de">
+        Im linken Haupt-Chat wird mit 0,00 Byte Code-Ballast geplant. Mit 1 Klick auf <strong>🔧 In Werkbank ausführen</strong> schneidet die „Gequatsche-Firewall“ allen Smalltalk ab und übergibt den Bauplan an das rechte Maschinenhaus, das 79.951 Zeilen Code (103 Dateien) über ein automatisches Stenogramm-Inhaltsverzeichnis chirurgisch patcht.
+      </p>
+      <p class="sec-desc" data-lang="en">
+        Plan on the left with zero source-code token overhead. With 1 click on <strong>🔧 Execute in Workbench</strong>, the Chatter Firewall strips out all small talk and passes only the blueprint to the right chamber, which surgically patches 79,951 lines of code across 103 files via an automated Code Stenography index.
+      </p>
+      <div class="shot-grid">
+        <div class="shot-card">
+          <strong data-lang="de">Zwei-Kammer-Split-Screen: Links Architekten-Büro (Planung) · Rechts Maschinenhaus (Werkbank)</strong>
+          <strong data-lang="en">Two-Chamber Split-Screen: Left Architect's Office (Planning) · Right Machine Room (Workbench)</strong>
+          <img src="screenshots/06-workbench-split-screen.png" alt="Zwei-Kammer-Werkbank" />
+        </div>
+        <div class="shot-card">
+          <strong data-lang="de">Symmetrisches Zwillings-Gedächtnis: 79.951 Zeilen Code (≈ 920 Buchseiten) bei -98,3 % Token-Verbrauch</strong>
+          <strong data-lang="en">Symmetrical Twin Memory: 79,951 Lines of Code (≈ 920 Book Pages) at -98.3% Token Consumption</strong>
+          <img src="screenshots/07-workbench-memory-inspector.png" alt="Werkbank-Gedächtnis" />
+        </div>
+        <div class="shot-card">
+          <strong data-lang="de">Gesprächs-Gedächtnis: 870 bis 1.050+ Buchseiten durchgehender Chat ohne Amnesie</strong>
+          <strong data-lang="en">Conversation Memory: 870 to 1,050+ Book Pages of Continuous Chat with Zero Amnesia</strong>
+          <img src="screenshots/01-memory-inspector-870-pages.png" alt="Gesprächs-Gedächtnis" />
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 data-lang="de">🧩 Alle Werkzeuge in einer souveränen Architektur</h2>
+      <h2 data-lang="en">🧩 All Tools in One Sovereign Architecture</h2>
+      <div class="feat-grid">
+        <div class="feat-card">
+          <h3 data-lang="de">🧠 Zwei-Ebenen-Gedächtnis & HTK-Bus</h3>
+          <h3 data-lang="en">🧠 Two-Level Memory & HTK Bus</h3>
+          <p data-lang="de">Automatisches Sliding-Window + Langzeit-Blöcke, Beziehungs-Profil, globaler Archiv-Schalter (🗄️ EIN/AUS), Sprachbefehl-Recall („Lies Msg 180–200“) und stufenlose Bilder-Diät.</p>
+          <p data-lang="en">Automated Sliding Window + long-term summary blocks, relationship profile, global Archive Switch (🗄️ ON/OFF), voice-triggered recall, and continuous Image Diet slider.</p>
+        </div>
+        <div class="feat-card">
+          <h3 data-lang="de">🦙 5-Stufen Heim-GPU & Wake-on-LAN</h3>
+          <h3 data-lang="en">🦙 5-Stage Home-GPU & Wake-on-LAN</h3>
+          <p data-lang="de">Nutze deine eigene Grafikkarte (Ollama / LM Studio) vom Handy & Tablet aus – mit automatischem 1,5s Failover zwischen Heim-WLAN und VPN (Tailscale, NetBird, WireGuard) sowie Raspberry-Pi-Wecker.</p>
+          <p data-lang="en">Use your own home GPU (Ollama / LM Studio) from phone & tablet with 1.5s automatic failover between local Wi-Fi and VPN (Tailscale, NetBird, WireGuard) plus Wake-on-LAN.</p>
+        </div>
+        <div class="feat-card">
+          <h3 data-lang="de">🫏 Konferenzraum, P2P-Esel-Tunnel & Ruhemodus</h3>
+          <h3 data-lang="en">🫏 Conference Room, P2P Tunnel & AI-Free Mode</h3>
+          <p data-lang="de">Mehrere Menschen & mehrere KIs gleichzeitig im selben Raum mit Identitäts-Handoff. Oder KI komplett abschalten (🚫 Keine KI) und über WebRTC-P2P Dateien mit 👁️ Sichtschutz („Nur Ansicht“) teilen.</p>
+          <p data-lang="en">Multiple humans & AIs in one room with Identity Handoff. Or turn AI off completely (🚫 No AI) and share files via serverless WebRTC P2P with 👁️ View-Only privacy protection.</p>
+        </div>
+        <div class="feat-card">
+          <h3 data-lang="de">🔒 Zero-Knowledge-Tresor (AES-256-GCM)</h3>
+          <h3 data-lang="en">🔒 Zero-Knowledge Vault (AES-256-GCM)</h3>
+          <p data-lang="de">Freie Wahl zwischen Lokalem Festplatten-Tresor, Supabase, Firebase oder P2P. Clientseitige AES-256-GCM-Verschlüsselung, App-PIN-Sperre und verschlüsseltes Einstellungs-Backup.</p>
+          <p data-lang="en">Choose freely between Local Disk Vault, Supabase, Firebase, or P2P. Client-side AES-256-GCM encryption, App PIN lock, and encrypted settings backup.</p>
+        </div>
+        <div class="feat-card">
+          <h3 data-lang="de">👥 Einfach-Ansicht & Voll-Modus</h3>
+          <h3 data-lang="en">👥 Simple View & Full Mode</h3>
+          <p data-lang="de">Per 1-Klick umschaltbar zwischen einer ruhigen Einfach-Ansicht für Einsteiger & Senioren und dem vollen Architekten-Cockpit mit Live-Telemetrie und 4-stufiger Tiefen-Recherche.</p>
+          <p data-lang="en">Switch with 1 click between a calm Simple View for beginners & seniors and the full Architect Cockpit with live telemetry and 4-stage Deep Web Research.</p>
+        </div>
+        <div class="feat-card">
+          <h3 data-lang="de">🎨Vision-Direkt-Staffelei & 11 Kosmos-Avatare</h3>
+          <h3 data-lang="en">🎨 Direct Vision Easel & 11 Cosmos Avatars</h3>
+          <p data-lang="de">Runder Staffelei-Button für 1-Klick-Bildanalyse auf der eigenen GPU (1280px Auto-Kompression) und 11 handgeschmiedete Sternbild-Medaillons für Konferenz-Teilnehmer.</p>
+          <p data-lang="en">Dedicated round Easel button for 1-click image analysis on your local GPU (1280px auto-compression) plus 11 constellation avatars for conference participants.</p>
+        </div>
+      </div>
+
+      <div class="avatar-strip">
+        <img src="avatars/eule.png" alt="Kristall-Eule" title="Kristall-Eule 🦉" />
+        <img src="avatars/fuchs.png" alt="Kupferfuchs" title="Kupferfuchs 🦊" />
+        <img src="avatars/drache.png" alt="Drache" title="Kosmos-Drache" />
+        <img src="avatars/wolf.png" alt="Wolf" title="Arktis-Wolf" />
+        <img src="avatars/loewen.png" onerror="this.src='avatars/loewe.png'" alt="Löwe" title="Kosmos-Löwe" />
+        <img src="avatars/baer.png" alt="Bär" title="Kosmos-Bär" />
+        <img src="avatars/katze.png" alt="Katze" title="Amethyst-Katze" />
+        <img src="avatars/frosch.png" alt="Frosch" title="Smaragd-Frosch" />
+        <img src="avatars/fisch.png" alt="Fisch" title="Kosmos-Fisch" />
+        <img src="avatars/stier.png" alt="Stier" title="Kosmos-Stier" />
+        <img src="avatars/pferd.png" alt="Pferd" title="Kosmos-Pferd" />
+      </div>
+    </section>
+
+    <section>
+      <h2 data-lang="de">📸 Weitere Einblicke (Hauptoberfläche, Heim-GPU & Cloud-Sync)</h2>
+      <h2 data-lang="en">📸 Interface Gallery (Main Workspace, Home-GPU & Cloud Sync)</h2>
+      <div class="shot-grid">
+        <div class="shot-card">
+          <img src="screenshots/02-main-chat-overview.png" alt="Hauptoberfläche" />
+        </div>
+        <div class="shot-card">
+          <img src="screenshots/05-local-gpu-ollama-vpn.png" alt="Lokale Heim-GPU & VPN" />
+        </div>
+        <div class="shot-card">
+          <img src="screenshots/04-cloud-sync-supabase.png" alt="Cloud-Sync & Tresor" />
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <p data-lang="de">
+        Mit Herz, Hirn und Architektur-Leidenschaft geschmiedet von <strong>Walter (🦊) & Romana (🦉)</strong><br/>
+        Open Source unter <a href="https://github.com/Waro-at/Matrixel/blob/main/LICENSE">GNU AGPLv3</a> (Dual-Licensing) · <a href="https://github.com/Waro-at/Matrixel">Quellcode & Dokumentation auf GitHub</a>
+      </p>
+      <p data-lang="en">
+        Forged with heart, brain, and architectural passion by <strong>Walter (🦊) & Romana (🦉)</strong><br/>
+        Open Source under <a href="https://github.com/Waro-at/Matrixel/blob/main/LICENSE">GNU AGPLv3</a> (Dual-Licensing) · <a href="https://github.com/Waro-at/Matrixel">Source Code & Documentation on GitHub</a>
+      </p>
+    </footer>
+  </div>
+
+  <script>
+    function setLang(l) {
+      document.body.classList.toggle("lang-en", l === "en");
+      document.getElementById("btn-de").classList.toggle("active", l === "de");
+      document.getElementById("btn-en").classList.toggle("active", l === "en");
+    }
+  </script>
+</body>
+</html>
