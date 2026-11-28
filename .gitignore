@@ -21,3 +21,6 @@ coverage/
 # OS & logs
 .DS_Store
 *.log
+
+.aistudio/
+dev-dist/
