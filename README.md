@@ -8,6 +8,11 @@
     <img src="https://img.shields.io/badge/Token--Savings--96.1%25%20Chat%20%7C%20--98.3%25%20Code-f59e0b?style=for-the-badge" alt="Token Savings" />
     <img src="https://img.shields.io/badge/License-GNU%20AGPLv3-8b5cf6?style=for-the-badge" alt="License AGPLv3" />
   </p>
+  <p>
+    <a href="https://github.com/Waro-at/Matrixel/releases/latest/download/Matrixel-Linux-x86_64.AppImage"><img src="https://img.shields.io/badge/%F0%9F%90%A7%20Download%20Linux-.AppImage-FCC624?style=for-the-badge" alt="Download Linux AppImage" /></a>
+    <a href="https://github.com/Waro-at/Matrixel/releases/latest/download/Matrixel-Windows-x64.exe"><img src="https://img.shields.io/badge/%F0%9F%AA%9F%20Download%20Windows-.exe%20Portable-0078D6?style=for-the-badge" alt="Download Windows EXE" /></a>
+    <a href="https://github.com/Waro-at/Matrixel/releases/latest/download/Matrixel-Android.apk"><img src="https://img.shields.io/badge/%F0%9F%93%B1%20Download%20Android-.apk%20Mobile-3DDC84?style=for-the-badge" alt="Download Android APK" /></a>
+  </p>
   <h3><a href="#english-version">🇬🇧 Full English Documentation</a> &nbsp;|&nbsp; <a href="#deutsche-version">🇩🇪 Vollständige Deutsche Dokumentation</a></h3>
 </div>
 
