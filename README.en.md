@@ -1,62 +1,46 @@
 <div align="center">
   <img src="docs/screenshots/matrixel-logo.png" alt="Matrixel Logo" width="150" />
   <h1>🦉 Matrixel OS v2.7.24 • Workbench & World Edition 🦊</h1>
-  <p><strong>Sovereign Multi-Provider AI GUI · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-96.1% Tokens) · Mobile Home-GPU Client & Encrypted Conference Room</strong></p>
+  <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-96.1% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
   <p>
     <img src="https://img.shields.io/badge/Version-2.7.24%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.7.24" />
     <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-0ea5e9?style=for-the-badge" alt="Platforms" />
     <img src="https://img.shields.io/badge/Token--Savings--96.1%25%20Chat%20%7C%20--98.3%25%20Code-f59e0b?style=for-the-badge" alt="Token Savings" />
     <img src="https://img.shields.io/badge/License-GNU%20AGPLv3-8b5cf6?style=for-the-badge" alt="License AGPLv3" />
   </p>
-  <h3><a href="#english-version">🇬🇧 English Documentation</a> &nbsp;|&nbsp; <a href="#deutsche-version">🇩🇪 Deutsche Dokumentation</a></h3>
+  <h3><a href="#english-version">🇬🇧 Full English Documentation</a> &nbsp;|&nbsp; <a href="#deutsche-version">🇩🇪 Vollständige Deutsche Dokumentation</a></h3>
 </div>
 
 ---
 <a id="english-version"></a>
 
-# 🇬🇧 English Documentation
+# 🇬🇧 Full English Documentation
 
-## 🛠️ NEW in v2.7.24: The Two-Chamber Architecture (Plan on the Left, Build on the Right with -98.3% Tokens!)
-
-Traditional AI coding environments suffer from a fatal design flaw: discussing architecture, ideas, and debugging in the exact same chat context where tens of thousands of lines of source code are injected burns hundreds of thousands of tokens per message and quickly pollutes the model's attention.
-
-**Matrixel OS solves this with two strictly separated yet seamlessly coupled chambers powered by a symmetrical Twin Memory:**
-
-1. **💬 Left Chamber — The Architect's Office (Main Chat for Planning & Discussion):**
-   * Plan, brainstorm, and design software architecture with your AI in 13 UI languages.
-   * As long as the **`🔧 Workbench: OFF`** toggle is inactive, **0.00 bytes of source-code overhead** are sent in the main chat—saving hundreds of thousands of tokens during discussions.
-   * Once the design is ready, the Main Chat AI generates a concise, ready-to-execute engineering blueprint.
-2. **🔧 Right Chamber — The Machine Room (Isolated Code Workbench with "Chatter Firewall"):**
-   * A single click on **`🔧 Execute in Workbench`** (below the blueprint) or the round **`🔧↑` Direct Button** (in the composer) dispatches the task into the docked Workbench panel on the right.
-   * **The "Chatter Firewall":** The Workbench AI **never** sees the small talk or lengthy discussions from the left chat—it receives only the distilled engineering specification.
-   * **Workbench Stenography Memory (`-98.3% Tokens/Call`):** Instead of uploading all **103 project files (79,951 lines of code · ≈ 920 book pages · ~372,674 raw tokens)**, the Workbench reads an automatically indexed **Code Table of Contents (`124 Steno Blocks · 1,331 functions/symbols with exact line numbers [L.xxx]`)** requiring only **~6,300 Steno Tokens**.
-   * It automatically pulls only the 1–3 relevant source files (`SRC-0001` to `SRC-0153`), applies surgical `<<<SEARCH / >>>REPLACE` patches, keeps previous versions as backups in the vault, auto-increments `src/version.ts`, and verifies the build (`🔨 Verify Build`).
-
-![Matrixel Two-Chamber Workbench Split-Screen](docs/screenshots/06-workbench-split-screen.png)
+**Matrixel OS** is an open-source, privacy-first, multi-provider AI workspace, code workbench, and encrypted multi-device conference system. It bridges **7 cloud AI providers** (Google Gemini, Anthropic Claude, OpenAI, Mistral, OpenRouter, etc.) with **local AI engines** (**Ollama**, **LM Studio** on your own GPU) while solving the two biggest problems of modern AI usage: **context amnesia** and **exploding token costs**.
 
 ---
 
-## 📊 Live Benchmark: The Symmetrical Twin Memory (`🧠`)
+## 📊 Live Production Benchmark: The Symmetrical Twin Memory (`🧠`)
 
-Matrixel was built inside a single continuous multi-AI conversation over 1,380+ messages and evolves itself through its integrated Workbench:
+Matrixel was not built for 10-message toy demos. It was forged inside a single continuous multi-AI conversation of **1,380+ messages** and develops its own source code through its integrated **Two-Chamber Workbench (`🔧`)**:
 
-### Tab 1: 🛠️ Workbench Memory (79,951 Lines of Code · ≈ 920 Book Pages of Source Code)
+### 1. 🛠️ Workbench Code Memory (79,951 Lines of Code · ≈ 920 Book Pages of Source Code)
 | Internal Code Database Metric | Live Result in Workbench Memory (`🛠️`) |
 | :--- | :--- |
-| **Tracked Project Files** | **103 active files** (149 code versions incl. 46 backup versions in the vault) |
+| **Tracked Project Files** | **103 active files** (149 code versions incl. 46 backup versions in the local vault) |
 | **Code Volume** | **79,951 lines of code · ≈ 920 book pages** (276,055 words) |
-| **Symbol & Function Index** | **1,331 indexed symbols** across **124 Steno Blocks** (`103 SRC` + `21 WORK_LOG`) |
-| **Architect Recommendation** | **Sliding Window: `5` steps** in direct focus · **Chunk Size: `1`** (1 step = 1 Steno Block) |
+| **Symbol & Function Index** | **1,331 indexed symbols/functions** across **124 Steno Blocks** (`103 SRC` + `21 WORK_LOG`) |
+| **Architect Default** | **Sliding Window: `5` steps** in direct focus · **Chunk Size: `1`** (1 step = 1 Steno Block) |
 | **Raw Volume without Stenography** | **~372,674 raw tokens** per call |
 | **Active Payload with Workbench Steno** | **~6,300 steno tokens** per call |
 | **⚡ Workbench Efficiency** | **-98.3% tokens/call (Saves ~366,400 tokens on every single workbench step!)** |
 
 ![Matrixel Workbench Memory – 920 Book Pages of Code at -98.3% Tokens](docs/screenshots/07-workbench-memory-inspector.png)
 
-### Tab 2: 💬 Conversation Memory (870 to 1,050+ Book Pages of Chat History)
+### 2. 💬 Conversation Memory (870 to 1,050+ Book Pages of Continuous Chat History)
 | Live Production Metric | Exact Result in Conversation Memory (`💬`) |
 | :--- | :--- |
-| **Continuous Original Messages** | **1,044 to 1,380+ messages** in a single chat (zero amnesia!) |
+| **Continuous Original Messages** | **1,044 to 1,380+ messages** in a single chat (zero amnesia, no new chat needed!) |
 | **Long-Term Logbook** | **101 to 137 compressed summary blocks** + 20 original messages in the Sliding Window |
 | **Conversation Volume** | **261,106 to >315,000 words · ≈ 870 to 1,050+ book pages** |
 | **Media Archive & Image Diet** | **106+ attachments (95 images · 11 documents)** managed via continuous Image Retention slider |
@@ -67,16 +51,87 @@ Matrixel was built inside a single continuous multi-AI conversation over 1,380+ 
 
 ---
 
-## 🧩 Four Tools in One Architecture
+## 🛠️ 1. The Two-Chamber Workbench Principle (Plan on the Left, Build on the Right with -98.3% Tokens)
 
-1. **🧠 Long-Term AI Workspace with Two-Level Memory (L1/L2) & HTK Bus:**
-   No amnesia after 50 messages and no exploding API bills. Matrixel compresses long conversations into structured summary blocks + a relationship/style profile, and uses the **HTK Bus (Human-to-KI Bus)** to recall exact verbatim quotes from the archive on demand (`🗄️ Archive: ON/OFF`).
-2. **🛠️ Integrated Two-Chamber Code Workbench (`v2.7.24`):**
-   Plan on the left (0 workbench tokens), build on the right with `-98.3%` token savings on real source files—featuring 0-token local symbol search, surgical patch protection, live elapsed timer, full telemetry footer, and local disk vault backups (`💾 Save to Vault`).
-3. **🦙 Mobile Home-GPU Client (1.5s Auto-Failover & Wake-on-LAN):**
-   Access your home GPU (**Ollama** / **LM Studio**) seamlessly from your phone, tablet, or laptop. If local Wi-Fi doesn't respond within `1.5 seconds`, Matrixel automatically fails over to your VPN route (**Tailscale, NetBird, WireGuard, ZeroTier**) plus optional **Wake-on-LAN**.
-4. **🫏 Multi-Human Multi-AI Conference Room & AI-Free Mode (`🚫 No AI`):**
-   Collaborate with multiple humans and different AIs (Gemini, Claude, OpenAI, Mistral, OpenRouter, Ollama) in the same room with clean **Identity Handoff**. Or switch AI off completely (`🚫 No AI`) to use Matrixel as an end-to-end encrypted (**AES-256-GCM**) messenger with **WebRTC P2P Direct Tunnels**.
+Traditional AI coding tools fail when planning, brainstorming, and 80,000 lines of source code are mixed into a single chat history: every message drags hundreds of thousands of tokens of baggage along.
+
+**Matrixel OS separates planning and manufacturing into two coupled chambers:**
+* **💬 Left Chamber — The Architect's Office (Main Chat):**
+  Discuss architecture, UI design, and ideas freely. When **`🔧 Workbench: OFF`** is active, **0.00 bytes of source-code catalog overhead** are injected into the main chat. At the end of planning, the AI outputs a clean engineering blueprint.
+* **🔧 Right Chamber — The Machine Room (Code Workbench with "Chatter Firewall"):**
+  Click **`🔧 Execute in Workbench`** (under any blueprint) or the round **`🔧↑` Direct Button** (in the composer). The **Chatter Firewall** strips out all small talk from the left chat and hands only the technical blueprint to the right chamber.
+* **Code Stenographer & Surgical Patching:**
+  The Workbench reads a compact **Code Table of Contents (`124 Steno Blocks · 1,331 symbols with exact line numbers`)**, automatically fetches only the 1–3 affected source files (`SRC-0001` to `SRC-0153`), applies surgical `<<<SEARCH / >>>REPLACE` hunks, archives previous file versions, auto-increments `src/version.ts`, verifies the build (`🔨 Verify Build`), and displays a full telemetry footer (`In/Out Tokens · tok/s · Latency · Copy`).
+
+![Matrixel Two-Chamber Workbench Split-Screen](docs/screenshots/06-workbench-split-screen.png)
+
+---
+
+## 🧠 2. Two-Level Conversation Memory (L1/L2), HTK Bus & Image Diet
+
+* **Level 1 (Active Short-Term Sliding Window):** Keeps the latest `N` messages (default: 20, freely adjustable) verbatim in the active prompt for immediate conversational nuance.
+* **Level 2 (Compressed Long-Term Memory & Profile):** Automatically condenses older messages in chunks (default: 10) into dense factual summary blocks, maintains a living **Relationship & Style Profile**, and indexes all media attachments.
+* **The HTK Bus (Human-to-KI Bus) & Archive Recall (`🗄️ Archive: ON/OFF`):**
+  * **Global Archive Switch:** You decide with 1 click whether the AI may access the raw uncompacted archive (`ON`) or strictly stay inside its compressed consciousness (`OFF`).
+  * **Proactive & Voice-Triggered Recall:** Commands like *"Read Msg 180 to 215"* or *"What were my exact words in block 20?"* fetch the exact verbatim original messages back into active awareness across all providers (Gemini, Claude, OpenRouter, Ollama).
+  * **Transparency Banner:** Every archive access is visibly flagged in the UI (`📖 Archive Access: Msg X–Y`).
+  * **Self-Sharpening Resonance Memory:** Recurring core topics automatically gain contrast in long-term memory, while one-off side notes fade naturally.
+* **Continuous Image Diet (Image Retention Slider) & Direct Vision Button:**
+  * A continuous slider (`1` to `All`) controls how many historical images are sent along in the context window—preventing token explosions in image-heavy chats.
+  * **Easel Direct-Vision Button:** A dedicated round easel button right next to the send arrow compresses images to `1280px` and routes them directly to your configured Vision AI (e.g., local Gemma 4 Vision on your GPU).
+
+---
+
+## 👥 3. Two-Face UI Architecture: Inclusion from Seniors to System Architects
+
+Matrixel serves non-technical users and hardcore developers from a single codebase:
+* **🟢 Simple View (`Einfach-Ansicht`):** A calm, clutter-free interface for beginners, families, and seniors. Technical metrics, model parameters, and developer controls step into the background.
+* **🔵 Full Mode (`Voll-Modus`):** Unlocks the complete cockpit—live token telemetry (`tok/s`, latency, input/output tokens), Thinking-Tier control (`Minimal` to `XHigh`), Deep Research (4 levels), Memory Inspector (`🧠`), and the Two-Chamber Code Workbench (`🔧`).
+* **🎨 Themes & 13 Languages:** 5 carefully crafted color themes (incl. Dark/Light modes) and a modular 13-language i18n engine (**DE, EN, FR, ES, IT, NL, PL, PT, UK, RU, TR, JA, ZH**) with native OS spellchecking.
+
+![Matrixel Main Interface](docs/screenshots/02-main-chat-overview.png)
+
+---
+
+## 🦙 4. The 5-Stage Expansion Model: Mobile Home-GPU Client, 1.5s Auto-Failover & Wake-on-LAN
+
+Matrixel grows organically with your hardware setup:
+1. **Stage 1 — Desktop Powerhouse (Linux / Windows):** Run cloud AIs and local models (**Ollama / LM Studio**) side by side on your PC.
+2. **Stage 2 — Standalone Native Mobile App (Android `.apk`):** API keys are stored inside the hardware-backed **Android Keystore (`SecureStorage`)** with native CORS-free HTTP transport.
+3. **Stage 3 — Home Wi-Fi GPU Coupling:** Your phone and tablet use your desktop's graphics card (e.g., Radeon RX 9070 XT / RTX) over local Wi-Fi at zero API cost.
+4. **Stage 4 — Worldwide VPN Access with `1.5s Dual-IP Auto-Failover`:** Store both your local LAN IP (`192.168.x.x`) and your VPN IP (**Tailscale, NetBird, WireGuard, ZeroTier**). If home Wi-Fi does not respond within `1.5 seconds`, Matrixel switches to the encrypted VPN route automatically.
+5. **Stage 5 — 24/7 Raspberry Pi Guardian & Wake-on-LAN:** Wake your sleeping home GPU PC remotely from anywhere in the world via Magic Packet before running local inference.
+
+| Local Home-GPU (Wi-Fi & VPN Auto-Failover in 1.5s) | Cloud Providers & Dynamic Live Model Discovery |
+| :---: | :---: |
+| ![Local GPU & Ollama](docs/screenshots/05-local-gpu-ollama-vpn.png) | ![Cloud Models](docs/screenshots/03-cloud-models.png) |
+
+---
+
+## 🫏 5. Multi-Human Multi-AI Conference Room, P2P Donkey Tunnel & Zero-Knowledge Vault (`AES-256-GCM`)
+
+* **Live Multi-Human Multi-AI Conference:**
+  Multiple people (each with their own device, name, and **11 Cosmos Constellation Avatars** like Crystal Owl 🦉 or Copper Fox 🦊) and multiple AIs collaborate simultaneously in the same chat room.
+* **Identity Handoff Engine:**
+  Prevents the "parrot effect" when switching AI models mid-conversation—each AI is cleanly briefed on its own identity and recognizes earlier turns from other AIs or humans.
+* **🚫 AI-Free Mode (`Keine KI` / Pure Messenger):**
+  Disable all AI modules with 1 click at the top left (or pause AI mid-chat) to use Matrixel as a private, encrypted human-to-human messenger with zero API traffic.
+* **🫏 Serverless P2P "Donkey Tunnel" (`Esel-Tunnel` via WebRTC):**
+  * Direct encrypted device-to-device data channels using a shared room code (SHA-256) without storing messages in any cloud database.
+  * Chunked binary streaming for large files (`accept="*/*"`, ZIPs, PDFs, APKs, photos).
+  * **👁️ View-Only Privacy Switch (`Nur Ansicht` vs. `⬇️ Frei`):** Send sensitive images or documents in **View-Only mode**, disabling download buttons, right-click saving, and clipboard copying on the recipient's device.
+* **🔒 4-Way Sync & Zero-Knowledge E2EE (`AES-256-GCM`):**
+  * Choose freely between **Local Disk Vault (`~/Matrixel-Tresor`)**, **Supabase (PostgreSQL)**, **Firebase**, or **WebRTC P2P**—including a **1-Click Full Cloud Migration** button, **Delta Spar-Sync** (loads latest 30 messages on mobile startup), and a **Cloud Circuit Breaker**.
+  * Optional client-side **AES-256-GCM (PBKDF2)** vault password encrypts every message and memory block *before* it leaves your device. Includes **App PIN Lock** and **Encrypted Settings Backup (`matrixel-settings-encrypted.json`)**.
+
+![Cloud Sync & Zero-Knowledge Vault](docs/screenshots/04-cloud-sync-supabase.png)
+
+---
+
+## 🌐 6. 4-Stage Agentic Deep Research & Context Menu
+
+* **4-Stage Web Research (`Off / Fast / Thorough / Deep`):** Extracts full article texts and runs an agentic search loop (even empowering local Ollama models like Gemma 4 12B with live web knowledge).
+* **Rich Context Menu & Clipboard Integration:** Right-click support for native OS spellcheck suggestions, instant quoting, `Ctrl+V` / drag-and-drop image & file pasting, and 1-click PDF export.
 
 ---
 
@@ -87,6 +142,9 @@ git clone https://github.com/Waro-at/Matrixel.git
 cd Matrixel
 npm install
 ./start.sh                   # Launch Matrixel on Linux / macOS (Windows: start.bat)
+
+# Optional: Interactive CLI Provider Setup
+node setup-anbieter.mjs
 
 # Compile native packages:
 npm run build                # Build Web frontend
