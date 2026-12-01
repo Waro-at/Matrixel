@@ -19,6 +19,8 @@
 ---
 
 ### 🆕 What's New in v2.7.53
+- **🔭 Telescope Memory (~75% Compaction) & Cross-Chat Workbench Sync (PC ↔ Tablet):** Clone massive 1,000+ message chats in 1 click, condense hundreds of memory blocks by **~75%** into crisp chapter summaries inside the `🧠` Inspector, and continue effortlessly in a fresh chat with zero amnesia. Dock **the exact same Workbench memory (`🔧`) across multiple independent chats** and seamlessly continue developing between **Tablet and PC** via compressed E2EE Cloud Sync!
+- **🌍 13-Language Native JSON Architecture & Clean Watchmaker UI:** 1,439 build-verified translation keys across 13 languages, sleek icon-first composer with riding smoked-glass tool pills, live cent cost display, and 1-tap E2EE image fetch across devices.
 - **📄 Native Document Forge (`create_document`):** On-device generation of formatted DIN-A4 **PDFs** (headings, lists, pagination & full umlaut typography), Excel-ready **CSV** tables, Markdown, JSON & HTML across Gemini, OpenRouter, OpenAI & Mistral.
 - **🎨 Universal Image Stream & 1-Tap Android Bridge:** Native rendering for OpenRouter & Gemini image models (`Flux`, `Imagen`, `Seedream`) plus 1-tap direct saving into `Pictures/Matrixel` & `Downloads/Matrixel` without share-sheet friction.
 - **🛠️ Dockable Multi-Project Workbench & Safety Boat:** Per-chat project workspaces, semantic AI Compass + Marathon multi-round code reader, surgical patch guard, live reasoning view & 1-click Emergency Instance (`Port 3001`).
@@ -76,6 +78,8 @@ Traditional AI coding tools fail when planning, brainstorming, and 80,000 lines 
 * **Code Stenographer & Surgical Patching:**
   The Workbench reads a compact **Code Table of Contents (`124 Steno Blocks · 1,331 symbols with exact line numbers`)**, automatically fetches only the 1–3 affected source files (`SRC-0001` to `SRC-0153`), applies surgical `<<<SEARCH / >>>REPLACE` hunks, archives previous file versions, auto-increments `src/version.ts`, verifies the build (`🔨 Verify Build`), and displays a full telemetry footer (`In/Out Tokens · tok/s · Latency · Copy`).
 
+* **☁️ One Shared Workbench Memory Across Multiple Chats — Seamlessly on Tablet & PC:** Your workbench memory is never trapped inside a single chat! Link **any number of topic-specific chats** to the **same `🔧` project workbench** in 1 click, and sync the entire compressed code & steno vault **end-to-end encrypted (`AES-256-GCM`)** between **Tablet and PC**—plan on the couch and continue building seamlessly at your desk.
+
 ![Matrixel Two-Chamber Workbench Split-Screen](docs/screenshots/06-workbench-split-screen.png)
 
 ---
@@ -94,6 +98,8 @@ Traditional AI coding tools fail when planning, brainstorming, and 80,000 lines 
   * **Easel Direct-Vision Button:** A dedicated round easel button right next to the send arrow compresses images to `1280px` and routes them directly to your configured Vision AI (e.g., local Gemma 4 Vision on your GPU).
 
 ---
+
+  * **🔭 Telescope Memory & Chat Relay Baton (~75% Smaller, Zero Amnesia):** When a project chat grows past 1,000+ messages, duplicate or branch it as a **100% full clone**, merge e.g. 120 granular memory blocks into ~30 chapter blocks (**~75% memory reduction!**), and carry your full project history into a lightweight new chat.
 
 ## 👥 3. Two-Face UI Architecture: Inclusion from Seniors to System Architects
 
