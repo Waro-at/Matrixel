@@ -150,6 +150,21 @@ export interface ConversationMemory {
   updatedAt?: number;
 }
 
+export interface ConversationWorkbenchSettings {
+  useActiveChatModel?: boolean;
+  modelOverride?: string;
+  lastCustomModel?: string;
+  useActiveForMaintenance?: boolean;
+  maintenanceModel?: string;
+  lastCustomMaintenanceModel?: string;
+  detailLevel?: 'simple' | 'detailed';
+  thinkingBudget?: 'fast' | 'balanced' | 'deep';
+  temperature?: number;
+  maxRunMinutes?: number;
+  maxOutputTokens?: number;
+  autoCreateSafetyZip?: boolean;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -160,6 +175,9 @@ export interface Conversation {
   temperatureOverride?: number;
   numCtxOverride?: number;
   workbenchLinked?: boolean;
+  workbenchId?: string;
+  workbenchBlockCount?: number;
+  workbenchSettings?: ConversationWorkbenchSettings;
   thinkingMode?: ThinkingMode;
   memory?: ConversationMemory;
   lastMessagePreview?: string;
@@ -190,12 +208,18 @@ export interface CloudUser {
 }
 
 export interface AppSettings {
+  lastCustomUtilityModel?: string;
+  lastCustomVisionValue?: string;
+  lastCustomSearchGuardModel?: string;
+  lastCustomWbMaintModel?: string;
   theme: ThemePreference;
   palette?: ColorPaletteId;
   uiMode?: UiMode;
   thinkingLevel: ThinkingDepth;
   thinkingMode?: ThinkingMode;
   utilityModel?: string;
+  searchGuardModel?: string;
+  workbenchMaintenanceModel?: string;
   systemPrompt: string;
   activeProfileId: string;
   autoSpeak: boolean;

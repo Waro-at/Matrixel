@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import dotenv from 'dotenv';
 import crypto from 'crypto';
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import dgram from 'dgram';
 import dns from 'dns/promises';
 import express from 'express';
@@ -1931,6 +1931,323 @@ async function createServer() {
     throw new Error('Kein beschreibbarer Backup-Ordner für die Werkbank gefunden.');
   };
 
+
+  const activeWorkbenchProjectLocks = new Map<string, { holder: string; since: number }>();
+  const sanitizeWorkbenchProjectId = (raw: unknown): string => {
+    if (typeof raw !== 'string') return 'matrixel-core';
+    const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+    return cleaned || 'matrixel-core';
+  };
+  const resolveWorkbenchTarget = (rawProjectId: unknown) => {
+    const vDir = resolveLocalVaultDir();
+    const projectId = sanitizeWorkbenchProjectId(rawProjectId);
+    if (projectId === 'matrixel-core') {
+      return { projectId, isCore: true, dbPath: path.join(vDir, WORKBENCH_DB_FILENAME), projectRoot: path.resolve(SERVER_DIR) };
+    }
+    const projectRoot = path.join(path.dirname(vDir), 'Projekte', projectId);
+    fs.mkdirSync(projectRoot, { recursive: true, mode: 0o700 });
+    return { projectId, isCore: false, dbPath: path.join(vDir, `workbench-db__${projectId}.json`), projectRoot };
+  };
+
+  app.get('/api/workbench/projects', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) { res.status(403).json({ error: 'Rejected.' }); return; }
+    try {
+      const vDir = resolveLocalVaultDir();
+      const entries = fs.existsSync(vDir) ? fs.readdirSync(vDir) : [];
+      const projects: Array<{ projectId: string; projectName: string; blockCount: number; fileCount: number; updatedAt: number; isCore: boolean; lockedBy?: string }> = [];
+      const now = Date.now();
+      const inspect = (pid: string, fp: string, isCore: boolean) => {
+        if (!fs.existsSync(fp)) return;
+        try {
+          const p = JSON.parse(fs.readFileSync(fp, 'utf8')) as Record<string, unknown>;
+          const sources = Array.isArray(p.sources) ? p.sources : [];
+          const blocks = Array.isArray(p.stenoBlocks) ? p.stenoBlocks : [];
+          const latestCount = sources.filter((x: unknown) => Boolean(x && typeof x === 'object' && (x as { isLatest?: boolean }).isLatest)).length;
+          const lk = activeWorkbenchProjectLocks.get(pid);
+          projects.push({
+            projectId: pid,
+            projectName: typeof p.projectName === 'string' && p.projectName.trim() ? p.projectName.trim() : (isCore ? 'Matrixel' : pid),
+            blockCount: blocks.length,
+            fileCount: latestCount,
+            updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : 0,
+            isCore,
+            ...(lk && now - lk.since < 180000 ? { lockedBy: lk.holder } : {}),
+          });
+        } catch {}
+      };
+      inspect('matrixel-core', path.join(vDir, WORKBENCH_DB_FILENAME), true);
+      for (const n of entries) {
+        const m = /^workbench-db__([a-zA-Z0-9_-]+)\.json$/.exec(n);
+        if (m && m[1] !== 'matrixel-core') inspect(m[1], path.join(vDir, n), false);
+      }
+      projects.sort((a, b) => (a.isCore === b.isCore ? b.updatedAt - a.updatedAt : a.isCore ? -1 : 1));
+      res.json({ ok: true, projects });
+    } catch { res.json({ ok: true, projects: [] }); }
+  });
+
+  app.post('/api/workbench/lock', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) { res.status(403).json({ error: 'Rejected.' }); return; }
+    const b = (req.body || {}) as { projectId?: unknown; action?: unknown; holder?: unknown };
+    const pid = sanitizeWorkbenchProjectId(b.projectId);
+    const holder = typeof b.holder === 'string' && b.holder.trim() ? b.holder.trim().slice(0, 80) : 'Chat';
+    const now = Date.now();
+    if (b.action === 'release') { activeWorkbenchProjectLocks.delete(pid); res.json({ ok: true }); return; }
+    const ex = activeWorkbenchProjectLocks.get(pid);
+    if (ex && now - ex.since < 180000 && ex.holder !== holder) {
+      res.status(409).json({ ok: false, lockedBy: ex.holder });
+      return;
+    }
+    activeWorkbenchProjectLocks.set(pid, { holder, since: now });
+    res.json({ ok: true });
+  });
+
+  app.post('/api/workbench/restore-stable', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ ok: false, error: 'Zugriff verweigert.' });
+      return;
+    }
+    try {
+      const homeDir = os.homedir();
+      const stableRoot = path.join(homeDir, 'Matrixel-Stabil');
+      try {
+        const rescueSnap = path.join(homeDir, 'Matrixel-Tresor', 'Sicherheitskopien', `vor-notfall-reset-${Date.now()}`, 'src');
+        const curSrc = path.join(homeDir, 'Matrixel', 'src');
+        if (fs.existsSync(curSrc)) {
+          fs.mkdirSync(rescueSnap, { recursive: true });
+          spawnSync('rsync', ['-a', `${curSrc}/`, `${rescueSnap}/`], { encoding: 'utf8', timeout: 30000 });
+        }
+      } catch {}
+      const stableSrc = path.join(stableRoot, 'src');
+      const stableDist = path.join(stableRoot, 'dist');
+      if (!fs.existsSync(stableDist)) {
+        res.status(404).json({
+          ok: false,
+          error: 'Keine stabile Sicherung unter ~/Matrixel-Stabil/dist gefunden.',
+        });
+        return;
+      }
+
+      const preferredTarget = path.join(homeDir, 'Matrixel');
+      const targetRoot = fs.existsSync(preferredTarget) ? preferredTarget : path.resolve(SERVER_DIR);
+      const rsyncBaseArgs = ['-a', '--delete', '--exclude=node_modules', '--exclude=.git'];
+
+      if (fs.existsSync(stableSrc)) {
+        const targetSrc = path.join(targetRoot, 'src');
+        fs.mkdirSync(targetSrc, { recursive: true });
+        const srcSync = spawnSync('rsync', [...rsyncBaseArgs, `${stableSrc}/`, `${targetSrc}/`], {
+          encoding: 'utf8',
+          timeout: 60000,
+        });
+        if (srcSync.status !== 0) {
+          res.status(500).json({
+            ok: false,
+            error: srcSync.stderr?.trim() || 'Synchronisation von src fehlgeschlagen.',
+          });
+          return;
+        }
+      }
+
+      const targetDist = path.join(targetRoot, 'dist');
+      fs.mkdirSync(targetDist, { recursive: true });
+      const distSync = spawnSync('rsync', [...rsyncBaseArgs, `${stableDist}/`, `${targetDist}/`], {
+        encoding: 'utf8',
+        timeout: 60000,
+      });
+      if (distSync.status !== 0) {
+        res.status(500).json({
+          ok: false,
+          error: distSync.stderr?.trim() || 'Synchronisation von dist fehlgeschlagen.',
+        });
+        return;
+      }
+
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Wiederherstellung fehlgeschlagen.',
+      });
+    }
+  });
+
+
+  const nextUniqueFilePath = (dir: string, baseStem: string, ext: string): { fileName: string; fullPath: string } => {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    let seq = 1;
+    while (seq < 99999) {
+      const num = String(seq).padStart(3, '0');
+      const fileName = `${baseStem}-Nr${num}${ext}`;
+      const fullPath = path.join(dir, fileName);
+      if (!fs.existsSync(fullPath)) return { fileName, fullPath };
+      seq += 1;
+    }
+    const fallback = `${baseStem}-${Date.now()}${ext}`;
+    return { fileName: fallback, fullPath: path.join(dir, fallback) };
+  };
+
+  const buildCompactProjectZip = (projectRoot: string, targetZipPath: string) => {
+    const pyScript = [
+      'import os, sys, zipfile',
+      'root_dir, out_zip = sys.argv[1], sys.argv[2]',
+      "skip_dirs = {'node_modules', 'dist', 'release', '.git', '.gradle', 'build', '.vite', '.cache'}",
+      'with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:',
+      '  for cur, dirs, files in os.walk(root_dir):',
+      '    dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith(".wb-") and not d.startswith(".workbench-")]',
+      '    for f in files:',
+      '      if f.endswith(".AppImage") or f.endswith(".apk") or f.endswith(".tmp") or f.endswith(".bak"): continue',
+      '      fp = os.path.join(cur, f)',
+      '      if os.path.islink(fp): continue',
+      '      try:',
+      '        if os.path.getsize(fp) > 8 * 1024 * 1024: continue',
+      '        rel = os.path.relpath(fp, root_dir)',
+      '        zf.write(fp, rel)',
+      '      except Exception: pass',
+    ].join('\n');
+    const r = spawnSync('python3', ['-c', pyScript, projectRoot, targetZipPath], { encoding: 'utf8', timeout: 60000 });
+    if (r.status !== 0 || !fs.existsSync(targetZipPath)) {
+      throw new Error(r.stderr || 'Kompakte Quellcode-ZIP konnte nicht gepackt werden.');
+    }
+  };
+
+  const readProjectVersionLabel = (projectRoot: string, isCore: boolean): string => {
+    try {
+      const vTs = path.join(projectRoot, 'src', 'version.ts');
+      if (fs.existsSync(vTs)) {
+        const m = /APP_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(fs.readFileSync(vTs, 'utf8'));
+        if (m) return 'v' + m[1];
+      }
+      const pkg = path.join(projectRoot, 'package.json');
+      if (fs.existsSync(pkg)) {
+        const p = JSON.parse(fs.readFileSync(pkg, 'utf8')) as { version?: string };
+        if (p.version) return 'v' + p.version;
+      }
+    } catch {}
+    return isCore ? 'v2.7' : 'v1.0';
+  };
+
+  app.post('/api/workbench/export-zip', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) { res.status(403).json({ error: 'Rejected.' }); return; }
+    try {
+      const body = (req.body || {}) as { projectId?: unknown; projectName?: unknown };
+      const wbTarget = resolveWorkbenchTarget(body.projectId ?? req.query.projectId);
+      const tresorRoot = path.dirname(resolveLocalVaultDir());
+      const zipArchiveDir = path.join(tresorRoot, 'Quellcode-Archiv');
+      const rawName = typeof body.projectName === 'string' && body.projectName.trim() ? body.projectName.trim() : (wbTarget.isCore ? 'Matrixel' : wbTarget.projectId);
+      const safeName = rawName.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'Projekt';
+      const ver = readProjectVersionLabel(wbTarget.projectRoot, wbTarget.isCore);
+      const { fileName, fullPath } = nextUniqueFilePath(zipArchiveDir, `${safeName}-Code-${ver}`, '.zip');
+      buildCompactProjectZip(wbTarget.projectRoot, fullPath);
+      const sizeBytes = fs.statSync(fullPath).size;
+      res.json({
+        ok: true,
+        fileName,
+        fullPath,
+        sizeBytes,
+        downloadUrl: `/api/workbench/download-artifact?file=${encodeURIComponent(fileName)}`,
+      });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'ZIP-Export fehlgeschlagen.' });
+    }
+  });
+
+  app.get('/api/workbench/download-artifact', (req: Request, res: Response) => {
+    if (!isSameOriginOrLocalKeyRequest(req)) { res.status(403).json({ error: 'Rejected.' }); return; }
+    const rawFile = typeof req.query.file === 'string' ? path.basename(req.query.file) : '';
+    if (!rawFile || !rawFile.endsWith('.zip')) { res.status(400).json({ error: 'Ungültige Datei.' }); return; }
+    const tresorRoot = path.dirname(resolveLocalVaultDir());
+    const fullPath = path.join(tresorRoot, 'Quellcode-Archiv', rawFile);
+    if (!fs.existsSync(fullPath)) { res.status(404).json({ error: 'ZIP nicht gefunden.' }); return; }
+    res.download(fullPath, rawFile);
+  });
+
+  app.post(['/api/workbench/forge', '/api/workbench/forge-packages'], (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) { res.status(403).json({ error: 'Rejected.' }); return; }
+    try {
+      const body = (req.body || {}) as {
+        projectId?: unknown;
+        projectName?: unknown;
+        targets?: { zip?: boolean; linux?: boolean; android?: boolean; windows?: boolean };
+      };
+      const wbTarget = resolveWorkbenchTarget(body.projectId);
+      const tresorRoot = path.dirname(resolveLocalVaultDir());
+      const targets = body.targets || { zip: true };
+      const rawName = typeof body.projectName === 'string' && body.projectName.trim() ? body.projectName.trim() : (wbTarget.isCore ? 'Matrixel' : wbTarget.projectId);
+      const safeName = rawName.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'Projekt';
+      const ver = readProjectVersionLabel(wbTarget.projectRoot, wbTarget.isCore);
+      const created: string[] = [];
+      const notes: string[] = [];
+
+      if (targets.zip) {
+        const zipDir = path.join(tresorRoot, 'Quellcode-Archiv');
+        const { fileName, fullPath } = nextUniqueFilePath(zipDir, `${safeName}-Code-${ver}`, '.zip');
+        buildCompactProjectZip(wbTarget.projectRoot, fullPath);
+        created.push(`📦 Quellcode-ZIP: Quellcode-Archiv/${fileName}`);
+      }
+
+      const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+      if ((targets.linux || targets.android || targets.windows) && fs.existsSync(path.join(wbTarget.projectRoot, 'package.json'))) {
+        const bRes = spawnSync(npmBin, ['run', 'build'], { cwd: wbTarget.projectRoot, encoding: 'utf8', timeout: 240000 });
+        if (bRes.status !== 0) {
+          res.status(500).json({ ok: false, error: 'Web-Build vor Paket-Schmiede fehlgeschlagen: ' + (bRes.stderr || bRes.stdout).slice(-400) });
+          return;
+        }
+      }
+
+      if (targets.linux && wbTarget.isCore) {
+        const eRes = spawnSync(npmBin, ['run', 'electron:build'], { cwd: wbTarget.projectRoot, encoding: 'utf8', timeout: 600000 });
+        const relDir = path.join(wbTarget.projectRoot, 'release-linux');
+        const appImg = fs.existsSync(relDir) ? fs.readdirSync(relDir).find((f) => f.endsWith('.AppImage')) : undefined;
+        if (eRes.status === 0 && appImg) {
+          const { fileName, fullPath } = nextUniqueFilePath(tresorRoot, `Matrixel-Linux-${ver}`, '.AppImage');
+          fs.copyFileSync(path.join(relDir, appImg), fullPath);
+          fs.chmodSync(fullPath, 0o755);
+          created.push(`🐧 Linux-AppImage: ${fileName}`);
+        } else {
+          notes.push('⚠️ Linux-AppImage konnte nicht gebaut werden.');
+        }
+      }
+
+      if (targets.android && wbTarget.isCore && fs.existsSync(path.join(wbTarget.projectRoot, 'android'))) {
+        spawnSync('npx', ['cap', 'sync', 'android'], { cwd: wbTarget.projectRoot, encoding: 'utf8', timeout: 180000 });
+        const gRes = spawnSync('./gradlew', ['assembleDebug'], { cwd: path.join(wbTarget.projectRoot, 'android'), encoding: 'utf8', timeout: 600000 });
+        const apkSrc = path.join(wbTarget.projectRoot, 'android/app/build/outputs/apk/debug/app-debug.apk');
+        if (gRes.status === 0 && fs.existsSync(apkSrc)) {
+          const { fileName, fullPath } = nextUniqueFilePath(tresorRoot, `Matrixel-Android-${ver}`, '.apk');
+          fs.copyFileSync(apkSrc, fullPath);
+          created.push(`🤖 Android-APK: ${fileName}`);
+        } else {
+          notes.push('⚠️ Android-APK Build übersprungen/fehlgeschlagen.');
+        }
+      }
+
+      if (targets.windows && wbTarget.isCore) {
+        const wRes = spawnSync(npmBin, ['run', 'electron:build:win'], { cwd: wbTarget.projectRoot, encoding: 'utf8', timeout: 600000 });
+        const relDir = path.join(wbTarget.projectRoot, 'release-linux');
+        const exeFile = fs.existsSync(relDir) ? fs.readdirSync(relDir).find((f) => f.endsWith('.exe')) : undefined;
+        if (wRes.status === 0 && exeFile) {
+          const { fileName, fullPath } = nextUniqueFilePath(tresorRoot, `Matrixel-Windows-${ver}`, '.exe');
+          fs.copyFileSync(path.join(relDir, exeFile), fullPath);
+          created.push(`🪟 Windows-EXE: ${fileName}`);
+        } else {
+          notes.push('ℹ️ Windows-EXE benötigt Wine/Windows-Builder auf diesem System.');
+        }
+      }
+
+      const results = [
+        ...created.map((c) => ({ label: c.split(':')[0], ok: true, message: c.split(':').slice(1).join(':').trim() })),
+        ...notes.map((n) => ({ label: 'Hinweis', ok: false, message: n })),
+      ];
+      res.json({ ok: true, results, created, notes, tresorRoot });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Paket-Schmiede fehlgeschlagen.' });
+    }
+  });
+
   app.get('/api/local-vault/workbench-db', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!isSameOriginOrLocalKeyRequest(req)) {
@@ -1939,8 +2256,7 @@ async function createServer() {
     }
 
     try {
-      const vaultDir = resolveLocalVaultDir();
-      const targetPath = path.join(vaultDir, WORKBENCH_DB_FILENAME);
+      const targetPath = resolveWorkbenchTarget(req.query.projectId).dbPath;
       if (!fs.existsSync(targetPath)) {
         res.json({ exists: false });
         return;
@@ -1983,7 +2299,7 @@ async function createServer() {
 
     try {
       const vaultDir = resolveLocalVaultDir();
-      const targetPath = path.join(vaultDir, WORKBENCH_DB_FILENAME);
+      const targetPath = resolveWorkbenchTarget((body as Record<string, unknown>).projectId ?? req.query.projectId).dbPath;
       const isIncomingEmpty =
         body.sources.length === 0 &&
         body.stenoBlocks.length === 0 &&
@@ -2045,7 +2361,7 @@ async function createServer() {
     }
 
     try {
-      const projectRoot = path.resolve(SERVER_DIR);
+      const projectRoot = resolveWorkbenchTarget(req.query.projectId).projectRoot;
       const projectRealRoot = fs.realpathSync(projectRoot);
       const scannedFiles: Array<{ filePath: string; content: string }> = [];
 
@@ -2163,7 +2479,7 @@ async function createServer() {
     }
 
     try {
-      const projectRoot = path.resolve(SERVER_DIR);
+      const projectRoot = resolveWorkbenchTarget((body as Record<string, unknown>)?.projectId ?? req.query.projectId).projectRoot;
       const projectRealRoot = fs.realpathSync(projectRoot);
       const resolvedTarget = path.resolve(projectRoot, normalizedRel);
 
@@ -2315,8 +2631,13 @@ async function createServer() {
       return;
     }
 
+    const wbTarget = resolveWorkbenchTarget((req.body as Record<string, unknown> | undefined)?.projectId ?? req.query.projectId);
+    if (!wbTarget.isCore && !fs.existsSync(path.join(wbTarget.projectRoot, 'package.json'))) {
+      res.json({ ok: true, exitCode: 0, durationMs: 5, stdout: 'Eigenständiges Projekt geprüft.', stderr: '', summary: 'Projektdateien bereit' });
+      return;
+    }
     workbenchBuildInFlight = true;
-    const projectRoot = path.resolve(SERVER_DIR);
+    const projectRoot = wbTarget.projectRoot;
     const startedAt = Date.now();
     const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     const MAX_LOG_BYTES = 128 * 1024;
@@ -2592,13 +2913,33 @@ async function createServer() {
       }
 
       const models = list
-        .slice(0, 80)
-        .map((m) => ({
-          id: m.id,
-          name: m.display_name || m.name || m.id,
-          contextLength: typeof m.context_length === 'number' ? m.context_length : undefined,
-        }))
-        .sort((a, b) => a.id.localeCompare(b.id));
+        .map((m: any) => {
+          const idLow = String(m.id || '').toLowerCase();
+          const tags: string[] = [];
+          const outMods: string[] = Array.isArray(m.architecture?.output_modalities) ? m.architecture.output_modalities : [];
+          const modalityStr = String(m.architecture?.modality || '').toLowerCase();
+          const supParams: string[] = Array.isArray(m.supported_parameters) ? m.supported_parameters : [];
+          const pPrompt = m.pricing?.prompt !== undefined ? parseFloat(String(m.pricing.prompt)) : NaN;
+          const pComp = m.pricing?.completion !== undefined ? parseFloat(String(m.pricing.completion)) : NaN;
+
+          if (idLow.endsWith(':free') || (!Number.isNaN(pPrompt) && pPrompt === 0 && !Number.isNaN(pComp) && pComp === 0)) tags.push('free');
+          if (outMods.includes('image') || modalityStr.includes('->image') || /flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image/.test(idLow)) tags.push('image');
+          if (supParams.includes('reasoning') || supParams.includes('include_reasoning') || /coder|deepseek-r1|deepseek-pro|qwq|-pro\b|sonnet|opus|\bo1\b|\bo3\b|\bo4\b|argon|neon|carbon/.test(idLow)) tags.push('pro');
+          if (tags.includes('free') || (!Number.isNaN(pPrompt) && pPrompt > 0 && pPrompt <= 0.00000045) || /flash|lite|mini|nano|haiku|hydrogen|8b|7b|3b/.test(idLow)) tags.push('budget');
+
+          let priceHint: string | undefined;
+          if (!Number.isNaN(pPrompt) && !Number.isNaN(pComp) && (pPrompt > 0 || pComp > 0)) {
+            priceHint = `${(pPrompt * 1_000_000).toFixed(2)}/${(pComp * 1_000_000).toFixed(2)} pro 1M`;
+          }
+          return {
+            id: m.id,
+            name: m.display_name || m.name || m.id,
+            contextLength: typeof m.context_length === 'number' ? m.context_length : undefined,
+            tags,
+            priceHint,
+          };
+        })
+        .sort((a, b) => a.id.replace(/^~+/, '').localeCompare(b.id.replace(/^~+/, '')));
 
       res.json({ models });
     } catch (err: unknown) {
@@ -2617,6 +2958,7 @@ async function createServer() {
       systemInstruction?: string;
       temperature?: number;
       thinkingLevel?: RequestedThinkingDepth;
+      maxOutputTokens?: number;
       tools?: Array<Record<string, unknown>>;
     };
 
@@ -2918,8 +3260,23 @@ async function createServer() {
           lowerModel.startsWith('o3') ||
           lowerModel.startsWith('o4') ||
           lowerModel.startsWith('gpt-5'));
+      const isOpenRouterImageModel =
+        provider === 'openrouter' &&
+        /flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image|nano-banana|seedream/i.test(
+          lowerModel
+        );
+      const isOpenRouterReasoning =
+        provider === 'openrouter' &&
+        !isOpenRouterImageModel &&
+        /carbon|neon|argon|pro|thinking|r1|qwq|o1|o3|o4|gpt-5/i.test(lowerModel);
+      const openRouterMaxTokens =
+        typeof body.maxOutputTokens === 'number' &&
+        Number.isFinite(body.maxOutputTokens) &&
+        body.maxOutputTokens >= 1024
+          ? Math.round(body.maxOutputTokens)
+          : undefined;
 
-      const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
+      const hasTools = Array.isArray(body.tools) && body.tools.length > 0 && !isOpenRouterImageModel;
       const requestBody: Record<string, unknown> = {
         model: requestedModel,
         messages: openAiMessages,
@@ -2936,6 +3293,24 @@ async function createServer() {
                   : 'high',
             }
           : { temperature: rawTemp }),
+        ...(provider === 'openrouter'
+          ? {
+              ...(typeof openRouterMaxTokens === 'number' ? { max_tokens: openRouterMaxTokens } : {}),
+              ...(isOpenRouterReasoning
+                ? {
+                    reasoning: {
+                      effort:
+                        requestedDepth === 'MINIMAL' || requestedDepth === 'LOW'
+                          ? 'low'
+                          : requestedDepth === 'MEDIUM'
+                          ? 'medium'
+                          : 'high',
+                    },
+                  }
+                : {}),
+              ...(isOpenRouterImageModel ? { modalities: ['image', 'text'] } : {}),
+            }
+          : {}),
       };
 
       const headers: Record<string, string> = {
@@ -3043,6 +3418,176 @@ async function createServer() {
         number,
         { id: string; type: 'function'; function: { name: string; arguments: string } }
       >();
+      const seenAttachmentKeys = new Set<string>();
+      let emittedAttachmentSeq = 0;
+
+      const extensionForMimeType = (mimeType: string): string => {
+        const clean = mimeType.toLowerCase().split(';')[0].trim();
+        switch (clean) {
+          case 'image/png':
+            return '.png';
+          case 'image/jpeg':
+          case 'image/jpg':
+            return '.jpg';
+          case 'image/webp':
+            return '.webp';
+          case 'image/gif':
+            return '.gif';
+          case 'image/svg+xml':
+            return '.svg';
+          case 'application/pdf':
+            return '.pdf';
+          case 'audio/mpeg':
+            return '.mp3';
+          case 'audio/wav':
+            return '.wav';
+          case 'text/csv':
+            return '.csv';
+          case 'text/markdown':
+            return '.md';
+          default:
+            return '.bin';
+        }
+      };
+
+      const emitDecodedAttachment = (
+        rawMimeType: string,
+        rawBase64: string,
+        preferredName?: string
+      ) => {
+        const mimeType = rawMimeType.trim().toLowerCase() || 'application/octet-stream';
+        const dataBase64 = rawBase64.replace(/\s+/g, '');
+        if (!dataBase64) return;
+        const dedupeKey = `${mimeType}:${dataBase64.length}:${dataBase64.slice(0, 32)}:${dataBase64.slice(-32)}`;
+        if (seenAttachmentKeys.has(dedupeKey)) return;
+        seenAttachmentKeys.add(dedupeKey);
+        emittedAttachmentSeq += 1;
+        const ext = extensionForMimeType(mimeType);
+        const fallbackPrefix = mimeType.startsWith('image/') ? 'matrixel-bild' : 'matrixel-datei';
+        const name =
+          preferredName && preferredName.trim()
+            ? preferredName.trim()
+            : `${fallbackPrefix}-${emittedAttachmentSeq}${ext}`;
+        const id = `att-${Date.now()}-${emittedAttachmentSeq}-${Math.random().toString(36).slice(2, 6)}`;
+        emittedTextOrThought = true;
+        writeSse({ image: { id, name, mimeType, dataBase64 } });
+      };
+
+      const tryEmitDataUrl = (rawUrl: unknown, preferredName?: string) => {
+        if (typeof rawUrl !== 'string') return;
+        const match = /^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/i.exec(rawUrl.trim());
+        if (!match) return;
+        emitDecodedAttachment(match[1], match[2], preferredName);
+      };
+
+      const extractAndEmitAttachments = (obj: Record<string, unknown> | undefined) => {
+        if (!obj) return;
+
+        if (Array.isArray(obj.images)) {
+          for (const imgEntry of obj.images) {
+            if (typeof imgEntry === 'string') {
+              tryEmitDataUrl(imgEntry);
+            } else if (imgEntry && typeof imgEntry === 'object') {
+              const rec = imgEntry as Record<string, unknown>;
+              const imgUrlObj = rec.image_url as Record<string, unknown> | string | undefined;
+              const urlCandidate =
+                typeof imgUrlObj === 'string'
+                  ? imgUrlObj
+                  : imgUrlObj && typeof imgUrlObj === 'object'
+                  ? imgUrlObj.url
+                  : rec.url;
+              tryEmitDataUrl(urlCandidate, typeof rec.name === 'string' ? rec.name : undefined);
+            }
+          }
+        }
+
+        if (obj.audio && typeof obj.audio === 'object') {
+          const audioRec = obj.audio as Record<string, unknown>;
+          if (typeof audioRec.data === 'string' && audioRec.data.trim()) {
+            const trimmedAudio = audioRec.data.trim();
+            if (/^data:/i.test(trimmedAudio)) {
+              tryEmitDataUrl(trimmedAudio);
+            } else {
+              emitDecodedAttachment('audio/wav', trimmedAudio);
+            }
+          }
+        }
+
+        if (Array.isArray(obj.content)) {
+          for (const part of obj.content) {
+            if (!part || typeof part !== 'object') continue;
+            const rec = part as Record<string, unknown>;
+            const partType = typeof rec.type === 'string' ? rec.type.toLowerCase() : '';
+            if (partType === 'image_url' || rec.image_url !== undefined) {
+              const imgUrlObj = rec.image_url as Record<string, unknown> | string | undefined;
+              const urlCandidate =
+                typeof imgUrlObj === 'string'
+                  ? imgUrlObj
+                  : imgUrlObj && typeof imgUrlObj === 'object'
+                  ? imgUrlObj.url
+                  : rec.url;
+              tryEmitDataUrl(urlCandidate);
+            } else if (partType === 'file' || rec.file !== undefined) {
+              const fileRec = (rec.file && typeof rec.file === 'object'
+                ? rec.file
+                : rec) as Record<string, unknown>;
+              const fileName =
+                typeof fileRec.filename === 'string'
+                  ? fileRec.filename
+                  : typeof fileRec.name === 'string'
+                  ? fileRec.name
+                  : undefined;
+              const fileData =
+                typeof fileRec.file_data === 'string'
+                  ? fileRec.file_data
+                  : typeof fileRec.data === 'string'
+                  ? fileRec.data
+                  : typeof fileRec.url === 'string'
+                  ? fileRec.url
+                  : undefined;
+              if (fileData) {
+                if (/^data:/i.test(fileData.trim())) {
+                  tryEmitDataUrl(fileData, fileName);
+                } else {
+                  const mime =
+                    typeof fileRec.mime_type === 'string'
+                      ? fileRec.mime_type
+                      : typeof fileRec.mimeType === 'string'
+                      ? fileRec.mimeType
+                      : 'application/octet-stream';
+                  emitDecodedAttachment(mime, fileData, fileName);
+                }
+              }
+            } else if (
+              partType === 'inline_data' ||
+              rec.inline_data !== undefined ||
+              rec.inlineData !== undefined
+            ) {
+              const inlineRec = (
+                rec.inline_data && typeof rec.inline_data === 'object'
+                  ? rec.inline_data
+                  : rec.inlineData && typeof rec.inlineData === 'object'
+                  ? rec.inlineData
+                  : rec
+              ) as Record<string, unknown>;
+              if (typeof inlineRec.data === 'string' && inlineRec.data.trim()) {
+                const trimmedInline = inlineRec.data.trim();
+                if (/^data:/i.test(trimmedInline)) {
+                  tryEmitDataUrl(trimmedInline);
+                } else {
+                  const mime =
+                    typeof inlineRec.mime_type === 'string'
+                      ? inlineRec.mime_type
+                      : typeof inlineRec.mimeType === 'string'
+                      ? inlineRec.mimeType
+                      : 'application/octet-stream';
+                  emitDecodedAttachment(mime, trimmedInline);
+                }
+              }
+            }
+          }
+        }
+      };
 
       const processParsedObject = (parsed: Record<string, unknown>): boolean => {
         const chunkErr = extractChunkError(parsed);
@@ -3097,6 +3642,7 @@ async function createServer() {
             toolCallsMap.set(idx, existing);
           }
         }
+        extractAndEmitAttachments(deltaOrMsg);
         const thoughtChunk = extractReasoningText(deltaOrMsg);
         if (thoughtChunk) {
           emittedTextOrThought = true;
@@ -4551,14 +5097,104 @@ async function createServer() {
   });
 
   // Hierarchical Memory Chunk Compressor (uses fast cheap model with disabled thinking)
-  app.post('/api/gemini/memory/compress', async (req: Request, res: Response) => {
+
+  async function runUniversalUtilityCall(opts: {
+    utilityModel?: string;
+    fallbackActiveModel?: string;
+    prompt: string;
+    jsonMode?: boolean;
+  }): Promise<{ text: string; modelUsed: string }> {
+    let target = (opts.utilityModel || '').trim();
+    if (!target || target === 'auto') {
+      target = (opts.fallbackActiveModel || '').trim() ||
+        (hasConfiguredEnvKey(process.env.OPENROUTER_API_KEY) ? 'openrouter:google/gemini-2.5-flash-lite' : 'gemini-3.1-flash-lite');
+    }
+
+    // 1. OpenRouter (openrouter:...)
+    if (target.startsWith('openrouter:')) {
+      const orKey = hasConfiguredEnvKey(process.env.OPENROUTER_API_KEY) ? process.env.OPENROUTER_API_KEY!.trim() : '';
+      if (!orKey) throw new Error('Kein OpenRouter API-Schlüssel konfiguriert.');
+      const orModel = target.slice('openrouter:'.length);
+      const orPrompt = opts.jsonMode
+        ? opts.prompt + '\n\nWICHTIG: Antworte AUSSCHLIESSLICH mit einem gültigen JSON-Objekt {"summaryText": "...", "updatedStyleAndFacts": "..."} ohne Markdown-Codeblöcke! WICHTIG: Halte summaryText NICHT zu knapp — schreibe lieber ein paar klare Sätze mehr inkl. sichtbarer UI-Details (Buttons, Schildchen, Hinweise), Entscheidungen, Dateinamen und Begründungen!'
+        : opts.prompt;
+      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${orKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'http://localhost:3000',
+          'X-Title': 'Matrixel Assistant',
+        },
+        body: JSON.stringify({
+          model: orModel,
+          temperature: 0.2,
+          messages: [{ role: 'user', content: orPrompt }],
+        }),
+      });
+      const j = (await r.json().catch(() => ({}))) as any;
+      if (!r.ok) {
+        throw new Error(j?.error?.message || `OpenRouter Fehler (${r.status})`);
+      }
+      const rawContent = String(j?.choices?.[0]?.message?.content || '').trim();
+      return { text: rawContent, modelUsed: target };
+    }
+
+    // 2. Lokal Ollama (ollama::...) oder LM Studio (lmstudio::...)
+    if (target.startsWith('ollama::') || target.startsWith('lmstudio::')) {
+      const isOll = target.startsWith('ollama::');
+      const localModel = target.split('::').slice(1).join('::');
+      const localPrompt = opts.jsonMode
+        ? opts.prompt + '\n\nAntworte NUR als reines JSON-Objekt mit den Feldern "summaryText" und "updatedStyleAndFacts".'
+        : opts.prompt;
+      if (isOll) {
+        const r = await fetch('http://127.0.0.1:11434/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: localModel,
+            stream: false,
+            format: opts.jsonMode ? 'json' : undefined,
+            options: { temperature: 0.2 },
+            messages: [{ role: 'user', content: localPrompt }],
+          }),
+        });
+        if (!r.ok) throw new Error(`Lokales Ollama-Modell „${localModel}“ antwortet nicht (${r.status}).`);
+        const j = (await r.json()) as any;
+        return { text: String(j?.message?.content || '').trim(), modelUsed: target };
+      } else {
+        const r = await fetch('http://127.0.0.1:1234/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: localModel,
+            temperature: 0.2,
+            messages: [{ role: 'user', content: localPrompt }],
+          }),
+        });
+        if (!r.ok) throw new Error(`LM Studio Modell „${localModel}“ antwortet nicht (${r.status}).`);
+        const j = (await r.json()) as any;
+        return { text: String(j?.choices?.[0]?.message?.content || '').trim(), modelUsed: target };
+      }
+    }
+
+    // 3. Direktes Google Gemini (Fallback)
     const ai = getGeminiClient();
     if (!ai) {
-      res.status(503).json({
-        error: 'Kein Gemini API-Schlüssel für Hintergrund-Komprimierung konfiguriert.',
-      });
-      return;
+      throw new Error('Kein direkter Gemini API-Schlüssel vorhanden. Bitte wähle ein OpenRouter- oder lokales Modell.');
     }
+    const cleanGemModel = target.replace(/^gemini::/, '') || 'gemini-3.1-flash-lite';
+    const response = await ai.models.generateContent({
+      model: cleanGemModel,
+      contents: opts.prompt,
+      config: opts.jsonMode
+        ? { thinkingConfig: buildZeroThinkingConfig(cleanGemModel), responseMimeType: 'application/json' }
+        : { thinkingConfig: buildZeroThinkingConfig(cleanGemModel) },
+    });
+    return { text: String(response.text ?? '').trim(), modelUsed: cleanGemModel };
+  }
+
+  app.post('/api/gemini/memory/compress', async (req: Request, res: Response) => {
 
     const body = req.body as {
       messages?: Array<{
@@ -4569,6 +5205,7 @@ async function createServer() {
       }>;
       currentStyleAndFacts?: string;
       utilityModel?: string;
+      fallbackActiveModel?: string;
       mode?: 'chunk' | 'recompress';
       recalledTopics?: string[];
       language?: string;
@@ -4661,58 +5298,39 @@ async function createServer() {
       formattedChunk,
     ].join('\n');
 
-    let lastError: unknown = null;
-    for (const modelId of candidates) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelId,
-          contents: prompt,
-          config: {
-            thinkingConfig: buildZeroThinkingConfig(modelId),
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                summaryText: {
-                  type: Type.STRING,
-                  description: 'Kompakte Stenographie-Zusammenfassung dieses Chat-Abschnitts.',
-                },
-                updatedStyleAndFacts: {
-                  type: Type.STRING,
-                  description: 'Aktualisiertes kompaktes Beziehungs- und Stil-Profil (max 200 Wörter).',
-                },
-              },
-              required: ['summaryText', 'updatedStyleAndFacts'],
-            },
-          },
-        });
-
-        const rawJson = (response.text ?? '{}').trim();
-        const parsed = JSON.parse(rawJson) as {
-          summaryText?: string;
-          updatedStyleAndFacts?: string;
-        };
-        res.json({
-          summaryText: (parsed.summaryText || '').trim(),
-          updatedStyleAndFacts: (parsed.updatedStyleAndFacts || currentStyle).trim(),
-          modelUsed: modelId,
-        });
-        return;
-      } catch (err: unknown) {
-        lastError = err;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('404') || msg.includes('NOT_FOUND')) {
-          continue;
-        }
-        break;
+    try {
+      const uniRes = await runUniversalUtilityCall({
+        utilityModel: body.utilityModel,
+        fallbackActiveModel: body.fallbackActiveModel,
+        prompt,
+        jsonMode: true,
+      });
+      const cleanedJson = uniRes.text
+        .replace(/^\s*```(?:json)?\s*/i, '')
+        .replace(/\s*```\s*$/i, '')
+        .trim();
+      const firstBrace = cleanedJson.indexOf('{');
+      const lastBrace = cleanedJson.lastIndexOf('}');
+      const sliceJson = firstBrace >= 0 && lastBrace > firstBrace ? cleanedJson.slice(firstBrace, lastBrace + 1) : cleanedJson;
+      const parsed = JSON.parse(sliceJson) as { summaryText?: string; updatedStyleAndFacts?: string };
+      res.json({
+        summaryText: (parsed.summaryText || '').trim(),
+        updatedStyleAndFacts: (parsed.updatedStyleAndFacts || currentStyle).trim(),
+        modelUsed: uniRes.modelUsed,
+      });
+      return;
+    } catch (err: unknown) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const low = rawMsg.toLowerCase();
+      let cleanErr = rawMsg;
+      if (low.includes('spending cap') || low.includes('resource_exhausted') || low.includes('429') || low.includes('quota')) {
+        cleanErr = 'Das gewählte Hintergrund-Modell hat sein Anbieter-Limit erreicht. Bitte wähle ein OpenRouter- oder lokales Modell oder „Automatisch (Haupt-KI übernimmt)“.';
+      } else if (rawMsg.trim().startsWith('{')) {
+        cleanErr = 'Das gewählte Hintergrund-Modell konnte die Anfrage nicht verarbeiten (Anbieter-Limit oder Schlüssel prüfen).';
       }
+      res.status(502).json({ error: cleanErr });
+      return;
     }
-
-    const msg =
-      lastError instanceof Error
-        ? lastError.message
-        : 'Gedächtnis-Komprimierung fehlgeschlagen.';
-    res.status(502).json({ error: msg });
   });
 
   // Server-side audio transcription fallback (uses multimodal Gemini Flash Lite / Hydrogen for Linux/mobile browsers without Web Speech API)

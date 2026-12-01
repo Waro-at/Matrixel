@@ -561,6 +561,10 @@ async function mapConversationDocAsync(
     updatedAt: timestampToMs(data.updatedAt),
     profileId: typeof data.profileId === 'string' ? data.profileId : 'gemini-cloud',
     modelOverride: typeof data.modelOverride === 'string' ? data.modelOverride : undefined,
+    workbenchLinked: typeof data.workbenchLinked === 'boolean' ? data.workbenchLinked : undefined,
+    workbenchId: typeof data.workbenchId === 'string' ? data.workbenchId : undefined,
+    workbenchBlockCount: typeof data.workbenchBlockCount === 'number' ? data.workbenchBlockCount : undefined,
+    workbenchSettings: data.workbenchSettings && typeof data.workbenchSettings === 'object' ? (data.workbenchSettings as any) : undefined,
     temperatureOverride:
       typeof data.temperatureOverride === 'number' ? data.temperatureOverride : undefined,
     numCtxOverride:
@@ -1529,6 +1533,10 @@ export async function saveTurnMessageToCloud(params: {
       if (conversation.modelOverride) {
         convData.modelOverride = truncateUtf8(conversation.modelOverride, 128);
       }
+      if (typeof conversation.workbenchLinked === 'boolean') convData.workbenchLinked = conversation.workbenchLinked;
+      if (conversation.workbenchId) convData.workbenchId = truncateUtf8(conversation.workbenchId, 128);
+      if (typeof conversation.workbenchBlockCount === 'number') convData.workbenchBlockCount = conversation.workbenchBlockCount;
+      if (conversation.workbenchSettings) convData.workbenchSettings = conversation.workbenchSettings;
       if (
         typeof conversation.temperatureOverride === 'number' &&
         Number.isFinite(conversation.temperatureOverride)
@@ -1575,6 +1583,10 @@ export async function saveTurnMessageToCloud(params: {
       if (conversation.modelOverride) {
         convUpdate.modelOverride = truncateUtf8(conversation.modelOverride, 128);
       }
+      if (typeof conversation.workbenchLinked === 'boolean') convUpdate.workbenchLinked = conversation.workbenchLinked;
+      if (conversation.workbenchId) convUpdate.workbenchId = truncateUtf8(conversation.workbenchId, 128);
+      if (typeof conversation.workbenchBlockCount === 'number') convUpdate.workbenchBlockCount = conversation.workbenchBlockCount;
+      if (conversation.workbenchSettings) convUpdate.workbenchSettings = conversation.workbenchSettings;
       if (
         typeof conversation.temperatureOverride === 'number' &&
         Number.isFinite(conversation.temperatureOverride)
@@ -2223,6 +2235,10 @@ async function uploadCompleteConversationToFirebase(
   if (conv.modelOverride) {
     convPayload.modelOverride = truncateUtf8(conv.modelOverride, 128);
   }
+  if (typeof conv.workbenchLinked === 'boolean') convPayload.workbenchLinked = conv.workbenchLinked;
+  if (conv.workbenchId) convPayload.workbenchId = truncateUtf8(conv.workbenchId, 128);
+  if (typeof conv.workbenchBlockCount === 'number') convPayload.workbenchBlockCount = conv.workbenchBlockCount;
+  if (conv.workbenchSettings) convPayload.workbenchSettings = conv.workbenchSettings;
   if (typeof conv.temperatureOverride === 'number' && Number.isFinite(conv.temperatureOverride)) {
     convPayload.temperatureOverride = Math.max(0, Math.min(2, conv.temperatureOverride));
   }

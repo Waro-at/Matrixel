@@ -42,6 +42,7 @@ export const ALLOWED_WORKBENCH_EXTENSIONS = new Set([
   '.sh',
   '.css',
   '.html',
+  '.java',
 ]);
 
 const IGNORED_PATH_SEGMENTS = new Set([
@@ -49,7 +50,9 @@ const IGNORED_PATH_SEGMENTS = new Set([
   'dist',
   'dist-server',
   '.git',
-  'android',
+  '.gradle',
+  'intermediates',
+  'generated',
   '.matrixel-local-vault',
   '.cache',
   '.vite',
@@ -82,7 +85,12 @@ export function isEligibleWorkbenchFilePath(rawPath: string): boolean {
 
   for (let i = 0; i < segments.length - 1; i += 1) {
     const seg = segments[i].toLowerCase();
-    if (IGNORED_PATH_SEGMENTS.has(seg) || seg.startsWith('release')) {
+    if (
+      seg.startsWith('.') ||
+      seg.startsWith('wb-') ||
+      IGNORED_PATH_SEGMENTS.has(seg) ||
+      seg.startsWith('release')
+    ) {
       return false;
     }
   }
@@ -584,6 +592,19 @@ export async function ingestFilesIntoWorkbenchDb(
     }
   }
 
+  if (addedFiles === 0 && updatedFiles === 0) {
+    options?.onProgress?.({ phase: 'done', processed: total, total });
+    return {
+      db: existingDb,
+      scannedCount: total,
+      addedFiles: 0,
+      updatedFiles: 0,
+      unchangedFiles,
+      skippedFiles,
+      newBlocksCreated: 0,
+    };
+  }
+
   options?.onProgress?.({
     phase: 'saving',
     processed: total,
@@ -646,10 +667,36 @@ export async function scanProjectFromServer(
     );
   }
 
-  return ingestFilesIntoWorkbenchDb(payload.files, {
+  const result = await ingestFilesIntoWorkbenchDb(payload.files, {
     projectName: payload.projectName || 'Matrixel',
     onProgress,
   });
+
+  // Verwaiste/gelöschte Dateien (z. B. alte Backup-Ordner oder Geister-Quellen) sauber deaktivieren
+  const diskPaths = new Set(
+    payload.files
+      .map((f) => normalizeRelativeFilePath(f.filePath))
+      .filter((fp) => isEligibleWorkbenchFilePath(fp))
+  );
+  let prunedCount = 0;
+  const cleanedSources = result.db.sources.map((src) => {
+    const norm = normalizeRelativeFilePath(src.filePath);
+    if (src.isLatest && (!diskPaths.has(norm) || !isEligibleWorkbenchFilePath(norm))) {
+      prunedCount += 1;
+      return { ...src, isLatest: false };
+    }
+    return src;
+  });
+
+  if (prunedCount > 0) {
+    const saved = await saveWorkbenchDb({
+      ...result.db,
+      sources: cleanedSources,
+    });
+    return { ...result, db: saved };
+  }
+
+  return result;
 }
 
 // --- Lightweight dependency-free browser ZIP extractor (Store + Deflate-Raw) ---

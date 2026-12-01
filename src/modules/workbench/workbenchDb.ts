@@ -74,6 +74,9 @@ export interface WorkbenchWorkLogEntry {
   proposedChanges?: WorkbenchProposedFileChange[];
   createdBlockId?: number;
   buildOk?: boolean;
+  zipFileName?: string;
+  zipDownloadUrl?: string;
+  zipFullPath?: string;
   isStreaming?: boolean;
   model?: string;
   inputTokens?: number;
@@ -122,8 +125,25 @@ const WORKBENCH_IDB_STORE = 'workbench';
 const WORKBENCH_IDB_KEY = 'db_state';
 const WORKBENCH_CHANGE_EVENT = 'matrixel:workbench-db-changed';
 
+export const MATRIXEL_CORE_WORKBENCH_ID = 'matrixel-core';
+export interface WorkbenchProjectSummary { projectId: string; projectName: string; blockCount: number; fileCount: number; updatedAt: number; isCore: boolean; lockedBy?: string; }
+let activeWorkbenchProjectId: string = MATRIXEL_CORE_WORKBENCH_ID;
 let cachedDb: WorkbenchDatabase | null = null;
+const cachedDbByProject = new Map<string, WorkbenchDatabase>();
 let lastKnownStorageBackend: 'disk+idb' | 'idb' = 'idb';
+export function sanitizeClientWorkbenchId(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return MATRIXEL_CORE_WORKBENCH_ID;
+  const cl = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  return cl || MATRIXEL_CORE_WORKBENCH_ID;
+}
+export function getActiveWorkbenchId(): string { return activeWorkbenchProjectId; }
+export function setActiveWorkbenchId(projectId: string | null): string {
+  if (!projectId) { activeWorkbenchProjectId = '__unlinked__'; cachedDb = null; return activeWorkbenchProjectId; }
+  const next = sanitizeClientWorkbenchId(projectId);
+  if (next !== activeWorkbenchProjectId) { activeWorkbenchProjectId = next; cachedDb = cachedDbByProject.get(next) ?? null; }
+  return activeWorkbenchProjectId;
+}
+function getIdbKeyForProject(pid: string): string { return pid === MATRIXEL_CORE_WORKBENCH_ID ? WORKBENCH_IDB_KEY : `${WORKBENCH_IDB_KEY}__${pid}`; }
 
 export function createEmptyWorkbenchDb(projectName = 'Matrixel'): WorkbenchDatabase {
   return {
@@ -290,14 +310,15 @@ function openWorkbenchIdb(): Promise<IDBDatabase | null> {
   });
 }
 
-async function readWorkbenchFromIdb(): Promise<WorkbenchDatabase | null> {
+async function readWorkbenchFromIdb(projectId = activeWorkbenchProjectId): Promise<WorkbenchDatabase | null> {
+  if (projectId === "__unlinked__") return null;
   const db = await openWorkbenchIdb();
   if (!db) return null;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(WORKBENCH_IDB_STORE, 'readonly');
       const store = tx.objectStore(WORKBENCH_IDB_STORE);
-      const req = store.get(WORKBENCH_IDB_KEY);
+      const req = store.get(getIdbKeyForProject(projectId));
       req.onsuccess = () => {
         db.close();
         if (req.result && typeof req.result === 'object') {
@@ -321,14 +342,15 @@ async function readWorkbenchFromIdb(): Promise<WorkbenchDatabase | null> {
   });
 }
 
-async function writeWorkbenchToIdb(data: WorkbenchDatabase): Promise<boolean> {
+async function writeWorkbenchToIdb(data: WorkbenchDatabase, projectId = activeWorkbenchProjectId): Promise<boolean> {
+  if (projectId === "__unlinked__") return false;
   const db = await openWorkbenchIdb();
   if (!db) return false;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(WORKBENCH_IDB_STORE, 'readwrite');
       const store = tx.objectStore(WORKBENCH_IDB_STORE);
-      store.put(data, WORKBENCH_IDB_KEY);
+      store.put(data, getIdbKeyForProject(projectId));
       tx.oncomplete = () => {
         db.close();
         resolve(true);
@@ -352,13 +374,14 @@ async function writeWorkbenchToIdb(data: WorkbenchDatabase): Promise<boolean> {
   });
 }
 
-async function readWorkbenchFromDisk(): Promise<WorkbenchDatabase | null> {
+async function readWorkbenchFromDisk(projectId = activeWorkbenchProjectId): Promise<WorkbenchDatabase | null> {
+  if (projectId === "__unlinked__") return null;
   if (typeof window === 'undefined' || isNativeApp()) return null;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 6000);
   try {
     const authHeaders = await getFirebaseAuthHeaders();
-    const res = await fetch('/api/local-vault/workbench-db', {
+    const res = await fetch(`/api/local-vault/workbench-db?projectId=${encodeURIComponent(projectId)}`, {
       method: 'GET',
       headers: {
         ...authHeaders,
@@ -383,8 +406,10 @@ async function readWorkbenchFromDisk(): Promise<WorkbenchDatabase | null> {
 
 async function writeWorkbenchToDisk(
   data: WorkbenchDatabase,
-  allowClear = false
+  allowClear = false,
+  projectId = activeWorkbenchProjectId
 ): Promise<boolean> {
+  if (projectId === "__unlinked__") return false;
   if (typeof window === 'undefined' || isNativeApp()) return false;
   try {
     const authHeaders = await getFirebaseAuthHeaders();
@@ -395,10 +420,7 @@ async function writeWorkbenchToDisk(
         ...authHeaders,
         'X-Requested-With': 'Matrixel',
       },
-      body: JSON.stringify({
-        ...data,
-        allowClear,
-      }),
+      body: JSON.stringify({ ...data, projectId, allowClear }),
     });
     if (res.ok) {
       lastKnownStorageBackend = 'disk+idb';
@@ -412,6 +434,7 @@ async function writeWorkbenchToDisk(
 
 export function notifyWorkbenchChange(db: WorkbenchDatabase): void {
   cachedDb = db;
+  if (activeWorkbenchProjectId !== "__unlinked__") cachedDbByProject.set(activeWorkbenchProjectId, db);
   if (typeof window === 'undefined') return;
   try {
     window.dispatchEvent(
@@ -423,7 +446,7 @@ export function notifyWorkbenchChange(db: WorkbenchDatabase): void {
 }
 
 export function getCachedWorkbenchDb(): WorkbenchDatabase | null {
-  return cachedDb;
+  return ensureValidSources(cachedDb);
 }
 
 export function subscribeWorkbenchDbChange(
@@ -442,11 +465,10 @@ export function subscribeWorkbenchDbChange(
   return () => window.removeEventListener(WORKBENCH_CHANGE_EVENT, handler);
 }
 
-export async function loadWorkbenchDb(): Promise<WorkbenchDatabase> {
-  const [diskDb, idbDb] = await Promise.all([
-    readWorkbenchFromDisk(),
-    readWorkbenchFromIdb(),
-  ]);
+export async function loadWorkbenchDb(explicitProjectId?: string | null): Promise<WorkbenchDatabase> {
+  const targetProjectId = explicitProjectId === null ? '__unlinked__' : (explicitProjectId ? sanitizeClientWorkbenchId(explicitProjectId) : activeWorkbenchProjectId);
+  if (targetProjectId === "__unlinked__") { const empty = createEmptyWorkbenchDb("Nicht angedockt"); cachedDb = empty; return empty; }
+  const [diskDb, idbDb] = await Promise.all([readWorkbenchFromDisk(targetProjectId), readWorkbenchFromIdb(targetProjectId)]);
 
   let chosen: WorkbenchDatabase;
   if (diskDb && idbDb) {
@@ -470,10 +492,10 @@ export async function loadWorkbenchDb(): Promise<WorkbenchDatabase> {
   } else if (idbDb) {
     chosen = idbDb;
   } else {
-    chosen = createEmptyWorkbenchDb();
+    chosen = createEmptyWorkbenchDb(targetProjectId === MATRIXEL_CORE_WORKBENCH_ID ? 'Matrixel' : targetProjectId);
   }
-
-  cachedDb = chosen;
+  cachedDbByProject.set(targetProjectId, chosen);
+  if (targetProjectId === activeWorkbenchProjectId) notifyWorkbenchChange(chosen);
   return chosen;
 }
 
@@ -494,10 +516,8 @@ export async function saveWorkbenchDb(
     return normalized;
   }
 
-  await Promise.allSettled([
-    writeWorkbenchToIdb(normalized),
-    writeWorkbenchToDisk(normalized, Boolean(options?.allowClear)),
-  ]);
+  const tPid = activeWorkbenchProjectId;
+  await Promise.allSettled([writeWorkbenchToIdb(normalized, tPid), writeWorkbenchToDisk(normalized, Boolean(options?.allowClear), tPid)]);
 
   notifyWorkbenchChange(normalized);
   return normalized;
@@ -538,6 +558,23 @@ export function getSourceById(
   sourceId: string
 ): WorkbenchSourceRecord | undefined {
   return db.sources.find((s) => s.sourceId === sourceId);
+}
+
+// __normalizedRawCodeGuard
+function ensureValidSources(db: WorkbenchDatabase): WorkbenchDatabase {
+  if (!db || !Array.isArray(db.sources)) return db;
+  let touched = false;
+  const fixed = db.sources.map((s: any, idx: number) => {
+    const rawCode = typeof s.rawCode === 'string' ? s.rawCode : (typeof s.content === 'string' ? s.content : '');
+    const symbols = Array.isArray(s.symbols) ? s.symbols : [];
+    const sourceId = typeof s.sourceId === 'string' && s.sourceId ? s.sourceId : (s.id || `SRC-${idx + 1}`);
+    if (s.rawCode !== rawCode || s.symbols !== symbols || s.sourceId !== sourceId) {
+      touched = true;
+      return { ...s, sourceId, rawCode, symbols, createdAt: s.createdAt || s.updatedAt || Date.now() };
+    }
+    return s;
+  });
+  return touched ? { ...db, sources: fixed } : db;
 }
 
 export function getLatestSourceForPath(
@@ -628,7 +665,7 @@ export async function writeWorkbenchFileToProject(
         ...authHeaders,
         'X-Requested-With': 'Matrixel',
       },
-      body: JSON.stringify({ filePath, content }),
+      body: JSON.stringify({ filePath, content, projectId: activeWorkbenchProjectId }),
     });
     const json = (await res.json().catch(() => null)) as {
       ok?: boolean;
@@ -672,7 +709,7 @@ export async function runWorkbenchTestBuild(): Promise<{
         ...authHeaders,
         'X-Requested-With': 'Matrixel',
       },
-      body: JSON.stringify({}),
+      body: JSON.stringify({ projectId: activeWorkbenchProjectId }),
     });
     const json = (await res.json().catch(() => null)) as
       | (Partial<WorkbenchBuildResult> & { error?: string })
@@ -846,3 +883,175 @@ export function appendWorkLogMessage(a: any, b?: any): any {
   void saveWorkbenchDb(nextDb);
   return nextDb;
 }
+
+export async function listWorkbenchProjects(): Promise<WorkbenchProjectSummary[]> {
+  const byId = new Map<string, WorkbenchProjectSummary>();
+  try {
+    const authHeaders = await getFirebaseAuthHeaders();
+    const res = await fetch('/api/workbench/projects', { method: 'GET', headers: { ...authHeaders, 'X-Requested-With': 'Matrixel' }, cache: 'no-store' });
+    if (res.ok) {
+      const json = (await res.json().catch(() => null)) as { projects?: WorkbenchProjectSummary[] } | null;
+      for (const pr of json?.projects || []) byId.set(pr.projectId, pr);
+    }
+  } catch {}
+  try {
+    const idb = await openWorkbenchIdb();
+    if (idb) {
+      await new Promise<void>((resolve) => {
+        const tx = idb.transaction(WORKBENCH_IDB_STORE, 'readonly');
+        const st = tx.objectStore(WORKBENCH_IDB_STORE);
+        const kReq = st.getAllKeys();
+        kReq.onsuccess = () => {
+          const keys = (kReq.result || []).map(String);
+          let pending = keys.length;
+          if (pending === 0) { idb.close(); resolve(); return; }
+          for (const k of keys) {
+            const pid = k === WORKBENCH_IDB_KEY ? MATRIXEL_CORE_WORKBENCH_ID : (k.startsWith(WORKBENCH_IDB_KEY + '__') ? k.slice((WORKBENCH_IDB_KEY + '__').length) : '');
+            if (!pid) { if (--pending === 0) { idb.close(); resolve(); } continue; }
+            const gReq = st.get(k);
+            gReq.onsuccess = () => {
+              const val = normalizeWorkbenchDb(gReq.result);
+              const latestCount = val.sources.filter((s) => s.isLatest).length;
+              if (pid === MATRIXEL_CORE_WORKBENCH_ID || latestCount > 0 || val.stenoBlocks.length > 0) {
+                const ex = byId.get(pid);
+                if (!ex || val.stenoBlocks.length > ex.blockCount) {
+                  byId.set(pid, {
+                    projectId: pid,
+                    projectName: val.projectName || (pid === MATRIXEL_CORE_WORKBENCH_ID ? 'Matrixel' : pid),
+                    blockCount: val.stenoBlocks.length,
+                    fileCount: latestCount,
+                    updatedAt: val.updatedAt || 0,
+                    isCore: pid === MATRIXEL_CORE_WORKBENCH_ID,
+                  });
+                }
+              }
+              if (--pending === 0) { idb.close(); resolve(); }
+            };
+            gReq.onerror = () => { if (--pending === 0) { idb.close(); resolve(); } };
+          }
+        };
+        kReq.onerror = () => { idb.close(); resolve(); };
+      });
+    }
+  } catch {}
+  if (!byId.has(MATRIXEL_CORE_WORKBENCH_ID)) {
+    const diskCore = await readWorkbenchFromDisk(MATRIXEL_CORE_WORKBENCH_ID);
+    if (diskCore && (diskCore.stenoBlocks.length > 0 || diskCore.sources.length > 0)) {
+      byId.set(MATRIXEL_CORE_WORKBENCH_ID, {
+        projectId: MATRIXEL_CORE_WORKBENCH_ID,
+        projectName: diskCore.projectName || 'Matrixel',
+        blockCount: diskCore.stenoBlocks.length,
+        fileCount: diskCore.sources.filter((s) => s.isLatest).length,
+        updatedAt: diskCore.updatedAt || 0,
+        isCore: true,
+      });
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => (a.isCore === b.isCore ? b.updatedAt - a.updatedAt : a.isCore ? -1 : 1));
+}
+export async function acquireWorkbenchLock(holder: string): Promise<{ ok: boolean; lockedBy?: string }> {
+  if (activeWorkbenchProjectId === '__unlinked__') return { ok: true };
+  try {
+    const authHeaders = await getFirebaseAuthHeaders();
+    const res = await fetch('/api/workbench/lock', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders, 'X-Requested-With': 'Matrixel' }, body: JSON.stringify({ projectId: activeWorkbenchProjectId, action: 'acquire', holder }) });
+    if (res.status === 409) { const j = (await res.json().catch(() => null)) as { lockedBy?: string } | null; return { ok: false, lockedBy: j?.lockedBy || 'anderem Chat' }; }
+    return { ok: true };
+  } catch { return { ok: true }; }
+}
+export async function releaseWorkbenchLock(holder: string): Promise<void> {
+  if (activeWorkbenchProjectId === '__unlinked__') return;
+  try {
+    const authHeaders = await getFirebaseAuthHeaders();
+    await fetch('/api/workbench/lock', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders, 'X-Requested-With': 'Matrixel' }, body: JSON.stringify({ projectId: activeWorkbenchProjectId, action: 'release', holder }) });
+  } catch {}
+}
+
+export async function exportProjectSourceZip(projectName?: string): Promise<{
+  ok: boolean;
+  fileName?: string;
+  fullPath?: string;
+  sizeBytes?: number;
+  downloadUrl?: string;
+  error?: string;
+}> {
+  if (activeWorkbenchProjectId === '__unlinked__') return { ok: false, error: 'Kein Projekt angedockt.' };
+  try {
+    const authHeaders = await getFirebaseAuthHeaders();
+    const res = await fetch('/api/workbench/export-zip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders, 'X-Requested-With': 'Matrixel' },
+      body: JSON.stringify({ projectId: activeWorkbenchProjectId, projectName }),
+    });
+    const j = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!res.ok || !j?.ok) return { ok: false, error: String(j?.error || 'ZIP-Export fehlgeschlagen.') };
+    return {
+      ok: true,
+      fileName: String(j.fileName || ''),
+      fullPath: String(j.fullPath || ''),
+      sizeBytes: Number(j.sizeBytes || 0),
+      downloadUrl: String(j.downloadUrl || ''),
+    };
+  } catch {
+    return { ok: false, error: 'Server für ZIP-Export nicht erreichbar.' };
+  }
+}
+
+export async function forgeProjectPackages(
+  targets: { zip?: boolean; linux?: boolean; android?: boolean; windows?: boolean },
+  projectName?: string
+): Promise<{ ok: boolean; created: string[]; notes: string[]; error?: string }> {
+  if (activeWorkbenchProjectId === '__unlinked__') return { ok: false, created: [], notes: [], error: 'Kein Projekt angedockt.' };
+  try {
+    const authHeaders = await getFirebaseAuthHeaders();
+    const res = await fetch('/api/workbench/forge-packages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders, 'X-Requested-With': 'Matrixel' },
+      body: JSON.stringify({ projectId: activeWorkbenchProjectId, projectName, targets }),
+    });
+    const j = (await res.json().catch(() => null)) as { ok?: boolean; created?: string[]; notes?: string[]; error?: string } | null;
+    if (!res.ok || !j?.ok) return { ok: false, created: [], notes: [], error: j?.error || 'Schmiede fehlgeschlagen.' };
+    return { ok: true, created: j.created || [], notes: j.notes || [] };
+  } catch {
+    return { ok: false, created: [], notes: [], error: 'Server für Paket-Schmiede nicht erreichbar.' };
+  }
+}
+
+export async function exportAllWorkbenchProjects(): Promise<Record<string, WorkbenchDatabase>> {
+  const result: Record<string, WorkbenchDatabase> = {};
+  try {
+    const list = await listWorkbenchProjects();
+    const ids = new Set<string>([MATRIXEL_CORE_WORKBENCH_ID, ...list.map((p) => p.projectId)]);
+    for (const pid of ids) {
+      if (!pid || pid === '__unlinked__') continue;
+      const [diskDb, idbDb] = await Promise.all([readWorkbenchFromDisk(pid), readWorkbenchFromIdb(pid)]);
+      const chosen = diskDb && idbDb
+        ? (diskDb.stenoBlocks.length >= idbDb.stenoBlocks.length ? diskDb : idbDb)
+        : (diskDb || idbDb);
+      if (chosen && (chosen.stenoBlocks.length > 0 || chosen.sources.length > 0 || chosen.workLogMessages.length > 0)) {
+        result[pid] = chosen;
+      }
+    }
+  } catch {}
+  return result;
+}
+
+export async function importAllWorkbenchProjects(projectsMap: Record<string, unknown>): Promise<void> {
+  if (!projectsMap || typeof projectsMap !== 'object') return;
+  for (const [rawPid, rawDb] of Object.entries(projectsMap)) {
+    const pid = sanitizeClientWorkbenchId(rawPid);
+    if (!pid || pid === '__unlinked__') continue;
+    const normalized = normalizeWorkbenchDb(rawDb);
+    cachedDbByProject.set(pid, normalized);
+    await Promise.allSettled([
+      writeWorkbenchToIdb(normalized, pid),
+      writeWorkbenchToDisk(normalized, true, pid),
+    ]);
+  }
+  if (activeWorkbenchProjectId && activeWorkbenchProjectId !== '__unlinked__') {
+    const current = await loadWorkbenchDb(activeWorkbenchProjectId);
+    notifyWorkbenchChange(current);
+  }
+}
+
+export interface WorkbenchProjectMeta { id: string; title: string; updatedAt?: number }
+export function listKnownWorkbenchProjects(): WorkbenchProjectMeta[] { return [{ id: MATRIXEL_CORE_WORKBENCH_ID, title: 'Matrixel' }]; }

@@ -656,9 +656,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
 
             {workbenchModuleEnabled &&
-              ((Boolean(conv.workbenchLinked) &&
-                !/^(kopie von|copy of|rettung)\b/i.test(conv.title.trim())) ||
-                (isActive && workbenchBadgeActive)) && (
+              (Boolean(conv.workbenchLinked) && !/^(kopie von|copy of|rettung)\b/i.test(conv.title.trim())) && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -673,7 +671,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="shrink-0 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold font-mono tabular-nums text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
                   title={
                     workbenchBlockCount > 0
-                      ? `Werkbank öffnen (${workbenchBlockCount} Stenoblöcke)`
+                      ? `Werkbank öffnen (${typeof conv.workbenchBlockCount === 'number' ? conv.workbenchBlockCount : workbenchBlockCount} Stenoblöcke)`
                       : 'Werkbank öffnen (Split-Screen Entwickler-Chat)'
                   }
                   aria-label="Werkbank-Split-Screen öffnen"

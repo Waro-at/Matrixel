@@ -60,6 +60,8 @@ interface MemoryInspectorModalProps {
   compressingBlockId: string | null;
   memoryError: string | null;
   utilityModel: string;
+  onChangeUtilityModel?: (nextModel: string) => void;
+  assistantModelOptions?: Array<{ value: string; label: string }>;
   onUpdateMemory: (next: ConversationMemory) => void;
   onCompressNow: () => void;
   onRecompressBlock: (blockId: string) => void;
@@ -107,6 +109,8 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   compressingBlockId,
   memoryError,
   utilityModel,
+  onChangeUtilityModel,
+  assistantModelOptions = [],
   onUpdateMemory,
   onCompressNow,
   onRecompressBlock,

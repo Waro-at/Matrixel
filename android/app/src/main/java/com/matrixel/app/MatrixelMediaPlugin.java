@@ -1,0 +1,185 @@
+package com.matrixel.app;
+
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.widget.Toast;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+@CapacitorPlugin(name = "MatrixelMedia")
+public class MatrixelMediaPlugin extends Plugin {
+
+    private void showToast(final String msg) {
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(() ->
+                Toast.makeText(getContext(), msg, Toast.LENGTH_SHORT).show()
+            );
+        }
+    }
+
+    private byte[] decodeSourceBytes(String source) throws Exception {
+        if (source.startsWith("data:")) {
+            int comma = source.indexOf(',');
+            if (comma < 0) throw new IllegalArgumentException("Ungültige Data-URL");
+            String meta = source.substring(0, comma);
+            String payload = source.substring(comma + 1);
+            if (meta.contains(";base64")) {
+                return Base64.decode(payload.replaceAll("\\s+", ""), Base64.DEFAULT);
+            }
+            return Uri.decode(payload).getBytes(StandardCharsets.UTF_8);
+        }
+        if (source.startsWith("http://") || source.startsWith("https://")) {
+            HttpURLConnection conn = (HttpURLConnection) new URL(source).openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.connect();
+            try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                return out.toByteArray();
+            } finally {
+                conn.disconnect();
+            }
+        }
+        return Base64.decode(source.replaceAll("\\s+", ""), Base64.DEFAULT);
+    }
+
+    @PluginMethod
+    public void saveImage(final PluginCall call) {
+        final String source = call.getString("source", "");
+        final String rawName = call.getString("filename", "matrixel-bild.png");
+        if (source == null || source.trim().isEmpty()) {
+            call.reject("Keine Bildquelle übergeben");
+            return;
+        }
+
+        new Thread(() -> {
+            try {
+                byte[] bytes = decodeSourceBytes(source.trim());
+                String mime = "image/png";
+                if (source.startsWith("data:image/jpeg") || rawName.toLowerCase().endsWith(".jpg") || rawName.toLowerCase().endsWith(".jpeg")) {
+                    mime = "image/jpeg";
+                } else if (source.startsWith("data:image/webp") || rawName.toLowerCase().endsWith(".webp")) {
+                    mime = "image/webp";
+                }
+                String safeName = rawName.replaceAll("[^a-zA-Z0-9._-]", "_");
+                if (!safeName.contains(".")) {
+                    safeName += mime.equals("image/jpeg") ? ".jpg" : mime.equals("image/webp") ? ".webp" : ".png";
+                }
+
+                ContentResolver resolver = getContext().getContentResolver();
+                Uri uri;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Images.Media.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Images.Media.MIME_TYPE, mime);
+                    values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Matrixel");
+                    values.put(MediaStore.Images.Media.IS_PENDING, 1);
+                    uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) throw new RuntimeException("Galerie-Eintrag fehlgeschlagen");
+                    try (OutputStream out = resolver.openOutputStream(uri)) {
+                        if (out == null) throw new RuntimeException("Kein Schreibzugriff auf Galerie");
+                        out.write(bytes);
+                    }
+                    values.clear();
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0);
+                    resolver.update(uri, values, null, null);
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Matrixel");
+                    if (!dir.exists()) dir.mkdirs();
+                    File file = new File(dir, safeName);
+                    try (FileOutputStream out = new FileOutputStream(file)) { out.write(bytes); }
+                    MediaScannerConnection.scanFile(getContext(), new String[]{file.getAbsolutePath()}, new String[]{mime}, null);
+                    uri = Uri.fromFile(file);
+                }
+
+                showToast("✅ In Galerie gespeichert (Pictures/Matrixel)");
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("uri", uri.toString());
+                call.resolve(ret);
+            } catch (Exception e) {
+                showToast("⚠️ Speichern fehlgeschlagen: " + e.getMessage());
+                JSObject ret = new JSObject();
+                ret.put("ok", false);
+                ret.put("error", e.getMessage());
+                call.resolve(ret);
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void saveFile(final PluginCall call) {
+        final String base64Data = call.getString("base64Data", "");
+        final String textContent = call.getString("content", "");
+        final String rawName = call.getString("filename", "matrixel-export.json");
+        final String mime = call.getString("mimeType", "application/octet-stream");
+
+        new Thread(() -> {
+            try {
+                byte[] bytes;
+                if (base64Data != null && !base64Data.isEmpty()) {
+                    bytes = decodeSourceBytes(base64Data);
+                } else {
+                    bytes = (textContent != null ? textContent : "").getBytes(StandardCharsets.UTF_8);
+                }
+                String safeName = rawName.replaceAll("[^a-zA-Z0-9._-]", "_");
+                Uri uri;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentResolver resolver = getContext().getContentResolver();
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Matrixel");
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) throw new RuntimeException("Download-Eintrag fehlgeschlagen");
+                    try (OutputStream out = resolver.openOutputStream(uri)) {
+                        if (out == null) throw new RuntimeException("Kein Schreibzugriff auf Downloads");
+                        out.write(bytes);
+                    }
+                    values.clear();
+                    values.put(MediaStore.Downloads.IS_PENDING, 0);
+                    resolver.update(uri, values, null, null);
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Matrixel");
+                    if (!dir.exists()) dir.mkdirs();
+                    File file = new File(dir, safeName);
+                    try (FileOutputStream out = new FileOutputStream(file)) { out.write(bytes); }
+                    uri = Uri.fromFile(file);
+                }
+
+                showToast("✅ Gespeichert in Downloads/Matrixel/" + safeName);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("uri", uri.toString());
+                call.resolve(ret);
+            } catch (Exception e) {
+                JSObject ret = new JSObject();
+                ret.put("ok", false);
+                ret.put("error", e.getMessage());
+                call.resolve(ret);
+            }
+        }).start();
+    }
+}

@@ -36,6 +36,12 @@ import {
   resolveArchiveRecallRequest,
   type ImageRetentionSetting,
 } from './memoryService';
+import {
+  CREATE_DOCUMENT_OPENAI_TOOL,
+  CREATE_DOCUMENT_SYSTEM_HINT,
+  generateDocumentAttachment,
+  isPureImageGenerationModel,
+} from '../utils/documentTool';
 
 export { nativeFetch } from './nativeHttp';
 
@@ -557,7 +563,7 @@ export function parseCloudModelKey(rawKey: string): {
   modelId: string;
   qualifiedKey: string;
 } {
-  const trimmed = rawKey.trim();
+  const trimmed = (typeof rawKey === "string" ? rawKey : String((rawKey as {id?:unknown})?.id ?? rawKey ?? "")).trim();
   const colonIdx = trimmed.indexOf(':');
   if (colonIdx > 0) {
     const prefix = trimmed.slice(0, colonIdx).toLowerCase();
@@ -599,7 +605,7 @@ export function getCloudModelCatalogItem(
 ): GeminiCloudModelOption {
   const parsed = parseCloudModelKey(rawKey);
   const curated = ALL_CURATED_CLOUD_MODELS.find(
-    (m) => m.id === parsed.qualifiedKey || m.id === rawKey.trim()
+    (m) => m.id === parsed.qualifiedKey || m.id === (typeof rawKey === "string" ? rawKey.trim() : "")
   );
   if (curated) return curated;
 
@@ -2176,6 +2182,7 @@ export async function streamChatCompletion(params: {
   imageRetentionCount?: ImageRetentionSetting;
   systemPrompt: string;
   thinkingLevel: ThinkingDepth;
+  maxOutputTokens?: number;
   forceImage?: boolean;
   webSearchEnabled?: boolean;
   localWebSearch?: boolean;
@@ -2193,6 +2200,7 @@ export async function streamChatCompletion(params: {
     imageRetentionCount,
     systemPrompt,
     thinkingLevel,
+    maxOutputTokens,
     forceImage,
     webSearchEnabled,
     localWebSearch,
@@ -2341,7 +2349,21 @@ export async function streamChatCompletion(params: {
         };
       });
 
-      const effectiveExtSystemPrompt = buildDynamicSystemPrompt(systemPrompt, {
+      const isPureExtImageModel = isPureImageGenerationModel(extProvider, extModel);
+      const extArchiveAllowed =
+        allowArchiveAccess !== false &&
+        (mutableArchivedMessages.length > 0 || Boolean(onLoadArchiveMessages));
+      const supportsOpenAiTools = new Set([
+        'openrouter',
+        'openai',
+        'mistral',
+        'groq',
+        'xai',
+        'deepseek',
+      ]).has(extProvider as string);
+      let toolsEnabled = supportsOpenAiTools && !isPureExtImageModel;
+
+      const baseExtSystemPrompt = buildDynamicSystemPrompt(systemPrompt, {
         webSearchEnabled: isWebEnabled,
         provider: 'openai-compatible',
         localWebContext,
@@ -2349,13 +2371,10 @@ export async function streamChatCompletion(params: {
         currentProviderLabel,
         switchedFromOtherModel: handoffInfo.switched,
       });
-
-      const extArchiveAllowed =
-        allowArchiveAccess !== false &&
-        (mutableArchivedMessages.length > 0 || Boolean(onLoadArchiveMessages));
-      let toolsEnabled =
-        extArchiveAllowed &&
-        (extProvider === 'openrouter' || extProvider === 'openai' || extProvider === 'mistral');
+      const effectiveExtSystemPrompt =
+        toolsEnabled && !isPureExtImageModel
+          ? `${baseExtSystemPrompt}\n\n${CREATE_DOCUMENT_SYSTEM_HINT}`
+          : baseExtSystemPrompt;
 
       const extMessages: Array<{
         role: 'user' | 'assistant' | 'system' | 'tool';
@@ -2432,6 +2451,26 @@ export async function streamChatCompletion(params: {
               name: tc.function.name,
               content: recallRes.transcript,
             });
+          } else if (tc.function.name === 'create_document') {
+            callbacks.onStep?.({
+              id: 'doc-create',
+              label: 'Dokument wird erstellt…',
+              status: 'active',
+            });
+            callbacks.onStatus?.('Dokument wird erstellt…');
+            const docAtt = await generateDocumentAttachment(parsedArgs);
+            callbacks.onImage?.(docAtt);
+            callbacks.onStep?.({
+              id: 'doc-create',
+              label: `Dokument erstellt (${docAtt.name})`,
+              status: 'done',
+            });
+            extMessages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              name: tc.function.name,
+              content: `Die Datei "${docAtt.name}" (${docAtt.mimeType}) wurde erfolgreich erstellt und direkt im Chat zum Download bereitgestellt.`,
+            });
           } else {
             extMessages.push({
               role: 'tool',
@@ -2451,7 +2490,12 @@ export async function streamChatCompletion(params: {
 
       for (let round = 0; round < 4; round++) {
         const roundTools =
-          toolsEnabled && round < 3 ? [RECALL_CHAT_HISTORY_OPENAI_TOOL] : undefined;
+          toolsEnabled && round < 3
+            ? [
+                CREATE_DOCUMENT_OPENAI_TOOL,
+                ...(extArchiveAllowed ? [RECALL_CHAT_HISTORY_OPENAI_TOOL] : []),
+              ]
+            : undefined;
 
         if (useNativeDirectExt) {
           try {
@@ -2462,6 +2506,7 @@ export async function streamChatCompletion(params: {
               systemInstruction: effectiveExtSystemPrompt,
               temperature: profile.temperature,
               thinkingLevel,
+              ...(typeof maxOutputTokens === 'number' ? { maxOutputTokens } : {}),
               isWebEnabled,
               localWebSources,
               hasLocalWebContext: Boolean(localWebContext),
@@ -2497,6 +2542,7 @@ export async function streamChatCompletion(params: {
             systemInstruction: effectiveExtSystemPrompt,
             temperature: profile.temperature,
             thinkingLevel,
+            ...(typeof maxOutputTokens === 'number' ? { maxOutputTokens } : {}),
             ...(roundTools ? { tools: roundTools } : {}),
           }),
           signal,
@@ -2537,6 +2583,7 @@ export async function streamChatCompletion(params: {
         let roundToolCalls: OpenAiToolCall[] = [];
         let roundAssistantText = '';
         let sseErrorHttpStatus: number | undefined;
+        let extAttachmentCount = 0;
 
         const processClientSseLine = (rawLine: string) => {
           const trimmed = rawLine.trim();
@@ -2550,6 +2597,12 @@ export async function streamChatCompletion(params: {
               label: string;
               detail?: string;
               status: 'active' | 'done' | 'error';
+            };
+            image?: {
+              id: string;
+              name: string;
+              mimeType: string;
+              dataBase64: string;
             };
             thought?: string;
             text?: string;
@@ -2575,6 +2628,21 @@ export async function streamChatCompletion(params: {
           }
           if (parsed.step) callbacks.onStep?.(parsed.step);
           if (parsed.status) callbacks.onStatus?.(parsed.status);
+          if (parsed.image) {
+            extAttachmentCount += 1;
+            if (firstTokenMs === undefined) {
+              firstTokenMs = Math.round(performance.now() - startTime);
+            }
+            callbacks.onImage?.({
+              id: parsed.image.id,
+              name: parsed.image.name,
+              mimeType: parsed.image.mimeType,
+              dataBase64: parsed.image.dataBase64,
+              ...(parsed.image.mimeType.startsWith('image/')
+                ? { previewUrl: `data:${parsed.image.mimeType};base64,${parsed.image.dataBase64}` }
+                : {}),
+            });
+          }
           if (parsed.usage) extUsage = parsed.usage;
           if (parsed.thought) {
             if (firstTokenMs === undefined) {
@@ -2649,7 +2717,7 @@ export async function streamChatCompletion(params: {
           accumulated += `\n\n**Quellen:**\n${sourceLines}`;
           callbacks.onToken(accumulated);
         }
-        if (!accumulated.trim()) {
+        if (!accumulated.trim() && extAttachmentCount === 0) {
           if (!receivedAnySseEvent) {
             throw new Error(
               `${providerLabel}: Stream vom Matrixel-Server kam leer an (WLAN/Proxy/Verbindung prüfen).`
@@ -2908,7 +2976,9 @@ export async function streamChatCompletion(params: {
                 name: parsed.image.name,
                 mimeType: parsed.image.mimeType,
                 dataBase64: parsed.image.dataBase64,
-                previewUrl: `data:${parsed.image.mimeType};base64,${parsed.image.dataBase64}`,
+                ...(parsed.image.mimeType.startsWith('image/')
+                  ? { previewUrl: `data:${parsed.image.mimeType};base64,${parsed.image.dataBase64}` }
+                  : {}),
               });
             }
             if (parsed.groundingUsed) {

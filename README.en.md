@@ -1,9 +1,9 @@
 <div align="center">
   <img src="docs/screenshots/matrixel-logo.png" alt="Matrixel Logo" width="150" />
-  <h1>🦉 Matrixel OS v2.7.24 • Workbench & World Edition 🦊</h1>
+  <h1>🦉 Matrixel OS v2.7.49 • Workbench & World Edition 🦊</h1>
   <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-96.1% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/Version-2.7.24%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.7.24" />
+    <img src="https://img.shields.io/badge/Version-2.7.49%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.7.49" />
     <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-0ea5e9?style=for-the-badge" alt="Platforms" />
     <img src="https://img.shields.io/badge/Token--Savings--96.1%25%20Chat%20%7C%20--98.3%25%20Code-f59e0b?style=for-the-badge" alt="Token Savings" />
     <img src="https://img.shields.io/badge/License-GNU%20AGPLv3-8b5cf6?style=for-the-badge" alt="License AGPLv3" />
@@ -15,6 +15,14 @@
   </p>
   <h3><a href="#english-version">🇬🇧 Full English Documentation</a> &nbsp;|&nbsp; <a href="#deutsche-version">🇩🇪 Vollständige Deutsche Dokumentation</a></h3>
 </div>
+
+---
+
+### 🆕 What's New in v2.7.49
+- **📄 Native Document Forge (`create_document`):** On-device generation of formatted DIN-A4 **PDFs** (headings, lists, pagination & full umlaut typography), Excel-ready **CSV** tables, Markdown, JSON & HTML across Gemini, OpenRouter, OpenAI & Mistral.
+- **🎨 Universal Image Stream & 1-Tap Android Bridge:** Native rendering for OpenRouter & Gemini image models (`Flux`, `Imagen`, `Seedream`) plus 1-tap direct saving into `Pictures/Matrixel` & `Downloads/Matrixel` without share-sheet friction.
+- **🛠️ Dockable Multi-Project Workbench & Safety Boat:** Per-chat project workspaces, semantic AI Compass + Marathon multi-round code reader, surgical patch guard, live reasoning view & 1-click Emergency Instance (`Port 3001`).
+- **🩺 400+ Cloud Models & Health Radar:** Uncapped OpenRouter live catalog with instant tag filters (`🆓 Free`, `⚡ Budget`, `🧠 Pro`, `🎨 Image`) and proactive model health warnings.
 
 ---
 <a id="english-version"></a>

@@ -7,6 +7,12 @@ import type {
 } from '../types/chat';
 import { getApiKey, normalizeSecureProvider, type SecureKeyProvider } from './secureKeyStore';
 import { nativeFetch } from './nativeHttp';
+import {
+  CREATE_DOCUMENT_GEMINI_DECLARATION,
+  CREATE_DOCUMENT_SYSTEM_HINT,
+  generateDocumentAttachment,
+  isPureImageGenerationModel,
+} from '../utils/documentTool';
 
 export interface OpenAiToolCall {
   id: string;
@@ -785,7 +791,7 @@ export async function fetchNativeGeminiModels(): Promise<
 
 export async function fetchNativeCloudProviderModels(
   provider: Exclude<CloudProviderId, 'gemini'>
-): Promise<Array<{ id: string; name: string; contextLength?: number }>> {
+): Promise<Array<{ id: string; name: string; contextLength?: number; tags?: string[]; priceHint?: string }>> {
   const apiKey = await requireNativeKey(provider);
   const meta = getExternalProviderMeta(provider);
 
@@ -845,12 +851,24 @@ export async function fetchNativeCloudProviderModels(
   }
 
   return list
-    .slice(0, 80)
-    .map((m) => ({
-      id: m.id,
-      name: m.display_name || m.name || m.id,
-      contextLength: typeof m.context_length === 'number' ? m.context_length : undefined,
-    }))
+    .map((m: any) => {
+          const idLow = String(m.id || '').toLowerCase();
+          const tags: string[] = [];
+          const outMods: string[] = Array.isArray(m.architecture?.output_modalities) ? m.architecture.output_modalities : [];
+          const modalityStr = String(m.architecture?.modality || '').toLowerCase();
+          const supParams: string[] = Array.isArray(m.supported_parameters) ? m.supported_parameters : [];
+          const pPrompt = m.pricing?.prompt !== undefined ? parseFloat(String(m.pricing.prompt)) : NaN;
+          const pComp = m.pricing?.completion !== undefined ? parseFloat(String(m.pricing.completion)) : NaN;
+          if (idLow.endsWith(':free') || (!Number.isNaN(pPrompt) && pPrompt === 0 && !Number.isNaN(pComp) && pComp === 0)) tags.push('free');
+          if (outMods.includes('image') || modalityStr.includes('->image') || (modalityStr.includes('+image') && idLow.includes('image')) || /flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image/.test(idLow)) tags.push('image');
+          if (supParams.includes('reasoning') || supParams.includes('include_reasoning') || /coder|deepseek-r1|qwq|-pro\b|sonnet|opus|\bo1\b|\bo3\b|\bo4\b|argon|neon|carbon/.test(idLow)) tags.push('pro');
+          if (tags.includes('free') || (!Number.isNaN(pPrompt) && pPrompt > 0 && pPrompt <= 0.00000045) || /flash|lite|mini|nano|haiku|hydrogen|8b|7b|3b/.test(idLow)) tags.push('budget');
+          let priceHint: string | undefined;
+          if (!Number.isNaN(pPrompt) && !Number.isNaN(pComp) && (pPrompt > 0 || pComp > 0)) {
+            priceHint = `${(pPrompt * 1_000_000).toFixed(2)}/${(pComp * 1_000_000).toFixed(2)} pro 1M`;
+          }
+          return { id: m.id, name: m.display_name || m.name || m.id, contextLength: typeof m.context_length === 'number' ? m.context_length : undefined, tags, priceHint };
+        })
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -1029,6 +1047,7 @@ export async function streamNativeExternalCloudChat(params: {
   systemInstruction: string;
   temperature: number;
   thinkingLevel: ThinkingDepth;
+  maxOutputTokens?: number;
   isWebEnabled: boolean;
   localWebSources: NativeWebSourceRef[];
   hasLocalWebContext: boolean;
@@ -1043,6 +1062,7 @@ export async function streamNativeExternalCloudChat(params: {
     systemInstruction,
     temperature,
     thinkingLevel,
+    maxOutputTokens,
     isWebEnabled,
     localWebSources,
     hasLocalWebContext,
@@ -1307,13 +1327,26 @@ export async function streamNativeExternalCloudChat(params: {
       lowerModel.startsWith('o3') ||
       lowerModel.startsWith('o4') ||
       lowerModel.startsWith('gpt-5'));
+  const isOpenRouterImageModel = isPureImageGenerationModel(provider, model);
+  const isOpenRouterReasoning =
+    provider === 'openrouter' &&
+    !isOpenRouterImageModel &&
+    /carbon|neon|argon|pro|thinking|r1|qwq|o1|o3|o4|gpt-5/i.test(lowerModel);
+  const openRouterMaxTokens =
+    typeof maxOutputTokens === 'number' &&
+    Number.isFinite(maxOutputTokens) &&
+    maxOutputTokens >= 1024
+      ? Math.round(maxOutputTokens)
+      : undefined;
 
-  const hasTools = Array.isArray(tools) && tools.length > 0;
+  const hasTools = Array.isArray(tools) && tools.length > 0 && !isOpenRouterImageModel;
   const requestBody: Record<string, unknown> = {
     model,
     messages: openAiMessages,
-    stream: true,
-    ...(provider !== 'mistral' ? { stream_options: { include_usage: true } } : {}),
+    stream: !isOpenRouterImageModel,
+    ...(provider !== 'mistral' && !isOpenRouterImageModel
+      ? { stream_options: { include_usage: true } }
+      : {}),
     ...(hasTools ? { tools, tool_choice: 'auto' } : {}),
     ...(isOpenAiReasoningOnly
       ? {
@@ -1325,6 +1358,24 @@ export async function streamNativeExternalCloudChat(params: {
               : 'high',
         }
       : { temperature: rawTemp }),
+    ...(provider === 'openrouter'
+      ? {
+          ...(typeof openRouterMaxTokens === 'number' ? { max_tokens: openRouterMaxTokens } : {}),
+          ...(isOpenRouterReasoning
+            ? {
+                reasoning: {
+                  effort:
+                    thinkingLevel === 'MINIMAL' || thinkingLevel === 'LOW'
+                      ? 'low'
+                      : thinkingLevel === 'MEDIUM'
+                      ? 'medium'
+                      : 'high',
+                },
+              }
+            : {}),
+          ...(isOpenRouterImageModel ? { modalities: ['image', 'text'] } : {}),
+        }
+      : {}),
   };
 
   const headers: Record<string, string> = {
@@ -1403,6 +1454,195 @@ export async function streamNativeExternalCloudChat(params: {
   let usageStats: { inputTokens?: number; outputTokens?: number; totalTokens?: number } | undefined;
   let lastFinishReason = '';
   const toolCallsMap = new Map<number, OpenAiToolCall>();
+  const seenAttachmentKeys = new Set<string>();
+  const pendingRemoteUrls: Array<{ url: string; name?: string }> = [];
+  let emittedAttachmentCount = 0;
+
+  const extensionForMimeType = (mimeType: string): string => {
+    const clean = mimeType.toLowerCase().split(';')[0].trim();
+    switch (clean) {
+      case 'image/png':
+        return '.png';
+      case 'image/jpeg':
+      case 'image/jpg':
+        return '.jpg';
+      case 'image/webp':
+        return '.webp';
+      case 'image/gif':
+        return '.gif';
+      case 'image/svg+xml':
+        return '.svg';
+      case 'application/pdf':
+        return '.pdf';
+      case 'audio/mpeg':
+        return '.mp3';
+      case 'audio/wav':
+        return '.wav';
+      case 'text/csv':
+        return '.csv';
+      case 'text/markdown':
+        return '.md';
+      default:
+        return '.bin';
+    }
+  };
+
+  const emitDecodedAttachment = (
+    rawMimeType: string,
+    rawBase64: string,
+    preferredName?: string
+  ) => {
+    const mimeType = rawMimeType.trim().toLowerCase() || 'application/octet-stream';
+    const dataBase64 = rawBase64.replace(/\s+/g, '');
+    if (!dataBase64) return;
+    const dedupeKey = `${mimeType}:${dataBase64.length}:${dataBase64.slice(0, 32)}:${dataBase64.slice(-32)}`;
+    if (seenAttachmentKeys.has(dedupeKey)) return;
+    seenAttachmentKeys.add(dedupeKey);
+    emittedAttachmentCount += 1;
+    if (firstTokenMs === undefined) {
+      firstTokenMs = Math.round(performance.now() - startTime);
+    }
+    const ext = extensionForMimeType(mimeType);
+    const fallbackPrefix = mimeType.startsWith('image/') ? 'matrixel-bild' : 'matrixel-datei';
+    const name =
+      preferredName && preferredName.trim()
+        ? preferredName.trim()
+        : `${fallbackPrefix}-${emittedAttachmentCount}${ext}`;
+    const id = `att-${Date.now()}-${emittedAttachmentCount}-${Math.random().toString(36).slice(2, 6)}`;
+    callbacks.onImage?.({
+      id,
+      name,
+      mimeType,
+      dataBase64,
+      ...(mimeType.startsWith('image/')
+        ? { previewUrl: `data:${mimeType};base64,${dataBase64}` }
+        : {}),
+    });
+  };
+
+  const tryEmitDataUrl = (rawUrl: unknown, preferredName?: string) => {
+    if (typeof rawUrl !== 'string') return;
+    const trimmed = rawUrl.trim();
+    const match = /^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/i.exec(trimmed);
+    if (match) {
+      emitDecodedAttachment(match[1], match[2], preferredName);
+      return;
+    }
+    if (/^https?:\/\//i.test(trimmed)) {
+      if (!pendingRemoteUrls.some((item) => item.url === trimmed)) {
+        pendingRemoteUrls.push({ url: trimmed, name: preferredName });
+      }
+    }
+  };
+
+  const extractAndEmitAttachments = (obj: Record<string, unknown> | undefined) => {
+    if (!obj) return;
+
+    if (Array.isArray(obj.images)) {
+      for (const imgEntry of obj.images) {
+        if (typeof imgEntry === 'string') {
+          tryEmitDataUrl(imgEntry);
+        } else if (imgEntry && typeof imgEntry === 'object') {
+          const rec = imgEntry as Record<string, unknown>;
+          const imgUrlObj = rec.image_url as Record<string, unknown> | string | undefined;
+          const urlCandidate =
+            typeof imgUrlObj === 'string'
+              ? imgUrlObj
+              : imgUrlObj && typeof imgUrlObj === 'object'
+              ? imgUrlObj.url
+              : rec.url;
+          tryEmitDataUrl(urlCandidate, typeof rec.name === 'string' ? rec.name : undefined);
+        }
+      }
+    }
+
+    if (obj.audio && typeof obj.audio === 'object') {
+      const audioRec = obj.audio as Record<string, unknown>;
+      if (typeof audioRec.data === 'string' && audioRec.data.trim()) {
+        const trimmedAudio = audioRec.data.trim();
+        if (/^data:/i.test(trimmedAudio)) {
+          tryEmitDataUrl(trimmedAudio);
+        } else {
+          emitDecodedAttachment('audio/wav', trimmedAudio);
+        }
+      }
+    }
+
+    if (Array.isArray(obj.content)) {
+      for (const part of obj.content) {
+        if (!part || typeof part !== 'object') continue;
+        const rec = part as Record<string, unknown>;
+        const partType = typeof rec.type === 'string' ? rec.type.toLowerCase() : '';
+        if (partType === 'image_url' || rec.image_url !== undefined) {
+          const imgUrlObj = rec.image_url as Record<string, unknown> | string | undefined;
+          const urlCandidate =
+            typeof imgUrlObj === 'string'
+              ? imgUrlObj
+              : imgUrlObj && typeof imgUrlObj === 'object'
+              ? imgUrlObj.url
+              : rec.url;
+          tryEmitDataUrl(urlCandidate);
+        } else if (partType === 'file' || rec.file !== undefined) {
+          const fileRec = (rec.file && typeof rec.file === 'object'
+            ? rec.file
+            : rec) as Record<string, unknown>;
+          const fileName =
+            typeof fileRec.filename === 'string'
+              ? fileRec.filename
+              : typeof fileRec.name === 'string'
+              ? fileRec.name
+              : undefined;
+          const fileData =
+            typeof fileRec.file_data === 'string'
+              ? fileRec.file_data
+              : typeof fileRec.data === 'string'
+              ? fileRec.data
+              : typeof fileRec.url === 'string'
+              ? fileRec.url
+              : undefined;
+          if (fileData) {
+            if (/^data:/i.test(fileData.trim())) {
+              tryEmitDataUrl(fileData, fileName);
+            } else {
+              const mime =
+                typeof fileRec.mime_type === 'string'
+                  ? fileRec.mime_type
+                  : typeof fileRec.mimeType === 'string'
+                  ? fileRec.mimeType
+                  : 'application/octet-stream';
+              emitDecodedAttachment(mime, fileData, fileName);
+            }
+          }
+        } else if (
+          partType === 'inline_data' ||
+          rec.inline_data !== undefined ||
+          rec.inlineData !== undefined
+        ) {
+          const inlineRec = (
+            rec.inline_data && typeof rec.inline_data === 'object'
+              ? rec.inline_data
+              : rec.inlineData && typeof rec.inlineData === 'object'
+              ? rec.inlineData
+              : rec
+          ) as Record<string, unknown>;
+          if (typeof inlineRec.data === 'string' && inlineRec.data.trim()) {
+            const trimmedInline = inlineRec.data.trim();
+            if (/^data:/i.test(trimmedInline)) {
+              tryEmitDataUrl(trimmedInline);
+            } else {
+              const mime =
+                typeof inlineRec.mime_type === 'string'
+                  ? inlineRec.mime_type
+                  : typeof inlineRec.mimeType === 'string'
+                  ? inlineRec.mimeType
+                  : 'application/octet-stream';
+              emitDecodedAttachment(mime, trimmedInline);
+            }
+          }
+        }
+      }
+    }
+  };
 
   const processParsedObject = (parsed: Record<string, unknown>) => {
     const topErr = parsed.error;
@@ -1463,6 +1703,7 @@ export async function streamNativeExternalCloudChat(params: {
       }
     }
 
+    extractAndEmitAttachments(deltaOrMsg);
     const thoughtChunk = extractReasoningText(deltaOrMsg);
     if (thoughtChunk) {
       if (firstTokenMs === undefined) {
@@ -1522,6 +1763,27 @@ export async function streamNativeExternalCloudChat(params: {
     });
   }
 
+  if (pendingRemoteUrls.length > 0 && !signal.aborted) {
+    for (const remote of pendingRemoteUrls) {
+      try {
+        const imgRes = await nativeFetch(remote.url, { method: 'GET', signal });
+        if (!imgRes.ok) continue;
+        const mime =
+          (imgRes.headers.get('content-type') || 'image/png').split(';')[0].trim() || 'image/png';
+        const arrayBuf = await imgRes.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuf);
+        let binary = '';
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+        }
+        emitDecodedAttachment(mime, btoa(binary), remote.name);
+      } catch {
+        // Ignore single remote image download failure
+      }
+    }
+  }
+
   if (inThoughtBlock) {
     accumulated += '\n</think>';
   }
@@ -1543,7 +1805,7 @@ export async function streamNativeExternalCloudChat(params: {
     accumulated += `\n\n**Quellen:**\n${sourceLines}`;
     callbacks.onToken(accumulated);
   }
-  if (!accumulated.trim()) {
+  if (!accumulated.trim() && emittedAttachmentCount === 0) {
     const reasonHint =
       lastFinishReason === 'content_filter'
         ? 'Die Antwort wurde vom Sicherheitsfilter des Modells blockiert (content_filter).'
@@ -1968,6 +2230,7 @@ export async function streamNativeGeminiChat(params: {
   hints.push(
     'Bildanzeige: Du hast Zugriff auf `generate_image`, um Bilder zu erzeugen oder zu bearbeiten. Rufe bei Bildwünschen ausschließlich `generate_image` auf und gib keine erfundenen Bild-URLs als Text aus.'
   );
+  hints.push(CREATE_DOCUMENT_SYSTEM_HINT);
   if (archivedMessages.length > 0 || (allowArchiveAccess && Boolean(onLoadArchiveMessages))) {
     hints.push(
       'Originalverlauf & Dateien: Über `recall_chat_history` kannst du komprimierte Chat-Abschnitte [Msg X-Y] sowie hochgeladene Dateien, PDFs und Bilder im Original nachladen.'
@@ -2004,6 +2267,7 @@ export async function streamNativeGeminiChat(params: {
         if (!disableImageNextRound) {
           fnDecls.push(GENERATE_IMAGE_DECLARATION);
         }
+        fnDecls.push(CREATE_DOCUMENT_GEMINI_DECLARATION);
         if (
           archivedMessages.length > 0 ||
           (allowArchiveAccess && Boolean(onLoadArchiveMessages))
@@ -2359,9 +2623,13 @@ export async function streamNativeGeminiChat(params: {
 
       const recallCalls = detectedFunctionCalls.filter((c) => c.name === 'recall_chat_history');
       const imageCalls = detectedFunctionCalls.filter((c) => c.name === 'generate_image');
+      const documentCalls = detectedFunctionCalls.filter((c) => c.name === 'create_document');
       const totalImageRequests = imageCalls.length + syntheticImageCalls.length;
 
-      if ((recallCalls.length > 0 || totalImageRequests > 0) && !signal.aborted) {
+      if (
+        (recallCalls.length > 0 || totalImageRequests > 0 || documentCalls.length > 0) &&
+        !signal.aborted
+      ) {
         const functionResponseParts: Array<Record<string, unknown>> = [];
         const extraMultimodalParts: Array<Record<string, unknown>> = [];
         let generatedInRound = 0;
@@ -2498,6 +2766,34 @@ export async function streamNativeGeminiChat(params: {
           }
         }
 
+        for (const call of documentCalls) {
+          callbacks.onStep?.({
+            id: 'doc-create',
+            label: 'Dokument wird erstellt…',
+            status: 'active',
+          });
+          callbacks.onStatus?.('Dokument wird erstellt…');
+          const docAtt = await generateDocumentAttachment(call.args ?? {});
+          callbacks.onImage?.(docAtt);
+          generatedImageCount += 1;
+          callbacks.onStep?.({
+            id: 'doc-create',
+            label: `Dokument erstellt (${docAtt.name})`,
+            status: 'done',
+          });
+          functionResponseParts.push({
+            functionResponse: {
+              ...(call.id ? { id: call.id } : {}),
+              name: 'create_document',
+              response: {
+                created: true,
+                filename: docAtt.name,
+                mimeType: docAtt.mimeType,
+              },
+            },
+          });
+        }
+
         if (functionResponseParts.length > 0 && !signal.aborted) {
           if (generatedInRound > 0) {
             disableImageNextRound = true;
@@ -2525,6 +2821,7 @@ export async function streamNativeGeminiChat(params: {
         !roundTextEmitted.trim() &&
         recallCalls.length === 0 &&
         totalImageRequests === 0 &&
+        documentCalls.length === 0 &&
         !recoveryTriggered &&
         !signal.aborted
       ) {
@@ -2619,22 +2916,55 @@ export async function streamNativeGeminiChat(params: {
   }
 }
 
+
+async function callNativeExternalUtilityText(rawSpec: string, prompt: string, maxTokens: number, signal?: AbortSignal): Promise<string> {
+  const idx = rawSpec.indexOf(':');
+  const prov = idx > 0 ? rawSpec.slice(0, idx).toLowerCase() : 'openrouter';
+  const modelId = idx > 0 ? rawSpec.slice(idx + 1) : rawSpec;
+  const apiKey = await getApiKey(prov as any);
+  if (!apiKey) throw new Error(`Kein ${prov.toUpperCase()} API-Schlüssel lokal hinterlegt.`);
+  if (prov === 'anthropic') {
+    const res = await nativeFetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: modelId, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] }),
+      signal,
+    });
+    if (!res.ok) throw new Error(`Anthropic Fehler (${res.status})`);
+    const j = (await res.json()) as any;
+    return (j.content || []).map((c: any) => c.text || '').join('').trim();
+  }
+  const urlMap: Record<string, string> = { openrouter: 'https://openrouter.ai/api/v1/chat/completions', openai: 'https://api.openai.com/v1/chat/completions', mistral: 'https://api.mistral.ai/v1/chat/completions' };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` };
+  if (prov === 'openrouter') { headers['HTTP-Referer'] = 'https://matrixel.app'; headers['X-Title'] = 'Matrixel'; }
+  const res = await nativeFetch(urlMap[prov] || urlMap.openrouter, {
+    method: 'POST', headers, body: JSON.stringify({ model: modelId, max_tokens: maxTokens, temperature: 0.15, messages: [{ role: 'user', content: prompt }] }), signal,
+  });
+  if (!res.ok) throw new Error(`${prov} Fehler (${res.status})`);
+  const j = (await res.json()) as any;
+  return String(j.choices?.[0]?.message?.content || '').trim();
+}
+
 export async function nativeRouteThinking(params: {
   userMessage: string;
   lastAssistantMessage?: string;
   utilityModel?: string;
   signal?: AbortSignal;
 }): Promise<{ tier: ResolvedThinkingTier; modelUsed: string }> {
-  const apiKey = await getApiKey('gemini');
   const userMessage = (params.userMessage || '').trim().slice(0, 2500);
-  if (!apiKey || !userMessage) {
-    return { tier: 'off_min', modelUsed: 'fallback' };
+  if (!userMessage) return { tier: 'off_min', modelUsed: 'fallback' };
+  if (params.utilityModel && params.utilityModel.includes(':') && !params.utilityModel.includes('::')) {
+    try {
+      const rPrompt = `Klassifiziere streng sparsam den Denkaufwand (OFF_OR_MIN | MEDIUM | HIGH) für:\n${userMessage}`;
+      const rawOut = (await callNativeExternalUtilityText(params.utilityModel, rPrompt, 12, params.signal)).toUpperCase();
+      if (rawOut.includes('HIGH')) return { tier: 'high', modelUsed: params.utilityModel };
+      if (rawOut.includes('MEDIUM')) return { tier: 'medium', modelUsed: params.utilityModel };
+      return { tier: 'off_min', modelUsed: params.utilityModel };
+    } catch { return { tier: 'off_min', modelUsed: 'fallback' }; }
   }
-
-  const requestedUtil =
-    params.utilityModel && ALLOWED_UTILITY_MODELS.has(params.utilityModel)
-      ? params.utilityModel
-      : 'gemini-3.1-flash-lite';
+  const apiKey = await getApiKey('gemini');
+  if (!apiKey) return { tier: 'off_min', modelUsed: 'fallback' };
+  const requestedUtil = params.utilityModel && params.utilityModel !== 'auto' ? params.utilityModel : 'gemini-3.1-flash-lite';
   const candidates =
     requestedUtil === 'gemini-3.1-flash-lite'
       ? ['gemini-3.1-flash-lite']
@@ -2707,16 +3037,19 @@ export async function nativeCompressMemoryChunk(params: {
   recalledTopics?: string[];
   language?: string;
 }): Promise<{ summaryText: string; updatedStyleAndFacts: string; modelUsed?: string }> {
-  const apiKey = await requireNativeKey('gemini');
   const chunkMessages = params.messages;
-  if (chunkMessages.length === 0) {
-    throw new Error('Keine Nachrichten zur Komprimierung übergeben.');
+  if (chunkMessages.length === 0) throw new Error('Keine Nachrichten zur Komprimierung übergeben.');
+  if (params.utilityModel && params.utilityModel.includes(':') && !params.utilityModel.includes('::')) {
+    const miniLines = chunkMessages.map((m) => `#${m.msgIndex} [${m.role}]: ${(m.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim().slice(0, 1800)}`).join('\n');
+    const cPrompt = `Fasse diesen Gesprächsabschnitt ausführlich und detailgetreu auf Deutsch als JSON {"summaryText":"...","updatedStyleAndFacts":"..."} zusammen (NICHT zu knapp halten — lieber ein paar Sätze mehr, inklusive sichtbarer UI-Details, Hinweise, Buttons, Dateinamen und Begründungen!).\nBisheriges Profil:\n${params.currentStyleAndFacts || '(leer)'}\n\nAbschnitt:\n${miniLines}`;
+    const rawJson = await callNativeExternalUtilityText(params.utilityModel, cPrompt, 1400);
+    const cleaned = rawJson.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+    const firstBrace = cleaned.indexOf('{'), lastBrace = cleaned.lastIndexOf('}');
+    const parsed = JSON.parse(firstBrace >= 0 && lastBrace > firstBrace ? cleaned.slice(firstBrace, lastBrace + 1) : cleaned);
+    return { summaryText: String(parsed.summaryText || '').trim(), updatedStyleAndFacts: String(parsed.updatedStyleAndFacts || params.currentStyleAndFacts || '').trim(), modelUsed: params.utilityModel };
   }
-
-  const requestedUtil =
-    params.utilityModel && ALLOWED_UTILITY_MODELS.has(params.utilityModel)
-      ? params.utilityModel
-      : 'gemini-3.1-flash-lite';
+  const apiKey = await requireNativeKey('gemini');
+  const requestedUtil = params.utilityModel && params.utilityModel !== 'auto' ? params.utilityModel : 'gemini-3.1-flash-lite';
   const candidates =
     requestedUtil === 'gemini-3.1-flash-lite'
       ? ['gemini-3.1-flash-lite']

@@ -60,103 +60,53 @@ export function subscribeWorkbenchContextChange(listener: (enabled: boolean) => 
   };
 }
 
+export const WORKBENCH_EMERGENCY_CODE_STORAGE_KEY = 'matrixel_workbench_emergency_code_v1';
+
+export function isWorkbenchEmergencyCodeEnabled(): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(WORKBENCH_EMERGENCY_CODE_STORAGE_KEY) === 'true';
+  } catch { return false; }
+}
+
+export function setWorkbenchEmergencyCodeEnabled(enabled: boolean): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(WORKBENCH_EMERGENCY_CODE_STORAGE_KEY, enabled ? 'true' : 'false');
+    window.dispatchEvent(new CustomEvent(WORKBENCH_CONTEXT_CHANGE_EVENT, { detail: { enabled: isWorkbenchContextEnabled() } }));
+  } catch {}
+}
+
 function buildWorkbenchLiveContextForChat(messages: ChatMessage[]): string {
   try {
-    if (
-      typeof window === 'undefined' ||
-      (window.localStorage.getItem(WORKBENCH_CONTEXT_STORAGE_KEY) !== 'true' &&
-        window.localStorage.getItem(WORKBENCH_BRIDGE_STORAGE_KEY) !== 'true')
-    ) {
-      return '';
-    }
-    if (!isWorkbenchContextEnabled()) return '';
+    if (typeof window === 'undefined' || !isWorkbenchContextEnabled()) return '';
     const db = getCachedWorkbenchDb();
     if (!db || !Array.isArray(db.sources) || db.sources.length === 0) return '';
     const latest = db.sources.filter((s) => s.isLatest);
     if (!latest.length) return '';
-    const recentText = messages
-      .slice(-6)
-      .map((m) => m.content || '')
-      .join('\n');
-    const out: string[] = [
-      '=== 🛠️ LIVE-BRÜCKE ZUR MATRIXEL-WERKBANK (🔧 Werkbank: EIN — DIREKTER QUELLCODE-ZUGRIFF) ===',
-      `Status: ${latest.length} aktuelle Projektdateien (${db.stenoBlocks?.length || 0} Stenoblöcke) im Speicher. Du hast direkten Lese-Zugriff auf die Werkbank-Datenbank (workbenchDb)!`,
-    ];
-    const logs = (db.workLogMessages || []).slice(-4);
-    if (logs.length) {
-      out.push('[Letzte Werkbank-Protokolle]:');
-      for (const l of logs) {
-        out.push(
-          `• [${l.kind}] ${l.title}: ${(l.body || '').replace(/\s+/g, ' ').slice(0, 220)}`
-        );
+    if (!isWorkbenchEmergencyCodeEnabled()) {
+      const workLogs = Array.isArray(db.stenoBlocks)
+        ? [...db.stenoBlocks].filter((b) => b.blockType === 'WORK_LOG').sort((a, b) => b.blockId - a.blockId).slice(0, 4)
+        : [];
+      const lines: string[] = [
+        '=== 🛠️ WERKBANK-ERFAHRUNGS-BRÜCKE (SPARSAM-MODUS — KEIN ROHCODE IM HAUPT-CHAT) ===',
+        `Status: Werkbank bereit (${latest.length} Dateien, ${db.stenoBlocks?.length || 0} Gedächtnisblöcke im eigenen Werkbank-Speicher).`,
+        'Regel: Halte diesen Haupt-Chat frei von Quellcode und Terminal-Befehlen. Übergib Umsetzungs-Wünsche als klares Ziel an die rechte Werkbank.',
+      ];
+      if (workLogs.length > 0) {
+        lines.push('[Letzte Erfahrungen aus der Werkbank]:');
+        for (const b of workLogs) {
+          lines.push(`• [#${b.blockId}] ${b.title}: ${(b.summary || '').replace(/\s+/g, ' ').slice(0, 190)}`);
+        }
       }
+      return lines.join('\n');
     }
-
-    // Kompaktes Datei- & Symbol-Verzeichnis aller aktuellen Dateien
-    const catalogLines: string[] = ['[Werkbank Datei- & Symbol-Katalog (isLatest)]:'];
+    const catalogLines: string[] = ['=== 🚨 NOTFALL-CODEBLICK ==='];
     for (const src of latest) {
-      const topSyms = (src.symbols || [])
-        .slice(0, 6)
-        .map((sym) => `${sym.name}[Z.${sym.line}]`)
-        .join(', ');
-      catalogLines.push(
-        `- ${src.sourceId}: ${src.filePath} (v${src.version}, ${src.lineCount} Z.)${topSyms ? ` · Symbole: ${topSyms}` : ''}`
-      );
+      catalogLines.push(`- ${src.sourceId}: ${src.filePath} (v${src.version}, ${src.lineCount} Z.)`);
     }
-    out.push(catalogLines.join('\n'));
-
-    let budget = 18000;
-    for (const src of latest) {
-      if (budget <= 0) break;
-      const base = src.filePath.split('/').pop() || src.filePath;
-      const esc = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const srcIdEsc = src.sourceId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const rng = recentText.match(
-        new RegExp(
-          `(?:${esc}|${srcIdEsc})(?:\\s*[:#]\\s*|\\s+Zeile[n]?\\s+|\\s+Z\\.\\s*)(\\d{1,5})(?:\\s*[-–bis]+\\s*(\\d{1,5}))?`,
-          'i'
-        )
-      );
-      const mentionedByFileOrId =
-        new RegExp(`\\b${esc}\\b`, 'i').test(recentText) ||
-        new RegExp(`\\b${srcIdEsc}\\b`, 'i').test(recentText);
-      const mentionedSymbol = (src.symbols || []).find(
-        (sym) =>
-          sym.name.length >= 6 &&
-          new RegExp(`\\b${sym.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(recentText)
-      );
-
-      if (rng) {
-        const lines = src.rawCode.split(/\r?\n/);
-        const s = Math.max(1, parseInt(rng[1], 10));
-        const e = rng[2]
-          ? Math.min(lines.length, parseInt(rng[2], 10))
-          : Math.min(lines.length, s + 90);
-        const code = lines
-          .slice(s - 1, Math.max(s, e))
-          .map((l, i) => `${s + i}: ${l}`)
-          .join('\n')
-          .slice(0, 7000);
-        const blk = `\n[LIVE-QUELLCODE: ${src.filePath} (${src.sourceId}, v${src.version}, Z.${s}–${e})]:\n\`\`\`tsx\n${code}\n\`\`\``;
-        out.push(blk);
-        budget -= blk.length;
-      } else if (mentionedByFileOrId || mentionedSymbol) {
-        const lines = src.rawCode.split(/\r?\n/);
-        const startLine = mentionedSymbol ? Math.max(1, mentionedSymbol.line - 15) : 1;
-        const endLine = Math.min(lines.length, startLine + 130);
-        const code = lines
-          .slice(startLine - 1, endLine)
-          .map((l, i) => `${startLine + i}: ${l}`)
-          .join('\n');
-        const blk = `\n[LIVE-QUELLCODE: ${src.filePath} (${src.sourceId}, v${src.version}, Z.${startLine}–${endLine} von ${lines.length})]:\n\`\`\`tsx\n${code}\n\`\`\``;
-        out.push(blk);
-        budget -= blk.length;
-      }
-    }
-    return out.join('\n');
-  } catch {
-    return '';
-  }
+    return catalogLines.join('\n');
+  } catch { return ''; }
 }
 
 export const DEFAULT_MEMORY_WINDOW = 20;
@@ -477,6 +427,21 @@ export const UTILITY_MODEL_OPTIONS: Array<{
   name: string;
   note: string;
 }> = [
+  {
+    id: 'auto',
+    name: '✨ Automatisch (Haupt-KI übernimmt)',
+    note: 'Nutzt im Spar-Modus (ohne Thinking) automatisch deine aktive KI',
+  },
+  {
+    id: 'openrouter:google/gemini-3.1-flash-lite-preview',
+    name: 'OpenRouter · Gemini 3.1 Flash Lite',
+    note: 'Ultra-günstig über OpenRouter · Thinking deaktiviert',
+  },
+  {
+    id: 'openrouter:google/gemini-2.5-flash-lite',
+    name: 'OpenRouter · Gemini 2.5 Flash Lite',
+    note: 'Bewährt & extrem sparsam über OpenRouter',
+  },
   {
     id: 'gemini-3.1-flash-lite',
     name: 'Gemini 3.1 Flash Lite',
@@ -1846,6 +1811,7 @@ export async function compressMemoryChunk(params: {
   messages: ChatMessage[];
   currentStyleAndFacts: string;
   utilityModel?: string;
+  fallbackActiveModel?: string;
   mode?: 'chunk' | 'recompress';
   recalledTopics?: string[];
 }): Promise<{ summaryText: string; updatedStyleAndFacts: string; modelUsed?: string }> {
@@ -1868,6 +1834,7 @@ export async function compressMemoryChunk(params: {
       messages: payloadMessages,
       currentStyleAndFacts: params.currentStyleAndFacts,
       utilityModel: params.utilityModel,
+      fallbackActiveModel: params.fallbackActiveModel,
       mode: params.mode ?? 'chunk',
       recalledTopics: params.recalledTopics,
       language: activeLanguage,

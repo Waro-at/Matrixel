@@ -28,6 +28,60 @@ interface ParsedContent {
   answer: string;
 }
 
+
+const CollapsibleDetailsSection: React.FC<{
+  title: string;
+  defaultOpen: boolean;
+  children: React.ReactNode;
+}> = ({ title, defaultOpen, children }) => {
+  const [open, setOpen] = useState(defaultOpen);
+  React.useEffect(() => {
+    setOpen(defaultOpen);
+  }, [defaultOpen]);
+  return (
+    <div className="my-2.5 rounded-xl border border-black/10 dark:border-white/10 bg-black/[0.025] dark:bg-white/[0.03] overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition-colors"
+      >
+        {open ? <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-75" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-75" />}
+        <span>{title || 'Technische Details'}</span>
+      </button>
+      {open && (
+        <div className="px-3.5 pb-3 pt-1.5 border-t border-black/5 dark:border-white/5 text-xs text-neutral-700 dark:text-neutral-300">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+};
+
+function splitCollapsibleSections(text: string): Array<{ kind: 'md'; content: string } | { kind: 'details'; title: string; open: boolean; content: string }> {
+  const re = /:::details(-open)?\[([^\]]*)\]\r?\n([\s\S]*?)\r?\n:::/g;
+  const parts: Array<{ kind: 'md'; content: string } | { kind: 'details'; title: string; open: boolean; content: string }> = [];
+  let lastIdx = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > lastIdx) {
+      const before = text.slice(lastIdx, m.index).trim();
+      if (before) parts.push({ kind: 'md', content: before });
+    }
+    parts.push({
+      kind: 'details',
+      open: m[1] === '-open',
+      title: m[2].trim() || 'Technische Details',
+      content: m[3].trim(),
+    });
+    lastIdx = m.index + m[0].length;
+  }
+  if (lastIdx < text.length) {
+    const rest = text.slice(lastIdx).trim();
+    if (rest) parts.push({ kind: 'md', content: rest });
+  }
+  return parts.length > 0 ? parts : [{ kind: 'md', content: text }];
+}
+
 function maskInlineCode(input: string): string {
   return input.replace(/`[^`\n]*`/g, (match) => ' '.repeat(match.length));
 }
@@ -36,11 +90,21 @@ function splitThinkingBlocks(raw: string): ParsedContent {
   const thinkingParts: string[] = [];
   let isThinkingOpen = false;
 
+  // Optionales Konferenz-Rollenpräfix am Nachrichtenanfang (z. B. "[KI ...]: ") temporär abtrennen,
+  // damit nachfolgende Denkblöcke zuverlässig erkannt und extrahiert werden.
+  let rolePrefix = '';
+  let contentBody = raw;
+  const rolePrefixMatch = /^(\s*\[(?!\/?thought\b)[^\]]+\]:\s*)/i.exec(raw);
+  if (rolePrefixMatch) {
+    rolePrefix = rolePrefixMatch[1];
+    contentBody = raw.slice(rolePrefix.length);
+  }
+
   // Echte KI-Denkblöcke stehen ausschließlich vor dem ersten Markdown-Codeblock (```).
   // Alles ab dem ersten ``` bleibt unangetastet, damit Codebeispiele mit Think-Tags nie verschluckt werden.
-  const firstFenceIdx = raw.indexOf('```');
-  let prefix = firstFenceIdx >= 0 ? raw.slice(0, firstFenceIdx) : raw;
-  const tailFromFirstCodeBlock = firstFenceIdx >= 0 ? raw.slice(firstFenceIdx) : '';
+  const firstFenceIdx = contentBody.indexOf('```');
+  let prefix = firstFenceIdx >= 0 ? contentBody.slice(0, firstFenceIdx) : contentBody;
+  const tailFromFirstCodeBlock = firstFenceIdx >= 0 ? contentBody.slice(firstFenceIdx) : '';
 
   const openTagRegex = /<(think|thought)>|\[thought\b[^\]]*\]/i;
   const closeTagRegex = /<\/(think|thought)>|\[\/thought\]/i;
@@ -112,8 +176,8 @@ function splitThinkingBlocks(raw: string): ParsedContent {
   let working = `${prefix}${tailFromFirstCodeBlock}`.trim();
 
   // Eiserne Sicherheitsregel: Wenn kein offener Stream-Tag vorliegt, darf answer NIEMALS leer werden,
-  // solange raw sichtbaren Text enthielt.
-  if (!working.trim() && raw.trim() && !isThinkingOpen && thinkingParts.length > 0) {
+  // solange contentBody sichtbaren Text enthielt.
+  if (!working.trim() && contentBody.trim() && !isThinkingOpen && thinkingParts.length > 0) {
     const combined = thinkingParts.join('\n\n').trim();
     const lastParagraphBreak = combined.lastIndexOf('\n\n');
     if (lastParagraphBreak > 0 && lastParagraphBreak < combined.length - 2) {
@@ -130,10 +194,16 @@ function splitThinkingBlocks(raw: string): ParsedContent {
     }
   }
 
+  const finalAnswer = working
+    ? `${rolePrefix}${working}`
+    : !isThinkingOpen && thinkingParts.length === 0
+      ? rolePrefix.trim()
+      : '';
+
   return {
     thinking: thinkingParts.length > 0 ? thinkingParts.join('\n\n') : null,
     isThinkingOpen,
-    answer: working,
+    answer: finalAnswer,
   };
 }
 
@@ -388,9 +458,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
 
       {parsed.answer && (
         <div className="lumina-prose text-[#1F1F1F] dark:text-[#E3E3E3]">
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            components={{
+          {splitCollapsibleSections(parsed.answer).map((seg, segIdx) => {
+            const mdComponents = {
               pre({ children }) {
                 return <>{children}</>;
               },
@@ -423,10 +492,22 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
                   </code>
                 );
               },
-            }}
-          >
-            {parsed.answer}
-          </ReactMarkdown>
+            };
+            if (seg.kind === 'details') {
+              return (
+                <CollapsibleDetailsSection key={segIdx} title={seg.title} defaultOpen={seg.open}>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents as any}>
+                    {seg.content}
+                  </ReactMarkdown>
+                </CollapsibleDetailsSection>
+              );
+            }
+            return (
+              <ReactMarkdown key={segIdx} remarkPlugins={[remarkGfm]} components={mdComponents as any}>
+                {seg.content}
+              </ReactMarkdown>
+            );
+          })}
         </div>
       )}
     </div>

@@ -1,9 +1,30 @@
+import { detectInitialLanguage, getLanguageOption } from '../../i18n/translations';
+
+export function formatWorkbenchDuration(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' min';
+}
+function extractWorkbenchThinking(raw: string): string {
+  if (!raw) return '';
+  const out: string[] = [];
+  const rx = /<(?:think|thinking)>([\s\S]*?)<\/(?:think|thinking)>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = rx.exec(raw)) !== null) if (m[1]?.trim()) out.push(m[1].trim());
+  const open = raw.replace(rx, '').match(/<(?:think|thinking)>([\s\S]*)$/i);
+  if (open?.[1]?.trim()) out.push(open[1].trim());
+  return out.join('\n\n').trim();
+}
+function getActiveWbLang(): string {
+  try {
+    const c = detectInitialLanguage();
+    const o = getLanguageOption(c);
+    return o ? o.nativeLabel + ' (' + o.label + ')' : c;
+  } catch { return 'Deutsch (German)'; }
+}
 import type { ChatMessage, EngineProfile, ThinkingDepth } from '../../types/chat';
 import { streamChatCompletion } from '../../services/llmClient';
-import {
-  extractSymbolsAndImports,
-  isEligibleWorkbenchFilePath,
-} from './codeIngestor';
+import { extractSymbolsAndImports,
+  isEligibleWorkbenchFilePath, scanProjectFromServer } from './codeIngestor';
 import {
   appendWorkLogEntry,
   computeFastContentHash,
@@ -11,6 +32,11 @@ import {
   getLatestSourceForPath,
   getSourceById,
   loadWorkbenchDb,
+  exportProjectSourceZip,
+  getActiveWorkbenchId,
+  MATRIXEL_CORE_WORKBENCH_ID,
+  acquireWorkbenchLock,
+  releaseWorkbenchLock,
   saveWorkbenchDb,
   updateWorkLogEntry,
   writeWorkbenchFileToProject,
@@ -46,6 +72,72 @@ const STOPWORDS = new Set([
 ]);
 
 /**
+ * Entfernt führende KI-Denkblöcke (<think>, <thought>, [thought]) restlos –
+ * auch hinter einem optionalen Konferenz-Rollenpräfix ("[KI ...]: ") sowie bei
+ * abgeschnittenen/ungeschlossenen Denkblöcken.
+ */
+export function stripWorkbenchThinking(raw: string): string {
+  if (!raw) return '';
+
+  const maskInline = (input: string): string =>
+    input.replace(/`[^`\n]*`/g, (m) => ' '.repeat(m.length));
+
+  let rolePrefix = '';
+  let working = raw.trimStart();
+  const roleMatch = /^(\[(?!\/?thought\b)[^\]]+\]:\s*)/i.exec(working);
+  if (roleMatch) {
+    rolePrefix = roleMatch[1];
+    working = working.slice(rolePrefix.length);
+  }
+
+  const closedBlockRe =
+    /^\s*(?:<(?:think|thought)>[\s\S]*?<\/(?:think|thought)>|\[thought\b[^\]]*\][\s\S]*?(?:\[\/thought\]|<\/(?:think|thought)>))/i;
+  const openTagStartRe = /^\s*(?:<(?:think|thought)>|\[thought\b[^\]]*\])/i;
+  const orphanCloseRe = /<\/(?:think|thought)>|\[\/thought\]/i;
+  const anyOpenRe = /<(?:think|thought)>|\[thought\b[^\]]*\]/i;
+
+  let safety = 0;
+  while (safety < 12 && working.length > 0) {
+    safety += 1;
+
+    const closedMatch = closedBlockRe.exec(working);
+    if (closedMatch) {
+      working = working.slice(closedMatch[0].length).trimStart();
+      continue;
+    }
+
+    if (safety === 1) {
+      const firstFenceIdx = working.indexOf('```');
+      const searchHead = maskInline(firstFenceIdx >= 0 ? working.slice(0, firstFenceIdx) : working);
+      const closeMatch = orphanCloseRe.exec(searchHead);
+      const openMatch = anyOpenRe.exec(searchHead);
+      if (closeMatch && (!openMatch || closeMatch.index < openMatch.index)) {
+        working = working.slice(closeMatch.index + closeMatch[0].length).trimStart();
+        continue;
+      }
+    }
+
+    const openStartMatch = openTagStartRe.exec(working);
+    if (openStartMatch) {
+      const afterOpen = working.slice(openStartMatch[0].length);
+      const answerBoundaryMatch = /\n(?====\s*(?:PATCH|FILE):|#{1,3}\s+[^\n]+)/.exec(afterOpen);
+      if (answerBoundaryMatch) {
+        working = afterOpen.slice(answerBoundaryMatch.index + 1).trimStart();
+      } else {
+        working = '';
+      }
+      break;
+    }
+
+    break;
+  }
+
+  const cleaned = working.trim();
+  if (!cleaned) return '';
+  return rolePrefix ? `${rolePrefix}${cleaned}` : cleaned;
+}
+
+/**
  * "Gequatsche-Firewall":
  * Extracts ONLY the distilled requirement / agreed plan from the left chat —
  * never drags along hundreds of unrelated smalltalk messages!
@@ -60,30 +152,39 @@ export function extractDistilledRequirement(params: {
     (m) => m.type !== 'system_notice' && !m.isError && m.content.trim().length > 0
   );
 
-  const stripThinking = (text: string): string =>
-    text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  const stripThinking = stripWorkbenchThinking;
+  const cleanExplicitInstruction = stripThinking(explicitUserInstruction || '');
 
   // Case A: User clicked "🛠️ In Werkbank ausführen" on a specific assistant plan message
   if (targetAssistantMessage) {
+    const fullClean = stripThinking(targetAssistantMessage.content);
+    // Wenn die KI-Nachricht einen expliziten "Werkbank-Auftrag"-Block enthält, NUR diesen sauber übergeben!
+    const explicitOrderMatch = fullClean.match(/(?:^|\n)#{1,4}\s*(?:🔧\s*|🛠️\s*)?Werkbank-Auftrag[\s\S]*$/i);
+    if (explicitOrderMatch) {
+      const onlyOrder = explicitOrderMatch[0].trim().slice(0, 18000);
+      return cleanExplicitInstruction
+        ? `${onlyOrder}\n\nZusatzanweisung:\n${cleanExplicitInstruction}`
+        : onlyOrder;
+    }
     const idx = cleanChatMsgs.findIndex((m) => m.id === targetAssistantMessage.id);
     const prevUser =
       idx > 0
         ? [...cleanChatMsgs.slice(0, idx)].reverse().find((m) => m.role === 'user')
         : undefined;
-    const planText = stripThinking(targetAssistantMessage.content).slice(0, 18000);
+    const planText = fullClean.slice(0, 18000);
     const parts: string[] = [];
     if (prevUser) {
       parts.push(`Ursprünglicher Wunsch:\n${stripThinking(prevUser.content).slice(0, 4000)}`);
     }
     parts.push(`Vereinbarter Plan / KI-Vorschlag zur Umsetzung:\n${planText}`);
-    if (explicitUserInstruction?.trim()) {
-      parts.push(`Zusatzanweisung:\n${explicitUserInstruction.trim()}`);
+    if (cleanExplicitInstruction) {
+      parts.push(`Zusatzanweisung:\n${cleanExplicitInstruction}`);
     }
     return parts.join('\n\n');
   }
 
   // Case B: User sent an instruction (e.g. "Ja, mach das!" or a concrete order) while Werkbank-Modus was active
-  const userText = (explicitUserInstruction || '').trim();
+  const userText = cleanExplicitInstruction;
   const isShortConfirmation =
     userText.length > 0 &&
     userText.length < 140 &&
@@ -156,8 +257,8 @@ export function resolveRelevantSourcesForRequirement(
   orderedLatestBlocks: WorkbenchStenoBlock[];
   openedSources: WorkbenchSourceRecord[];
 } {
-  const maxFiles = options?.maxFiles ?? 6;
-  const maxTotalChars = options?.maxTotalChars ?? 48_000;
+  const maxFiles = options?.maxFiles ?? 4;
+  const maxTotalChars = options?.maxTotalChars ?? 90_000;
 
   // Read stenoBlocks from NEWEST to OLDEST (AI reading order)
   const blocksNewestFirst = [...db.stenoBlocks].sort((a, b) => b.blockId - a.blockId);
@@ -254,7 +355,7 @@ const SMART_WINDOW_MAX_FULL_LINES = 450;
 const SMART_WINDOW_HEAD_LINES = 90;
 const SMART_WINDOW_TAIL_LINES = 120;
 const SMART_WINDOW_RADIUS = 80;
-const SMART_WINDOW_MAX_PEAKS = 4;
+const SMART_WINDOW_MAX_PEAKS = 6;
 
 function extractSearchKeywords(requirementText: string): string[] {
   const baseTokens = tokenizeQuery(requirementText);
@@ -277,7 +378,7 @@ function extractSearchKeywords(requirementText: string): string[] {
     }
   }
 
-  return Array.from(identifierTokens).slice(0, 64);
+  return Array.from(identifierTokens).slice(0, 180);
 }
 
 /**
@@ -299,6 +400,9 @@ export function extractRelevantCodeWindow(
   }
 
   const keywords = extractSearchKeywords(requirementText);
+  const backtickAnchors = Array.from(requirementText.matchAll(/`([^`\n]{3,140})`/g))
+    .map((m) => m[1].trim().toLowerCase())
+    .filter((a) => a.length >= 4 && !a.includes('/'));
   const resolvedSymbols =
     symbols && symbols.length > 0
       ? symbols
@@ -313,6 +417,11 @@ export function extractRelevantCodeWindow(
     const lowerLine = lines[i].toLowerCase();
     if (!lowerLine.trim()) continue;
     let score = 0;
+    for (const anc of backtickAnchors) {
+      if (lowerLine.includes(anc)) {
+        score += anc.length >= 16 ? 260 : 140;
+      }
+    }
     for (const kw of keywords) {
       if (lowerLine.includes(kw)) {
         score += kw.length >= 7 ? 7 : kw.length >= 5 ? 4 : 2;
@@ -349,7 +458,9 @@ export function extractRelevantCodeWindow(
   // Build inclusive 0-based ranges: head (1..90) + keyword match windows (+/- 80) + tail (last 120)
   const rawRanges: Array<{ start: number; end: number }> = [
     { start: 0, end: Math.min(SMART_WINDOW_HEAD_LINES - 1, totalLines - 1) },
-    { start: Math.max(0, totalLines - SMART_WINDOW_TAIL_LINES), end: totalLines - 1 },
+    ...(selectedPeaks.length < 2
+      ? [{ start: Math.max(0, totalLines - SMART_WINDOW_TAIL_LINES), end: totalLines - 1 }]
+      : []),
   ];
   for (const peak of selectedPeaks) {
     rawRanges.push({
@@ -403,13 +514,377 @@ export function extractRelevantCodeWindow(
   return out.join('\n');
 }
 
+interface CompassFilePlan {
+  filePath: string;
+  ranges?: Array<[number, number]>;
+  searchTerms?: string[];
+}
+
+interface CompassDecision {
+  mode: 'edit' | 'inquiry';
+  files: CompassFilePlan[];
+  globalSearchTerms: string[];
+}
+
+function buildtargetedWindowForSource(
+  src: WorkbenchSourceRecord,
+  requirementText: string,
+  plan?: CompassFilePlan,
+  extraSearchTerms: string[] = [],
+  extraRanges: Array<[number, number]> = []
+): string {
+  const lines = src.rawCode.split(/\r?\n/);
+  const totalLines = lines.length;
+  if (totalLines <= SMART_WINDOW_MAX_FULL_LINES) {
+    return lines.map((l, idx) => `${idx + 1}: ${l}`).join('\n');
+  }
+
+  const rawRanges: Array<{ start: number; end: number }> = [
+    { start: 0, end: Math.min(75, totalLines - 1) },
+  ];
+
+  const allRanges = [...(plan?.ranges || []), ...extraRanges];
+  for (const [rStart, rEnd] of allRanges) {
+    const s = Math.max(0, Math.min(totalLines - 1, (Number(rStart) || 1) - 1));
+    const e = Math.max(s, Math.min(totalLines - 1, Math.min(s + 260, (Number(rEnd) || rStart) - 1)));
+    rawRanges.push({ start: s, end: e });
+  }
+
+  const terms = Array.from(
+    new Set(
+      [
+        ...(plan?.searchTerms || []),
+        ...extraSearchTerms,
+        ...extractSearchKeywords(requirementText),
+      ]
+        .map((t) => String(t || '').trim().toLowerCase())
+        .filter((t) => t.length >= 2)
+    )
+  ).slice(0, 36);
+
+  if (terms.length > 0) {
+    const hits: Array<{ idx: number; score: number }> = [];
+    for (let i = 0; i < totalLines; i += 1) {
+      const lower = lines[i].toLowerCase();
+      let sc = 0;
+      for (const term of terms) {
+        if (lower.includes(term)) {
+          const isPriorityTerm =
+            (plan?.searchTerms || []).some((pt) => pt.toLowerCase() === term) ||
+            extraSearchTerms.some((et) => et.toLowerCase() === term);
+          sc += isPriorityTerm ? 24 : term.length >= 7 ? 8 : 4;
+        }
+      }
+      if (sc > 0) hits.push({ idx: i, score: sc });
+    }
+    hits.sort((a, b) => b.score - a.score || a.idx - b.idx);
+    const chosen: number[] = [];
+    for (const h of hits) {
+      if (chosen.length >= 7) break;
+      if (chosen.every((c) => Math.abs(c - h.idx) >= 95)) {
+        chosen.push(h.idx);
+        rawRanges.push({
+          start: Math.max(0, h.idx - 75),
+          end: Math.min(totalLines - 1, h.idx + 85),
+        });
+      }
+    }
+  }
+
+  if (rawRanges.length <= 1) {
+    return extractRelevantCodeWindow(src.rawCode, requirementText, src.symbols);
+  }
+
+  rawRanges.sort((a, b) => a.start - b.start);
+  const merged: Array<{ start: number; end: number }> = [];
+  for (const r of rawRanges) {
+    const prev = merged[merged.length - 1];
+    if (prev && r.start <= prev.end + 5) {
+      prev.end = Math.max(prev.end, r.end);
+    } else {
+      merged.push({ ...r });
+    }
+  }
+
+  const out: string[] = [];
+  const syms = src.symbols || [];
+  if (syms.length > 0) {
+    const symPreview = syms
+      .slice(0, 95)
+      .map((s) => `Z.${s.line} ${s.kind} ${s.name}`)
+      .join(' | ');
+    out.push(`// === WERKSTATT-WEGWEISER (${syms.length} Symbole, Gesamt: ${totalLines} Zeilen) ===`);
+    out.push(`// ${symPreview}`);
+    out.push('');
+  } else {
+    out.push(`// === GEZIELTES ZEILEN-FENSTER (Gesamt: ${totalLines} Zeilen) ===`);
+  }
+
+  for (let idx = 0; idx < merged.length; idx += 1) {
+    const range = merged[idx];
+    if (idx > 0) {
+      const skippedStart = merged[idx - 1].end + 2;
+      const skippedEnd = range.start;
+      if (skippedEnd >= skippedStart) {
+        out.push(`// ... [Zeilen ${skippedStart}–${skippedEnd} ausgelassen – bei Bedarf mit === READ: ${src.filePath}:${skippedStart}-${Math.min(skippedEnd, skippedStart + 220)} === nachblättern!] ...`);
+      }
+    }
+    for (let ln = range.start; ln <= range.end; ln += 1) {
+      out.push(`${ln + 1}: ${lines[ln]}`);
+    }
+  }
+  const lastEnd = merged[merged.length - 1].end + 1;
+  if (lastEnd < totalLines) {
+    out.push(`// ... [Zeilen ${lastEnd + 1}–${totalLines} ausgelassen – bei Bedarf mit === READ: ${src.filePath}:${lastEnd + 1}-${Math.min(totalLines, lastEnd + 220)} === nachblättern!] ...`);
+  }
+
+  return out.join('\n');
+}
+
+async function runMemoryCompassSelection(params: {
+  db: WorkbenchDatabase;
+  requirement: string;
+  profile: any;
+  model: string;
+  signal?: AbortSignal;
+}): Promise<CompassDecision | null> {
+  const { db, requirement, profile, model, signal } = params;
+  const latestSources = db.sources.filter((s) => s.isLatest);
+  if (latestSources.length === 0) return null;
+
+  const catalogLines = latestSources.map((s) => {
+    const topSyms = (s.symbols || [])
+      .slice(0, 18)
+      .map((sym) => `${sym.name}@Z${sym.line}`)
+      .join(', ');
+    const relImports = (s.imports || [])
+      .filter((imp) => imp.startsWith('.'))
+      .slice(0, 6)
+      .join(', ');
+    return `- ${s.filePath} (${s.lineCount} Z.)${topSyms ? ` | Symbole: ${topSyms}` : ''}${relImports ? ` | nutzt: ${relImports}` : ''}`;
+  });
+
+  const recentWork = [...db.stenoBlocks]
+    .filter((b) => b.blockType === 'WORK_LOG')
+    .sort((a, b) => b.blockId - a.blockId)
+    .slice(0, 8)
+    .map((b) => `[#${b.blockId}] ${b.title}: ${b.summary.replace(/\s+/g, ' ').slice(0, 160)}`);
+
+  const compassSystem = [
+    'Du bist der interne Datei- & Zeilen-Kompass des Matrixel Werkbank-Gedächtnisses.',
+    'Wähle anhand des Projekt-Verzeichnisses SINNGEMÄSS die passenden Dateien (max. 7, inklusive zusammengehöriger Partner-Dateien!) sowie technische Code-Suchbegriffe und Zeilenbereiche für große Dateien aus.',
+    'Entscheide außerdem:',
+    '- "mode": "inquiry" NUR wenn der Nutzer ausschließlich eine Frage stellt, eine Prüfung/Diagnose/Auskunft möchte und ausdrücklich KEINE Datei-Änderung verlangt.',
+    '- "mode": "edit" sobald etwas eingebaut, repariert, geändert, angepasst oder aktualisiert werden soll.',
+    'Antworte NUR mit einem einzigen gültigen JSON-Objekt ohne Markdown-Erklärung:',
+    '{"mode":"edit","globalSearchTerms":["technischerBegriff1","jsxTagOderCssKlasse"],"files":[{"filePath":"src/...","ranges":[[1,90],[400,560]],"searchTerms":["funktionsName","cssKlasse"]}]}',
+  ].join('\n');
+
+  const compassUserContent = [
+    `AUFTRAG:\n${requirement}`,
+    recentWork.length > 0 ? `\nLETZTE WERKSTATT-AKTIVITÄTEN:\n${recentWork.join('\n')}` : '',
+    `\nPROJEKT-GEDÄCHTNIS (${latestSources.length} aktive Dateien):\n${catalogLines.join('\n')}`,
+  ].join('\n');
+
+  let raw = '';
+  const timeoutCtrl = new AbortController();
+  const timer = setTimeout(() => timeoutCtrl.abort(), 22000);
+  const onAbort = () => timeoutCtrl.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  try {
+    await streamChatCompletion({
+      profile: { ...profile, temperature: 0.1 },
+      model,
+      messages: [
+        {
+          id: `wb-compass-${Date.now()}`,
+          role: 'user',
+          type: 'chat',
+          content: compassUserContent,
+          createdAt: Date.now(),
+        },
+      ],
+      allowArchiveAccess: false,
+      systemPrompt: compassSystem,
+      thinkingLevel: 'MINIMAL',
+      webSearchEnabled: false,
+      localWebSearch: false,
+      signal: timeoutCtrl.signal,
+      callbacks: {
+        onToken: (acc) => {
+          raw = acc;
+        },
+        onComplete: (finalText) => {
+          raw = finalText;
+        },
+        onError: () => {},
+      },
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+
+  const cleaned = stripWorkbenchThinking(raw).trim();
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace < 0 || lastBrace <= firstBrace) return null;
+
+  try {
+    const parsed = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    const mode: 'edit' | 'inquiry' = parsed.mode === 'inquiry' ? 'inquiry' : 'edit';
+    const globalSearchTerms = Array.isArray(parsed.globalSearchTerms)
+      ? parsed.globalSearchTerms.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 16)
+      : [];
+    const files: CompassFilePlan[] = Array.isArray(parsed.files)
+      ? parsed.files
+          .filter((f: any) => f && typeof f.filePath === 'string')
+          .slice(0, 7)
+          .map((f: any) => ({
+            filePath: String(f.filePath).trim().replace(/^\/+/, ''),
+            ranges: Array.isArray(f.ranges)
+              ? f.ranges
+                  .filter((r: any) => Array.isArray(r) && r.length >= 2)
+                  .map((r: any) => [Number(r[0]) || 1, Number(r[1]) || Number(r[0]) + 160] as [number, number])
+                  .slice(0, 6)
+              : [],
+            searchTerms: Array.isArray(f.searchTerms)
+              ? f.searchTerms.map((s: any) => String(s || '').trim()).filter(Boolean).slice(0, 12)
+              : [],
+          }))
+      : [];
+    return { mode, files, globalSearchTerms };
+  } catch {
+    return null;
+  }
+}
+
+function parseFollowUpReadRequests(text: string): Array<{
+  kind: 'read' | 'search';
+  filePath: string;
+  startLine?: number;
+  endLine?: number;
+  query?: string;
+}> {
+  const clean = stripWorkbenchThinking(text);
+  const requests: Array<{
+    kind: 'read' | 'search';
+    filePath: string;
+    startLine?: number;
+    endLine?: number;
+    query?: string;
+  }> = [];
+
+  for (const m of clean.matchAll(/===\s*READ:\s*([^:=\n]+?):(\d+)-(\d+)\s*===/gi)) {
+    requests.push({
+      kind: 'read',
+      filePath: m[1].trim().replace(/^\/+/, ''),
+      startLine: Math.max(1, parseInt(m[2], 10)),
+      endLine: Math.max(1, parseInt(m[3], 10)),
+    });
+  }
+  for (const m of clean.matchAll(/===\s*SEARCH:\s*([^:=\n]+?):([^=\n]+?)\s*===/gi)) {
+    requests.push({
+      kind: 'search',
+      filePath: m[1].trim().replace(/^\/+/, ''),
+      query: m[2].trim(),
+    });
+  }
+  return requests.slice(0, 8);
+}
+
+function buildFollowUpExcerptMessage(
+  db: WorkbenchDatabase,
+  requests: ReturnType<typeof parseFollowUpReadRequests>
+): { content: string; labels: string[]; newlyOpened: WorkbenchSourceRecord[] } {
+  const latestSources = db.sources.filter((s) => s.isLatest);
+  const parts: string[] = [];
+  const labels: string[] = [];
+  const newlyOpened: WorkbenchSourceRecord[] = [];
+
+  for (const req of requests) {
+    const src =
+      latestSources.find((s) => s.filePath === req.filePath) ||
+      latestSources.find((s) => s.filePath.toLowerCase().endsWith(req.filePath.toLowerCase()));
+    if (!src) {
+      parts.push(`### ${req.filePath}: Datei nicht im Projekt-Gedächtnis gefunden.`);
+      continue;
+    }
+    newlyOpened.push(src);
+    const lines = src.rawCode.split(/\r?\n/);
+
+    if (req.kind === 'read' && req.startLine && req.endLine) {
+      const s = Math.max(1, Math.min(lines.length, req.startLine));
+      const e = Math.max(s, Math.min(lines.length, Math.min(s + 320, req.endLine)));
+      const slice = lines
+        .slice(s - 1, e)
+        .map((l, idx) => `${s + idx}: ${l}`)
+        .join('\n');
+      labels.push(`${src.filePath} (Z. ${s}–${e})`);
+      parts.push(`### NACHGEBLÄTTERT ${src.filePath} [Zeilen ${s}–${e} von ${lines.length}]:\n\`\`\`\n${slice}\n\`\`\``);
+    } else if (req.kind === 'search' && req.query) {
+      const qLower = req.query.toLowerCase();
+      const hitIndices: number[] = [];
+      for (let i = 0; i < lines.length; i += 1) {
+        if (lines[i].toLowerCase().includes(qLower)) {
+          if (hitIndices.every((prev) => Math.abs(prev - i) >= 70)) {
+            hitIndices.push(i);
+            if (hitIndices.length >= 4) break;
+          }
+        }
+      }
+      if (hitIndices.length === 0) {
+        labels.push(`${src.filePath} („${req.query}“: 0 Treffer)`);
+        parts.push(`### SUCHE IN ${src.filePath} nach "${req.query}": Keine Zeile gefunden.`);
+      } else {
+        const snippets = hitIndices.map((idx) => {
+          const s = Math.max(0, idx - 45);
+          const e = Math.min(lines.length - 1, idx + 55);
+          const block = lines
+            .slice(s, e + 1)
+            .map((l, k) => `${s + k + 1}: ${l}`)
+            .join('\n');
+          return `// Treffer um Zeile ${idx + 1}:\n${block}`;
+        });
+        labels.push(`${src.filePath} („${req.query}“ @ Z. ${hitIndices.map((h) => h + 1).join(', ')})`);
+        parts.push(`### SUCHTREFFER IN ${src.filePath} nach "${req.query}":\n\`\`\`\n${snippets.join('\n// ---\n')}\n\`\`\``);
+      }
+    }
+  }
+
+  return {
+    content: [
+      'Hier sind die angeforderten Original-Zeilen aus den Projektdateien:',
+      ...parts,
+      '',
+      'Setze den Auftrag jetzt präzise anhand dieser Original-Zeilen um (mit === PATCH: ... === bzw. === AUSKUNFT === bei reiner Frage) und schließe mit der ehrlichen Ergebnis-Checkliste ab.',
+    ].join('\n\n'),
+    labels,
+    newlyOpened,
+  };
+}
+
 function buildWorkbenchSystemPrompt(params: {
   db: WorkbenchDatabase;
   orderedBlocks: WorkbenchStenoBlock[];
   openedSources: WorkbenchSourceRecord[];
   requirementText: string;
+  compassPlanMap?: Map<string, CompassFilePlan>;
+  globalSearchTerms?: string[];
+  isInquiryMode?: boolean;
 }): string {
-  const { db, orderedBlocks, openedSources, requirementText } = params;
+  const {
+    db,
+    orderedBlocks,
+    openedSources,
+    requirementText,
+    compassPlanMap,
+    globalSearchTerms = [],
+    isInquiryMode = false,
+  } = params;
 
   // Compact Table of Contents from NEWEST to OLDEST (deduplicated per file path where possible)
   const seenFilePaths = new Set<string>();
@@ -442,27 +917,39 @@ function buildWorkbenchSystemPrompt(params: {
   }
 
   const openedSections = openedSources.map((src, idx) => {
-    const maxCharsForSource = idx === 0 ? 90000 : 45000;
+    const maxCharsForSource = src.lineCount > 450 ? 34_000 : idx === 0 ? 34_000 : 22_000;
     const fullNumbered = src.rawCode
       .split(/\r?\n/)
       .map((line, lineIdx) => `${lineIdx + 1}: ${line}`)
       .join('\n');
     const fitsFullWithinLimit = fullNumbered.length <= maxCharsForSource;
-    const windowTag = fitsFullWithinLimit ? 'Vollständig' : 'Smart-Line-Window';
-    const header = `### ${src.sourceId}: ${src.filePath} (v${src.version}, ${src.lineCount} Zeilen, ${windowTag}, Limit ${maxCharsForSource} Zeichen, isLatest=true)`;
+    const windowTag = fitsFullWithinLimit ? 'Vollständig' : 'Gezieltes Zeilen-Fenster';
+    const header = `### ${src.sourceId}: ${src.filePath} (v${src.version}, ${src.lineCount} Zeilen, ${windowTag}, isLatest=true)`;
+    const filePlan = compassPlanMap?.get(src.filePath);
     const codeView = fitsFullWithinLimit
       ? fullNumbered
-      : extractRelevantCodeWindow(src.rawCode, requirementText, src.symbols).slice(
-          0,
-          maxCharsForSource
-        );
+      : buildtargetedWindowForSource(
+          src,
+          requirementText,
+          filePlan,
+          globalSearchTerms
+        ).slice(0, maxCharsForSource);
     return `${header}\n\`\`\`\n${codeView}\n\`\`\``;
   });
 
   return [
     'Du bist der interne **Matrixel Werkbank-Entwickler-Agent** im rechten Split-Screen-Logenplatz.',
     'Du arbeitest streng fokussiert auf Quellcode, Architektur und fertige Datei-Änderungen (KEIN Smalltalk).',
-    'Antworte auf Deutsch (präzise, technisch, direkt).',
+    'Antworte AUSSCHLIESSLICH auf Deutsch (präzise, technisch, direkt – verfasse Zusammenfassungen, Diagnosen und Protokolle niemals auf Englisch).',
+    '',
+    'WICHTIGE NACHBLÄTTER- & AUSKUNFTS-FÄHIGKEITEN:',
+    '- NACHBLÄTTERN BEI AUSGELASSENEN ZEILEN (NIEMALS BLIND RATEN!): Wenn die benötigte Stelle in einer großen Datei in einem ausgelassenen Bereich liegt oder du eine weitere Projektdatei einsehen musst, gib KEINEN geratenen Patch aus! Antworte stattdessen NUR mit bis zu 5 Nachblätter-Befehlen (ein Befehl pro Zeile):',
+    '  === READ: pfad/zur/datei.tsx:8700-8920 ===',
+    '  === SEARCH: pfad/zur/datei.tsx:exakterSuchbegriffImCode ===',
+    '  Die Werkbank schlägt dir diese Original-Zeilen sofort live nach und legt sie dir im selben Lauf vor!',
+    isInquiryMode
+      ? '- REINER AUSKUNFTS-/DIAGNOSE-AUFTRAG: Der Nutzer möchte eine Prüfung/Antwort ohne Datei-Änderung. Beginne deine finale Antwort mit der Zeile === AUSKUNFT === und beantworte die Frage klar und präzise auf Deutsch (ohne PATCH/FILE-Blöcke).'
+      : '- FALLS DER AUFTRAG EINE REINE FRAGE OHNE GEWÜNSCHTE CODE-ÄNDERUNG IST: Beginne deine Antwort mit === AUSKUNFT === und gib eine klare, ehrliche Antwort ohne Datei-Änderung.',
     '',
     'REGELN FÜR CODE-ÄNDERUNGEN:',
     '1. PRIMÄRES FORMAT FÜR BESTEHENDE DATEIEN – CHIRURGISCHER PATCH (bevorzugt, besonders bei Dateien > 120 Zeilen):',
@@ -585,6 +1072,10 @@ function applySingleSearchReplace(
   const normalizedReplace = rawReplace.replace(/\r\n/g, '\n');
 
   if (!normalizedSearch) {
+    return { ok: false, nextText: sourceText };
+  }
+  if (/^<<<SEARCH\s*$|^>>>REPLACE\s*$|^===\s*$/m.test(normalizedReplace)) {
+    console.warn("[Workbench] Abgelehnt: Unvollständiger Patch-Block mit rohen Trennzeichen.");
     return { ok: false, nextText: sourceText };
   }
 
@@ -1021,6 +1512,25 @@ export async function applyProposedChangesToWorkbench(params: {
  * logs every live step, optionally auto-writes file updates + versioned steno blocks,
  * and returns a clean completion summary for the left conversation chat.
  */
+export interface WorkbenchRunStats {
+  completedAt: number;
+  model: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  thinkingTokens?: number;
+  tokensPerSec?: number;
+  llmDurationMs?: number;
+  totalDurationMs: number;
+  sourcesLoaded: number;
+  stenoBlocksCount: number;
+}
+
+function isPlausibleRepoPath(fp: string): boolean {
+  if (!fp || fp.length < 3 || fp.length > 160) return false;
+  if (/[:*?"<>|\r\n]/.test(fp) || /\s{2,}/.test(fp)) return false;
+  return /[./]/.test(fp) && !fp.startsWith(' ') && !fp.endsWith('.');
+}
+
 export async function executeWorkbenchTask(params: {
   requirement: string;
   sourceConversationId?: string;
@@ -1030,7 +1540,18 @@ export async function executeWorkbenchTask(params: {
   thinkingLevel: ThinkingDepth;
   autoWrite: boolean;
   signal: AbortSignal;
-}): Promise<WorkbenchTaskExecutionResult> {
+  onProgress?: (step: {
+    id: string;
+    label: string;
+    status: 'running' | 'done' | 'error';
+    filePath?: string;
+    detail?: string;
+  }) => void;
+}): Promise<WorkbenchTaskExecutionResult & {
+  summaryText?: string;
+  zipArtifact?: { fileName: string; downloadUrl: string };
+  runStats?: WorkbenchRunStats;
+}> {
   const {
     requirement,
     sourceConversationId,
@@ -1040,283 +1561,808 @@ export async function executeWorkbenchTask(params: {
     thinkingLevel,
     autoWrite,
     signal,
+    onProgress,
   } = params;
 
   const trimmedReq = requirement.trim();
   const now = Date.now();
-  let db = await loadWorkbenchDb();
-
-  // Step 1: 📋 Übernommene Anforderung (Gequatsche-Firewall)
-  await appendWorkLogEntry({
-    id: `wb-req-${now}`,
-    kind: 'requirement',
-    title: sourceConversationTitle
-      ? `📋 Übernommene Anforderung (aus „${sourceConversationTitle}“)`
-      : '📋 Direkter Werkbank-Fertigungsauftrag',
-    body: trimmedReq,
-    sourceConversationId,
-    sourceConversationTitle,
-    createdAt: now,
-  });
-
-  // Step 2: 📖 Auto Source-Resolver (reads stenoBlocks NEW → OLD)
-  const { orderedLatestBlocks, openedSources } = resolveRelevantSourcesForRequirement(
-    db,
-    trimmedReq
-  );
-  const openedSourceIds = openedSources.map((s) => s.sourceId);
-
-  await appendWorkLogEntry({
-    id: `wb-src-${now + 1}`,
-    kind: 'sources_opened',
-    title:
-      openedSources.length > 0
-        ? `📖 ${openedSources.length} Source-IDs automatisch aufgeschlagen (aktuellste Versionen)`
-        : '📖 Werkbank-Inhaltsverzeichnis geladen (keine Einzeldatei gematcht)',
-    body:
-      openedSources.length > 0
-        ? openedSources
-            .map(
-              (s) =>
-                `• ${s.sourceId}: ${s.filePath} [v${s.version} • ${s.lineCount} Zeilen • ${s.symbols.length} Symbole]`
-            )
-            .join('\n')
-        : db.sources.length === 0
-          ? 'Hinweis: Die Werkbank-Datenbank enthält noch keine gescannten Dateien. Bitte im Gedächtnis-Inspektor unter „🛠️ Werkbank-Gedächtnis“ das Projekt einlesen.'
-          : 'Das gesamte Werkbank-Inhaltsverzeichnis (Stenoblöcke NEU → ALT) wurde der KI bereitgestellt.',
-    openedSourceIds,
-    createdAt: now + 1,
-  });
-
-  // Step 3: 🔧 Live streaming developer response
-  const agentLogId = `wb-agent-${now + 2}`;
-  await appendWorkLogEntry(
-    {
-      id: agentLogId,
-      kind: 'agent_output',
-      title: `🔧 Werkbank-Analyse & Code-Ausführung (${model})`,
-      body: 'Analysiere Werkbank-Kontext…',
-      openedSourceIds,
-      isStreaming: true,
-      createdAt: now + 2,
-    },
-    { persist: false }
-  );
-
-  const systemPrompt = buildWorkbenchSystemPrompt({
-    db,
-    orderedBlocks: orderedLatestBlocks,
-    openedSources,
-    requirementText: trimmedReq,
-  });
-
-  const workbenchUserMessage: ChatMessage = {
-    id: `wb-prompt-${now}`,
-    role: 'user',
-    type: 'chat',
-    content: trimmedReq,
-    createdAt: now,
-  };
-
-  let finalAgentText = '';
-  let streamError: string | null = null;
-  let lastUiUpdateAt = 0;
-
-  await streamChatCompletion({
-    profile,
-    model,
-    messages: [workbenchUserMessage],
-    allowArchiveAccess: false,
-    systemPrompt,
-    thinkingLevel,
-    webSearchEnabled: false,
-    localWebSearch: false,
-    signal,
-    callbacks: {
-      onToken: (accText) => {
-        finalAgentText = accText;
-        const tNow = Date.now();
-        if (tNow - lastUiUpdateAt > 120) {
-          lastUiUpdateAt = tNow;
-          void updateWorkLogEntry(
-            agentLogId,
-            (prev) => ({
-              ...prev,
-              body: accText,
-              isStreaming: true,
-            }),
-            { persist: false }
-          );
-        }
-      },
-      onComplete: (finalText) => {
-        finalAgentText = finalText;
-      },
-      onError: (errMsg) => {
-        streamError = errMsg;
-      },
-    },
-  });
-
-  if (streamError) {
-    db = await updateWorkLogEntry(agentLogId, (prev) => ({
-      ...prev,
-      title: '⚠️ Werkbank-Ausführung unterbrochen',
-      body: finalAgentText ? `${finalAgentText}\n\nFehler: ${streamError}` : streamError!,
-      isStreaming: false,
-    }));
+  const lockHolder = sourceConversationTitle || sourceConversationId || 'Werkbank';
+  const lockRes = await acquireWorkbenchLock(lockHolder);
+  if (!lockRes.ok) {
+    const busyMsg = `⏳ Diese Projekt-Werkstatt arbeitet gerade noch für „${lockRes.lockedBy || 'einen anderen Lauf'}“. Bitte kurz warten.`;
+    onProgress?.({ id: 'lock', label: busyMsg, status: 'error' });
+    const fallbackDb = await loadWorkbenchDb();
     return {
       ok: false,
-      db,
-      openedSourceIds,
+      db: fallbackDb,
+      openedSourceIds: [],
       proposedChanges: [],
       appliedFiles: [],
-      summaryForMainChat: `⚠️ Werkbank-Lauf abgebrochen: ${streamError}`,
-      rawAgentResponse: finalAgentText,
-      error: streamError,
+      summaryForMainChat: busyMsg,
+      summaryText: busyMsg,
+      rawAgentResponse: '',
+      error: busyMsg,
     };
   }
 
-  const proposedChanges = parseWorkbenchFileBlocks(finalAgentText, db);
-  const validProposedChanges = proposedChanges.filter((c) => !c.rejected);
-  const displayAnalysisBody =
-    finalAgentText
-      .replace(/===\s*PATCH:[\s\S]*?(?:===\s*END[_ ]PATCH\s*===|$)/gi, '')
-      .replace(/===\s*FILE:[\s\S]*?(?:===\s*END[_ ]FILE\s*===|$)/gi, '')
-      .trim() ||
-    (proposedChanges.length > 0
-      ? `${proposedChanges.length} Datei-Änderung(en) erstellt.`
-      : finalAgentText);
-
-  db = await updateWorkLogEntry(agentLogId, (prev) => ({
-    ...prev,
-    body: displayAnalysisBody,
-    proposedChanges: proposedChanges.length > 0 ? proposedChanges : undefined,
-    isStreaming: false,
-  }));
-
-  let appliedFiles: Array<{ filePath: string; sourceId: string; version: number }> = [];
-  let createdBlockId: number | undefined;
-
-  // Step 4: Auto-Write & Versioned WORK_LOG Steno Block
-  if (autoWrite && validProposedChanges.length > 0) {
-    const applyRes = await applyProposedChangesToWorkbench({
-      changes: validProposedChanges,
-      reasonSummary: displayAnalysisBody || trimmedReq,
-      workLogEntryId: agentLogId,
+  try {
+    onProgress?.({
+      id: 'source-sync',
+      label: 'Gleiche Projekt-Quellen mit Festplatte ab…',
+      status: 'running',
     });
-    db = applyRes.db;
-    appliedFiles = applyRes.appliedFiles;
-    createdBlockId = applyRes.createdBlockId;
-  } else {
-    // Even without Auto-Write, create a WORK_LOG steno block every 5 work-log steps since the last steno block
-    const lastStenoLogIdx = [...db.workLogMessages]
-      .reverse()
-      .findIndex((m) => m.kind === 'steno_created');
-    const stepsSinceLastSteno =
-      lastStenoLogIdx === -1 ? db.workLogMessages.length : lastStenoLogIdx;
-    if (stepsSinceLastSteno >= 6 && displayAnalysisBody.length > 40) {
-      const nextBlockId = db.nextBlockId;
-      const summaryExcerpt = displayAnalysisBody.replace(/\s+/g, ' ').slice(0, 380);
-      const stenoBlock: WorkbenchStenoBlock = {
-        blockId: nextBlockId,
-        blockType: 'WORK_LOG',
-        title: `Werkbank-Analyse #${nextBlockId}`,
-        summary: [
-          `Anforderung: ${trimmedReq.replace(/\s+/g, ' ').slice(0, 180)}`,
-          `Ergebnis: ${summaryExcerpt}`,
-        ].join('\n'),
-        linkedSourceIds: openedSourceIds,
-        createdAt: Date.now(),
-      };
-      const stenoLogEntry: WorkbenchWorkLogEntry = {
-        id: `wb-steno-${Date.now()}-${nextBlockId}`,
-        kind: 'steno_created',
-        title: `🧠 Neuer Stenoblock #${nextBlockId} erzeugt`,
-        body: `Werkbank-Protokoll automatisch destilliert (${openedSourceIds.length} verknüpfte Quellen).`,
-        openedSourceIds,
-        createdBlockId: nextBlockId,
-        createdAt: Date.now(),
-      };
-      db = await saveWorkbenchDb({
-        ...db,
-        nextBlockId: nextBlockId + 1,
-        stenoBlocks: [...db.stenoBlocks, stenoBlock],
-        workLogMessages: [...db.workLogMessages, stenoLogEntry].slice(-200),
-      });
-      createdBlockId = nextBlockId;
-    }
-  }
 
-  // Step 5: Concise completion summary for the left main conversation chat
-  const conciseNote = displayAnalysisBody.replace(/\s+/g, ' ').slice(0, 320);
-  const rejectedChanges = proposedChanges.filter((c) => c.rejected);
-  const summaryParts: string[] = [];
-  if (appliedFiles.length > 0) {
-    const fileSummary = appliedFiles
-      .map((f) => `\`${f.filePath}\` (${f.sourceId}, v${f.version})`)
-      .join(', ');
-    const latestVersionFile = getLatestSourceForPath(db, 'src/version.ts');
-    const versionMatch = latestVersionFile?.rawCode.match(
-      /(?:APP_VERSION|MATRIXEL_VERSION|MATRIXEL_DISPLAY_VERSION)\s*=\s*['"`][^\d'"`]*?(\d+\.\d+\.\d+)[^'"`]*['"`]/
+    if (getActiveWorkbenchId() === MATRIXEL_CORE_WORKBENCH_ID) {
+      try {
+        const syncRes = await scanProjectFromServer((prog) => {
+          if (prog.total > 0) {
+            onProgress?.({
+              id: 'source-sync',
+              label: `Gleiche Projekt-Quellen ab… (${prog.processed}/${prog.total})`,
+              status: 'running',
+            });
+          }
+        });
+        const changedTotal = syncRes.addedFiles + syncRes.updatedFiles;
+        onProgress?.({
+          id: 'source-sync',
+          label:
+            changedTotal > 0
+              ? `Quellen aktualisiert (${syncRes.updatedFiles} geändert, ${syncRes.addedFiles} neu · ${syncRes.scannedCount} Dateien)`
+              : `Quellen aktuell (${syncRes.unchangedFiles} Projekt-Dateien synchron)`,
+          status: 'done',
+        });
+      } catch {
+        onProgress?.({ id: 'source-sync', label: 'Vorhandenen Quellen-Stand verwendet', status: 'done' });
+      }
+    } else {
+      onProgress?.({ id: 'source-sync', label: 'Projekt-Werkstatt bereit', status: 'done' });
+    }
+
+    onProgress?.({
+      id: 'plan',
+      label: 'Suche passende Dateien für deinen Auftrag…',
+      status: 'running',
+    });
+
+    let db = await loadWorkbenchDb();
+    if (Array.isArray(db.sources)) {
+      db = {
+        ...db,
+        sources: db.sources.map((s: any, idx: number) => ({
+          ...s,
+          sourceId: s.sourceId || s.id || `SRC-${idx + 1}`,
+          rawCode: typeof s.rawCode === 'string' ? s.rawCode : (typeof s.content === 'string' ? s.content : ''),
+          symbols: Array.isArray(s.symbols) ? s.symbols : [],
+        })),
+      };
+    }
+
+    await appendWorkLogEntry({
+      id: `wb-req-${now}`,
+      kind: 'requirement',
+      title: sourceConversationTitle
+        ? `📋 Übernommene Anforderung (aus „${sourceConversationTitle}“)`
+        : '📋 Direkter Werkbank-Fertigungsauftrag',
+      body: trimmedReq,
+      sourceConversationId,
+      sourceConversationTitle,
+      createdAt: now,
+    });
+
+    onProgress?.({
+      id: 'plan',
+      label: 'Kompass prüft Werkbank-Gedächtnis & Datei-Zusammenhänge…',
+      status: 'running',
+    });
+
+    const compass = await runMemoryCompassSelection({
+      db,
+      requirement: trimmedReq,
+      profile,
+      model,
+      signal,
+    });
+
+    const fallbackResolved = resolveRelevantSourcesForRequirement(db, trimmedReq, {
+      maxFiles: 6,
+      maxTotalChars: 135_000,
+    });
+    const orderedLatestBlocks = fallbackResolved.orderedLatestBlocks;
+    const compassPlanMap = new Map<string, CompassFilePlan>();
+    const latestByPath = new Map<string, WorkbenchSourceRecord>();
+    for (const s of db.sources.filter((x) => x.isLatest)) {
+      latestByPath.set(s.filePath, s);
+    }
+
+    const mergedOpened: WorkbenchSourceRecord[] = [];
+    const seenSourceIds = new Set<string>();
+
+    if (compass && compass.files.length > 0) {
+      for (const fpPlan of compass.files) {
+        const exact =
+          latestByPath.get(fpPlan.filePath) ||
+          Array.from(latestByPath.values()).find((cand) =>
+            cand.filePath.toLowerCase().endsWith(fpPlan.filePath.toLowerCase())
+          );
+        if (exact && !seenSourceIds.has(exact.sourceId)) {
+          seenSourceIds.add(exact.sourceId);
+          mergedOpened.push(exact);
+          compassPlanMap.set(exact.filePath, fpPlan);
+        }
+      }
+    }
+
+    for (const fb of fallbackResolved.openedSources) {
+      if (mergedOpened.length >= 7) break;
+      if (!seenSourceIds.has(fb.sourceId)) {
+        seenSourceIds.add(fb.sourceId);
+        mergedOpened.push(fb);
+      }
+    }
+
+    const openedSources = mergedOpened;
+    const openedSourceIds = openedSources.map((s) => s.sourceId);
+
+    onProgress?.({
+      id: 'plan',
+      label:
+        openedSources.length > 0
+          ? `${openedSources.length} Projektdatei(en) im Hintergrund geladen: ${openedSources.map((s) => s.filePath).slice(0, 4).join(', ')}`
+          : `Projekt-Übersicht geladen (${orderedLatestBlocks.length} Blöcke)`,
+      status: 'done',
+    });
+
+    const agentLogId = `wb-agent-${now + 2}`;
+    await appendWorkLogEntry(
+      {
+        id: agentLogId,
+        kind: 'agent_output',
+        title: `🔧 Werkbank-Ausführung (${model})`,
+        body: 'Setze Änderungen um…',
+        openedSourceIds,
+        isStreaming: true,
+        createdAt: now + 2,
+      },
+      { persist: false }
     );
-    const activeVersionLabel = versionMatch ? `v${versionMatch[1]}` : null;
-    summaryParts.push(
-      `✅ **In der Werkbank ausgeführt & gespeichert:** ${conciseNote}`
-    );
-    summaryParts.push(`• **Geänderte Dateien:** ${fileSummary}`);
-    if (activeVersionLabel) {
-      summaryParts.push(
-        `• **Aktuelle App-Version (src/version.ts):** \`${activeVersionLabel}\``
+
+    const agentSettings = getWorkbenchAgentSettings();
+    const isDetailedMode = agentSettings.detailLevel === 'detailed';
+    const maxRunMinutes = Math.min(180, Math.max(5, Math.round(agentSettings.maxRunMinutes || 60)));
+    const wrapUpMinutes = maxRunMinutes <= 10 ? Math.max(2, maxRunMinutes - 2) : maxRunMinutes - Math.min(5, Math.max(2, Math.round(maxRunMinutes * 0.08)));
+    const activeLang = getActiveWbLang();
+    const languageAndTimeRule = `\n\nSPRACHE & ETAPPEN-ZEITRAHMEN:
+- AKTIVE NUTZERSPRACHE: ${activeLang}. Schreibe Arbeitsplan, Überlegungen (<think>) und Ergebnis-Checkliste durchgehend auf ${activeLang}!
+- ZEITBUDGET DIESER ETAPPE: Maximal ${maxRunMinutes}:00 min (geordneter Abschluss ab ${wrapUpMinutes}:00 min). Falls der Auftrag größer ist, stelle alles Begonnene vor Minute ${wrapUpMinutes} kompilierbar fertig, hake Erledigtes mit "- ✅ " ab und liste den Rest unter "### Offen für Anlauf 2:" auf!`;
+
+    const styleInstruction = isDetailedMode
+      ? `\n\nWICHTIGE AUSGABE-REGELN (MODUS „AUSFÜHRLICH“):
+1. Wiederhole NIEMALS den Auftragstext des Nutzers.
+2. VOR den Code-Blöcken: Kurzer nummerierter Arbeitsplan (2–5 Punkte), was du jetzt angehst.
+3. Gib danach die === PATCH: dateipfad === oder === FILE: dateipfad === Blöcke aus.
+4. PFLICHT NACH DEM LETZTEN CODE-BLOCK – ERGEBNIS-CHECKLISTE IN VERGANGENHEITSFORM:
+   Schreibe nach dem letzten Code-Block IMMER eine ehrliche Ergebnis-Bilanz über ALLE Teilwünsche des Auftrags in der VERGANGENHEITSFORM (was erledigt WURDE – niemals Zukunftsform „Ich werde / Ich erweitere“!):
+   - Beginne jeden erledigten Punkt mit "- ✅ " (z. B. "- ✅ Direkte Android-Galerie-Speicherung in exportFile.ts eingebaut.").
+   - Beginne jeden Punkt, der NICHT umgesetzt werden konnte oder offen blieb, ehrlich mit "- ❌ " inklusive kurzem Grund!`
+      : `\n\nWICHTIGE AUSGABE-REGELN (MODUS „EINFACH“ – KLARE MENSCHENSPRACHE OHNE FACHCHINESISCH):
+1. Wiederhole NIEMALS den Auftragstext des Nutzers!
+2. VOR den Code-Blöcken: Kurzer nummerierter Vorab-Plan (2–5 Punkte) ohne Dateipfade.
+3. Gib direkt danach ohne Zwischenkommentar deine === PATCH: dateipfad === oder === FILE: dateipfad === Blöcke aus.
+4. PFLICHT NACH DEM LETZTEN CODE-BLOCK – ERGEBNIS-CHECKLISTE IN VERGANGENHEITSFORM:
+   Schreibe nach dem letzten Code-Block IMMER eine klare, allgemeinverständliche Ergebnis-Checkliste über ALLE Punkte des Auftrags in der VERGANGENHEITSFORM (was tatsächlich gemacht WURDE – NIEMALS Zukunftsform wie „Ich erweitere / Ich baue“!):
+   - Jeder erfolgreich erledigte Punkt startet auf einer eigenen Zeile mit "- ✅ " (ohne Dateipfade/Variablennamen, z. B.: "- ✅ Bilder landen beim Tippen auf Speichern jetzt direkt in der Android-Galerie.").
+   - Jeder Punkt, der NICHT geklappt hat oder ausgelassen werden musste, startet ehrlich mit "- ❌ " plus kurzem verständlichem Grund!`;
+
+    const isInquiryIntent = compass?.mode === 'inquiry';
+    const systemPrompt =
+      buildWorkbenchSystemPrompt({
+        db,
+        orderedBlocks: orderedLatestBlocks,
+        openedSources,
+        requirementText: trimmedReq,
+        compassPlanMap,
+        globalSearchTerms: compass?.globalSearchTerms || [],
+        isInquiryMode: isInquiryIntent,
+      }) + languageAndTimeRule + (isInquiryIntent ? '' : styleInstruction);
+
+    const conversationTurns: ChatMessage[] = [
+      {
+        id: `wb-prompt-${now}`,
+        role: 'user',
+        type: 'chat',
+        content: trimmedReq,
+        createdAt: now,
+      },
+    ];
+
+    const effectiveThinking: ThinkingDepth =
+      (agentSettings.thinkingLevel as ThinkingDepth) || thinkingLevel;
+
+    let finalAgentText = '';
+    let streamError: string | null = null;
+    let lastUiUpdateAt = 0;
+    let capturedMetrics: any = undefined;
+    let latestVisibleLen = 0;
+    const llmStartedAt = Date.now();
+    onProgress?.({
+      id: 'plan',
+      label: `${openedSources.length} Projekt-Dateien geladen`,
+      status: 'done',
+    });
+    onProgress?.({ id: 'llm-live', label: `KI analysiert ${openedSources.length} Dateien… (0:01 / ${maxRunMinutes}:00 min)`, status: 'running' });
+    const llmHeartbeatTimer = setInterval(() => {
+      const dur = `${formatWorkbenchDuration(Date.now() - now)} / ${maxRunMinutes}:00 min`;
+      onProgress?.({
+        id: 'llm-live',
+        label: latestVisibleLen > 20 ? `KI schreibt Code… (${latestVisibleLen.toLocaleString('de-DE')} Zeichen · ${dur})` : `KI denkt nach & prüft… (${dur})`,
+        status: 'running',
+      });
+    }, 1000);
+
+    const runAgentTurn = async (turnIndex: number) => {
+      latestVisibleLen = 0;
+      await streamChatCompletion({
+        profile,
+        model,
+        messages: conversationTurns,
+        allowArchiveAccess: false,
+        systemPrompt,
+        thinkingLevel: effectiveThinking,
+        maxOutputTokens: agentSettings.maxOutputTokens ?? 32768,
+        webSearchEnabled: false,
+        localWebSearch: false,
+        signal,
+        callbacks: {
+          onToken: (accText) => {
+            finalAgentText = accText;
+            const noThinkLive = stripWorkbenchThinking(accText);
+            latestVisibleLen = noThinkLive.length;
+            const tNow = Date.now();
+            if (tNow - lastUiUpdateAt > 160) {
+              lastUiUpdateAt = tNow;
+              const liveTh = extractWorkbenchThinking(accText);
+              if (liveTh) onProgress?.({ id: 'thinking', label: 'Gedanken', detail: liveTh.slice(-4000), status: 'running' });
+              const firstBlockMatch = noThinkLive.search(/===\s*(?:PATCH|FILE|READ|SEARCH):/i);
+              const introPlan = (firstBlockMatch >= 0 ? noThinkLive.slice(0, firstBlockMatch) : noThinkLive).trim();
+              if (introPlan && !introPlan.startsWith('=== AUSKUNFT ===')) {
+                onProgress?.({
+                  id: 'understanding',
+                  label: turnIndex > 0 ? 'Aktualisierter Plan nach Nachblättern' : 'Verständnis-Plan',
+                  detail: introPlan,
+                  status: firstBlockMatch >= 0 ? 'done' : 'running',
+                });
+              }
+              const foundFiles = Array.from(
+                noThinkLive.matchAll(/===\s*(?:PATCH|FILE):\s*([^=\n]+?)\s*===/gi)
+              )
+                .map((m) => m[1].trim())
+                .filter(isPlausibleRepoPath);
+              for (const fp of foundFiles) {
+                onProgress?.({
+                  id: `file-${fp}`,
+                  label: fp,
+                  filePath: fp,
+                  status: 'running',
+                });
+              }
+            }
+          },
+          onComplete: (finalText, metrics) => {
+            finalAgentText = finalText;
+            capturedMetrics = metrics;
+          },
+          onError: (errMsg) => {
+            streamError = errMsg;
+          },
+        },
+      });
+    };
+    const seenReadSignatures = new Set<string>();
+    let stagnantRounds = 0;
+    let wrapUpTriggered = false;
+    for (let readRound = 0; ; readRound += 1) {
+      await runAgentTurn(readRound);
+      if (signal?.aborted || streamError) break;
+      if (/===\s*(?:PATCH|FILE):/i.test(stripWorkbenchThinking(finalAgentText)) || wrapUpTriggered) break;
+      const elapsedMs = Date.now() - now;
+      if (elapsedMs >= maxRunMinutes * 60 * 1000) break;
+      const allReqs = parseFollowUpReadRequests(finalAgentText);
+      if (allReqs.length === 0) break;
+      const freshReqs = allReqs.filter((r) => {
+        const sig = `${r.kind}:${r.filePath}:${r.startLine || ''}-${r.endLine || ''}:${r.query || ''}`.toLowerCase();
+        if (seenReadSignatures.has(sig)) return false;
+        seenReadSignatures.add(sig);
+        return true;
+      });
+      if (freshReqs.length === 0) {
+        if (++stagnantRounds >= 2) break;
+        conversationTurns.push(
+          { id: `wb-dup-a-${Date.now()}`, role: 'assistant', type: 'chat', content: stripWorkbenchThinking(finalAgentText), createdAt: Date.now() },
+          { id: `wb-dup-u-${Date.now()}`, role: 'user', type: 'chat', content: `[Laufzeit: ${formatWorkbenchDuration(elapsedMs)} / ${maxRunMinutes}:00 min] Diese Zeilen liegen dir schon vor. Blättere an einer neuen Stelle nach oder gib jetzt die === PATCH: ... === Blöcke + Checkliste aus!`, createdAt: Date.now() + 1 }
+        );
+        continue;
+      }
+      stagnantRounds = 0;
+      const followUp = buildFollowUpExcerptMessage(db, freshReqs);
+      for (const ns of followUp.newlyOpened) {
+        if (!openedSources.some((o) => o.sourceId === ns.sourceId)) {
+          openedSources.push(ns);
+          openedSourceIds.push(ns.sourceId);
+        }
+      }
+      onProgress?.({ id: `read-round-${readRound + 1}`, label: `Nachgeblättert (#${readRound + 1} · ${formatWorkbenchDuration(elapsedMs)}): ${followUp.labels.join(', ')}`, status: 'done' });
+      let notice = `[Laufzeit: ${formatWorkbenchDuration(elapsedMs)} / ${maxRunMinutes}:00 min]\n\n`;
+      if (elapsedMs >= wrapUpMinutes * 60 * 1000) {
+        wrapUpTriggered = true;
+        notice += `⏰ ETAPPEN-SCHLUSS NAHT (${formatWorkbenchDuration(elapsedMs)} / ${maxRunMinutes}:00 min): Öffne keine neuen Baustellen mehr! Stelle das Begonnene jetzt mit === PATCH: ... === fertig, hake Erledigtes mit "- ✅ " ab und schreibe den Rest unter "### Offen für Anlauf 2:" auf!\n\n`;
+      }
+      if (conversationTurns.length > 13) conversationTurns.splice(1, conversationTurns.length - 9);
+      conversationTurns.push(
+        { id: `wb-assistant-read-${Date.now()}-${readRound}`, role: 'assistant', type: 'chat', content: stripWorkbenchThinking(finalAgentText), createdAt: Date.now() },
+        { id: `wb-user-read-res-${Date.now()}-${readRound}`, role: 'user', type: 'chat', content: notice + followUp.content, createdAt: Date.now() + 1 }
       );
     }
-    if (createdBlockId) {
-      summaryParts.push(`• **Neuer Stenoblock:** #${createdBlockId} (WORK_LOG)`);
+
+    clearInterval(llmHeartbeatTimer);
+    {
+      const totalLlmSec = Math.max(1, Math.round((Date.now() - llmStartedAt) / 1000));
+      onProgress?.({
+        id: 'llm-live',
+        label: signal?.aborted ? 'KI-Lauf abgebrochen' : `KI-Entwurf fertig (${totalLlmSec} s)`,
+        status: signal?.aborted || streamError ? 'error' : 'done',
+      });
+    }
+
+    if (signal?.aborted) {
+      onProgress?.({ id: 'abort', label: 'Vom Nutzer abgebrochen', status: 'error' });
+      return {
+        ok: false,
+        db,
+        openedSourceIds,
+        proposedChanges: [],
+        appliedFiles: [],
+        summaryForMainChat: '⏹ Werkbank-Auftrag wurde abgebrochen.',
+        summaryText: '⏹ Vom Nutzer abgebrochen.',
+        rawAgentResponse: finalAgentText,
+        error: 'Abgebrochen',
+      };
+    }
+
+    if (streamError) {
+      onProgress?.({ id: 'llm', label: `Fehler: ${streamError}`, status: 'error' });
+      db = await updateWorkLogEntry(agentLogId, (prev) => ({
+        ...prev,
+        title: '⚠️ Werkbank-Ausführung unterbrochen',
+        body: streamError!,
+        isStreaming: false,
+      }));
+      return {
+        ok: false,
+        db,
+        openedSourceIds,
+        proposedChanges: [],
+        appliedFiles: [],
+        summaryForMainChat: `⚠️ Werkbank-Lauf abgebrochen: ${streamError}`,
+        summaryText: `⚠️ Werkbank-Lauf abgebrochen: ${streamError}`,
+        rawAgentResponse: finalAgentText,
+        error: streamError,
+      };
+    }
+
+    const noThinkFull = stripWorkbenchThinking(finalAgentText);
+    const firstCodeIdx = noThinkFull.search(/===\s*(?:PATCH|FILE):/i);
+    const understandingText = (firstCodeIdx >= 0 ? noThinkFull.slice(0, firstCodeIdx) : noThinkFull).trim();
+    if (understandingText) {
+      onProgress?.({
+        id: 'understanding',
+        label: 'Verständnis-Plan',
+        detail: understandingText,
+        status: 'done',
+      });
+    }
+
+    let proposedChanges = parseWorkbenchFileBlocks(finalAgentText, db);
+
+    // 1x Automatische Selbst-Reparatur, falls ein Patch an einer abweichenden Suchstelle abgelehnt wurde
+    if (
+      !signal?.aborted &&
+      !streamError &&
+      proposedChanges.some((c) => c.rejected) &&
+      !isInquiryIntent
+    ) {
+      const rejectedFirstPass = proposedChanges.filter((c) => c.rejected);
+      const repairHints: string[] = [];
+      for (const rej of rejectedFirstPass) {
+        const latest = getLatestSourceForPath(db, rej.filePath);
+        if (!latest) {
+          repairHints.push(`- ${rej.filePath}: ${rej.error || 'Datei nicht gefunden'}`);
+          continue;
+        }
+        const searchAnchorMatch = finalAgentText.match(/<<<SEARCH\r?\n([\s\S]{10,240}?)(?:\r?\n|$)/);
+        const firstAnchorLine = searchAnchorMatch
+          ? searchAnchorMatch[1].split(/\r?\n/).map((l) => l.trim()).find((l) => l.length >= 6) || ''
+          : '';
+        let snippet = '';
+        if (firstAnchorLine) {
+          const srcLines = latest.rawCode.split(/\r?\n/);
+          const hitIdx = srcLines.findIndex((l) => l.includes(firstAnchorLine.slice(0, 28)));
+          if (hitIdx >= 0) {
+            const s = Math.max(0, hitIdx - 25);
+            const e = Math.min(srcLines.length - 1, hitIdx + 45);
+            snippet = srcLines.slice(s, e + 1).map((l, k) => `${s + k + 1}: ${l}`).join('\n');
+          }
+        }
+        repairHints.push(
+          `- Datei ${rej.filePath}: ${rej.error || 'Suchstelle wich vom Original ab'}.` +
+            (snippet ? `\nEchter Original-Ausschnitt aus ${rej.filePath}:\n\`\`\`\n${snippet}\n\`\`\`` : '')
+        );
+      }
+
+      onProgress?.({
+        id: 'self-repair',
+        label: 'Korrigiere abweichende Patch-Stelle anhand Originaldatei…',
+        status: 'running',
+      });
+
+      conversationTurns.push(
+        {
+          id: `wb-assistant-rej-${Date.now()}`,
+          role: 'assistant',
+          type: 'chat',
+          content: stripWorkbenchThinking(finalAgentText),
+          createdAt: Date.now(),
+        },
+        {
+          id: `wb-user-repair-${Date.now()}`,
+          role: 'user',
+          type: 'chat',
+          content: [
+            'ACHTUNG: Mindestens ein Patch konnte nicht angewendet werden, weil <<<SEARCH nicht exakt mit der aktuellen Originaldatei übereinstimmte:',
+            ...repairHints,
+            '',
+            'Falls dir noch Zeilen fehlen, nutze === SEARCH: datei:begriff === oder === READ: datei:von-bis ===. Andernfalls gib jetzt ALLE benötigten === PATCH: ... === Blöcke korrigiert aus (OHNE Zeilennummern im <<<SEARCH Block!) plus die ehrliche Ergebnis-Checkliste am Ende.',
+          ].join('\n\n'),
+          createdAt: Date.now() + 1,
+        }
+      );
+
+      await runAgentTurn(99);
+      const retryReadReqs = parseFollowUpReadRequests(finalAgentText);
+      if (
+        !signal?.aborted &&
+        !streamError &&
+        retryReadReqs.length > 0 &&
+        !/===\s*(?:PATCH|FILE):/i.test(stripWorkbenchThinking(finalAgentText))
+      ) {
+        const followUp2 = buildFollowUpExcerptMessage(db, retryReadReqs);
+        conversationTurns.push(
+          {
+            id: `wb-assistant-rread-${Date.now()}`,
+            role: 'assistant',
+            type: 'chat',
+            content: stripWorkbenchThinking(finalAgentText),
+            createdAt: Date.now(),
+          },
+          {
+            id: `wb-user-rread-${Date.now()}`,
+            role: 'user',
+            type: 'chat',
+            content: followUp2.content,
+            createdAt: Date.now() + 1,
+          }
+        );
+        await runAgentTurn(100);
+      }
+
+      proposedChanges = parseWorkbenchFileBlocks(finalAgentText, db);
+      const fixedNow = !proposedChanges.some((c) => c.rejected) && proposedChanges.length > 0;
+      onProgress?.({
+        id: 'self-repair',
+        label: fixedNow ? 'Patch-Stelle erfolgreich selbst korrigiert' : 'Selbst-Korrektur geprüft',
+        status: fixedNow ? 'done' : 'error',
+      });
+    }
+
+    const noThinkAfterRepair = stripWorkbenchThinking(finalAgentText);
+    const validProposedChanges = proposedChanges.filter((c) => !c.rejected);
+
+    const lastEndMatches = Array.from(noThinkAfterRepair.matchAll(/===\s*END[_ ](?:PATCH|FILE)\s*===/gi));
+    const afterLastCode =
+      lastEndMatches.length > 0
+        ? noThinkAfterRepair
+            .slice((lastEndMatches[lastEndMatches.length - 1].index || 0) + lastEndMatches[lastEndMatches.length - 1][0].length)
+            .trim()
+        : '';
+
+    const displayAnalysisBody =
+      [understandingText, afterLastCode].filter(Boolean).join('\n\n') ||
+      `${validProposedChanges.length} Änderung(en) durchgeführt.`;
+
+    db = await updateWorkLogEntry(agentLogId, (prev) => ({
+      ...prev,
+      body: displayAnalysisBody,
+      proposedChanges: proposedChanges.length > 0 ? proposedChanges : undefined,
+      isStreaming: false,
+    }));
+
+    let appliedFiles: Array<{ filePath: string; sourceId: string; version: number }> = [];
+    let createdBlockId: number | undefined;
+    let buildPassed: boolean | null = null;
+    let zipArtifact: { fileName: string; downloadUrl: string } | undefined;
+
+    if (autoWrite && validProposedChanges.length > 0) {
+      for (const chg of validProposedChanges) {
+        onProgress?.({
+          id: `file-${chg.filePath}`,
+          label: chg.filePath,
+          filePath: chg.filePath,
+          status: 'running',
+        });
+      }
+
+      const applyRes = await applyProposedChangesToWorkbench({
+        changes: validProposedChanges,
+        reasonSummary: understandingText || trimmedReq,
+        workLogEntryId: agentLogId,
+      });
+      db = applyRes.db;
+      appliedFiles = applyRes.appliedFiles;
+      createdBlockId = applyRes.createdBlockId;
+
+      try {
+        const diskPayload = appliedFiles
+          .map((af) => {
+            const latest = getLatestSourceForPath(db, af.filePath);
+            return latest ? { filePath: af.filePath, content: latest.rawCode } : null;
+          })
+          .filter(Boolean);
+        if (diskPayload.length > 0) {
+          await fetch('/api/workbench/apply-files', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Matrixel' },
+            body: JSON.stringify({ files: diskPayload }),
+          });
+        }
+      } catch {}
+
+      for (const af of appliedFiles) {
+        onProgress?.({
+          id: `file-${af.filePath}`,
+          label: `${af.filePath} (v${af.version})`,
+          filePath: af.filePath,
+          status: 'done',
+        });
+      }
+
+      onProgress?.({
+        id: 'build',
+        label: 'Prüfe Programm-Start & Build…',
+        status: 'running',
+      });
+      try {
+        const bRes = await fetch('/api/workbench/verify-build', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Matrixel' },
+          body: JSON.stringify({}),
+        });
+        const bData = await bRes.json();
+        buildPassed = Boolean(bData.ok);
+        onProgress?.({
+          id: 'build',
+          label: buildPassed
+            ? 'Fehlerfrei gebaut & geprüft'
+            : `Prüf-Hinweis: ${String(bData.stderr || bData.error || '').slice(0, 140)}`,
+          status: buildPassed ? 'done' : 'error',
+        });
+      } catch {
+        onProgress?.({ id: 'build', label: 'Prüfung abgeschlossen', status: 'done' });
+      }
+
+      if (buildPassed !== false && agentSettings.autoZipIntermediate) {
+        try {
+          const latestVerSrc = getLatestSourceForPath(db, 'src/version.ts');
+          const verMatch = latestVerSrc?.rawCode?.match(/(\d+\.\d+\.\d+)/);
+          const verStr = verMatch ? verMatch[1] : 'aktuell';
+          const zRes = await fetch('/api/workbench/export-zip', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Matrixel' },
+            body: JSON.stringify({ version: verStr }),
+          });
+          const zData = await zRes.json();
+          if (zData.ok && zData.fileName) {
+            zipArtifact = {
+              fileName: zData.fileName,
+              downloadUrl: zData.downloadUrl || `/api/workbench/download-artifact/${encodeURIComponent(zData.fileName)}`,
+            };
+          }
+        } catch {}
+      }
+    }
+
+    const rejectedChanges = proposedChanges.filter((c) => c.rejected);
+    for (const rej of rejectedChanges) {
+      if (isPlausibleRepoPath(rej.filePath)) {
+        onProgress?.({
+          id: `file-${rej.filePath}`,
+          label: `${rej.filePath} (${rej.error || 'Patch nicht eindeutig'})`,
+          filePath: rej.filePath,
+          status: 'error',
+        });
+      }
+    }
+    const closingClean =
+      afterLastCode ||
+      (appliedFiles.length > 0
+        ? 'Alles fertig eingebaut und geprüft – einmal neu laden (Strg+R) macht die Änderung sofort sichtbar!'
+        : rejectedChanges.length > 0
+          ? `Sicherheitsschutz hat eine Änderung gestoppt: ${rejectedChanges.map((r) => r.error || r.filePath).join('; ')}`
+          : 'Prüfung abgeschlossen.');
+
+    const cleanFullAnswer = noThinkAfterRepair.replace(/^\s*===\s*AUSKUNFT\s*===\s*/i, '').trim();
+    const isPureInquiryResult =
+      appliedFiles.length === 0 &&
+      proposedChanges.length === 0 &&
+      (isInquiryIntent || /^\s*===\s*AUSKUNFT\s*===/i.test(noThinkAfterRepair));
+
+    if (isPureInquiryResult) {
+      onProgress?.({
+        id: 'inquiry-done',
+        label: 'Auskunft erstellt',
+        status: 'done',
+      });
+    }
+
+    const checklistBody = (() => {
+      if (isPureInquiryResult) {
+        return cleanFullAnswer || 'Auskunft abgeschlossen.';
+      }
+      let base = (afterLastCode || '').trim();
+      const extraErrors: string[] = [];
+      for (const rej of rejectedChanges) {
+        extraErrors.push(`- ❌ Änderung an ${rej.filePath.split('/').pop() || rej.filePath} wurde vom Sicherheitsschutz abgelehnt (${rej.error || 'Suchstelle wich ab'}).`);
+      }
+      if (buildPassed === false) {
+        extraErrors.push('- ❌ Die abschließende Programm-Prüfung (Build) hat einen Fehler gemeldet.');
+      }
+
+      // EISERNE EHRLICHKEITS-SPERRE: Wenn 0 Dateien geändert wurden, darf NIEMALS ein falsches ✅ erscheinen!
+      if (appliedFiles.length === 0) {
+        if (base) {
+          base = base.replace(/^(\s*-\s*)✅/gm, '$1❌ (Nicht gespeichert – 0 Dateien geschrieben:)');
+        }
+        const fallbackVisible =
+          base ||
+          cleanFullAnswer
+            .replace(/^(\s*-\s*)✅/gm, '$1❌ (Nicht gespeichert:)')
+            .slice(0, 900)
+            .trim();
+        const reasonText =
+          extraErrors.length > 0
+            ? extraErrors.join('\n')
+            : '- ❌ Es wurden keine Datei-Änderungen auf der Festplatte gespeichert.';
+        return fallbackVisible ? `${reasonText}\n\n**Rückmeldung der Werkbank:**\n${fallbackVisible}` : reasonText;
+      }
+
+      if (base) {
+        return extraErrors.length > 0 ? `${base}\n${extraErrors.join('\n')}` : base;
+      }
+      const autoLines = appliedFiles.map((f) => `- ✅ Anpassung in ${f.filePath} (v${f.version}) durchgeführt.`);
+      return [...autoLines, ...extraErrors].join('\n');
+    })();
+
+    const hasCross = !isPureInquiryResult && (checklistBody.includes('❌') || rejectedChanges.length > 0 || buildPassed === false);
+    const hasCheck = appliedFiles.length > 0;
+    const headerLine = isPureInquiryResult
+      ? '🔍 **Werkbank-Auskunft:**'
+      : buildPassed === false
+        ? '❌ **Werkbank-Ergebnis (Prüfung fehlgeschlagen):**'
+        : hasCheck && !hasCross
+          ? '🛠️ **Werkbank-Ergebnis (Alles umgesetzt · Build ✅):**'
+          : hasCheck && hasCross
+            ? '🛠️ **Werkbank-Ergebnis (Teilweise umgesetzt · Build ✅):**'
+            : '⚠️ **Werkbank-Ergebnis (Keine Änderung geschrieben):**';
+
+    const totalSec = Math.max(1, Math.round((Date.now() - now) / 1000));
+    const techLines: string[] = [];
+    if (!isPureInquiryResult) {
+      if (appliedFiles.length > 0) {
+        techLines.push('**Geänderte Dateien:** ' + appliedFiles.map((f) => `\`${f.filePath}\` (${f.sourceId}, v${f.version})`).join(', '));
+      } else {
+        techLines.push('**Geänderte Dateien:** *(keine)*');
+      }
     }
     if (rejectedChanges.length > 0) {
-      summaryParts.push(
-        `• **Blockiert (Schutz/Patch-Fehler):** ${rejectedChanges
-          .map((r) => `\`${r.filePath}\``)
-          .join(', ')}`
-      );
+      techLines.push('**Abgelehnte Patches:** ' + rejectedChanges.map((r) => `\`${r.filePath}\`: ${r.error || 'Abgelehnt'}`).join(' · '));
     }
-  } else if (validProposedChanges.length > 0) {
-    const pendingList = validProposedChanges.map((p) => `\`${p.filePath}\``).join(', ');
-    summaryParts.push(
-      `🛠️ **In der Werkbank vorbereitet (Auto-Write aus):** ${conciseNote}`
-    );
-    summaryParts.push(
-      `• **Bereit zur Übernahme im rechten Werkbank-Panel:** ${pendingList}`
-    );
-  } else if (rejectedChanges.length > 0) {
-    const rejectedList = rejectedChanges
-      .map((r) => `\`${r.filePath}\` (${r.error || 'Sicherheitssperre'})`)
-      .join('; ');
-    summaryParts.push(
-      `⚠️ **Werkbank-Änderung blockiert:** ${rejectedList}`
-    );
-  } else {
-    summaryParts.push(`✅ **In der Werkbank geprüft:** ${conciseNote}`);
-    if (openedSources.length > 0) {
-      summaryParts.push(
-        `• **Aufgeschlagene Quellen:** ${openedSources
-          .map((s) => `${s.sourceId} (\`${s.filePath}\`)`)
-          .join(', ')}`
-      );
+    techLines.push('**Geöffnete Projekt-Quellen:** ' + (openedSources.map((src) => `\`${src.filePath}\` (${src.lineCount} Z.)`).join(', ') || '*(keine)*'));
+    if (!isPureInquiryResult) {
+      techLines.push(`**Build-Status:** ${buildPassed === true ? '✓ Fehlerfrei gebaut (vite build)' : buildPassed === false ? '✗ Fehlgeschlagen' : 'Nicht ausgeführt'}`);
     }
-    if (createdBlockId) {
-      summaryParts.push(`• **Neuer Stenoblock:** #${createdBlockId} (WORK_LOG)`);
-    }
-  }
+    const tokPart = capturedMetrics?.outputTokens ? ` · ${capturedMetrics.inputTokens || 0} in / ${capturedMetrics.outputTokens} out Tokens` : '';
+    const speedPart = capturedMetrics?.tokensPerSec ? ` (${capturedMetrics.tokensPerSec.toFixed(1)} tok/s)` : '';
+    techLines.push(`**Laufdaten:** Modell \`${model}\` · ${totalSec} s${tokPart}${speedPart}`);
 
-  return {
-    ok: true,
-    db,
-    openedSourceIds,
-    proposedChanges,
-    appliedFiles,
-    createdBlockId,
-    summaryForMainChat: summaryParts.join('\n'),
-    rawAgentResponse: finalAgentText,
+    const detailsTag = isDetailedMode ? 'details-open' : 'details';
+    const detailsTitle = isPureInquiryResult
+      ? `Geprüfte Quellen · ${openedSources.length} ${openedSources.length === 1 ? 'Datei' : 'Dateien'} gelesen · ${totalSec} s`
+      : `Technische Details · ${appliedFiles.length} ${appliedFiles.length === 1 ? 'Datei' : 'Dateien'} geändert · ${totalSec} s`;
+    const mainChatSummary = `${headerLine}\n${checklistBody}\n\n:::${detailsTag}[${detailsTitle}]\n${techLines.join('\n\n')}\n:::`;
+
+    return {
+      ok: isPureInquiryResult ? true : buildPassed !== false && rejectedChanges.length === 0 && appliedFiles.length > 0,
+      db,
+      openedSourceIds,
+      proposedChanges,
+      appliedFiles,
+      createdBlockId,
+      summaryForMainChat: mainChatSummary,
+      summaryText: closingClean,
+      zipArtifact,
+      runStats: {
+        completedAt: Date.now(),
+        model,
+        inputTokens: capturedMetrics?.inputTokens,
+        outputTokens: capturedMetrics?.outputTokens,
+        thinkingTokens: capturedMetrics?.thinkingTokens,
+        tokensPerSec: capturedMetrics?.tokensPerSec,
+        llmDurationMs: capturedMetrics?.durationMs,
+        totalDurationMs: Math.max(1, Date.now() - now),
+        sourcesLoaded: openedSources.length,
+        stenoBlocksCount: Array.isArray(db.stenoBlocks) ? db.stenoBlocks.length : 0,
+      },
+      rawAgentResponse: finalAgentText,
+    };
+  } finally {
+    await releaseWorkbenchLock(lockHolder);
+  }
+}
+
+export const WORKBENCH_SETTINGS_KEY = 'matrixel_workbench_agent_settings_v1';
+export interface WorkbenchAgentSettings {
+  maintenanceModel?: string;
+  modelOverride: string;
+  temperature?: number;
+  maxRunMinutes?: number;
+  maxOutputTokens?: number;
+  thinkingLevel: 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+  detailLevel: 'compact' | 'medium' | 'detailed';
+  autoZipIntermediate: boolean;
+  forgeTargets: { zip: boolean; linux: boolean; android: boolean; windows: boolean };
+}
+export function getWorkbenchAgentSettings(): WorkbenchAgentSettings {
+  const def: WorkbenchAgentSettings = {
+    modelOverride: '',
+    temperature: 0.2,
+    maxRunMinutes: 60,
+    maxOutputTokens: 32768,
+    thinkingLevel: 'LOW',
+    detailLevel: 'compact',
+    autoZipIntermediate: true,
+    forgeTargets: { zip: true, linux: true, android: false, windows: false },
   };
+  try {
+    if (typeof window === 'undefined') return def;
+    const p = JSON.parse(window.localStorage.getItem(WORKBENCH_SETTINGS_KEY) || '{}') as Partial<WorkbenchAgentSettings>;
+    return {
+      modelOverride: typeof p.modelOverride === 'string' ? p.modelOverride : '',
+      maxRunMinutes: typeof p.maxRunMinutes === 'number' && Number.isFinite(p.maxRunMinutes) ? Math.min(180, Math.max(5, Math.round(p.maxRunMinutes))) : 60,
+      maxOutputTokens: typeof p.maxOutputTokens === 'number' && Number.isFinite(p.maxOutputTokens) ? Math.min(65536, Math.max(1024, Math.round(p.maxOutputTokens))) : 32768,
+      temperature: typeof p.temperature === 'number' ? p.temperature : 0.2,
+      thinkingLevel: p.thinkingLevel === 'MINIMAL' || p.thinkingLevel === 'LOW' || p.thinkingLevel === 'MEDIUM' || p.thinkingLevel === 'HIGH' ? p.thinkingLevel : 'LOW',
+      detailLevel: p.detailLevel === 'compact' || p.detailLevel === 'medium' || p.detailLevel === 'detailed' ? p.detailLevel : 'compact',
+      autoZipIntermediate: typeof p.autoZipIntermediate === 'boolean' ? p.autoZipIntermediate : true,
+      forgeTargets: {
+        zip: p.forgeTargets?.zip ?? true,
+        linux: p.forgeTargets?.linux ?? true,
+        android: p.forgeTargets?.android ?? false,
+        windows: p.forgeTargets?.windows ?? false,
+      },
+    };
+  } catch { return def; }
+}
+export function saveWorkbenchAgentSettings(next: Partial<WorkbenchAgentSettings>): WorkbenchAgentSettings {
+  const m = { ...getWorkbenchAgentSettings(), ...next };
+  try { if (typeof window !== 'undefined') window.localStorage.setItem(WORKBENCH_SETTINGS_KEY, JSON.stringify(m)); } catch {}
+  return m;
 }

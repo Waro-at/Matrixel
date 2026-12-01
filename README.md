@@ -1,9 +1,9 @@
 <div align="center">
   <img src="docs/screenshots/matrixel-logo.png" alt="Matrixel Logo" width="150" />
-  <h1>🦉 Matrixel OS v2.7.24 • Workbench & World Edition 🦊</h1>
+  <h1>🦉 Matrixel OS v2.7.49 • Workbench & World Edition 🦊</h1>
   <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-96.1% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/Version-2.7.24%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.7.24" />
+    <img src="https://img.shields.io/badge/Version-2.7.49%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.7.49" />
     <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-0ea5e9?style=for-the-badge" alt="Platforms" />
     <img src="https://img.shields.io/badge/Token--Savings--96.1%25%20Chat%20%7C%20--98.3%25%20Code-f59e0b?style=for-the-badge" alt="Token Savings" />
     <img src="https://img.shields.io/badge/License-GNU%20AGPLv3-8b5cf6?style=for-the-badge" alt="License AGPLv3" />
@@ -20,6 +20,12 @@
 <a id="english-version"></a>
 
 # 🇬🇧 Full English Documentation
+
+### 🆕 What's New in v2.7.49
+- **📄 Native Document Forge (`create_document`):** On-device generation of formatted DIN-A4 **PDFs** (headings, lists, pagination & full umlaut typography), Excel-ready **CSV** tables, Markdown, JSON & HTML across Gemini, OpenRouter, OpenAI & Mistral.
+- **🎨 Universal Image Stream & 1-Tap Android Bridge:** Native rendering for OpenRouter & Gemini image models (`Flux`, `Imagen`, `Seedream`) plus 1-tap direct saving into `Pictures/Matrixel` & `Downloads/Matrixel` without share-sheet friction.
+- **🛠️ Dockable Multi-Project Workbench & Safety Boat:** Per-chat project workspaces, semantic AI Compass + Marathon multi-round code reader, surgical patch guard, live reasoning view & 1-click Emergency Instance (`Port 3001`).
+- **🩺 400+ Cloud Models & Health Radar:** Uncapped OpenRouter live catalog with instant tag filters (`🆓 Free`, `⚡ Budget`, `🧠 Pro`, `🎨 Image`) and proactive model health warnings.
 
 **Matrixel OS** is an open-source, privacy-first, multi-provider AI workspace, code workbench, and encrypted multi-device conference system. It bridges **7 cloud AI providers** (Google Gemini, Anthropic Claude, OpenAI, Mistral, OpenRouter, etc.) with **local AI engines** (**Ollama**, **LM Studio** on your own GPU) while solving the two biggest problems of modern AI usage: **context amnesia** and **exploding token costs**.
 
@@ -162,6 +168,12 @@ npm run electron:build:win   # Build Windows Portable .exe
 <a id="deutsche-version"></a>
 
 # 🇩🇪 Vollständige Deutsche Dokumentation
+
+### 🆕 Neu in Version v2.7.49
+- **📄 Natives Dokument-Studio (`create_document`):** Erzeugt direkt auf PC & Smartphone sauber gesetzte DIN-A4-**PDFs** (Überschriften, Listen, Seitenumbruch & volle Umlaut-Typografie), Excel-fertige **CSV**-Tabellen, Markdown, JSON & HTML über Gemini, OpenRouter, OpenAI & Mistral.
+- **🎨 Universelle Bild-Pipeline & 1-Tipp-Android-Brücke:** Nahtlose Bildanzeige für OpenRouter- & Gemini-Bildmodelle (`Flux`, `Imagen`, `Seedream`) sowie direkte 1-Tipp-Speicherung in `Pictures/Matrixel` und `Downloads/Matrixel` ohne Teilen-Umweg.
+- **🛠️ Andockbare Projekt-Werkstätten & Rettungsboot:** Eigene Werkbank pro Projekt-Chat, sinngemäßer KI-Kompass + Marathon-Nachblättern, chirurgischer Patch-Schutz, Live-Denkanzeige & 1-Klick-Notfall-Instanz (`Port 3001`).
+- **🩺 400+ Cloud-Modelle & Gesundheits-Radar:** Unbegrenzter OpenRouter-Live-Katalog mit Schnellfiltern (`🆓 Gratis`, `⚡ Spar-Tipp`, `🧠 Profi`, `🎨 Bild-KI`) und Frühwarnsystem.
 
 **Matrixel OS** ist eine souveräne, datenschutzfreundliche Open-Source-KI-Oberfläche, Zwei-Kammer-Code-Werkbank und ein Ende-zu-Ende-verschlüsselter Multi-Geräte-Konferenzraum. Matrixel vereint **7 Cloud-KI-Anbieter** (Google Gemini, Anthropic Claude, OpenAI, Mistral, OpenRouter u. a.) mit **lokalen KI-Modellen** (**Ollama**, **LM Studio** auf der eigenen Grafikkarte) und löst die zwei größten Probleme moderner KI-Nutzung: **Gedächtnisverlust (Amnesie)** und **explodierende Token-Kosten**.
 
@@ -308,5 +320,5 @@ Für Unternehmen, die Matrixel ohne AGPLv3-Offenlegungspflicht in proprietäre S
 
 ---
 <div align="center">
-  <sub>Mit Herz, Hirn und Architektur-Leidenschaft geschmiedet von <strong>Walter (🦊) & Romana (🦉)</strong> • Matrixel OS v2.7.24 Werkbank- & Welt-Edition</sub>
+  <sub>Mit Herz, Hirn und Architektur-Leidenschaft geschmiedet von <strong>Walter (🦊) & Romana (🦉)</strong> • Matrixel OS v2.7.49 Werkbank- & Welt-Edition</sub>
 </div>

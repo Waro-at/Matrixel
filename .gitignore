@@ -4,6 +4,7 @@ build/
 dist/
 dist-server/
 dev-dist/
+release/
 release-linux/
 coverage/
 
@@ -11,16 +12,24 @@ coverage/
 .env
 .env.*
 !.env.example
+local-vault/
 
 # Mobile / Desktop packages & signing keys
 *.apk
 *.AppImage
+*.exe
+*.zip
 *.keystore
 *.jks
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
 
-# OS & logs
+# Local tools, backups & logs
+.aistudio/
+.wb*
+.workbench-*
 .DS_Store
 *.log
-
-.aistudio/
-dev-dist/
+notfall-*.sh

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowDown,
+  ArrowUp,
   ArrowLeftRight,
   BookOpen,
   Brain,
@@ -38,6 +39,7 @@ import { Capacitor } from '@capacitor/core';
 import type { ActivityStep, Attachment, ChatAttachment, ChatMessage } from '../types/chat';
 import { getAttachmentBlob, getAttachmentObjectUrl } from '../services/p2pSync';
 import { nativeFetch } from '../services/nativeHttp';
+import { saveAttachmentBlobOnAndroidNative, saveImageCrossPlatform } from '../utils/exportFile';
 import {
   DEFAULT_USER_AVATAR,
   DEFAULT_USER_NAME,
@@ -323,6 +325,16 @@ function isMobileOrTouchDevice(): boolean {
     }
   }
   return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+}
+
+function isImageAttachmentFile(att: ChatAttachment): boolean {
+  const mime = (att.mimeType || '').toLowerCase().trim();
+  if (mime === 'image/svg+xml') return false;
+  if (mime.startsWith('image/')) return true;
+  const lowerName = (att.name || '').toLowerCase().trim();
+  if (/\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(lowerName)) return true;
+  const imgUrl = getAttachmentImageUrl(att);
+  return Boolean(imgUrl && !imgUrl.toLowerCase().startsWith('data:image/svg+xml'));
 }
 
 function isPrintablePreviewFile(mimeType: string, fileName: string): boolean {
@@ -753,11 +765,14 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   const [showServerConfigInput, setShowServerConfigInput] = useState(false);
   const [isPrintingAttachment, setIsPrintingAttachment] = useState(false);
   const saveModalObjectUrlRef = useRef<string | null>(null);
+  const [galleryToast, setGalleryToast] = useState<string | null>(null);
+  const galleryToastTimerRef = useRef<number | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     messageId: string;
     state: ContextMenuState;
   } | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [showScrollToMessageTop, setShowScrollToMessageTop] = useState(false);
   const longPressMessageRef = useRef<ChatMessage | null>(null);
   const listRootRef = useRef<HTMLDivElement>(null);
   const prevFirstMsgIdRef = useRef<string | undefined>(messages[0]?.id);
@@ -801,6 +816,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       (listRootRef.current?.closest('.overflow-y-auto') as HTMLElement | null);
     if (!container) {
       setShowScrollToBottom(false);
+      setShowScrollToMessageTop(false);
       return;
     }
 
@@ -808,6 +824,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       const distanceToBottom =
         container.scrollHeight - container.scrollTop - container.clientHeight;
       setShowScrollToBottom((prev) => (prev ? distanceToBottom > 120 : distanceToBottom > 200));
+      setShowScrollToMessageTop(container.scrollTop > 80);
 
       const scrolledUp = container.scrollTop < prevScrollTopRef.current;
       prevScrollTopRef.current = container.scrollTop;
@@ -850,6 +867,38 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     isCloudQuotaPaused,
     onLoadOlderMessages,
   ]);
+
+  const handleScrollToMessageTopClick = () => {
+    const container =
+      scrollContainerRef?.current ??
+      (listRootRef.current?.closest('.overflow-y-auto') as HTMLElement | null);
+    if (!container || !listRootRef.current) return;
+    const viewTop = container.getBoundingClientRect().top;
+    const items = (Array.from(listRootRef.current.children) as HTMLElement[]).filter(
+      (el) => el.offsetHeight > 0
+    );
+    if (items.length === 0) {
+      container.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    // Finde die Nachricht, deren Anfang oberhalb des sichtbaren Fensterrands liegt:
+    // Steckt man mitten in einer langen Nachricht -> springt an ihren Anfang!
+    // Steht man bereits am Anfang einer Nachricht -> springt zum Anfang der Nachricht darüber!
+    let targetEl: HTMLElement | null = null;
+    for (let i = items.length - 1; i >= 0; i--) {
+      const relTop = items[i].getBoundingClientRect().top - viewTop;
+      if (relTop < -28) {
+        targetEl = items[i];
+        break;
+      }
+    }
+    if (targetEl) {
+      const delta = targetEl.getBoundingClientRect().top - viewTop - 16;
+      container.scrollBy({ top: delta, behavior: 'smooth' });
+    } else {
+      container.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const handleScrollToBottomClick = () => {
     if (onScrollToBottom) {
@@ -905,8 +954,30 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     setSaveModal(null);
   };
 
+  const showGallerySavedToast = (target: 'gallery' | 'downloads' = 'gallery') => {
+    if (galleryToastTimerRef.current) {
+      window.clearTimeout(galleryToastTimerRef.current);
+    }
+    setGalleryToast(
+      target === 'downloads'
+        ? language === 'en'
+          ? 'Saved to Downloads ✓'
+          : 'In Downloads gespeichert ✓'
+        : language === 'en'
+        ? 'Saved to gallery ✓'
+        : 'In Galerie gespeichert ✓'
+    );
+    galleryToastTimerRef.current = window.setTimeout(() => {
+      setGalleryToast(null);
+      galleryToastTimerRef.current = null;
+    }, 2600);
+  };
+
   useEffect(() => {
     return () => {
+      if (galleryToastTimerRef.current) {
+        window.clearTimeout(galleryToastTimerRef.current);
+      }
       if (saveModalObjectUrlRef.current) {
         try {
           URL.revokeObjectURL(saveModalObjectUrlRef.current);
@@ -1209,6 +1280,54 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   const handleDownloadAttachment = async (attachment: ChatAttachment): Promise<void> => {
     if (attachment.viewOnly) return;
 
+    // Native Android app: 1-tap direct save for ALL file types (Gallery for images, Downloads/Matrixel for all other files)
+    if (isNativeCapacitorApp()) {
+      const isRasterImage = isImageAttachmentFile(attachment);
+      const fallbackName = isRasterImage
+        ? `matrixel-bild-${Date.now()}.png`
+        : `matrixel-datei-${Date.now()}`;
+      const fileName = (attachment.name || '').trim() || fallbackName;
+      try {
+        const directImgUrl = isRasterImage ? getAttachmentImageUrl(attachment) : '';
+        if (
+          isRasterImage &&
+          directImgUrl &&
+          directImgUrl.startsWith('data:image/') &&
+          !directImgUrl.toLowerCase().startsWith('data:image/svg+xml')
+        ) {
+          const savedDirectly = await saveImageCrossPlatform(directImgUrl, fileName);
+          if (savedDirectly) {
+            showGallerySavedToast('gallery');
+            return;
+          }
+        }
+
+        const resolvedBlob = await resolveAttachmentToBlob(attachment);
+        if (resolvedBlob) {
+          const effectiveMime = (attachment.mimeType || resolvedBlob.type || '').trim() || undefined;
+          const savedTarget = await saveAttachmentBlobOnAndroidNative(
+            resolvedBlob,
+            fileName,
+            effectiveMime
+          );
+          if (savedTarget) {
+            showGallerySavedToast(savedTarget);
+            return;
+          }
+        }
+
+        if (isRasterImage && directImgUrl) {
+          const savedFallbackImg = await saveImageCrossPlatform(directImgUrl, fileName);
+          if (savedFallbackImg) {
+            showGallerySavedToast('gallery');
+            return;
+          }
+        }
+      } catch {
+        // Fall through to Save/Open modal below
+      }
+    }
+
     // On Android APK / mobile / touch devices: ALWAYS open the visible Save/Open modal immediately!
     if (isMobileOrTouchDevice()) {
       await openSaveAttachmentModal(attachment, true);
@@ -1418,9 +1537,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           label: ct(language, 'confSaveFileBtn'),
           icon: <ImageDown className="w-4 h-4" />,
           onSelect: () => {
-            void openSaveAttachmentModal(
-              imageTarget.att ?? buildImageFallbackAttachment(imageTarget.src, imageTarget.alt),
-              true
+            void handleDownloadAttachment(
+              imageTarget.att ?? buildImageFallbackAttachment(imageTarget.src, imageTarget.alt)
             );
           },
         });
@@ -2454,17 +2572,30 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         })}
       </div>
 
-      {showScrollToBottom && (
-        <div className="sticky bottom-4 z-20 -mt-11 max-w-3xl mx-auto px-4 sm:px-6 flex justify-end pointer-events-none">
-          <button
-            type="button"
-            onClick={handleScrollToBottomClick}
-            className="pointer-events-auto min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-surface-hover)] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] shadow-md transition-colors"
-            title={t('messageList.scrollToBottomTitle')}
-            aria-label={t('messageList.scrollToBottomTitle')}
-          >
-            <ArrowDown className="w-4 h-4" />
-          </button>
+      {(showScrollToMessageTop || showScrollToBottom) && (
+        <div className="sticky bottom-4 z-20 -mt-24 max-w-3xl mx-auto px-4 sm:px-6 flex flex-col items-end gap-2 pointer-events-none">
+          {showScrollToMessageTop && (
+            <button
+              type="button"
+              onClick={handleScrollToMessageTopClick}
+              className="pointer-events-auto min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-surface-hover)] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] shadow-md transition-colors"
+              title="Zum Anfang dieser Nachricht springen (nochmal klicken = Nachricht darüber)"
+              aria-label="Zum Anfang dieser Nachricht springen"
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+          )}
+          {showScrollToBottom && (
+            <button
+              type="button"
+              onClick={handleScrollToBottomClick}
+              className="pointer-events-auto min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-surface-hover)] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] shadow-md transition-colors"
+              title={t('messageList.scrollToBottomTitle')}
+              aria-label={t('messageList.scrollToBottomTitle')}
+            >
+              <ArrowDown className="w-4 h-4" />
+            </button>
+          )}
         </div>
       )}
 
@@ -2740,6 +2871,17 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         menu={contextMenu?.state ?? null}
         onClose={() => setContextMenu(null)}
       />
+
+      {galleryToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[70] pointer-events-none flex items-center gap-2 rounded-full bg-emerald-600 text-white px-4 py-2 text-xs font-semibold shadow-lg border border-emerald-400/40"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{galleryToast}</span>
+        </div>
+      )}
     </>
   );
 };

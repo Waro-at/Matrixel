@@ -1,888 +1,1225 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { ConversationWorkbenchSettings } from '../../types/chat';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  ArrowUp,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Code2,
-  Copy,
   Database,
-  FileCode2,
-  Hammer,
+  Download,
+  FolderGit2,
   Loader2,
-  Save,
+  Package,
+  Plus,
+  Send,
+  Settings2,
   Square,
+  Cpu,
+  Star,
   Trash2,
   Wrench,
   X,
-  Zap,
 } from 'lucide-react';
 import {
-  appendWorkLogMessage,
-  clearWorkLogMessages,
-  getSourceById,
-  getWorkbenchDbStats,
   loadWorkbenchDb,
-  runWorkbenchTestBuild,
-  subscribeWorkbenchDbChange,
-  type WorkbenchDatabase,
-  type WorkbenchProposedFileChange,
-  type WorkbenchWorkLogEntry,
+  listKnownWorkbenchProjects,
+  MATRIXEL_CORE_WORKBENCH_ID,
+  WorkbenchProjectMeta,
 } from './workbenchDb';
-import { applyProposedChangesToWorkbench } from './workbenchAgent';
-import { MarkdownRenderer } from '../../components/MarkdownRenderer';
 import { useTranslation } from '../../i18n/LanguageContext';
+import {
+  formatWorkbenchDuration,
+  getWorkbenchAgentSettings,
+  saveWorkbenchAgentSettings,
+  WorkbenchAgentSettings,
+  WorkbenchRunStats,
+} from './workbenchAgent';
+import { scanProjectFromServer } from './codeIngestor';
 
-interface WorkbenchPanelProps {
+export interface WorkbenchProgressStep {
+  id: string;
+  label: string;
+  status: 'running' | 'done' | 'error';
+  filePath?: string;
+  detail?: string;
+}
+
+export interface WorkbenchRunResult {
+  ok: boolean;
+  summaryText?: string;
+  summaryForMainChat?: string;
+  appliedFiles?: Array<{ filePath: string; sourceId: string; version: number }>;
+  zipArtifact?: { fileName: string; downloadUrl: string };
+  runStats?: WorkbenchRunStats;
+}
+
+interface StoredRunCard {
+  id: string;
+  createdAt: number;
+  shortTitle: string;
+  understanding: string;
+  thinking?: string;
+  steps: WorkbenchProgressStep[];
+  closingNote: string;
+  zipArtifact?: { fileName: string; downloadUrl: string };
+  runStats?: WorkbenchRunStats;
+  isFinished: boolean;
+  ok: boolean;
+}
+
+export interface WorkbenchPanelProps {
   isOpen: boolean;
   onClose: () => void;
-  autoWrite: boolean;
-  onToggleAutoWrite: () => void;
-  isRunning: boolean;
-  activeModelLabel: string;
-  onRunDirectOrder: (orderText: string) => void;
-  onStopRun: () => void;
-  onOpenWorkbenchInspector: () => void;
+  activeProjectId: string | null;
+  isProjectLinked: boolean;
+  onLinkProject: (projectId: string) => void;
+  onCreateProject: (name: string) => void;
+  onUnlinkProject: () => void;
+  autoWrite?: boolean;
+  onToggleAutoWrite?: () => void;
+  isRunning?: boolean;
+  activeModelLabel?: string;
+  availableModelOptions?: Array<{ value: string; label: string; group: 'cloud' | 'local' }>;
+  externalOrder?: { id: number; requirement: string } | null;
+  onExternalOrderComplete?: (summaryForMainChat: string) => void;
+  onRunOrder?: (
+    instruction: string,
+    onProgress?: (step: WorkbenchProgressStep) => void
+  ) => Promise<WorkbenchRunResult | void>;
+  onStopRun?: () => void;
+  onOpenDatabaseModal?: () => void;
+  onOpenWorkbenchInspector?: () => void;
+  onManageModels?: () => void;
+  chatWbSettings?: ConversationWorkbenchSettings;
+  defaultMaintenanceModel?: string;
+  onUpdateChatWbSettings?: (patch: Partial<ConversationWorkbenchSettings>) => void;
+  assistantModelGroups?: Array<{ groupLabel: string; items: Array<{ value: string; label: string }> }>;
+}
+
+function makeShortOrderTitle(raw: string): string {
+  const firstLine =
+    raw
+      .split('\n')
+      .map((l) => l.replace(/^[#*\->\s]+/, '').trim())
+      .find((l) => l.length > 3) || 'Auftrag';
+  return firstLine.length > 62 ? firstLine.slice(0, 60) + '…' : firstLine;
+}
+
+function cardsStorageKey(projectId: string | null): string {
+  return `matrixel_wb_human_cards_v2_${projectId || 'core'}`;
 }
 
 export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   isOpen,
   onClose,
-  autoWrite,
+  activeProjectId,
+  isProjectLinked,
+  onLinkProject,
+  onCreateProject,
+  onUnlinkProject,
+  autoWrite = true,
   onToggleAutoWrite,
-  isRunning,
-  activeModelLabel,
-  onRunDirectOrder,
+  isRunning = false,
+  activeModelLabel = '',
+  availableModelOptions = [],
+  externalOrder,
+  onExternalOrderComplete,
+  onRunOrder,
   onStopRun,
+  onOpenDatabaseModal,
   onOpenWorkbenchInspector,
+  onManageModels,
+  chatWbSettings,
+  defaultMaintenanceModel = 'auto',
+  onUpdateChatWbSettings,
+  assistantModelGroups = [],
 }) => {
-  const { language, locale } = useTranslation();
-  const l = (de: string, en: string) => (language === 'de' ? de : en);
+  const [projects, setProjects] = useState<WorkbenchProjectMeta[]>([]);
+  const [blockCount, setBlockCount] = useState<number>(0);
+  const [fileCount, setFileCount] = useState<number>(0);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [pickerTab, setPickerTab] = useState<'cloud' | 'ollama' | 'lmstudio'>('cloud');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [forgeOpen, setForgeOpen] = useState(false);
+  const [newProjOpen, setNewProjOpen] = useState(false);
+  const [newProjName, setNewProjName] = useState('');
+  const [orderText, setOrderText] = useState('');
+  const [agentCfg, setAgentCfg] = useState<WorkbenchAgentSettings>(() => getWorkbenchAgentSettings());
 
-  const [db, setDb] = useState<WorkbenchDatabase | null>(null);
-  const [directInput, setDirectInput] = useState('');
-  const [isBuilding, setIsBuilding] = useState(false);
-  const [isBackingUp, setIsBackingUp] = useState(false);
-  const [applyingChangeId, setApplyingChangeId] = useState<string | null>(null);
-  const [expandedSource, setExpandedSource] = useState<{
-    entryId: string;
-    sourceId: string;
-  } | null>(null);
-  const [expandedChangeIds, setExpandedChangeIds] = useState<Record<string, boolean>>({});
-  const [expandedBuildIds, setExpandedBuildIds] = useState<Record<string, boolean>>({});
-  const [confirmClearLog, setConfirmClearLog] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const [copiedEntryId, setCopiedEntryId] = useState<string | null>(null);
+  const [cards, setCards] = useState<StoredRunCard[]>([]);
+  // Manuelles Auf-/Zuklappen mit der Maus pro Karte (undefined = folgt Modus Einfach vs. Ausführlich)
+  const [manualExpand, setManualExpand] = useState<Record<string, boolean>>({});
+  const [forgingNow, setForgingNow] = useState(false);
+  const [forgeResults, setForgeResults] = useState<
+    Array<{ label: string; ok: boolean; fileName?: string; downloadUrl?: string; message?: string }>
+  >([]);
 
-  const scrollEndRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const lastExternalOrderIdRef = useRef<number>(0);
 
-  const handleCopyEntry = async (entry: WorkbenchWorkLogEntry) => {
-    const textToCopy = (entry.body || entry.title || '').trim();
-    if (!textToCopy) return;
-    try {
-      await navigator.clipboard.writeText(textToCopy);
-      setCopiedEntryId(entry.id);
-      window.setTimeout(() => {
-        setCopiedEntryId((prev) => (prev === entry.id ? null : prev));
-      }, 2000);
-    } catch {
-      // ignore clipboard errors
+  const refreshMeta = async () => {
+    const known = listKnownWorkbenchProjects();
+    setProjects(known);
+    if (isProjectLinked && activeProjectId) {
+      const db = await loadWorkbenchDb(activeProjectId);
+      setBlockCount(db.stenoBlocks?.length || 0);
+      setFileCount((db.sources || []).filter((s) => s.isLatest).length);
+    } else {
+      setBlockCount(0);
+      setFileCount(0);
     }
   };
-
-  useEffect(() => {
-    if (!isRunning) {
-      setElapsedSec(0);
-      return;
-    }
-    setElapsedSec(0);
-    const timer = window.setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isRunning]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void loadWorkbenchDb().then((loaded) => {
-      if (!cancelled) setDb(loaded);
-    });
-    const unsub = subscribeWorkbenchDbChange((nextDb) => {
-      if (!cancelled) setDb(nextDb);
-    });
-    return () => {
-      cancelled = true;
-      unsub();
-    };
-  }, []);
-
-  const stats = useMemo(() => getWorkbenchDbStats(db), [db]);
-  const workLog = db?.workLogMessages ?? [];
 
   useEffect(() => {
     if (!isOpen) return;
-    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [isOpen, workLog.length, isRunning]);
+    setAgentCfg(getWorkbenchAgentSettings());
+    void refreshMeta();
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(cardsStorageKey(activeProjectId)) || '[]');
+      if (Array.isArray(saved)) setCards(saved.slice(-15));
+    } catch {
+      setCards([]);
+    }
+  }, [isOpen, activeProjectId, isProjectLinked]);
+
+  const { language } = useTranslation();
+  const [planExpand, setPlanExpand] = useState<Record<string, boolean>>({});
+  const [localRunning, setLocalRunning] = useState(false);
+  const [syncingSources, setSyncingSources] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const effectiveBusy = Boolean(isRunning || localRunning);
+  useEffect(function __wbAutoScrollEffect() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom < 180 || effectiveBusy) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [cards]);
+
+  const handleManualSyncSources = async () => {
+    if (syncingSources) return;
+    setSyncingSources(true);
+    setSyncNotice(null);
+    try {
+      const r = await scanProjectFromServer();
+      await refreshMeta();
+      setSyncNotice(`✓ Quellen aktuell (${r.addedFiles} neu, ${r.updatedFiles} aktualisiert, ${r.unchangedFiles} unverändert)`);
+    } catch (e) {
+      setSyncNotice(`⚠ ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setSyncingSources(false);
+    }
+  };
+
+  const handleImmediateStop = () => {
+    onStopRun?.();
+    setLocalRunning(false);
+    setCards((prev) => {
+      const next = prev.map((c) =>
+        c.isFinished
+          ? c
+          : {
+              ...c,
+              steps: c.steps.map((st) => (st.status === 'running' ? { ...st, status: 'error' as const } : st)),
+              closingNote: c.closingNote || '⏹ Vom Nutzer abgebrochen.',
+              isFinished: true,
+              ok: false,
+            }
+      );
+      persistCards(next);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (effectiveBusy) return;
+    const timer = setTimeout(() => {
+      setCards((prev) => {
+        if (!prev.some((c) => !c.isFinished)) return prev;
+        const cleaned = prev.map((c) =>
+          c.isFinished
+            ? c
+            : {
+                ...c,
+                steps: c.steps.map((st) => (st.status === 'running' ? { ...st, status: 'done' as const } : st)),
+                closingNote: c.closingNote || 'Lauf beendet (Ansicht wurde zwischendurch aktualisiert).',
+                isFinished: true,
+              }
+        );
+        persistCards(cleaned);
+        return cleaned;
+      });
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [effectiveBusy, activeProjectId]);
+
+  const persistCards = (next: StoredRunCard[]) => {
+    const trimmed = next.slice(-15);
+    try {
+      window.localStorage.setItem(cardsStorageKey(activeProjectId), JSON.stringify(trimmed));
+    } catch {}
+  };
+
+  const effectiveDetailLevel = chatWbSettings?.detailLevel ?? agentCfg.detailLevel;
+  const effectiveThinking = chatWbSettings?.thinkingBudget ?? (agentCfg as any).thinkingBudget;
+  const effectiveTemp = typeof chatWbSettings?.temperature === 'number' ? chatWbSettings.temperature : agentCfg.temperature;
+  const effectiveMaxMinutes = typeof chatWbSettings?.maxRunMinutes === 'number' ? chatWbSettings.maxRunMinutes : (agentCfg.maxRunMinutes ?? 60);
+  const effectiveMaxOutputTokens = typeof chatWbSettings?.maxOutputTokens === 'number' ? chatWbSettings.maxOutputTokens : (agentCfg.maxOutputTokens ?? 32768);
+  const effectiveSafetyZip = typeof chatWbSettings?.autoCreateSafetyZip === 'boolean' ? chatWbSettings.autoCreateSafetyZip : (agentCfg as any).autoCreateSafetyZip;
+  const isChatModelAuto = chatWbSettings?.useActiveChatModel !== undefined ? chatWbSettings.useActiveChatModel : !chatWbSettings?.modelOverride;
+  const effectiveModelOverride = isChatModelAuto ? '' : (chatWbSettings?.modelOverride || '');
+  const rawMaintFromChat = chatWbSettings?.maintenanceModel ?? defaultMaintenanceModel ?? 'auto';
+  const isMaintAuto = chatWbSettings?.useActiveForMaintenance !== undefined ? chatWbSettings.useActiveForMaintenance : (!rawMaintFromChat || rawMaintFromChat === 'auto');
+  const effectiveMaintModel = isMaintAuto ? 'auto' : rawMaintFromChat;
+  const firstGroupModel = (): string => { for (const g of assistantModelGroups) if (g.items.length > 0) return g.items[0].value; return availableModelOptions[0]?.value || ''; };
+  const updateCfg = (patch: Partial<WorkbenchAgentSettings>) => {
+    if (onUpdateChatWbSettings) {
+      const convPatch: Partial<ConversationWorkbenchSettings> = {};
+      if (patch.modelOverride !== undefined) { convPatch.useActiveChatModel = !patch.modelOverride; convPatch.modelOverride = patch.modelOverride; if (patch.modelOverride) convPatch.lastCustomModel = patch.modelOverride; }
+      if (patch.maintenanceModel !== undefined) { convPatch.useActiveForMaintenance = !patch.maintenanceModel || patch.maintenanceModel === 'auto'; convPatch.maintenanceModel = patch.maintenanceModel; if (patch.maintenanceModel && patch.maintenanceModel !== 'auto') convPatch.lastCustomMaintenanceModel = patch.maintenanceModel; }
+      if (patch.detailLevel !== undefined) convPatch.detailLevel = patch.detailLevel as any;
+      if ((patch as any).thinkingBudget !== undefined) convPatch.thinkingBudget = (patch as any).thinkingBudget;
+      if (patch.temperature !== undefined) convPatch.temperature = patch.temperature;
+      if (patch.maxRunMinutes !== undefined) convPatch.maxRunMinutes = patch.maxRunMinutes;
+      if (patch.maxOutputTokens !== undefined) convPatch.maxOutputTokens = patch.maxOutputTokens;
+      if ((patch as any).autoCreateSafetyZip !== undefined) convPatch.autoCreateSafetyZip = (patch as any).autoCreateSafetyZip;
+      onUpdateChatWbSettings(convPatch);
+    }
+    const next = saveWorkbenchAgentSettings(patch);
+    setAgentCfg(next);
+  };
+
+  const executeStudioRun = async (overrideRequirement?: string) => {
+    const isExternal = typeof overrideRequirement === 'string';
+    const text = (isExternal ? overrideRequirement : orderText).trim();
+    if (!text || effectiveBusy || !onRunOrder) return;
+    if (!isExternal) setOrderText('');
+    const runProjectId = activeProjectId;
+    setLocalRunning(true);
+
+    const cardId = `run-${Date.now()}`;
+    const initialCard: StoredRunCard = {
+      id: cardId,
+      createdAt: Date.now(),
+      shortTitle: makeShortOrderTitle(text),
+      understanding: '',
+      steps: [{ id: 'source-sync', label: 'Gleiche Projekt-Quellen mit Festplatte ab…', status: 'running' }],
+      closingNote: '',
+      isFinished: false,
+      ok: true,
+    };
+
+    setCards((prev) => { const next = [...prev, initialCard]; persistCards(next); return next; });
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+    }, 50);
+
+    const handleStep = (step: WorkbenchProgressStep) => {
+      setCards((prev) => {
+        const next = prev.map((c) => {
+          if (c.id !== cardId) return c;
+          if (step.id === 'understanding') {
+            return { ...c, understanding: step.detail || c.understanding };
+          }
+          if (step.id === 'thinking') return { ...c, thinking: step.detail || c.thinking };
+          const idx = c.steps.findIndex((s) => s.id === step.id);
+          const nextSteps =
+            idx >= 0
+              ? c.steps.map((s, i) => (i === idx ? { ...s, ...step } : s))
+              : [...c.steps, step];
+          return { ...c, steps: nextSteps };
+        });
+        persistCards(next);
+        return next;
+      });
+    };
+
+    try {
+      const res = await onRunOrder(text, handleStep);
+      setCards((prev) => {
+        const next = prev.map((c) => {
+          if (c.id !== cardId) return c;
+          return {
+            ...c,
+            steps: c.steps.map((st) => (st.status === 'running' ? { ...st, status: (res && res.ok === false ? ('error' as const) : ('done' as const)) } : st)),
+            closingNote: (res?.summaryText || '').trim(),
+            zipArtifact: res?.zipArtifact || c.zipArtifact,
+            runStats: (res as any)?.runStats || c.runStats,
+            isFinished: true,
+            ok: res ? res.ok !== false : true,
+          };
+        });
+        persistCards(next);
+        return next;
+      });
+      await refreshMeta();
+      setTimeout(() => {
+        scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+      }, 80);
+      if (isExternal && res?.summaryForMainChat && onExternalOrderComplete) {
+        onExternalOrderComplete(res.summaryForMainChat);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setCards((prev) => {
+        const next = prev.map((c) =>
+          c.id === cardId
+            ? {
+                ...c,
+                steps: [...c.steps.map((s) => (s.status === 'running' ? { ...s, status: 'error' as const } : s)), { id: 'fatal', label: `Fehler: ${msg}`, status: 'error' as const }],
+                closingNote: `Ausführung gestoppt: ${msg}`,
+                isFinished: true,
+                ok: false,
+              }
+            : c
+        );
+        persistCards(next);
+        return next;
+      });
+    } finally {
+      setLocalRunning(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!externalOrder || !externalOrder.id || externalOrder.id === lastExternalOrderIdRef.current) return;
+    if (!isProjectLinked || isRunning) return;
+    lastExternalOrderIdRef.current = externalOrder.id;
+    void executeStudioRun(externalOrder.requirement);
+  }, [externalOrder, isProjectLinked, isRunning]);
+
+  const handleForgeNow = async () => {
+    setForgingNow(true);
+    setForgeResults([]);
+    try {
+      const res = await fetch('/api/workbench/forge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Matrixel' },
+        body: JSON.stringify({ targets: agentCfg.forgeTargets }),
+      });
+      const data = await res.json();
+      if (Array.isArray(data.results)) {
+        setForgeResults(data.results);
+      } else {
+        setForgeResults([{ label: 'Schmiede', ok: false, message: data.error || 'Unbekannte Antwort' }]);
+      }
+    } catch (e) {
+      setForgeResults([{ label: 'Server', ok: false, message: e instanceof Error ? e.message : String(e) }]);
+    } finally {
+      setForgingNow(false);
+    }
+  };
 
   if (!isOpen) return null;
 
-  const handleTestBuild = async () => {
-    if (isBuilding) return;
-    setIsBuilding(true);
-    try {
-      const { db: nextDb } = await runWorkbenchTestBuild();
-      setDb(nextDb);
-    } finally {
-      setIsBuilding(false);
-    }
-  };
+  const activeProjTitle =
+    projects.find((p) => p.id === activeProjectId)?.title ||
+    (activeProjectId === MATRIXEL_CORE_WORKBENCH_ID ? 'Matrixel' : activeProjectId || 'Projekt');
 
-  const handleBackupToVault = async () => {
-    if (isBackingUp) return;
-    setIsBackingUp(true);
-    try {
-      const currentDb = db ?? (await loadWorkbenchDb());
-      const latestSources = (currentDb.sources ?? []).filter((s) => s.isLatest);
+  // Im Modus "Einfach" ('compact') bleiben technische Dateipfade standardmäßig eingeklappt (mit Maus jederzeit aufklappbar!)
+  const defaultShowTechDetails = effectiveDetailLevel === 'detailed' || effectiveDetailLevel === 'medium';
 
-      const resp = await fetch('/api/workbench/backup-tresor', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          files: latestSources.map((s) => ({
-            filePath: s.filePath,
-            content: s.rawCode,
-          })),
-        }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as {
-        ok?: boolean;
-        backupDir?: string;
-        fileCount?: number;
-        zipPath?: string;
-        latestZipPath?: string;
-        sizeBytes?: number;
-        version?: string;
-        error?: string;
-      };
-      if (resp.ok && data.ok) {
-        const targetPath = data.backupDir || data.zipPath || '~/Matrixel-Tresor';
-        const nextDb = await appendWorkLogMessage({
-          kind: 'build_result',
-          buildOk: true,
-          title: l(
-            `✅ Tresor-Sicherung erfolgreich erstellt (${data.fileCount ?? latestSources.length} Dateien)`,
-            `✅ Vault backup created (${data.fileCount ?? latestSources.length} files)`
-          ),
-          body: l(
-            `Quellcode im Tresor gesichert:\n• ${targetPath}${
-              data.latestZipPath ? `\n• ${data.latestZipPath}` : ''
-            }`,
-            `Source code backed up to vault:\n• ${targetPath}${
-              data.latestZipPath ? `\n• ${data.latestZipPath}` : ''
-            }`
-          ),
-        });
-        setDb(nextDb);
-        return;
-      }
+  return (
+    <aside className="w-full md:w-[400px] lg:w-[440px] xl:w-[470px] shrink-0 h-full border-l border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] flex flex-col overflow-hidden select-text h-full max-h-full min-h-0 overflow-hidden">
+      {/* Kopfzeile */}
+      <div className="h-13 px-3.5 border-b border-black/8 dark:border-white/8 flex items-center justify-between gap-2 shrink-0 bg-white dark:bg-[#18191B]">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] flex items-center justify-center shrink-0">
+            <Wrench className="w-3.5 h-3.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+                Werkbank
+              </span>
+              {isProjectLinked && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 truncate max-w-[130px]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  {activeProjTitle}
+                </span>
+              )}
+            </div>
+            <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] truncate">
+              {isProjectLinked ? (
+                <span>
+                  Modus: <strong>{effectiveDetailLevel === 'detailed' ? 'Ausführlich' : effectiveDetailLevel === 'medium' ? 'Mittel' : 'Einfach'}</strong> ·{' '}
+                  <button
+                    type="button"
+                    onClick={onUnlinkProject}
+                    className="underline hover:text-[#1F1F1F] dark:hover:text-white"
+                    title="Anderes Projekt wählen"
+                  >
+                    Projekt wechseln
+                  </button>
+                </span>
+              ) : (
+                'Kein Projekt angedockt'
+              )}
+            </div>
+          </div>
+        </div>
 
-      // Fallback when running server has not been restarted yet (HTTP 404 on /api/workbench/backup-tresor)
-      try {
-        await fetch('/api/workbench/write-files', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            files: latestSources.map((s) => ({
-              filePath: s.filePath,
-              content: s.rawCode,
-            })),
-          }),
-        });
-      } catch {
-        // Ignore bulk endpoint fallback error if not available
-      }
-
-      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      const snapshotJson = JSON.stringify(currentDb, null, 2);
-      const blob = new Blob([snapshotJson], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `matrixel-werkbank-tresor-${stamp}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-
-      const nextDb = await appendWorkLogMessage({
-        kind: 'build_result',
-        buildOk: true,
-        title: l(
-          `✅ Tresor-Sicherung abgeschlossen (${latestSources.length} Dateien synchronisiert + Snapshot heruntergeladen)`,
-          `✅ Vault backup completed (${latestSources.length} files synced + snapshot downloaded)`
-        ),
-        body: l(
-          `Server-Fallback ausgeführt:\n• ${latestSources.length} aktuelle Dateien synchronisiert\n• JSON-Snapshot als matrixel-werkbank-tresor-${stamp}.json heruntergeladen`,
-          `Server fallback executed:\n• ${latestSources.length} latest files synchronized\n• JSON snapshot downloaded as matrixel-werkbank-tresor-${stamp}.json`
-        ),
-      });
-      setDb(nextDb);
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      const nextDb = await appendWorkLogMessage({
-        kind: 'build_result',
-        buildOk: false,
-        title: l('⚠️ Tresor-Sicherung fehlgeschlagen', '⚠️ Vault backup failed'),
-        body: errMsg,
-      });
-      setDb(nextDb);
-    } finally {
-      setIsBackingUp(false);
-    }
-  };
-
-  const handleApplyChanges = async (
-    entry: WorkbenchWorkLogEntry,
-    changes: WorkbenchProposedFileChange[]
-  ) => {
-    const pending = changes.filter((c) => !c.applied && !c.rejected);
-    if (pending.length === 0 || applyingChangeId) return;
-    const lockKey = pending.length === 1 ? pending[0].id : `all-${entry.id}`;
-    setApplyingChangeId(lockKey);
-    try {
-      const res = await applyProposedChangesToWorkbench({
-        changes: pending,
-        reasonSummary: entry.body || entry.title,
-        workLogEntryId: entry.id,
-      });
-      setDb(res.db);
-    } finally {
-      setApplyingChangeId(null);
-    }
-  };
-
-  const handleSubmitDirectOrder = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const trimmed = directInput.trim();
-    if (!trimmed || isRunning) return;
-    setDirectInput('');
-    onRunDirectOrder(trimmed);
-  };
-
-  const renderInlineSourcePreview = (sourceId: string) => {
-    if (!db) return null;
-    const src = getSourceById(db, sourceId);
-    if (!src) return null;
-    const lines = src.rawCode.split(/\r?\n/);
-    const maxPreviewLines = 220;
-    const truncated = lines.length > maxPreviewLines;
-
-    return (
-      <div className="mt-2 rounded-xl border border-[var(--lumina-accent)]/35 bg-[#121316] text-[#E6E8EC] overflow-hidden">
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#1B1D22] border-b border-white/10 text-[11px] font-mono">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <FileCode2 className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
-            <span className="font-semibold text-white">{src.sourceId}</span>
-            <span className="truncate text-white/80">{src.filePath}</span>
-            <span className="rounded bg-emerald-500/20 px-1.5 py-0.2 text-[10px] text-emerald-300">
-              v{src.version}
+        <div className="flex items-center gap-1 shrink-0">
+          {/* Direkt-Umschalter Einfach <-> Ausführlich oben in der Leiste + Zahnrad */}
+          <button
+            type="button"
+            onClick={() => updateCfg({ detailLevel: effectiveDetailLevel === 'compact' ? 'detailed' : 'compact' })}
+            className="px-2 py-1 rounded-lg text-[10px] font-medium border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            title="Zwischen „Einfach“ (ohne Dateinamen) und „Ausführlich“ (mit Technik-Details) umschalten"
+          >
+            {effectiveDetailLevel === 'compact' ? 'Einfach' : 'Ausführlich'}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setModelPickerOpen((v) => !v); setSettingsOpen(false); setForgeOpen(false); }}
+            className={`px-2 py-1 rounded-lg text-[10px] font-medium border border-black/10 dark:border-white/10 flex items-center gap-1 max-w-[118px] transition-colors ${modelPickerOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border-transparent' : 'text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/5'}`}
+            title="Werkbank-KI & Parameter wählen"
+          >
+            <Cpu className="w-3 h-3 shrink-0 text-[var(--lumina-accent-text)]" />
+            <span className="truncate">
+              {effectiveModelOverride
+                ? (availableModelOptions.find((o) => o.value === effectiveModelOverride)?.label.replace(/^[^:]+:\s*/, '') || effectiveModelOverride.split('::').pop())
+                : (activeModelLabel || 'KI wählen')}
             </span>
+            <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
+          </button>
+          <button
+            type="button"
+            onClick={() => { setSettingsOpen((v) => !v); setModelPickerOpen(false); setForgeOpen(false); }}
+            className={`p-1.5 rounded-lg transition-colors ${settingsOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]' : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'}`}
+            title="Ansicht & Optionen"
+          >
+            <Settings2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => { setForgeOpen((v) => !v); setSettingsOpen(false); }}
+            className={`p-1.5 rounded-lg transition-colors ${forgeOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]' : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'}`}
+            title="App-Pakete bauen (ZIP, Linux, Android, Windows)"
+          >
+            <Package className="w-4 h-4" />
+          </button>
+          {(onOpenDatabaseModal || onOpenWorkbenchInspector) && (
+            <button
+              type="button"
+              onClick={onOpenDatabaseModal || onOpenWorkbenchInspector}
+              className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+              title={`Werkbank-Gedächtnis (${fileCount} Dateien · ${blockCount} Blöcke)`}
+            >
+              <Database className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            title="Werkbank schließen"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Eigenes Modell-Auswahlfenster oben rechts in der Werkbank */}
+      {modelPickerOpen && (() => {
+        const ollamaOpts = availableModelOptions.filter((o) => o.group === 'local' && /ollama/i.test(o.label + o.value));
+        const lmOpts = availableModelOptions.filter((o) => o.group === 'local' && !/ollama/i.test(o.label + o.value));
+        const cloudOpts = availableModelOptions.filter((o) => o.group === 'cloud');
+        const currentList = pickerTab === 'ollama' ? ollamaOpts : pickerTab === 'lmstudio' ? lmOpts : cloudOpts;
+        const wbTemp = typeof effectiveTemp === 'number' ? effectiveTemp : 0.2;
+
+        return (
+          <div className="mx-3 mt-2 rounded-2xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F22] shadow-lg p-3 space-y-2.5 text-xs shrink-0 z-20">
+            {/* Reiter: Ollama | LM Studio | Cloud KI */}
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F1F3F4] dark:bg-[#131314]">
+              {([
+                ['ollama', 'Ollama'],
+                ['lmstudio', 'LM Studio'],
+                ['cloud', 'Cloud KI'],
+              ] as const).map(([tabKey, tabLabel]) => (
+                <button
+                  key={tabKey}
+                  type="button"
+                  onClick={() => setPickerTab(tabKey)}
+                  className={`py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
+                    pickerTab === tabKey
+                      ? 'bg-white dark:bg-[#282A2E] text-[#1F1F1F] dark:text-white shadow-2xs'
+                      : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-white'
+                  }`}
+                >
+                  {tabLabel}
+                </button>
+              ))}
+            </div>
+
+            {/* Option: Automatisch dem Hauptchat folgen */}
+            <button
+              type="button"
+              onClick={() => { updateCfg({ modelOverride: '' }); setModelPickerOpen(false); }}
+              className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between text-left transition-colors ${
+                !effectiveModelOverride
+                  ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)] font-medium'
+                  : 'hover:bg-black/5 dark:hover:bg-white/6 text-[#444746] dark:text-[#C4C7C5]'
+              }`}
+            >
+              <span className="truncate text-[11px]">Wie im Hauptchat ({activeModelLabel || 'Standard'})</span>
+              {!effectiveModelOverride && <Check className="w-4 h-4 shrink-0" />}
+            </button>
+
+            {/* Modell-Liste des gewählten Reiters */}
+            <div className="max-h-48 overflow-y-auto space-y-1 pr-0.5">
+              {currentList.length === 0 ? (
+                <div className="px-2.5 py-3 rounded-xl bg-[#F8F9FA] dark:bg-[#141518] text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                  Keine Modelle in „{pickerTab === 'ollama' ? 'Ollama' : pickerTab === 'lmstudio' ? 'LM Studio' : 'Cloud KI'}“ aktiv. Unten kannst du Modelle freischalten.
+                </div>
+              ) : (
+                currentList.map((opt) => {
+                  const isChosen = effectiveModelOverride === opt.value;
+                  return (
+                    <div
+                      key={opt.value}
+                      className={`w-full min-h-[38px] flex items-center justify-between gap-1 rounded-xl transition-colors ${
+                        isChosen
+                          ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
+                          : 'hover:bg-black/5 dark:hover:bg-white/6'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => { updateCfg({ modelOverride: opt.value }); setModelPickerOpen(false); }}
+                        className="flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-1.5 text-left"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium truncate">{opt.label}</div>
+                          <div className="text-[10px] opacity-75 font-mono">Werkbank · T {wbTemp.toFixed(1)}</div>
+                        </div>
+                        {isChosen && <Check className="w-4 h-4 shrink-0" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateCfg({ modelOverride: isChosen ? '' : opt.value })}
+                        className={`h-8 w-8 flex items-center justify-center rounded-lg shrink-0 mr-1 ${
+                          isChosen ? 'text-amber-500 bg-amber-500/12' : 'opacity-60 hover:opacity-100'
+                        }`}
+                        title="Als feste Werkbank-KI merken"
+                      >
+                        <Star className={`w-3.5 h-3.5 ${isChosen ? 'fill-current' : ''}`} />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Werkbank-Parameter: Temperatur & Denktiefe */}
+            <div className="pt-2 border-t border-black/8 dark:border-white/8 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[#5F6368] dark:text-[#9AA0A6]">Werkbank-Temperatur</span>
+                <span className="font-mono font-medium">{wbTemp.toFixed(1)}</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1.5}
+                step={0.1}
+                value={wbTemp}
+                onChange={(e) => updateCfg({ temperature: parseFloat(e.target.value) })}
+                className="w-full accent-[var(--lumina-accent)]"
+              />
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">Denktiefe</span>
+                <select
+                  value={agentCfg.thinkingLevel}
+                  onChange={(e) => updateCfg({ thinkingLevel: e.target.value as WorkbenchAgentSettings['thinkingLevel'] })}
+                  className="rounded-lg border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-2 py-1 text-[11px]"
+                >
+                  <option value="MINIMAL">Minimal</option>
+                  <option value="LOW">Schnell</option>
+                  <option value="MEDIUM">Gründlich</option>
+                  <option value="HIGH">Maximal</option>
+                </select>
+              </div>
+              <div className="pt-2 border-t border-black/6 dark:border-white/6 space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#5F6368] dark:text-[#9AA0A6]">Etappen-Zeitlimit</span>
+                  <span className="font-mono font-medium">{effectiveMaxMinutes}:00 min</span>
+                </div>
+                <input type="range" min={5} max={120} step={5} value={effectiveMaxMinutes} onChange={(e) => updateCfg({ maxRunMinutes: parseInt(e.target.value, 10) })} className="w-full accent-[var(--lumina-accent)]" />
+                <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">Schließt kurz vor Ablauf sauber ab (Rest für Anlauf 2).</div>
+              </div>
+            </div>
+
+            {/* Anbieter & Modelle verwalten… */}
+            {onManageModels && (
+              <div className="pt-1.5 border-t border-black/8 dark:border-white/8">
+                <button
+                  type="button"
+                  onClick={() => { setModelPickerOpen(false); onManageModels(); }}
+                  className="w-full py-1.5 px-2 rounded-xl flex items-center gap-2 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/6"
+                >
+                  <Cpu className="w-4 h-4" />
+                  <span>Anbieter & Modelle verwalten…</span>
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Einstellungen */}
+      {settingsOpen && (
+        <div className="p-3.5 border-b border-black/8 dark:border-white/8 bg-white dark:bg-[#1B1C1F] space-y-3 text-xs shrink-0">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">Werkbank-Modell (dieser Chat)</label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
+                <input type="checkbox" checked={isChatModelAuto} onChange={(e) => {
+                  if (e.target.checked) onUpdateChatWbSettings?.({ useActiveChatModel: true, lastCustomModel: effectiveModelOverride || chatWbSettings?.lastCustomModel, modelOverride: '' });
+                  else { const next = chatWbSettings?.lastCustomModel || firstGroupModel(); onUpdateChatWbSettings?.({ useActiveChatModel: false, modelOverride: next, lastCustomModel: next }); }
+                }} className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer" />
+                <span>Aktive KI verwenden</span>
+              </label>
+            </div>
+            <select disabled={isChatModelAuto} value={isChatModelAuto ? '' : effectiveModelOverride} onChange={(e) => updateCfg({ modelOverride: e.target.value })} className={`w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] transition-opacity ${isChatModelAuto ? 'opacity-50 cursor-not-allowed' : ''}`}>
+              {isChatModelAuto && <option value="">Aktive KI dieses Chats ({activeModelLabel || 'Standard'})</option>}
+              {assistantModelGroups.map((g) => (<optgroup key={g.groupLabel} label={g.groupLabel}>{g.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}</optgroup>))}
+            </select>
+          </div>
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">🛠️ Wartung & Stenoblöcke (dieser Chat)</label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
+                <input type="checkbox" checked={isMaintAuto} onChange={(e) => {
+                  if (e.target.checked) onUpdateChatWbSettings?.({ useActiveForMaintenance: true, lastCustomMaintenanceModel: (!isMaintAuto && effectiveMaintModel !== 'auto') ? effectiveMaintModel : chatWbSettings?.lastCustomMaintenanceModel, maintenanceModel: 'auto' });
+                  else { const next = chatWbSettings?.lastCustomMaintenanceModel || firstGroupModel() || 'auto'; onUpdateChatWbSettings?.({ useActiveForMaintenance: false, maintenanceModel: next, lastCustomMaintenanceModel: next }); }
+                }} className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer" />
+                <span>Aktive KI verwenden</span>
+              </label>
+            </div>
+            <select disabled={isMaintAuto} value={isMaintAuto ? 'auto' : effectiveMaintModel} onChange={(e) => updateCfg({ maintenanceModel: e.target.value })} className={`w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] transition-opacity ${isMaintAuto ? 'opacity-50 cursor-not-allowed' : ''}`}>
+              {isMaintAuto && <option value="auto">Aktive KI wird automatisch verwendet</option>}
+              {assistantModelGroups.map((g) => (<optgroup key={g.groupLabel} label={g.groupLabel}>{g.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}</optgroup>))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] mb-1">
+                Ansicht & Sprache
+              </label>
+              <select
+                value={effectiveDetailLevel}
+                onChange={(e) => updateCfg({ detailLevel: e.target.value as WorkbenchAgentSettings['detailLevel'] })}
+                className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2 py-1.5 text-xs"
+              >
+                <option value="compact">Einfach (ohne Fachbegriffe)</option>
+                <option value="medium">Mittel</option>
+                <option value="detailed">Ausführlich (mit Dateinamen)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] mb-1">
+                Denktiefe
+              </label>
+              <select
+                value={agentCfg.thinkingLevel}
+                onChange={(e) => updateCfg({ thinkingLevel: e.target.value as WorkbenchAgentSettings['thinkingLevel'] })}
+                className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2 py-1.5 text-xs"
+              >
+                <option value="MINIMAL">Minimal</option>
+                <option value="LOW">Schnell</option>
+                <option value="MEDIUM">Gründlich</option>
+                <option value="HIGH">Maximale Tiefe</option>
+              </select>
+            </div>
+          </div>
+          <div className="pt-2 border-t border-black/8 dark:border-white/8 space-y-2">
+            <div>
+              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] mb-1">
+                Max. Ausgabe-Länge (Tokens)
+              </label>
+              <select
+                value={effectiveMaxOutputTokens}
+                onChange={(e) => updateCfg({ maxOutputTokens: parseInt(e.target.value, 10) })}
+                className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2 py-1.5 text-xs"
+              >
+                <option value={8192}>8.192</option>
+                <option value={16384}>16.384</option>
+                <option value={32768}>32.768 · Standard</option>
+                <option value={65536}>65.536</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-[#444746] dark:text-[#C4C7C5]">Etappen-Zeitlimit</span>
+                <span className="font-mono font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">{effectiveMaxMinutes}:00 min</span>
+              </div>
+              <input type="range" min={5} max={120} step={5} value={effectiveMaxMinutes} onChange={(e) => updateCfg({ maxRunMinutes: parseInt(e.target.value, 10) })} className="w-full accent-[var(--lumina-accent)]" />
+              <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">Schließt kurz vor Ablauf sauber ab & übergibt Restpunkte für Anlauf 2.</div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5 pt-1">
+            {onToggleAutoWrite && (
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="text-[11px] text-[#444746] dark:text-[#C4C7C5]">Änderungen direkt einbauen & prüfen</span>
+                <input type="checkbox" checked={autoWrite} onChange={onToggleAutoWrite} className="rounded" />
+              </label>
+            )}
+            <div className="pt-1 pb-0.5">
+              <button
+                type="button"
+                disabled={syncingSources}
+                onClick={() => void handleManualSyncSources()}
+                className="w-full py-1.5 px-2.5 rounded-lg border border-black/12 dark:border-white/12 hover:border-[var(--lumina-accent)] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                {syncingSources ? <Loader2 className="w-3 h-3 animate-spin" /> : <span>🔄</span>}
+                <span>{syncingSources ? 'Gleiche Quellen ab…' : 'Projekt-Quellen jetzt abgleichen (passiert vor jedem Lauf automatisch)'}</span>
+              </button>
+              {syncNotice && <div className="text-[10px] text-emerald-700 dark:text-emerald-300 mt-1">{syncNotice}</div>}
+            </div>
+            <label className="flex items-center justify-between cursor-pointer">
+              <span className="text-[11px] text-[#444746] dark:text-[#C4C7C5]">Automatische Sicherungs-ZIP im Tresor anlegen</span>
+              <input
+                type="checkbox"
+                checked={agentCfg.autoZipIntermediate}
+                onChange={(e) => updateCfg({ autoZipIntermediate: e.target.checked })}
+                className="rounded"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {!autoWrite && (
+        <div className="px-3.5 py-2 bg-amber-500/15 border-b border-amber-500/30 text-amber-950 dark:text-amber-200 text-[11px] flex items-center justify-between gap-2 shrink-0">
+          <span>⚠️ <b>Schreibschutz aktiv:</b> „Änderungen direkt einbauen“ ist ausgeschaltet – die Werkbank darf keine Dateien speichern!</span>
+          {onToggleAutoWrite && (
+            <button type="button" onClick={onToggleAutoWrite} className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-semibold text-[11px] hover:bg-amber-700 shrink-0">
+              Einschalten
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* App-Schmiede */}
+      {forgeOpen && (
+        <div className="p-3.5 border-b border-black/8 dark:border-white/8 bg-white dark:bg-[#1B1C1F] space-y-2.5 text-xs shrink-0">
+          <div className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+            📦 Fertige Pakete erstellen (~/Matrixel-Tresor)
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {([
+              ['zip', 'Sicherungs-ZIP'],
+              ['linux', 'Linux App'],
+              ['android', 'Android APK'],
+              ['windows', 'Windows Paket'],
+            ] as const).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-black/10 dark:border-white/10 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={agentCfg.forgeTargets[key]}
+                  onChange={(e) => updateCfg({ forgeTargets: { ...agentCfg.forgeTargets, [key]: e.target.checked } })}
+                />
+                <span className="text-[11px]">{label}</span>
+              </label>
+            ))}
           </div>
           <button
             type="button"
-            onClick={() => setExpandedSource(null)}
-            className="rounded p-0.5 hover:bg-white/10 text-white/70 hover:text-white"
-            aria-label={l('Vorschau schließen', 'Close preview')}
+            disabled={forgingNow}
+            onClick={() => void handleForgeNow()}
+            className="w-full py-2 rounded-xl bg-[var(--lumina-accent)] text-white font-medium text-xs hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
-            <X className="w-3.5 h-3.5" />
+            {forgingNow ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Package className="w-3.5 h-3.5" />}
+            <span>{forgingNow ? 'Erstelle Pakete…' : 'Ausgewählte Pakete jetzt erstellen'}</span>
           </button>
-        </div>
-        <div className="max-h-64 overflow-auto font-mono text-[11px] leading-4.5 p-2">
-          {lines.slice(0, maxPreviewLines).map((ln, idx) => (
-            <div key={idx} className="flex gap-2.5 whitespace-pre">
-              <span className="select-none w-9 text-right text-white/35 tabular-nums shrink-0">
-                {idx + 1}
-              </span>
-              <span className="text-[#E6E8EC]">{ln || ' '}</span>
-            </div>
-          ))}
-          {truncated && (
-            <div className="pt-2 text-[10px] text-white/50">
-              … ({lines.length - maxPreviewLines}{' '}
-              {l(
-                'weitere Zeilen – vollständiger Viewer im Gedächtnis-Inspektor',
-                'more lines – full viewer in Memory Inspector'
-              )}
-              )
+          {forgeResults.length > 0 && (
+            <div className="space-y-1 pt-1">
+              {forgeResults.map((r, i) => (
+                <div key={i} className="flex items-center justify-between text-[11px] px-2 py-1 rounded-lg bg-black/[0.03] dark:bg-white/[0.04]">
+                  <span className={r.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}>
+                    {r.ok ? '✓' : '⚠'} {r.label}: {r.fileName || r.message}
+                  </span>
+                  {r.downloadUrl && (
+                    <a href={r.downloadUrl} download className="underline font-medium ml-2 shrink-0">
+                      Laden
+                    </a>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>
-      </div>
-    );
-  };
+      )}
 
-  const renderEntryCard = (entry: WorkbenchWorkLogEntry) => {
-    const timeLabel = new Date(entry.createdAt).toLocaleTimeString(locale, {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-
-    const cardTone =
-      entry.kind === 'requirement'
-        ? 'border-[var(--lumina-accent)]/35 bg-[var(--lumina-accent-soft)]/25'
-        : entry.kind === 'steno_created'
-          ? 'border-emerald-500/35 bg-emerald-500/8'
-          : entry.kind === 'build_result'
-            ? entry.buildOk
-              ? 'border-emerald-500/35 bg-emerald-500/8'
-              : 'border-rose-500/35 bg-rose-500/8'
-            : entry.kind === 'rollback'
-              ? 'border-amber-500/35 bg-amber-500/8'
-              : 'border-black/10 dark:border-white/10 bg-[var(--lumina-surface)]';
-
-    const pendingChanges = (entry.proposedChanges ?? []).filter((c) => !c.applied && !c.rejected);
-
-    return (
-      <div
-        key={entry.id}
-        className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${cardTone}`}
-      >
-        {/* Entry Header */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {entry.isStreaming && (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
-            )}
-            <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] leading-snug">
-              {entry.title}
-            </span>
-          </div>
-          <span className="text-[10px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6] shrink-0">
-            {timeLabel}
-          </span>
-        </div>
-
-        {/* Clickable Source-ID Badges */}
-        {entry.openedSourceIds && entry.openedSourceIds.length > 0 && db && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {entry.openedSourceIds.map((sid) => {
-              const src = getSourceById(db, sid);
-              const isSelected =
-                expandedSource?.entryId === entry.id && expandedSource?.sourceId === sid;
-              return (
-                <button
-                  key={sid}
-                  type="button"
-                  onClick={() =>
-                    setExpandedSource(isSelected ? null : { entryId: entry.id, sourceId: sid })
-                  }
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10.5px] transition-colors ${
-                    isSelected
-                      ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]'
-                      : 'border-black/12 dark:border-white/14 bg-white dark:bg-[#1E1F20] text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)]'
-                  }`}
-                >
-                  <span>
-                    📄 {sid}
-                    {src ? `: ${src.filePath} [v${src.version}]` : ''}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Inline Expanded Source Preview */}
-        {expandedSource?.entryId === entry.id &&
-          renderInlineSourcePreview(expandedSource.sourceId)}
-
-        {/* Entry Body */}
-        {entry.kind === 'agent_output' ? (
-          <div className="text-xs leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] prose-sm max-w-none overflow-x-auto">
-            <MarkdownRenderer content={entry.body} />
-          </div>
-        ) : entry.kind === 'build_result' ? (
-          <div className="space-y-1.5">
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedBuildIds((prev) => ({ ...prev, [entry.id]: !prev[entry.id] }))
-              }
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
-            >
-              {expandedBuildIds[entry.id] || !entry.buildOk ? (
-                <ChevronDown className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5" />
-              )}
-              <span>
-                {l('Compiler- / Build-Ausgabe anzeigen', 'Toggle compiler/build output')}
-              </span>
-            </button>
-            {(expandedBuildIds[entry.id] || !entry.buildOk) && (
-              <pre className="max-h-56 overflow-auto rounded-xl bg-[#121316] text-[#E6E8EC] p-3 font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap">
-                {entry.body}
-              </pre>
-            )}
-          </div>
-        ) : (
-          <div className="text-xs leading-relaxed text-[#2E3136] dark:text-[#D5D7DA] whitespace-pre-wrap break-words">
-            {entry.body}
-          </div>
-        )}
-
-        {/* Proposed File Changes with Diff/Code Preview & Apply Button */}
-        {entry.proposedChanges && entry.proposedChanges.length > 0 && (
-          <div className="space-y-2 pt-1 border-t border-black/8 dark:border-white/8">
-            {pendingChanges.length > 1 && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
-                  {l(
-                    `${pendingChanges.length} Dateien bereit zur Übernahme`,
-                    `${pendingChanges.length} files ready to apply`
-                  )}
-                </span>
-                <button
-                  type="button"
-                  disabled={Boolean(applyingChangeId)}
-                  onClick={() => void handleApplyChanges(entry, pendingChanges)}
-                  className="min-h-[30px] inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 text-[11px] font-semibold shadow-xs disabled:opacity-50 transition-colors"
-                >
-                  {applyingChangeId === `all-${entry.id}` ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Save className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {l(
-                      '💾 Alle in Projekt & DB (v+1) übernehmen',
-                      '💾 Apply all to project & DB (v+1)'
-                    )}
-                  </span>
-                </button>
-              </div>
-            )}
-
-            {entry.proposedChanges.map((chg) => {
-              const isExpanded = Boolean(expandedChangeIds[chg.id]);
-              const lineCount = chg.content.split(/\r?\n/).length;
-              return (
-                <div
-                  key={chg.id}
-                  className="rounded-xl border border-black/10 dark:border-white/12 bg-white dark:bg-[#1E1F20] overflow-hidden"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedChangeIds((prev) => ({ ...prev, [chg.id]: !prev[chg.id] }))
-                      }
-                      className="inline-flex items-center gap-1.5 min-w-0 text-left"
-                    >
-                      {isExpanded ? (
-                        <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[#5F6368]" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[#5F6368]" />
-                      )}
-                      <FileCode2 className="w-3.5 h-3.5 shrink-0 text-[var(--lumina-accent-text)]" />
-                      <span className="font-mono text-[11px] font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
-                        {chg.filePath}
-                      </span>
-                      <span className="text-[10px] font-mono text-[#5F6368] dark:text-[#9AA0A6] shrink-0">
-                        ({lineCount} Z.)
-                      </span>
-                      {chg.mode === 'patch' && (
-                        <span className="rounded bg-[var(--lumina-accent-soft)] px-1.5 py-0.2 text-[9.5px] font-mono font-semibold text-[var(--lumina-accent-text)] shrink-0">
-                          PATCH{chg.patchHunkCount ? ` ×${chg.patchHunkCount}` : ''}
-                        </span>
-                      )}
-                    </button>
-
-                    {chg.applied ? (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
-                        <Check className="w-3 h-3" />
-                        <span>
-                          {chg.appliedSourceId
-                            ? `${chg.appliedSourceId} (v${chg.appliedVersion ?? 1})`
-                            : l('Übernommen', 'Applied')}
-                        </span>
-                      </span>
-                    ) : chg.rejected ? (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-rose-700 dark:text-rose-300">
-                        <AlertCircle className="w-3 h-3" />
-                        <span>{l('Blockiert (Schutz)', 'Blocked (Guard)')}</span>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={Boolean(applyingChangeId)}
-                        onClick={() => void handleApplyChanges(entry, [chg])}
-                        className="min-h-[28px] inline-flex items-center gap-1 rounded-lg bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-2.5 py-1 text-[11px] font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity"
-                      >
-                        {applyingChangeId === chg.id ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : (
-                          <Save className="w-3 h-3" />
-                        )}
-                        <span>
-                          {l(
-                            '💾 In Projekt & DB (v+1) übernehmen',
-                            '💾 Apply to Project & DB (v+1)'
-                          )}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-
-                  {chg.error && (
-                    <div className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-500/10 border-t border-rose-500/20 text-[11px] text-rose-700 dark:text-rose-300">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{chg.error}</span>
-                    </div>
-                  )}
-
-                  {isExpanded && (
-                    <pre className="max-h-60 overflow-auto border-t border-black/8 dark:border-white/8 bg-[#121316] text-[#E6E8EC] p-3 font-mono text-[10.5px] leading-4.5">
-                      {chg.content}
-                    </pre>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Symmetrische Status-Fußzeile wie im Haupt-Chat (Kopieren + Telemetrie ohne Offline-Wissen) */}
-        {!entry.isStreaming && (() => {
-          const entryText = (entry as { content?: string }).content ?? entry.body ?? '';
-          const outTok =
-            entry.outputTokens && entry.outputTokens > 0
-              ? entry.outputTokens
-              : Math.max(12, Math.round((entryText.length || 120) / 3.8));
-          const inTok =
-            entry.inputTokens && entry.inputTokens > 0
-              ? entry.inputTokens
-              : Math.max(850, (entry.stenoBlockCount || stats.blockCount || 100) * 145);
-          const latSec =
-            entry.latencyMs && entry.latencyMs > 0
-              ? entry.latencyMs / 1000
-              : Math.max(0.4, Number((outTok / 95).toFixed(2)));
-          const tokPerSec =
-            entry.tokensPerSecond && entry.tokensPerSecond > 0
-              ? entry.tokensPerSecond
-              : Number((outTok / Math.max(0.1, latSec)).toFixed(1));
-
-          return (
-            <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-1.5 border-t border-black/8 dark:border-white/8">
-              <button
-                type="button"
-                onClick={() => void handleCopyEntry(entry)}
-                className="min-h-[28px] inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
-                title={l('Inhalt kopieren', 'Copy content')}
-                aria-label={l('Inhalt kopieren', 'Copy content')}
-              >
-                {copiedEntryId === entry.id ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {copiedEntryId === entry.id
-                    ? l('Kopiert', 'Copied')
-                    : l('Kopieren', 'Copy')}
-                </span>
-              </button>
-
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
-                <span>
-                  {timeLabel} · {entry.model || activeModelLabel || 'gemini-4-argon'} · In {inTok.toLocaleString()} / Out {outTok.toLocaleString()} Token (Think: {entry.thinkingLabel || 'Deep/Auto'}) · Werkbank: {entry.stenoBlockCount ?? stats.blockCount} Blöcke · {tokPerSec.toFixed(1)} tok/s · Latenz {latSec.toFixed(2)} s
-                </span>
-              </div>
+      {/* Verlauf */}
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-4 scroll-smooth">
+        {!isProjectLinked ? (
+          <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1B1C1F] p-4 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              <FolderGit2 className="w-4 h-4 text-[var(--lumina-accent-text)]" />
+              <span>Projekt auswählen</span>
             </div>
-          );
-        })()}
-      </div>
-    );
-  };
-
-  return (
-    <aside
-      aria-label={l('Werkbank Entwickler-Chat', 'Workbench Developer Chat')}
-      className="fixed inset-0 z-40 lg:static lg:inset-auto lg:z-10 flex flex-col w-full lg:w-[46%] xl:w-[44%] lg:min-w-[400px] lg:max-w-[680px] h-full bg-[var(--lumina-bg)] border-l border-black/10 dark:border-white/10 shadow-2xl lg:shadow-none shrink-0"
-    >
-      {/* Compact Workbench Header */}
-      <div className="shrink-0 border-b border-black/8 dark:border-white/8 bg-[var(--lumina-surface-elevated)] px-3.5 py-2.5 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-              <Wrench className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs sm:text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
-                  {l('🛠️ Werkbank (Live-Logenplatz)', '🛠️ Workbench (Developer Log)')}
-                </span>
-                {isRunning && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--lumina-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--lumina-accent-text)]">
-                    <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                    <span>{l('Aktiv', 'Working')}</span>
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6] truncate">
-                {l(
-                  `Entwickler-Gedächtnis: ${stats.blockCount.toLocaleString(locale)} Blöcke • ${stats.symbolCount.toLocaleString(locale)} Symbole`,
-                  `Dev Memory: ${stats.blockCount.toLocaleString(locale)} blocks • ${stats.symbolCount.toLocaleString(locale)} symbols`
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenWorkbenchInspector}
-              className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-black/10 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-2 py-1 text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] transition-colors"
-              title={l('Werkbank-Gedächtnis-Inspektor öffnen', 'Open Workbench Memory Inspector')}
-            >
-              <Database className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
-              <span className="hidden sm:inline">{l('DB', 'DB')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-black/6 dark:hover:bg-white/8 text-[#5F6368] dark:text-[#9AA0A6]"
-              aria-label={l('Werkbank schließen', 'Close Workbench')}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Control Strip: Auto-Write Switch + Build Prüfen + Clear Log */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoWrite}
-            onClick={onToggleAutoWrite}
-            className={`min-h-[32px] inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-              autoWrite
-                ? 'border-emerald-500/40 bg-emerald-500/14 text-emerald-800 dark:text-emerald-200'
-                : 'border-black/12 dark:border-white/14 bg-white dark:bg-[#1E1F20] text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
-            }`}
-            title={l(
-              'Wenn AN, werden von der Werkbank erzeugte Datei-Änderungen sofort auf Festplatte (mit Backup) und als v+1 in workbenchDb gespeichert.',
-              'When ON, file changes generated by the workbench are written to disk (with backup) and versioned as v+1 automatically.'
-            )}
-          >
-            <Zap
-              className={`w-3.5 h-3.5 shrink-0 ${
-                autoWrite ? 'text-emerald-600 dark:text-emerald-400' : ''
-              }`}
-            />
-            <span>{l('⚡ Auto-Write auf Festplatte', '⚡ Auto-Write to Disk')}</span>
-            <span className="rounded px-1 py-0.2 text-[10px] font-mono uppercase bg-black/8 dark:bg-white/10">
-              {autoWrite ? l('AN', 'ON') : l('AUS', 'OFF')}
-            </span>
-          </button>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={isBuilding}
-              onClick={() => void handleTestBuild()}
-              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/14 bg-white dark:bg-[#1E1F20] px-2.5 py-1 text-[11px] font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] disabled:opacity-50 transition-colors"
-              title={l(
-                'Führt npm run build im Projektverzeichnis aus und zeigt das Ergebnis im Werkbank-Protokoll',
-                'Runs npm run build in the project directory and logs the result here'
-              )}
-            >
-              {isBuilding ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--lumina-accent-text)]" />
-              ) : (
-                <Hammer className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
-              )}
-              <span>{isBuilding ? l('Baue…', 'Building…') : l('🔨 Build prüfen', '🔨 Test Build')}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={isBackingUp}
-              onClick={() => void handleBackupToVault()}
-              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/14 bg-white dark:bg-[#1E1F20] px-2.5 py-1 text-[11px] font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] disabled:opacity-50 transition-colors"
-              title={l(
-                'Sichert den gesamten aktuellen Matrixel-Quellcode als ZIP-Archiv in ~/Matrixel-Tresor/',
-                'Backs up the entire current Matrixel source code as a ZIP archive in ~/Matrixel-Tresor/'
-              )}
-            >
-              {isBackingUp ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--lumina-accent-text)]" />
-              ) : (
-                <Save className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
-              )}
-              <span>
-                {isBackingUp
-                  ? l('Sichere…', 'Saving…')
-                  : l('💾 Im Tresor sichern', '💾 Save to Vault')}
-              </span>
-            </button>
-
-            {workLog.length > 0 &&
-              (confirmClearLog ? (
-                <div className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[10.5px]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmClearLog(false);
-                      void clearWorkLogMessages().then(setDb);
-                    }}
-                    className="font-semibold text-rose-700 dark:text-rose-300 hover:underline"
-                  >
-                    {l('Leeren', 'Clear')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmClearLog(false)}
-                    className="text-[#5F6368] dark:text-[#9AA0A6]"
-                  >
-                    ✕
-                  </button>
-                </div>
-              ) : (
+            <div className="space-y-1.5">
+              {projects.map((p) => (
                 <button
+                  key={p.id}
                   type="button"
-                  onClick={() => setConfirmClearLog(true)}
-                  className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-black/6 dark:hover:bg-white/8 text-[#5F6368] dark:text-[#9AA0A6]"
-                  title={l(
-                    'Werkbank-Protokoll leeren (Stenoblöcke & Code-Archiv bleiben erhalten)',
-                    'Clear workbench log (steno blocks & source archive stay intact)'
-                  )}
-                  aria-label={l('Protokoll leeren', 'Clear log')}
+                  onClick={() => onLinkProject(p.id)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-black/10 dark:border-white/10 hover:border-[var(--lumina-accent)] bg-[#F8F9FA] dark:bg-[#131314] flex items-center justify-between text-left transition-colors"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">{p.title}</span>
+                  <span className="text-xs font-medium text-[var(--lumina-accent-text)]">Öffnen →</span>
                 </button>
               ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Live Work Log */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-3.5 space-y-3">
-        {workLog.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8 space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-[var(--lumina-accent-soft)]/60 flex items-center justify-center text-[var(--lumina-accent-text)]">
-              <Code2 className="w-6 h-6" />
             </div>
-            <div className="space-y-1 max-w-sm">
-              <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                {l('Werkbank bereit für Fertigungsaufträge', 'Workbench ready for build orders')}
-              </div>
-              <p className="text-xs leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
-                {l(
-                  'Klicke links unter einer KI-Antwort auf „🛠️ In Werkbank ausführen“, sende über den runden Schraubenschlüssel-Pfeil-Button neben dem Senden-Pfeil oder gib hier unten direkt einen Code-Auftrag ein.',
-                  'Click "🛠️ Execute in Workbench" below any AI reply on the left, use the round wrench-arrow button next to Send, or type a direct build order below.'
-                )}
-              </p>
-            </div>
-            {!stats.isPopulated && (
+            {!newProjOpen ? (
               <button
                 type="button"
-                onClick={onOpenWorkbenchInspector}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-3.5 py-2 text-xs font-semibold hover:opacity-90"
+                onClick={() => setNewProjOpen(true)}
+                className="w-full py-2 rounded-xl border border-dashed border-black/20 dark:border-white/20 text-xs text-[#444746] dark:text-[#C4C7C5] flex items-center justify-center gap-1.5"
               >
-                <Database className="w-3.5 h-3.5" />
-                <span>{l('Projekt-Quellcode jetzt einlesen', 'Scan project source code now')}</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Neues Projekt starten</span>
               </button>
+            ) : (
+              <div className="flex items-center gap-1.5 pt-1">
+                <input
+                  type="text"
+                  value={newProjName}
+                  onChange={(e) => setNewProjName(e.target.value)}
+                  placeholder="Name (z. B. Tagebuch-App)"
+                  className="flex-1 rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newProjName.trim()) return;
+                    onCreateProject(newProjName.trim());
+                    setNewProjName('');
+                    setNewProjOpen(false);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--lumina-accent)] text-white text-xs font-medium"
+                >
+                  Anlegen
+                </button>
+              </div>
             )}
+          </div>
+        ) : cards.length === 0 ? (
+          <div className="rounded-2xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1B1C1F] p-4 text-xs text-[#5F6368] dark:text-[#9AA0A6] space-y-2">
+            <div className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              Bereit – beschreibe einfach deinen Wunsch!
+            </div>
+            <p className="leading-relaxed">
+              Die Werkbank fasst zuerst in klarer Sprache zusammen, was sie verstanden hat („1. Ich zeichne… 2. Ich füge…“), und setzt es danach direkt um.
+            </p>
+            <p className="text-[11px] opacity-80">
+              Technische Dateinamen kannst du jederzeit per Mausklick aufklappen oder oben über <strong>Einfach / Ausführlich</strong> einblenden.
+            </p>
           </div>
         ) : (
           <>
-            {workLog.map((entry) => renderEntryCard(entry))}
-            <div ref={scrollEndRef} className="h-2" />
+          <div className="flex justify-end -mb-2">
+            <button
+              type="button"
+              onClick={() => { setCards([]); persistCards([]); }}
+              className="inline-flex items-center gap-1 text-[10px] text-[#5F6368] dark:text-[#9AA0A6] hover:text-rose-500 transition-colors"
+              title="Anzeige-Verlauf leeren"
+            >
+              <Trash2 className="w-3 h-3" />
+              <span>Verlauf leeren</span>
+            </button>
+          </div>
+          {cards.map((card) => {
+            const sourceSyncStep = card.steps.find((s) => s.id === 'source-sync');
+            const llmLiveStep = card.steps.find((s) => s.id === 'llm-live');
+            const fileSteps = card.steps.filter((s) => Boolean(s.filePath));
+            const contextStep = card.steps.find((s) => s.id === 'plan');
+            const buildStep = card.steps.find((s) => s.id === 'build');
+            const errorSteps = card.steps.filter((s) => s.status === 'error' && s.id !== 'build');
+            const hasAnyError = !card.ok || errorSteps.length > 0 || buildStep?.status === 'error';
+
+            // Offen wenn: manuell per Maus aufgeklappt ODER Modus "Ausführlich/Mittel" ODER Fehler aufgetreten
+            const isTechOpen =
+              manualExpand[card.id] !== undefined
+                ? manualExpand[card.id]
+                : defaultShowTechDetails || hasAnyError;
+
+            const compactSummaryLabel = !card.isFinished
+              ? buildStep?.status === 'running'
+                ? buildStep.label
+                : fileSteps.length > 0
+                  ? `Bearbeitet ${fileSteps.length} ${fileSteps.length === 1 ? 'Datei' : 'Dateien'}…`
+                  : llmLiveStep?.label || sourceSyncStep?.label || 'Bereitet Umsetzung vor…'
+              : hasAnyError
+                ? 'Hinweis bei der Prüfung – Details ansehen'
+                : fileSteps.length > 0
+                  ? `${fileSteps.length} ${fileSteps.length === 1 ? 'Stelle' : 'Stellen'} angepasst${buildStep?.status === 'done' ? ' · Fehlerfrei geprüft' : ''}`
+                  : 'Geprüft';
+
+            return (
+              <div key={card.id} className="space-y-2.5 pb-3.5 border-b border-black/6 dark:border-white/6 last:border-b-0">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                  <span className="truncate">{card.shortTitle}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!card.isFinished && (
+                      <button
+                        type="button"
+                        onClick={handleImmediateStop}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-semibold hover:bg-rose-700 transition-colors"
+                        title="Diesen Werkbank-Lauf sofort abbrechen"
+                      >
+                        <Square className="w-2.5 h-2.5 fill-current" />
+                        <span>Abbrechen</span>
+                      </button>
+                    )}
+                    <span>
+                      {new Date(card.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 0. Sichtbarer Live-Quellen-Abgleich */}
+                {sourceSyncStep && (
+                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/6 dark:border-white/8 text-[11px] text-[#444746] dark:text-[#C4C7C5]">
+                    {sourceSyncStep.status === 'running' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
+                    ) : (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-bold shrink-0">✓</span>
+                    )}
+                    <span className="truncate">{sourceSyncStep.label}</span>
+                  </div>
+                )}
+
+                {(() => {
+    const L: Record<string, [string, string, string, string]> = {
+      de: ['Was ich verstanden habe & überlege', 'Laufende Gedanken & Prüfschritte', 'Keine Änderungen ausgeführt.', 'Analysiere & plane…'],
+      en: ['What I understood & am thinking', 'Live reasoning & checks', 'No changes written.', 'Analyzing & planning…'],
+      fr: ['Ce que j’ai compris & ma réflexion', 'Réflexion en cours', 'Aucune modification.', 'Analyse en cours…'],
+      es: ['Lo que entendí y estoy pensando', 'Razonamiento en curso', 'Sin cambios.', 'Analizando…'],
+      it: ['Cosa ho capito e sto valutando', 'Ragionamento in corso', 'Nessuna modifica.', 'Analisi…'],
+    };
+    const [tTitle, tThink, tEmpty, tWork] = L[language] || L.de;
+    const isOpen = planExpand[card.id] ?? (effectiveDetailLevel === 'detailed');
+    const prev = (card.understanding || '').split('\n').map((s) => s.trim()).find((s) => s && !/^#+\s/.test(s))?.replace(/^[-*•\d.)\s]+/, '') || (!card.isFinished ? (llmLiveStep?.label || sourceSyncStep?.label || tWork) : tEmpty);
+    return (
+      <div className="rounded-2xl bg-white dark:bg-[#1B1C1F] border border-black/10 dark:border-white/10 shadow-2xs overflow-hidden">
+        <button type="button" onClick={() => setPlanExpand((pr) => ({ ...pr, [card.id]: !isOpen }))} className="w-full px-3.5 py-2.5 flex items-start justify-between gap-2 text-left hover:bg-black/[0.02] dark:hover:bg-white/[0.02]">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--lumina-accent-text)]">
+              {isOpen ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
+              <span>{tTitle}</span>
+              {!card.isFinished && <Loader2 className="w-3 h-3 animate-spin shrink-0 ml-1" />}
+            </div>
+            {!isOpen && <div className="text-xs text-[#444746] dark:text-[#C4C7C5] truncate pl-5">{prev}</div>}
+          </div>
+        </button>
+        {isOpen && (
+          <div className="px-3.5 pb-3 pt-1 space-y-2 border-t border-black/6 dark:border-white/6">
+            {!card.isFinished && llmLiveStep?.label && <div className="text-[11px] text-[var(--lumina-accent-text)] flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin shrink-0" /><span>{llmLiveStep.label}</span></div>}
+            {card.understanding ? <div className="text-xs text-[#1F1F1F] dark:text-[#E3E3E3] whitespace-pre-line leading-relaxed">{card.understanding.replace(/^#+\s*Vorab-Plan\s*\n?/im, '').trim()}</div> : card.isFinished ? <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">{tEmpty}</div> : null}
+            {card.thinking && (
+              <div className="rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/6 dark:border-white/8 p-2.5 space-y-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-[#5F6368] dark:text-[#9AA0A6]">💭 {tThink}</div>
+                <div className="text-[11px] text-[#444746] dark:text-[#C4C7C5] whitespace-pre-line leading-relaxed max-h-56 overflow-y-auto break-words">{card.thinking}</div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  })()}
+
+                {/* 2. Aufklappbare Technik-Checkliste (in "Einfach" dezent 1-zeilig, per Mausklick sofort offen!) */}
+                <div className="rounded-xl border border-black/8 dark:border-white/10 bg-white/80 dark:bg-[#17181B] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setManualExpand((prev) => ({ ...prev, [card.id]: !isTechOpen }))}
+                    className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors"
+                    title="Klicken, um technische Details und Dateinamen auf- oder zuzuklappen"
+                  >
+                    <div className="flex items-center gap-2 min-w-0 text-[11px] text-[#444746] dark:text-[#C4C7C5]">
+                      {!card.isFinished ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
+                      ) : hasAnyError ? (
+                        <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      )}
+                      <span className="truncate font-medium">{compactSummaryLabel}</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-[10px] text-[#5F6368] dark:text-[#9AA0A6] shrink-0">
+                      <span>{isTechOpen ? 'Details ausblenden' : 'Details'}</span>
+                      {isTechOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                    </div>
+                  </button>
+
+                  {isTechOpen && (
+                    <div className="px-3 pb-3 pt-2 border-t border-black/6 dark:border-white/6 space-y-2 text-xs">
+                      {contextStep && (
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                          <span className="truncate">{contextStep.label}</span>
+                          {(contextStep.status === 'running' && !card.isFinished) ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          )}
+                        </div>
+                      )}
+
+                      {fileSteps.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] uppercase tracking-wide font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                            Bearbeitete Dateien ({fileSteps.length})
+                          </div>
+                          {fileSteps.map((fsItem) => (
+                            <div
+                              key={fsItem.id}
+                              className="flex items-center justify-between gap-2 py-1 px-2 rounded-lg bg-[#F8F9FA] dark:bg-[#121316]"
+                            >
+                              <span className="font-mono text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+                                {fsItem.label}
+                              </span>
+                              {(fsItem.status === 'running' && !card.isFinished) ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
+                              ) : fsItem.status === 'done' ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              ) : (
+                                <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {buildStep && (
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-black/6 dark:border-white/6 text-[11px]">
+                          <span>{buildStep.label}</span>
+                          {(buildStep.status === 'running' && !card.isFinished) ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : buildStep.status === 'done' ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          ) : (
+                            <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                          )}
+                        </div>
+                      )}
+
+                      {card.zipArtifact && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-[11px]">
+                          <span className="truncate">📦 {card.zipArtifact.fileName}</span>
+                          <a
+                            href={card.zipArtifact.downloadUrl}
+                            download={card.zipArtifact.fileName}
+                            className="inline-flex items-center gap-1 font-semibold underline shrink-0"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>ZIP</span>
+                          </a>
+                        </div>
+                      )}
+
+                      {errorSteps.map((er) => (
+                        <div key={er.id} className="text-[11px] text-rose-600 dark:text-rose-400 bg-rose-500/10 rounded-lg px-2 py-1.5">
+                          {er.label}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Freundliches Abschlussfazit */}
+                {card.isFinished && card.closingNote && (
+                  <div className="px-1 text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                    {card.closingNote}
+                  </div>
+                )}
+
+                {card.isFinished && card.runStats && (
+                  <div className="pt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-[#5F6368] dark:text-[#9AA0A6] leading-snug">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/[0.04] dark:bg-white/[0.06] text-[#444746] dark:text-[#C4C7C5] font-medium">
+                      🛠️ Werkbank
+                    </span>
+                    <span>
+                      {new Date(card.runStats.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    <span>·</span>
+                    <span className="font-mono text-[10px]">{card.runStats.model}</span>
+                    {(typeof card.runStats.inputTokens === 'number' || typeof card.runStats.outputTokens === 'number') && (
+                      <>
+                        <span>·</span>
+                        <span>
+                          In {(card.runStats.inputTokens ?? 0).toLocaleString('de-DE')} / Out {(card.runStats.outputTokens ?? 0).toLocaleString('de-DE')} Token
+                        </span>
+                      </>
+                    )}
+                    <span>·</span>
+                    <span>
+                      Quellen: {card.runStats.sourcesLoaded} · Gedächtnis: {card.runStats.stenoBlocksCount} Blöcke
+                    </span>
+                    {typeof card.runStats.tokensPerSec === 'number' && card.runStats.tokensPerSec > 0 && (
+                      <>
+                        <span>·</span>
+                        <span>{card.runStats.tokensPerSec.toFixed(1)} tok/s</span>
+                      </>
+                    )}
+                    <span>·</span>
+                    <span>Dauer {formatWorkbenchDuration(card.runStats.totalDurationMs)}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
           </>
         )}
       </div>
 
-      {/* Live Working Banner above Input */}
-      {isRunning && (
-        <div className="shrink-0 mx-3.5 mb-2 rounded-xl border border-[var(--lumina-accent)]/40 bg-[var(--lumina-accent-soft)]/50 px-3 py-2 flex items-center justify-between gap-2 animate-pulse">
-          <div className="flex items-center gap-2 min-w-0">
-            <Loader2 className="w-4 h-4 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
-            <span className="text-xs font-semibold text-[var(--lumina-accent-text)] truncate">
-              {l(
-                `⚙️ Werkbank arbeitet gerade... (${elapsedSec}s) – Code wird analysiert, gepatcht & gebaut`,
-                `⚙️ Workbench is working... (${elapsedSec}s) – Analyzing, patching & building code`
-              )}
-            </span>
+      {/* Eingabefeld */}
+      {isProjectLinked && (
+        <div className="p-3 border-t border-black/8 dark:border-white/8 bg-white dark:bg-[#18191B] shrink-0">
+          <div className="flex items-end gap-2">
+            <textarea
+              value={orderText}
+              onChange={(e) => setOrderText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void executeStudioRun();
+                }
+              }}
+              rows={2}
+              placeholder="Was soll ich ändern oder einbauen?…"
+              disabled={effectiveBusy}
+              className="flex-1 resize-none rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-2 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+            />
+            {effectiveBusy ? (
+              <button
+                type="button"
+                onClick={handleImmediateStop}
+                className="h-9 w-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 hover:bg-rose-700"
+                title="Stopp"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!orderText.trim()}
+                onClick={() => void executeStudioRun()}
+                className="h-9 w-9 rounded-xl bg-[var(--lumina-accent)] text-white flex items-center justify-center shrink-0 disabled:opacity-40 hover:opacity-95"
+                title="Umsetzen"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={onStopRun}
-            className="shrink-0 rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2 py-0.5 text-[10.5px] font-semibold transition-colors"
-          >
-            {l('Stopp', 'Stop')}
-          </button>
         </div>
       )}
-
-      {/* Direct Workbench Order Input */}
-      <form
-        onSubmit={handleSubmitDirectOrder}
-        className="shrink-0 border-t border-black/8 dark:border-white/8 bg-[var(--lumina-surface-elevated)] p-3 space-y-1.5"
-      >
-        <div className="flex items-end gap-2 rounded-2xl border border-black/12 dark:border-white/14 bg-white dark:bg-[#1E1F20] px-3 py-2 focus-within:border-[var(--lumina-accent)] transition-colors">
-          <textarea
-            rows={2}
-            value={directInput}
-            onChange={(e) => setDirectInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                handleSubmitDirectOrder();
-              }
-            }}
-            placeholder={l(
-              'Direkter Fertigungsauftrag an die Werkbank… (Enter = Start, Shift+Enter = Umbruch)',
-              'Direct build order to the Workbench… (Enter = Run, Shift+Enter = New line)'
-            )}
-            className="flex-1 resize-none bg-transparent text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368] dark:placeholder:text-[#9AA0A6] focus:outline-none max-h-32"
-          />
-          {isRunning ? (
-            <button
-              type="button"
-              onClick={onStopRun}
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl bg-rose-600 hover:bg-rose-500 text-white shrink-0 transition-colors"
-              title={l('Werkbank-Lauf stoppen', 'Stop Workbench run')}
-              aria-label={l('Stoppen', 'Stop')}
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!directInput.trim()}
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] hover:opacity-90 disabled:opacity-40 shrink-0 transition-opacity"
-              title={l('Direkt in der Werkbank ausführen', 'Run directly in Workbench')}
-              aria-label={l('Ausführen', 'Run')}
-            >
-              <ArrowUp className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-        <div className="flex items-center justify-between px-1 text-[10.5px] text-[#5F6368] dark:text-[#9AA0A6]">
-          <span className="truncate">
-            {l(`Modell: ${activeModelLabel}`, `Model: ${activeModelLabel}`)}
-          </span>
-          <span className="font-mono">
-            {autoWrite
-              ? l('Auto-Write + Backup aktiv', 'Auto-Write + Backup active')
-              : l('Vorschau-Modus (manuelle Übernahme)', 'Preview mode (manual apply)')}
-          </span>
-        </div>
-      </form>
     </aside>
   );
 };
+export default WorkbenchPanel;

@@ -104,6 +104,9 @@ import {
   type WolConfig,
 } from '../services/llmClient';
 import { formatThinkingModeLabel, UTILITY_MODEL_OPTIONS } from '../services/memoryService';
+import { buildAllAssistantModelGroups,
+  pickFirstAvailableAssistantModel, checkVisionTargetWarning, isEmbeddingOnlyModel } from '../utils/modelHealth';
+import { getWorkbenchAgentSettings, saveWorkbenchAgentSettings } from '../modules/workbench/workbenchAgent';
 import { COLOR_PALETTES } from '../constants/palettes';
 import {
   formatDefaultAiDisplay,
@@ -320,6 +323,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<'engines' | 'behavior' | 'data' | 'conference'>(
     initialTab
   );
+  const [liveModelFilter, setLiveModelFilter] = useState('');
+  const [liveModelTagFilter, setLiveModelTagFilter] = useState<'all' | 'budget' | 'pro' | 'image' | 'free'>('all');
   const [enabledModules, setEnabledModules] = useState<EnabledModulesState>(() =>
     loadEnabledModules()
   );
@@ -3280,9 +3285,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               onClick={() => ensureCloudModelEnabledAndActive(qualifiedKey)}
                               className="w-full p-3 pb-2 text-left space-y-1.5"
                             >
-                              <div className="flex items-center justify-between gap-2 w-full">
-                                <div className="min-w-0 flex items-center gap-1.5">
-                                  <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+                              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2 w-full">
+                                <div className="min-w-0 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                  <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] break-all sm:truncate">
                                     {m.name}
                                   </span>
                                   {m.recommended && (
@@ -3300,7 +3305,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 {localizeModelTagline(m, t)}
                               </div>
 
-                              <div className="text-[10px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6] truncate">
+                              <div className="text-[10px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6] break-words sm:truncate">
                                 {[
                                   localizeModelContext(m.contextLabel, t),
                                   localizeModelSpeed(m.speedLabel, t),
@@ -3314,7 +3319,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               </div>
                             </button>
 
-                            <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-black/6 dark:border-white/6">
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-t border-black/6 dark:border-white/6">
                               <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] select-none min-w-0">
                                 <input
                                   type="checkbox"
@@ -3466,16 +3471,67 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                       {liveModelsForProvider.length > 0 && (
                         <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3 space-y-2">
-                          <div className="flex items-center justify-between text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-                            <span>
-                              {t('settings.engines.liveLoadedTitle', {
-                                provider: activeProviderMeta.shortName,
-                                count: liveModelsForProvider.length,
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                              <span>
+                                {t('settings.engines.liveLoadedTitle', {
+                                  provider: activeProviderMeta.shortName,
+                                  count: liveModelsForProvider.length,
+                                })}
+                              </span>
+                              <input
+                                type="text"
+                                value={liveModelFilter}
+                                onChange={(e) => setLiveModelFilter(e.target.value)}
+                                placeholder="🔍 Modell suchen (z. B. flash, lite, hydrogen, qwen)…"
+                                className="min-w-[210px] flex-1 sm:flex-initial rounded-lg border border-black/12 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]"
+                              />
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {([
+                                ['all', 'Alle'],
+                                ['budget', '⚡ Spar-Tipp'],
+                                ['pro', '🧠 Profi & Code'],
+                                ['image', '🎨 Bild-KI'],
+                                ['free', '🆓 Kostenlos'],
+                              ] as const).map(([tagId, tagLabel]) => {
+                                const active = liveModelTagFilter === tagId;
+                                return (
+                                  <button
+                                    key={tagId}
+                                    type="button"
+                                    onClick={() => setLiveModelTagFilter(tagId)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors border ${
+                                      active
+                                        ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border-transparent'
+                                        : 'border-black/10 dark:border-white/10 text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'
+                                    }`}
+                                  >
+                                    {tagLabel}
+                                  </button>
+                                );
                               })}
-                            </span>
+                            </div>
                           </div>
-                          <div className="max-h-48 overflow-y-auto divide-y divide-black/6 dark:divide-white/6">
-                            {liveModelsForProvider.map((lm) => {
+                          <div className="max-h-64 overflow-y-auto">
+                            {liveModelsForProvider
+                              .filter((lm) => {
+                                const lmTags = ((lm: any): string[] => {
+                                if (Array.isArray(lm.tags) && lm.tags.length > 0) return lm.tags;
+                                const idLow = String(lm.id || '').toLowerCase();
+                                const tgs: string[] = [];
+                                if (idLow.endsWith(':free')) tgs.push('free');
+                                if (/flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image/.test(idLow)) tgs.push('image');
+                                if (/coder|deepseek-r1|deepseek-pro|qwq|-pro\b|sonnet|opus|\bo1\b|\bo3\b|\bo4\b|argon|neon|carbon/.test(idLow)) tgs.push('pro');
+                                if (tgs.includes('free') || /flash|lite|mini|nano|haiku|hydrogen|8b|7b|3b/.test(idLow)) tgs.push('budget');
+                                return tgs;
+                              })(lm);
+                                if (liveModelTagFilter !== 'all' && !lmTags.includes(liveModelTagFilter)) return false;
+                                const q = liveModelFilter.trim().toLowerCase();
+                                if (!q) return true;
+                                return lm.id.toLowerCase().includes(q) || (lm.name || '').toLowerCase().includes(q);
+                              })
+                              .map((lm) => {
                               const qKey = toCloudModelKey(activeProviderMeta.id, lm.id);
                               const isEnabled = enabledCloudKeySet.has(qKey);
                               const isChosenLive =
@@ -3483,19 +3539,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               return (
                                 <div
                                   key={lm.id}
-                                  className="flex items-center justify-between gap-2 py-1.5 text-xs"
+                                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 py-2 border-b border-black/5 dark:border-white/5 last:border-b-0 text-xs"
                                 >
-                                  <div className="min-w-0 flex-1">
-                                    <div className="font-mono text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
-                                      {lm.id}
-                                    </div>
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    {(() => {
+                                      const rowTags = ((lm: any): string[] => {
+                                if (Array.isArray(lm.tags) && lm.tags.length > 0) return lm.tags;
+                                const idLow = String(lm.id || '').toLowerCase();
+                                const tgs: string[] = [];
+                                if (idLow.endsWith(':free')) tgs.push('free');
+                                if (/flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image/.test(idLow)) tgs.push('image');
+                                if (/coder|deepseek-r1|deepseek-pro|qwq|-pro\b|sonnet|opus|\bo1\b|\bo3\b|\bo4\b|argon|neon|carbon/.test(idLow)) tgs.push('pro');
+                                if (tgs.includes('free') || /flash|lite|mini|nano|haiku|hydrogen|8b|7b|3b/.test(idLow)) tgs.push('budget');
+                                return tgs;
+                              })(lm);
+                                      const ctxK = typeof lm.contextLength === 'number' && lm.contextLength > 0
+                                        ? (lm.contextLength >= 1_000_000 ? `${(lm.contextLength / 1_000_000).toFixed(1).replace('.0', '')}M Kontext` : `${Math.round(lm.contextLength / 1000)}k Kontext`)
+                                        : null;
+                                      const pHint = (lm as any).priceHint as string | undefined;
+                                      return (
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span className="font-mono text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3] break-all sm:truncate">{lm.id}</span>
+                                          {rowTags.includes('free') && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">🆓 Gratis</span>
+                                          )}
+                                          {rowTags.includes('budget') && !rowTags.includes('free') && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-sky-500/12 text-sky-700 dark:text-sky-300">⚡ Spar-Tipp</span>
+                                          )}
+                                          {rowTags.includes('pro') && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-purple-500/12 text-purple-700 dark:text-purple-300">🧠 Profi</span>
+                                          )}
+                                          {rowTags.includes('image') && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300">🎨 Bild-KI</span>
+                                          )}
+                                          {(ctxK || pHint) && (
+                                            <span className="text-[9.5px] text-[#5F6368] dark:text-[#9AA0A6] font-mono">
+                                              {[ctxK, pHint].filter(Boolean).join(' · ')}
+                                            </span>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
                                     {lm.name && lm.name !== lm.id && (
-                                      <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] truncate">
+                                      <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] break-words sm:truncate">
                                         {lm.name}
                                       </div>
                                     )}
                                   </div>
-                                  <div className="flex items-center gap-1.5 shrink-0">
+                                  <div className="flex items-center justify-end sm:justify-start gap-1.5 shrink-0 flex-wrap">
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -4485,84 +4576,200 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label
-                    htmlFor="utility-model-select"
-                    className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]"
-                  >
-                    {t('settings.behavior.utilityModelLabel')}
-                  </label>
-                  <select
-                    id="utility-model-select"
-                    value={settings.utilityModel ?? 'gemini-3.1-flash-lite'}
-                    onChange={(e) => onUpdateSettings({ utilityModel: e.target.value })}
-                    className="w-full min-h-[44px] rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3]"
-                  >
-                    {UTILITY_MODEL_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.name} — {localizeUtilityModelNote(opt.id, opt.note, t)}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-                    {t('settings.behavior.utilityModelHint')}
-                  </p>
+                  {(() => {
+                    const allGroups = buildAllAssistantModelGroups({ profiles, settings, cloudHealth, currentValue: settings.utilityModel });
+                    const isAuto = !settings.utilityModel || settings.utilityModel === 'auto';
+                    return (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor="utility-model-select" className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                            {t('settings.behavior.utilityModelLabel')}
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
+                            <input
+                              type="checkbox"
+                              checked={isAuto}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  onUpdateSettings({ lastCustomUtilityModel: (!isAuto && settings.utilityModel) ? settings.utilityModel : settings.lastCustomUtilityModel, utilityModel: 'auto' });
+                                } else {
+                                  const next = pickFirstAvailableAssistantModel(allGroups, settings.lastCustomUtilityModel);
+                                  onUpdateSettings({ utilityModel: next, lastCustomUtilityModel: next });
+                                }
+                              }}
+                              className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer"
+                            />
+                            <span>Aktive KI verwenden</span>
+                          </label>
+                        </div>
+                        <select
+                          id="utility-model-select"
+                          disabled={isAuto}
+                          value={isAuto ? 'auto' : (settings.utilityModel ?? 'auto')}
+                          onChange={(e) => onUpdateSettings({ utilityModel: e.target.value, lastCustomUtilityModel: e.target.value })}
+                          className={`w-full min-h-[44px] rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3] transition-opacity ${isAuto ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        >
+                          {isAuto && <option value="auto">Aktive KI wird automatisch verwendet</option>}
+                          {!isAuto && allGroups.length === 0 && <option value="auto">Bitte zuerst unter „Anbieter & Modelle“ Modelle ins Menü aufnehmen</option>}
+                          {allGroups.map((grp) => (
+                            <optgroup key={grp.groupLabel} label={grp.groupLabel}>
+                              {grp.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}
+                            </optgroup>
+                          ))}
+                        </select>
+                      </>
+                    );
+                  })()}
+                  <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">{t('settings.behavior.utilityModelHint')}</p>
                 </div>
 
                 {(() => {
-                  const visionOptions = buildVisionModelOptions({
-                    profiles,
-                    settings,
-                    cloudHealth,
-                    currentTarget: visionTarget,
+                  const visionGroups = buildAllAssistantModelGroups({
+                    profiles, settings, cloudHealth,
+                    currentValue: visionTarget.model ? (visionTarget.provider === 'gemini' ? visionTarget.model : `${visionTarget.provider}::${visionTarget.model}`) : undefined,
                   });
-                  const selectedVisionValue = encodeVisionOptionValue(
-                    visionTarget.provider,
-                    visionTarget.model
-                  );
-                  const groups: Array<{
-                    id: 'Ollama (Lokal)' | 'LM Studio / llama.cpp' | 'Cloud KI';
-                    label: string;
-                  }> = [
-                    { id: 'Ollama (Lokal)', label: t('common.ollamaLocal') },
-                    { id: 'LM Studio / llama.cpp', label: t('modal.vision.groupLmStudio') },
-                    { id: 'Cloud KI', label: t('common.cloudAi') },
-                  ];
+                  const currentVisionKey = !visionTarget.provider || !visionTarget.model ? 'auto' : (visionTarget.provider === 'gemini' ? visionTarget.model : `${visionTarget.provider}::${visionTarget.model}`);
+                  const isVisionAuto = currentVisionKey === 'auto';
+                  const applyVisionKey = (rawVal: string) => {
+                    if (!rawVal || rawVal === 'auto') { onUpdateVisionTarget('', ''); return; }
+                    if (rawVal.startsWith('ollama::')) onUpdateVisionTarget('ollama', rawVal.slice('ollama::'.length));
+                    else if (rawVal.startsWith('lmstudio::')) onUpdateVisionTarget('lmstudio', rawVal.slice('lmstudio::'.length));
+                    else onUpdateVisionTarget('gemini', rawVal);
+                  };
                   return (
+                    <>
                     <div className="space-y-1.5">
-                      <label
-                        htmlFor="vision-router-select"
-                        className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]"
-                      >
-                        {t('settings.behavior.visionRouterLabel')}
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="vision-router-select" className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">{t('settings.behavior.visionRouterLabel')}</label>
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
+                          <input
+                            type="checkbox"
+                            checked={isVisionAuto}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                if (!isVisionAuto) onUpdateSettings({ lastCustomVisionValue: currentVisionKey });
+                                applyVisionKey('auto');
+                              } else {
+                                const next = pickFirstAvailableAssistantModel(visionGroups, settings.lastCustomVisionValue);
+                                onUpdateSettings({ lastCustomVisionValue: next });
+                                applyVisionKey(next);
+                              }
+                            }}
+                            className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer"
+                          />
+                          <span>Aktive KI verwenden</span>
+                        </label>
+                      </div>
                       <select
                         id="vision-router-select"
-                        value={selectedVisionValue}
-                        onChange={(e) => {
-                          const decoded = decodeVisionOptionValue(e.target.value);
-                          onUpdateVisionTarget(decoded.provider, decoded.model);
-                        }}
-                        className="w-full min-h-[44px] rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3]"
+                        disabled={isVisionAuto}
+                        value={isVisionAuto ? 'auto' : currentVisionKey}
+                        onChange={(e) => { onUpdateSettings({ lastCustomVisionValue: e.target.value }); applyVisionKey(e.target.value); }}
+                        className={`w-full min-h-[44px] rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3] transition-opacity ${isVisionAuto ? 'opacity-50 cursor-not-allowed' : ''}`}
                       >
-                        <option value="">{t('settings.behavior.visionRouterNone')}</option>
-                        {groups.map((groupItem) => {
-                          const groupItems = visionOptions.filter((o) => o.group === groupItem.id);
-                          if (groupItems.length === 0) return null;
-                          return (
-                            <optgroup key={groupItem.id} label={groupItem.label}>
-                              {groupItems.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </optgroup>
-                          );
-                        })}
+                        {isVisionAuto && <option value="auto">Aktive KI wird automatisch verwendet</option>}
+                        {visionGroups.map((grp) => (
+                          <optgroup key={grp.groupLabel} label={grp.groupLabel}>
+                            {grp.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}
+                          </optgroup>
+                        ))}
                       </select>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-                        {t('settings.behavior.visionRouterHint')}
-                      </p>
+                      {(() => {
+                        const vWarn = checkVisionTargetWarning(visionTarget, profiles, cloudHealth);
+                        return vWarn ? (<div className="rounded-xl bg-rose-500/12 border border-rose-500/30 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 font-medium">{vWarn}</div>) : null;
+                      })()}
+                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">{t('settings.behavior.visionRouterHint')}</p>
                     </div>
+
+                    {(() => {
+                      const searchGroups = buildAllAssistantModelGroups({ profiles, settings, cloudHealth, includeEmbeddingsOnly: true, currentValue: settings.searchGuardModel });
+                      const isSearchAuto = !settings.searchGuardModel || settings.searchGuardModel === 'auto';
+                      return (
+                        <div className="space-y-1.5 pt-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <label htmlFor="search-guard-select" className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">🔍 Suchbegriff-Schutz & Lokale Index-KI (Web-Anonymisierung / Embeddings)</label>
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none shrink-0">
+                              <input
+                                type="checkbox"
+                                checked={isSearchAuto}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    onUpdateSettings({ lastCustomSearchGuardModel: (!isSearchAuto && settings.searchGuardModel) ? settings.searchGuardModel : settings.lastCustomSearchGuardModel, searchGuardModel: 'auto' });
+                                  } else {
+                                    const next = pickFirstAvailableAssistantModel(searchGroups, settings.lastCustomSearchGuardModel);
+                                    onUpdateSettings({ searchGuardModel: next, lastCustomSearchGuardModel: next });
+                                  }
+                                }}
+                                className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer"
+                              />
+                              <span>Aktive KI verwenden</span>
+                            </label>
+                          </div>
+                          <select
+                            id="search-guard-select"
+                            disabled={isSearchAuto}
+                            value={isSearchAuto ? 'auto' : (settings.searchGuardModel ?? 'auto')}
+                            onChange={(e) => onUpdateSettings({ searchGuardModel: e.target.value, lastCustomSearchGuardModel: e.target.value })}
+                            className={`w-full min-h-[44px] rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3] transition-opacity ${isSearchAuto ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          >
+                            {isSearchAuto && <option value="auto">Aktive KI wird automatisch verwendet</option>}
+                            {searchGroups.map((grp) => (
+                              <optgroup key={grp.groupLabel} label={grp.groupLabel}>
+                                {grp.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}
+                              </optgroup>
+                            ))}
+                          </select>
+                          <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">Neutralisiert private Angaben vor Web-Suchen und ordnet lokale Such-/Index-Modelle (wie nomic-embed-text) sauber ein.</p>
+                        </div>
+                      );
+                    })()}
+
+                    {enabledModules.workbench && (() => {
+                      const maintGroups = buildAllAssistantModelGroups({ profiles, settings, cloudHealth, currentValue: settings.workbenchMaintenanceModel });
+                      const currentMaint = settings.workbenchMaintenanceModel ?? 'auto';
+                      const isMaintAuto = !currentMaint || currentMaint === 'auto';
+                      return (
+                        <div className="space-y-1.5 pt-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <label htmlFor="wb-maint-select" className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">🛠️ Werkbank-Wartung & Stenoblock-KI (Standard für neue Chats)</label>
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none shrink-0">
+                              <input
+                                type="checkbox"
+                                checked={isMaintAuto}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    saveWorkbenchAgentSettings({ maintenanceModel: 'auto' });
+                                    onUpdateSettings({ lastCustomWbMaintModel: (!isMaintAuto && currentMaint) ? currentMaint : settings.lastCustomWbMaintModel, workbenchMaintenanceModel: 'auto' });
+                                  } else {
+                                    const next = pickFirstAvailableAssistantModel(maintGroups, settings.lastCustomWbMaintModel);
+                                    saveWorkbenchAgentSettings({ maintenanceModel: next });
+                                    onUpdateSettings({ workbenchMaintenanceModel: next, lastCustomWbMaintModel: next });
+                                  }
+                                }}
+                                className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer"
+                              />
+                              <span>Aktive KI verwenden</span>
+                            </label>
+                          </div>
+                          <select
+                            id="wb-maint-select"
+                            disabled={isMaintAuto}
+                            value={isMaintAuto ? 'auto' : currentMaint}
+                            onChange={(e) => { const val = e.target.value; saveWorkbenchAgentSettings({ maintenanceModel: val }); onUpdateSettings({ workbenchMaintenanceModel: val, lastCustomWbMaintModel: val }); }}
+                            className={`w-full min-h-[44px] rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3] transition-opacity ${isMaintAuto ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          >
+                            {isMaintAuto && <option value="auto">Aktive KI wird automatisch verwendet</option>}
+                            {maintGroups.map((grp) => (
+                              <optgroup key={grp.groupLabel} label={grp.groupLabel}>
+                                {grp.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}
+                              </optgroup>
+                            ))}
+                          </select>
+                          <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">Standard-Vorgabe für neue Chats. Im Werkbank-⚙️ jedes Chats kannst du jederzeit eine eigene Einstellung für genau diesen Chat wählen.</p>
+                        </div>
+                      );
+                    })()}
+                    </>
                   );
                 })()}
               </div>

@@ -1,4 +1,6 @@
+import { buildAllAssistantModelGroups, checkMemoryHealthWarning, checkVisionTargetWarning, humanizeModelError, isEmbeddingOnlyModel } from './utils/modelHealth';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   Ban,
   Brain,
@@ -206,17 +208,17 @@ import {
 } from './services/localDiskVault';
 import {
   loadEnabledModules,
+  saveEnabledModules,
   subscribeModuleRegistryChange,
   type EnabledModulesState,
 } from './modules/moduleRegistry';
-import {
-  getWorkbenchDbStats,
+import { getWorkbenchDbStats,
   loadWorkbenchDb,
   subscribeWorkbenchDbChange,
-  type WorkbenchDbStats,
-} from './modules/workbench/workbenchDb';
+  type WorkbenchDbStats, setActiveWorkbenchId, saveWorkbenchDb, createEmptyWorkbenchDb, MATRIXEL_CORE_WORKBENCH_ID, exportAllWorkbenchProjects, importAllWorkbenchProjects } from './modules/workbench/workbenchDb';
 import {
   executeWorkbenchTask,
+  getWorkbenchAgentSettings,
   extractDistilledRequirement,
 } from './modules/workbench/workbenchAgent';
 import { WorkbenchPanel } from './modules/workbench/WorkbenchPanel';
@@ -1314,9 +1316,8 @@ export default function App() {
           setConversations(restored);
 
           const targetActiveId =
-            vault?.activeConvId && restored.some((c) => c.id === vault.activeConvId)
-              ? vault.activeConvId
-              : (restored.find((c) => !c.archived)?.id ?? restored[0]?.id ?? null);
+            (() => { try { const id = window.localStorage.getItem("matrixel_last_active_chat_id_v1"); if (id && restored.some((c) => c.id === id)) return id; } catch {} return vault?.activeConvId && restored.some((c) => c.id === vault.activeConvId) ? vault.activeConvId : null; })() ??
+              (restored.find((c) => !c.archived)?.id ?? restored[0]?.id ?? null);
           if (targetActiveId) {
             activeConversationIdRef.current = targetActiveId;
             setActiveConversationId(targetActiveId);
@@ -1385,6 +1386,12 @@ export default function App() {
     getWorkbenchDbStats(null)
   );
   const [workbenchPanelOpen, setWorkbenchPanelOpen] = useState(false);
+  const [pendingExternalWbOrder, setPendingExternalWbOrder] = useState<{
+    id: number;
+    requirement: string;
+    conversationId?: string;
+    reportBack?: boolean;
+  } | null>(null);
   const [workbenchAutoWrite, setWorkbenchAutoWrite] = useState<boolean>(() => {
     try {
       return localStorage.getItem('matrixel_workbench_autowrite_v1') === 'true';
@@ -2116,6 +2123,10 @@ export default function App() {
             deviceCfg?.numCtxOverride ?? existing?.numCtxOverride ?? metaItem.numCtxOverride,
           thinkingMode:
             deviceCfg?.thinkingMode ?? existing?.thinkingMode ?? metaItem.thinkingMode,
+          workbenchLinked: existing?.workbenchLinked ?? (metaItem as any).workbenchLinked,
+          workbenchId: existing?.workbenchId ?? (metaItem as any).workbenchId,
+          workbenchBlockCount: existing?.workbenchBlockCount ?? (metaItem as any).workbenchBlockCount,
+          workbenchSettings: existing?.workbenchSettings ?? (metaItem as any).workbenchSettings,
           memory: pickedMemory,
           lastMessagePreview: pickedPreview,
           messageCount: Math.max(
@@ -3750,11 +3761,15 @@ export default function App() {
         )
       ).slice(-6);
 
+      const activeFallbackId = activeProfile.provider === 'gemini'
+        ? activeProfile.selectedModel
+        : `${activeProfile.provider === 'ollama' ? 'ollama' : 'lmstudio'}::${activeProfile.selectedModel}`;
       const result = await compressMemoryChunk({
         messages: chunk,
         currentStyleAndFacts: memory.styleAndFacts,
         recalledTopics,
         utilityModel: settingsRef.current.utilityModel,
+        fallbackActiveModel: activeFallbackId,
         mode,
       });
 
@@ -6241,6 +6256,9 @@ export default function App() {
     resetNewChatCleanState();
     setDraftCategory(cleanedCategory);
     setDraftMemory(createDefaultMemory());
+    setDraftWorkbenchSettings({});
+    try { window.localStorage.setItem("matrixel_last_active_chat_id_v1", "__new__"); } catch {}
+    activeConversationIdRef.current = null;
     setActiveConversationId(null);
   };
 
@@ -6508,6 +6526,7 @@ export default function App() {
       updatedAt: now,
       profileId: source.profileId || activeProfile.id,
       modelOverride: source.modelOverride,
+      workbenchSettings: source.workbenchSettings,
       temperatureOverride: source.temperatureOverride,
       numCtxOverride: source.numCtxOverride,
       thinkingMode: source.thinkingMode,
@@ -6752,6 +6771,7 @@ export default function App() {
       updatedAt: now,
       profileId: activeConversation.profileId || activeProfile.id,
       modelOverride: activeConversation.modelOverride,
+      workbenchSettings: activeConversation.workbenchSettings,
       temperatureOverride: activeConversation.temperatureOverride,
       numCtxOverride: activeConversation.numCtxOverride,
       thinkingMode: activeConversation.thinkingMode,
@@ -6907,17 +6927,53 @@ export default function App() {
     );
   };
 
-  const handleExportAllJSON = () => {
+  const workbenchModelOptions = useMemo(() => {
+    const opts: Array<{ value: string; label: string; group: 'cloud' | 'local' }> = [];
+    const seen = new Set<string>();
+    try {
+      const cloudList = getEnabledCloudModelsList(settings.enabledCloudModels, settings.customCloudModels) as unknown[];
+      for (const item of cloudList || []) {
+        const id = typeof item === 'string'
+          ? item
+          : String((item as { qualifiedKey?: string; id?: string })?.qualifiedKey || (item as { id?: string })?.id || '');
+        if (!id) continue;
+        const val = `gemini-cloud::${id}`;
+        if (seen.has(val)) continue;
+        seen.add(val);
+        const objLabel = typeof item === 'object' && item !== null ? (item as { label?: string; name?: string }).label || (item as { name?: string }).name : '';
+        const meta = getCloudModelCatalogItem(id, settings.customCloudModels);
+        opts.push({ value: val, label: String(objLabel || meta?.label || id), group: 'cloud' });
+      }
+      for (const prof of profiles || []) {
+        if (!prof || prof.provider === 'gemini' || prof.provider === 'none') continue;
+        const localModels = Array.from(new Set([...(prof.discoveredModels || []), prof.selectedModel].filter((x): x is string => typeof x === 'string' && x.length > 0)));
+        for (const lm of localModels) {
+          const val = `${prof.id}::${lm}`;
+          if (seen.has(val)) continue;
+          seen.add(val);
+          opts.push({ value: val, label: `${lm} (${prof.name})`, group: 'local' });
+        }
+      }
+    } catch {}
+    return opts;
+  }, [settings.enabledCloudModels, settings.customCloudModels, profiles]);
+
+  const handleExportAllJSON = async () => {
+    // Sichert IMMER alle Chats (inkl. offenem Sliding Window) + Einstellungen + Modulstatus + ALLE Projekt-Werkstätten!
+    const workbenchProjects = await exportAllWorkbenchProjects();
     const payload = {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       conversations,
       profiles,
       settings,
+      enabledModules,
       globalMemory: loadGlobalMemory(),
+      workbenchProjects,
     };
-    const filename = `matrixel-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    void exportFileCrossPlatform(
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const filename = `matrixel-komplett-backup-${stamp}.json`;
+    await exportFileCrossPlatform(
       filename,
       JSON.stringify(payload, null, 2),
       'application/json'
@@ -6929,32 +6985,47 @@ export default function App() {
   const handleImportJSON = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || '{}')) as {
-          conversations?: Conversation[];
-          profiles?: EngineProfile[];
-          globalMemory?: GlobalCrossChatMemory;
-        };
-        if (Array.isArray(parsed.conversations)) {
-          const imported = parsed.conversations;
-          setConversations(imported);
-          setActiveConversationId(imported[0]?.id ?? null);
-          if (cloudUser) {
-            const uid = cloudUser.uid;
-            enqueueCloudWrite(() =>
-              uploadLocalConversationsToCloud(uid, imported, new Set())
-            );
+      void (async () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}')) as {
+            conversations?: Conversation[];
+            profiles?: EngineProfile[];
+            settings?: Partial<AppSettings>;
+            enabledModules?: Partial<EnabledModulesState>;
+            globalMemory?: GlobalCrossChatMemory;
+            workbenchProjects?: Record<string, unknown>;
+          };
+          if (parsed.workbenchProjects && typeof parsed.workbenchProjects === 'object') {
+            await importAllWorkbenchProjects(parsed.workbenchProjects);
           }
+          if (Array.isArray(parsed.conversations)) {
+            const imported = parsed.conversations;
+            setConversations(imported);
+            setActiveConversationId(imported[0]?.id ?? null);
+            if (cloudUser) {
+              const uid = cloudUser.uid;
+              enqueueCloudWrite(() =>
+                uploadLocalConversationsToCloud(uid, imported, new Set())
+              );
+            }
+          }
+          if (Array.isArray(parsed.profiles)) {
+            setProfiles(parsed.profiles);
+          }
+          if (parsed.settings && typeof parsed.settings === 'object') {
+            setSettings((prev) => ({ ...prev, ...parsed.settings }));
+          }
+          if (parsed.enabledModules && typeof parsed.enabledModules === 'object') {
+            const nextMods = saveEnabledModules(parsed.enabledModules);
+            setEnabledModules(nextMods);
+          }
+          if (parsed.globalMemory && typeof parsed.globalMemory === 'object') {
+            saveGlobalMemory(parsed.globalMemory);
+          }
+        } catch {
+          // Invalid JSON ignored
         }
-        if (Array.isArray(parsed.profiles)) {
-          setProfiles(parsed.profiles);
-        }
-        if (parsed.globalMemory && typeof parsed.globalMemory === 'object') {
-          saveGlobalMemory(parsed.globalMemory);
-        }
-      } catch {
-        // Invalid JSON ignored
-      }
+      })();
     };
     reader.readAsText(file);
   };
@@ -6988,12 +7059,122 @@ export default function App() {
   const activePaletteId: ColorPaletteId = settings.palette ?? 'ocean';
   const simpleMode = settings.uiMode === 'simple';
 
-  const markConversationWorkbenchLinked = (convId: string) => {
+  const restoredLastChatRef = useRef(false);
+  useEffect(() => {
+    if (activeConversationId) {
+      try { window.localStorage.setItem('matrixel_last_active_chat_id_v1', activeConversationId); } catch {}
+    }
+  }, [activeConversationId]);
+  useEffect(() => {
+    if (restoredLastChatRef.current || conversations.length === 0) return;
+    restoredLastChatRef.current = true;
+    try {
+      const savedId = window.localStorage.getItem('matrixel_last_active_chat_id_v1');
+      if (savedId && conversations.some((c) => c.id === savedId) && activeConversationId !== savedId) {
+        activeConversationIdRef.current = savedId;
+        setActiveConversationId(savedId);
+      }
+    } catch {}
+  }, [conversations, activeConversationId]);
+
+  
+  const [draftWorkbenchSettings, setDraftWorkbenchSettings] = useState<import('./types/chat').ConversationWorkbenchSettings>({});
+  const updateConversationWbSettings = (convId: string | undefined, patch: Partial<import('./types/chat').ConversationWorkbenchSettings>) => {
+    if (!convId) { setDraftWorkbenchSettings((prev) => ({ ...prev, ...patch })); return; }
+    let updatedConv: Conversation | undefined;
+    const nextList = conversationsRef.current.map((c) => {
+      if (c.id !== convId) return c;
+      updatedConv = { ...c, workbenchSettings: { ...(c.workbenchSettings ?? {}), ...patch } };
+      return updatedConv;
+    });
+    conversationsRef.current = nextList;
+    setConversations(nextList);
+    if (cloudUser && updatedConv) { const uid = cloudUser.uid; const snap = updatedConv; enqueueCloudWrite(() => uploadLocalConversationsToCloud(uid, [snap], new Set())); }
+  };
+  const resolveChatWorkbenchProfile = (conv: Conversation | undefined | null): EngineProfile => {
+    const wbCfg = conv?.workbenchSettings ?? draftWorkbenchSettings;
+    const wbTemp = typeof wbCfg?.temperature === 'number' ? wbCfg.temperature : undefined;
+    const applyTemp = (p: EngineProfile): EngineProfile => (typeof wbTemp === 'number' ? { ...p, temperature: wbTemp } : p);
+    const useActive = wbCfg?.useActiveChatModel !== undefined ? wbCfg.useActiveChatModel : !wbCfg?.modelOverride;
+    const rawOv = useActive ? '' : String(wbCfg?.modelOverride || '').trim();
+    if (!rawOv || rawOv === 'auto') return applyTemp({ ...activeProfile, selectedModel: conv?.modelOverride || activeProfile.selectedModel });
+    if (rawOv.startsWith('ollama::') || rawOv.startsWith('lmstudio::')) {
+      const isOll = rawOv.startsWith('ollama::');
+      const mName = rawOv.split('::').slice(1).join('::');
+      const localProf = profiles.find((p) => (isOll ? p.provider === 'ollama' : (p.provider !== 'gemini' && (p.provider as string) !== 'none' && p.provider !== 'ollama')));
+      if (localProf) return applyTemp({ ...localProf, selectedModel: mName });
+    }
+    if (rawOv.includes('::')) {
+      const [ovProfId, ovModel] = [rawOv.split('::')[0], rawOv.split('::').slice(1).join('::')];
+      const foundProf = profiles.find((p) => p.id === ovProfId) || profiles.find((p) => p.provider === 'gemini');
+      if (foundProf) return applyTemp({ ...foundProf, selectedModel: ovModel });
+    }
+    const cloudProf = profiles.find((p) => p.provider === 'gemini') || activeProfile;
+    return applyTemp({ ...cloudProf, selectedModel: rawOv });
+  };
+
+  const activeConvProjectId = activeConversation?.workbenchLinked
+    ? (activeConversation.workbenchId || MATRIXEL_CORE_WORKBENCH_ID)
+    : null;
+
+  useEffect(() => {
+    setActiveWorkbenchId(activeConvProjectId);
+    void loadWorkbenchDb().then((loaded) => {
+      const st = getWorkbenchDbStats(loaded);
+      setWorkbenchDbStats(st);
+      if (activeConversation?.id && activeConversation.workbenchLinked && activeConversation.workbenchBlockCount !== st.blockCount) {
+        const cid = activeConversation.id;
+        setConversations((prev) => prev.map((c) => (c.id === cid ? { ...c, workbenchBlockCount: st.blockCount } : c)));
+      }
+    });
+  }, [activeConversation?.id, activeConvProjectId]);
+
+  const markConversationWorkbenchLinked = (convId: string, explicitProjectId?: string) => {
+    const pid = explicitProjectId || MATRIXEL_CORE_WORKBENCH_ID;
+    setActiveWorkbenchId(pid);
     conversationsRef.current = conversationsRef.current.map((c) =>
-      c.id === convId ? { ...c, workbenchLinked: true } : c
+      c.id === convId ? { ...c, workbenchLinked: true, workbenchId: c.workbenchId || pid } : c
     );
     setConversations((prev) =>
-      prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: true } : c))
+      prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: true, workbenchId: c.workbenchId || pid } : c))
+    );
+  };
+
+  const linkConversationToProject = async (convId: string, projectId: string) => {
+    setActiveWorkbenchId(projectId);
+    const loaded = await loadWorkbenchDb(projectId);
+    const st = getWorkbenchDbStats(loaded);
+    setWorkbenchDbStats(st);
+    conversationsRef.current = conversationsRef.current.map((c) =>
+      c.id === convId ? { ...c, workbenchLinked: true, workbenchId: projectId, workbenchBlockCount: st.blockCount } : c
+    );
+    setConversations((prev) =>
+      prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: true, workbenchId: projectId, workbenchBlockCount: st.blockCount } : c))
+    );
+  };
+
+  const createNewProjectForConversation = async (convId: string, projectName: string) => {
+    const slug = projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'projekt';
+    const newPid = `proj-${slug}-${Date.now().toString(36)}`;
+    setActiveWorkbenchId(newPid);
+    const fresh = createEmptyWorkbenchDb(projectName.trim() || 'Neues Projekt');
+    await saveWorkbenchDb(fresh, { allowClear: true });
+    setWorkbenchDbStats(getWorkbenchDbStats(fresh));
+    conversationsRef.current = conversationsRef.current.map((c) =>
+      c.id === convId ? { ...c, workbenchLinked: true, workbenchId: newPid, workbenchBlockCount: 0 } : c
+    );
+    setConversations((prev) =>
+      prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: true, workbenchId: newPid, workbenchBlockCount: 0 } : c))
+    );
+  };
+
+  const unlinkProjectFromConversation = (convId: string) => {
+    setActiveWorkbenchId(null);
+    conversationsRef.current = conversationsRef.current.map((c) =>
+      c.id === convId ? { ...c, workbenchLinked: false, workbenchId: undefined } : c
+    );
+    setConversations((prev) =>
+      prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: false, workbenchId: undefined } : c))
     );
   };
 
@@ -7024,20 +7205,36 @@ export default function App() {
     }
 
     if (params.conversationId) {
-      markConversationWorkbenchLinked(params.conversationId);
+      const existingConv = conversationsRef.current.find((c) => c.id === params.conversationId);
+      const rawPid = existingConv?.workbenchId || '';
+      const targetPid =
+        existingConv?.workbenchLinked && rawPid && !rawPid.startsWith('proj-conv-')
+          ? rawPid
+          : MATRIXEL_CORE_WORKBENCH_ID;
+      await linkConversationToProject(params.conversationId, targetPid);
     }
     setWorkbenchPanelOpen(true);
 
+    const fallbackRaw = params.targetAssistantMessage?.content?.trim() || params.explicitUserInstruction?.trim() || '';
     const distilledRequirement =
-      params.historyMessages && params.historyMessages.length > 0
+      (params.historyMessages && params.historyMessages.length > 0
         ? extractDistilledRequirement({
             messages: params.historyMessages,
             targetAssistantMessage: params.targetAssistantMessage,
             explicitUserInstruction: params.explicitUserInstruction,
           })
-        : (params.explicitUserInstruction || '').trim();
+        : (params.explicitUserInstruction || '').trim()) || fallbackRaw;
 
     if (!distilledRequirement) return;
+
+    // Direkt sichtbar über das rechte WorkbenchPanel (mit hellem Aktionsverlauf-Kasten!) ausführen:
+    setPendingExternalWbOrder({
+      id: Date.now(),
+      requirement: distilledRequirement,
+      conversationId: params.conversationId,
+      reportBack: params.reportBackToMainChat,
+    });
+    return;
 
     const controller = new AbortController();
     workbenchAbortRef.current = controller;
@@ -7045,17 +7242,21 @@ export default function App() {
 
     try {
       const thinkingLevel: ThinkingDepth =
-        activeThinkingMode === 'high'
-          ? 'HIGH'
-          : activeThinkingMode === 'off_min'
-            ? 'LOW'
-            : 'MEDIUM';
+        activeThinkingMode === 'off_min' ? 'LOW' : 'MEDIUM';
 
       const result = await executeWorkbenchTask({
         requirement: distilledRequirement,
         sourceConversationId: params.conversationId,
         sourceConversationTitle: params.conversationTitle,
-        profile: activeProfile,
+        profile: (() => {
+          const rawOv = getWorkbenchAgentSettings().modelOverride.trim();
+          if (rawOv.includes('::')) {
+            const [ovProfId, ovModel] = [rawOv.split('::')[0], rawOv.split('::').slice(1).join('::')];
+            const foundProf = profiles.find((p) => p.id === ovProfId);
+            if (foundProf) return { ...foundProf, selectedModel: ovModel };
+          }
+          return activeProfile;
+        })(),
         model: activeProfile.selectedModel,
         thinkingLevel,
         autoWrite: workbenchAutoWrite,
@@ -7238,6 +7439,8 @@ export default function App() {
           if (isGenerating) handleStop();
           setDraftChatConfig(null);
           setDraftCategory(undefined);
+          try { window.localStorage.setItem('matrixel_last_active_chat_id_v1', id); } catch {}
+          activeConversationIdRef.current = id;
           setActiveConversationId(id);
         }}
         onNewChat={() => handleNewChat()}
@@ -7284,8 +7487,19 @@ export default function App() {
 
       {/* Main Column */}
       <div className="flex flex-1 flex-col min-w-0 h-full relative">
-        {/* Compact Top Bar (extra top padding clears Android status bar; KI-Auswahl protected against horizontal squeeze) */}
-        <header className="relative z-40 shrink-0 min-h-14 pt-7 pb-1.5 sm:pt-2.5 sm:pb-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1 px-2.5 sm:px-5 border-b border-black/6 dark:border-white/6 bg-[var(--lumina-bg)]/90 backdrop-blur-md">
+        {/* Compact Top Bar (extra top padding clears Android status bar on phones AND tablets; KI-Auswahl protected against horizontal squeeze) */}
+        <header
+          className={`relative z-40 shrink-0 min-h-14 ${
+            Capacitor.isNativePlatform()
+              ? 'pt-7 pb-1.5 sm:pb-2'
+              : 'pt-7 pb-1.5 sm:pt-2.5 sm:pb-2'
+          } flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1 px-2.5 sm:px-5 border-b border-black/6 dark:border-white/6 bg-[var(--lumina-bg)]/90 backdrop-blur-md`}
+          style={
+            Capacitor.isNativePlatform()
+              ? { paddingTop: 'max(1.75rem, env(safe-area-inset-top))' }
+              : undefined
+          }
+        >
           <div className="flex items-center gap-1.5 w-full sm:w-auto sm:flex-1 min-w-0">
             {/* Mobile Hamburger */}
             <button
@@ -8599,12 +8813,32 @@ export default function App() {
                   setMemoryInspectorInitialTab('conversation');
                   setMemoryModalOpen(true);
                 }}
-                className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 transition-colors ${
-                  activeMemory.enabled
-                    ? 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
-                    : 'text-[var(--lumina-accent-text)]/45 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/35'
-                }`}
-                title={t('app.memoryHeaderTitle')}
+                className={(() => {
+                  const uncomp = getUncompressedMessages(activeConversation?.messages ?? [], activeMemory);
+                  const dueCnt = uncomp.length >= activeMemory.windowSize + activeMemory.chunkSize
+                    ? Math.floor((uncomp.length - activeMemory.windowSize) / activeMemory.chunkSize)
+                    : 0;
+                  const brainWarn = activeMemory.enabled
+                    ? checkMemoryHealthWarning({ utilityModel: settings.utilityModel, memoryError, dueChunkCount: dueCnt, cloudHealth })
+                    : null;
+                  if (brainWarn) {
+                    return 'min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 bg-rose-500/15 text-rose-600 dark:text-rose-400 ring-2 ring-rose-500/70 animate-pulse transition-all';
+                  }
+                  return `min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 transition-colors ${
+                    activeMemory.enabled
+                      ? 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
+                      : 'text-[var(--lumina-accent-text)]/45 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/35'
+                  }`;
+                })()}
+                title={(() => {
+                  const uncomp = getUncompressedMessages(activeConversation?.messages ?? [], activeMemory);
+                  const dueCnt = uncomp.length >= activeMemory.windowSize + activeMemory.chunkSize
+                    ? Math.floor((uncomp.length - activeMemory.windowSize) / activeMemory.chunkSize)
+                    : 0;
+                  return (activeMemory.enabled
+                    ? checkMemoryHealthWarning({ utilityModel: settings.utilityModel, memoryError, dueChunkCount: dueCnt, cloudHealth })
+                    : null) || t('app.memoryHeaderTitle');
+                })()}
                 aria-label={t('app.headerMemoryTitle')}
               >
                 <Brain className="w-5 h-5" />
@@ -9299,20 +9533,89 @@ export default function App() {
           {enabledModules.workbench && (
             <WorkbenchPanel
               isOpen={workbenchPanelOpen}
+              activeProjectId={activeConvProjectId}
+              isProjectLinked={Boolean(activeConversation?.workbenchLinked)}
+              onLinkProject={(pid) => { if (activeConversation?.id) void linkConversationToProject(activeConversation.id, pid); }}
+              onCreateProject={(name) => { if (activeConversation?.id) void createNewProjectForConversation(activeConversation.id, name); }}
+              onUnlinkProject={() => { if (activeConversation?.id) unlinkProjectFromConversation(activeConversation.id); }}
+              availableModelOptions={workbenchModelOptions}
+              chatWbSettings={activeConversation?.workbenchSettings ?? draftWorkbenchSettings}
+              defaultMaintenanceModel={settings.workbenchMaintenanceModel ?? 'auto'}
+              onUpdateChatWbSettings={(patch) => updateConversationWbSettings(activeConversation?.id, patch)}
+              assistantModelGroups={buildAllAssistantModelGroups({ profiles, settings, cloudHealth, currentValue: (activeConversation?.workbenchSettings ?? draftWorkbenchSettings)?.modelOverride })}
+              externalOrder={pendingExternalWbOrder ? { id: pendingExternalWbOrder.id, requirement: pendingExternalWbOrder.requirement } : null}
+              onExternalOrderComplete={(summaryText) => {
+                const ord = pendingExternalWbOrder;
+                setPendingExternalWbOrder(null);
+                if (!ord?.reportBack || !ord.conversationId || !summaryText) return;
+                const targetConv = conversationsRef.current.find((c) => c.id === ord.conversationId);
+                if (!targetConv) return;
+                const doneNow = Date.now();
+                const highestIdx = targetConv.messages
+                  .filter((m) => m.type !== 'system_notice')
+                  .reduce((mx, m, idx) => Math.max(mx, typeof m.msgIndex === 'number' ? m.msgIndex : idx + 1), 0);
+                const completionMsg: ChatMessage = {
+                  id: `a-wb-${doneNow}`,
+                  role: 'assistant',
+                  type: 'chat',
+                  msgIndex: highestIdx + 1,
+                  content: summaryText,
+                  modelLabel: 'Werkbank-Protokoll',
+                  modelProvider: '🛠️ Werkbank',
+                  modelName: 'Werkbank-Protokoll',
+                  senderName: '🛠️ Werkbank',
+                  createdAt: doneNow,
+                };
+                const updatedMsgs = [...targetConv.messages, completionMsg];
+                conversationsRef.current = conversationsRef.current.map((c) =>
+                  c.id === targetConv.id ? { ...c, updatedAt: doneNow, messageCount: Math.max((c.messageCount ?? 0) + 1, updatedMsgs.length), messages: updatedMsgs } : c
+                );
+                setConversations((prev) =>
+                  prev.map((c) => (c.id === targetConv.id ? { ...c, updatedAt: doneNow, messageCount: Math.max((c.messageCount ?? 0) + 1, updatedMsgs.length), messages: updatedMsgs } : c))
+                );
+              }}
               onClose={() => setWorkbenchPanelOpen(false)}
               autoWrite={workbenchAutoWrite}
               onToggleAutoWrite={() => setWorkbenchAutoWrite((prev) => !prev)}
               isRunning={isWorkbenchRunning}
               activeModelLabel={activeProfile.selectedModel}
-              onRunDirectOrder={(orderText) => {
-                void runWorkbenchHandoff({
-                  conversationId: activeConversation?.id,
-                  conversationTitle: activeConversation?.title,
-                  explicitUserInstruction: orderText,
-                  reportBackToMainChat: false,
-                });
+              onRunOrder={async (instruction, onProgress) => {
+                if (isWorkbenchRunning || workbenchAbortRef.current) return;
+                if (
+                  activeConversation?.id &&
+                  (!activeConversation.workbenchLinked ||
+                    !activeConversation.workbenchId ||
+                    activeConversation.workbenchId.startsWith('proj-conv-'))
+                ) {
+                  await linkConversationToProject(activeConversation.id, MATRIXEL_CORE_WORKBENCH_ID);
+                }
+                const controller = new AbortController();
+                workbenchAbortRef.current = controller;
+                setIsWorkbenchRunning(true);
+                try {
+                  const wbBudget = (activeConversation?.workbenchSettings ?? draftWorkbenchSettings)?.thinkingBudget;
+                  const thinkingLevel: ThinkingDepth = wbBudget === 'fast' ? 'LOW' : wbBudget === 'deep' ? 'HIGH' : (activeThinkingMode === 'off_min' ? 'LOW' : 'MEDIUM');
+                  const resolvedProf = resolveChatWorkbenchProfile(activeConversation);
+                  const res = await executeWorkbenchTask({
+                    requirement: instruction,
+                    sourceConversationId: activeConversation?.id,
+                    sourceConversationTitle: activeConversation?.title,
+                    profile: resolvedProf,
+                    model: resolvedProf.selectedModel,
+                    thinkingLevel,
+                    autoWrite: workbenchAutoWrite,
+                    signal: controller.signal,
+                    onProgress,
+                  } as any);
+                  setWorkbenchDbStats(getWorkbenchDbStats(res.db));
+                  return res;
+                } finally {
+                  workbenchAbortRef.current = null;
+                  setIsWorkbenchRunning(false);
+                }
               }}
               onStopRun={handleStopWorkbenchRun}
+              onManageModels={() => openSettings('engines')}
               onOpenWorkbenchInspector={() => {
                 setMemoryInspectorInitialTab('workbench');
                 setMemoryModalOpen(true);
@@ -9329,12 +9632,17 @@ export default function App() {
         profiles={profiles}
         settings={settings}
         cloudHealth={cloudHealth}
-        onRefreshCloudHealth={refreshCloudHealth}
+        onRefreshCloudHealth={async () => {
+          setMemoryError(null);
+          await refreshCloudHealth();
+        }}
         onUpdateProfile={(updated) => {
+          setMemoryError(null);
           // Settings edits per-model defaults for new chats only — never mutate existing open chats.
           setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
         }}
         onUpdateSettings={(partial) => {
+          setMemoryError(null);
           setSettings((prev) => ({ ...prev, ...partial }));
         }}
         onExportAllChats={handleExportAllJSON}
@@ -9447,8 +9755,13 @@ export default function App() {
         messages={activeConversation?.messages ?? []}
         isCompressing={isCompressingMemory}
         compressingBlockId={compressingBlockId}
-        memoryError={memoryError}
-        utilityModel={settings.utilityModel ?? 'gemini-3.1-flash-lite'}
+        memoryError={memoryError ? humanizeModelError(memoryError, 'Das gewählte Gedächtnis-Modell') : null}
+        utilityModel={settings.utilityModel ?? 'auto'}
+        onChangeUtilityModel={(nextMod) => {
+          setMemoryError(null);
+          setSettings((prev) => ({ ...prev, utilityModel: nextMod }));
+        }}
+        assistantModelOptions={buildAllAssistantModelGroups({ profiles, settings, cloudHealth }).flatMap((g) => g.items)}
         onUpdateMemory={handleUpdateMemory}
         onCompressNow={handleCompressNow}
         onRecompressBlock={handleRecompressBlock}

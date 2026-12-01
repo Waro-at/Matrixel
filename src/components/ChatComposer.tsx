@@ -95,6 +95,7 @@ interface ChatComposerProps {
   quoteInsert?: { id: number; text: string } | null;
   onSendWithVisionModel?: (text: string, attachments: Attachment[]) => void;
   visionTarget?: {
+  visionWarning?: string | null;
     provider: string;
     model: string;
     showButton: boolean;
@@ -720,6 +721,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   quoteInsert,
   onSendWithVisionModel,
   visionTarget,
+  visionWarning,
   showWorkbenchToggle = false,
   onSendToWorkbench,
   isWorkbenchRunning = false,
@@ -1999,7 +2001,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const handleWorkbenchSubmit = () => {
     if (isNoAiMode || isGenerating || isWorkbenchRunning || !onSendToWorkbench) return;
     const trimmed = input.trim();
-    if (!trimmed) return;
     saveDraftText(conversationId, '');
     setInput('');
     setAttachments([]);
@@ -2544,8 +2545,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <button
                 type="button"
                 onClick={handleVisionSubmit}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-[var(--lumina-accent-soft)] hover:bg-[var(--lumina-accent-soft-hover)] text-[var(--lumina-accent-soft-fg)] border border-[var(--lumina-accent)]/45 shadow-sm active:scale-95 transition-all"
-                title={t('composer.visionButtonOnceTitle', { model: visionTarget.model })}
+                className={`relative min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full shadow-sm active:scale-95 transition-all ${
+                  visionWarning
+                    ? 'bg-rose-500/18 text-rose-600 dark:text-rose-400 border-2 border-rose-500 ring-2 ring-rose-500/40 animate-pulse'
+                    : 'bg-[var(--lumina-accent-soft)] hover:bg-[var(--lumina-accent-soft-hover)] text-[var(--lumina-accent-soft-fg)] border border-[var(--lumina-accent)]/45'
+                }`}
+                title={visionWarning || t('composer.visionButtonOnceTitle', { model: visionTarget.model })}
                 aria-label={t('composer.visionButtonOnceTitle', { model: visionTarget.model })}
               >
                 <svg

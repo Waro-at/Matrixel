@@ -1,10 +1,22 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { getFirebaseAuthHeaders } from '../firebase';
+
+export interface MatrixelMediaPlugin {
+  saveImage(options: { source: string; filename: string }): Promise<{ ok: boolean; uri?: string }>;
+  saveFile(options: {
+    base64Data?: string;
+    content?: string;
+    filename: string;
+    mimeType?: string;
+  }): Promise<{ ok: boolean; uri?: string }>;
+}
+
+export const MatrixelMedia = registerPlugin<MatrixelMediaPlugin>('MatrixelMedia');
 
 export interface CrossPlatformExportResult {
   ok: boolean;
   cancelled?: boolean;
-  method: 'share' | 'server-bridge' | 'blob' | 'clipboard';
+  method: 'native-downloads' | 'share' | 'server-bridge' | 'blob' | 'clipboard';
   savedOnDisk?: boolean;
 }
 
@@ -22,10 +34,10 @@ function isAndroidOrNativeMobile(): boolean {
 
 function triggerClassicBlobDownload(
   filename: string,
-  content: string,
+  content: Blob | string,
   mimeType: string
 ): void {
-  const blob = new Blob([content], { type: mimeType });
+  const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -35,6 +47,21 @@ function triggerClassicBlobDownload(
   a.click();
   document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('DATA_URL_CONVERSION_FAILED'));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('FILE_READER_ERROR'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 async function tryServerExportFallback(
@@ -80,6 +107,22 @@ export async function exportFileCrossPlatform(
   content: string,
   mimeType = 'application/json'
 ): Promise<CrossPlatformExportResult> {
+  // 0. Native Android (Capacitor): 1-tap direct save to Downloads/Matrixel without Share Sheet
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const result = await MatrixelMedia.saveFile({
+        content,
+        filename,
+        mimeType,
+      });
+      if (result?.ok) {
+        return { ok: true, method: 'native-downloads', savedOnDisk: true };
+      }
+    }
+  } catch {
+    // Fall back to Share Sheet / server-bridge / blob below
+  }
+
   const isMobile = isAndroidOrNativeMobile();
 
   // 1. Native Android / Mobile Share Sheet (works reliably in Capacitor WebView & Android Chrome)
@@ -143,4 +186,115 @@ export async function exportFileCrossPlatform(
   // 3. Desktop / Web standard Blob download
   triggerClassicBlobDownload(filename, content, mimeType);
   return { ok: true, method: 'blob' };
+}
+
+/**
+ * Saves an already-resolved image Blob directly into the native Android gallery (Pictures/Matrixel)
+ * via the MatrixelMedia Capacitor plugin.
+ */
+export async function saveImageBlobOnAndroidNative(
+  blob: Blob,
+  filename = 'matrixel-image.png'
+): Promise<boolean> {
+  const safeFilename = filename.trim() || 'matrixel-image.png';
+  try {
+    if (!Capacitor.isNativePlatform()) return false;
+    const dataUrl = await blobToDataUrl(blob);
+    const result = await MatrixelMedia.saveImage({
+      source: dataUrl,
+      filename: safeFilename,
+    });
+    return Boolean(result?.ok);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Saves any attachment Blob directly on native Android:
+ * - Raster images -> Android Gallery (Pictures/Matrixel), returns 'gallery'
+ * - All other file types (PDF, JSON, ZIP, Audio, SVG, Markdown, CSV, TXT, Code, etc.)
+ *   -> Downloads/Matrixel/, returns 'downloads'
+ */
+export async function saveAttachmentBlobOnAndroidNative(
+  blob: Blob,
+  filename = 'matrixel-datei',
+  mimeType?: string
+): Promise<'gallery' | 'downloads' | false> {
+  const safeFilename = filename.trim() || 'matrixel-datei';
+  const effectiveMime = (mimeType || blob.type || 'application/octet-stream').toLowerCase();
+  try {
+    if (!Capacitor.isNativePlatform()) return false;
+    const dataUrl = await blobToDataUrl(blob);
+    if (effectiveMime.startsWith('image/') && !effectiveMime.includes('svg')) {
+      const result = await MatrixelMedia.saveImage({
+        source: dataUrl,
+        filename: safeFilename,
+      });
+      return result?.ok ? 'gallery' : false;
+    }
+    const result = await MatrixelMedia.saveFile({
+      base64Data: dataUrl,
+      filename: safeFilename,
+      mimeType: effectiveMime,
+    });
+    return result?.ok ? 'downloads' : false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Direct cross-platform image saver:
+ * - Native Capacitor (Android): converts blob:/relative URLs to data: URLs and saves directly via MatrixelMedia plugin.
+ * - Web / Desktop: fetches image as Blob and triggers a clean browser download (with <a download> fallback).
+ */
+export async function saveImageCrossPlatform(
+  imageSource: string,
+  filename = 'matrixel-image.png'
+): Promise<boolean> {
+  const source = (imageSource || '').trim();
+  if (!source) return false;
+
+  const safeFilename = filename.trim() || 'matrixel-image.png';
+
+  try {
+    if (Capacitor.isNativePlatform()) {
+      let resolvedSource = source;
+      if (resolvedSource.startsWith('blob:') || resolvedSource.startsWith('/')) {
+        const res = await fetch(resolvedSource);
+        if (!res.ok) return false;
+        const blob = await res.blob();
+        resolvedSource = await blobToDataUrl(blob);
+      }
+      const result = await MatrixelMedia.saveImage({
+        source: resolvedSource,
+        filename: safeFilename,
+      });
+      return Boolean(result?.ok);
+    }
+  } catch {
+    return false;
+  }
+
+  try {
+    const res = await fetch(source);
+    if (!res.ok) throw new Error(`HTTP_${res.status}`);
+    const blob = await res.blob();
+    triggerClassicBlobDownload(safeFilename, blob, blob.type || 'image/png');
+    return true;
+  } catch {
+    try {
+      const a = document.createElement('a');
+      a.href = source;
+      a.download = safeFilename;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }
