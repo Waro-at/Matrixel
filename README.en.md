@@ -1,11 +1,11 @@
 <div align="center">
   <img src="docs/screenshots/matrixel-logo.png" alt="Matrixel Logo" width="150" />
   <h1>🦉 Matrixel OS v2.7.49 • Workbench & World Edition 🦊</h1>
-  <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-96.1% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
+  <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-97.0% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
   <p>
     <img src="https://img.shields.io/badge/Version-2.7.49%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.7.49" />
     <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-0ea5e9?style=for-the-badge" alt="Platforms" />
-    <img src="https://img.shields.io/badge/Token--Savings--96.1%25%20Chat%20%7C%20--98.3%25%20Code-f59e0b?style=for-the-badge" alt="Token Savings" />
+    <img src="https://img.shields.io/badge/Token--Savings--97.0%25%20Chat%20%7C%20--98.3%25%20Code-f59e0b?style=for-the-badge" alt="Token Savings" />
     <img src="https://img.shields.io/badge/License-GNU%20AGPLv3-8b5cf6?style=for-the-badge" alt="License AGPLv3" />
   </p>
   <p>
@@ -50,17 +50,17 @@ Matrixel was not built for 10-message toy demos. It was forged inside a single c
 
 ![Matrixel Workbench Memory – 920 Book Pages of Code at -98.3% Tokens](docs/screenshots/07-workbench-memory-inspector.png)
 
-### 2. 💬 Conversation Memory (870 to 1,050+ Book Pages of Continuous Chat History)
+### 2. 💬 Conversation Memory (1,170+ Book Pages of Continuous Chat History)
 | Live Production Metric | Exact Result in Conversation Memory (`💬`) |
 | :--- | :--- |
-| **Continuous Original Messages** | **1,044 to 1,380+ messages** in a single chat (zero amnesia, no new chat needed!) |
-| **Long-Term Logbook** | **101 to 137 compressed summary blocks** + 20 original messages in the Sliding Window |
-| **Conversation Volume** | **261,106 to >315,000 words · ≈ 870 to 1,050+ book pages** |
-| **Media Archive & Image Diet** | **106+ attachments (95 images · 11 documents)** managed via continuous Image Retention slider |
-| **Participating Voices & Models** | **5 humans · 7 AIs** (seamless switching between Cloud & local 16 GB GPU) |
-| **⚡ Conversation Efficiency** | **-95.5% to -96.1% tokens/call (Saves >430,000 tokens on every single prompt!)** |
+| **Continuous Original Messages** | **1,483+ messages** in a single chat (zero amnesia, no new chat needed!) |
+| **Long-Term Logbook** | **144 compressed summary blocks** + live Sliding Window (Msg 1–1,477 compressed) |
+| **Conversation Volume** | **351,059 words · ≈ 1,170 book pages (2,397,462 chars)** |
+| **Media Archive & Image Diet** | **126 attachments (120 images · 6 documents)** managed via continuous Image Retention slider |
+| **Participating Voices & Models** | **3 humans · 9 AIs** (seamless switching between Cloud & local 16 GB GPU) |
+| **⚡ Conversation Efficiency** | **-97.0% tokens/call (~18.1k vs. ~599.3k — saves >581,000 tokens per prompt!)** |
 
-![Matrixel Conversation Memory – Live Benchmark](docs/screenshots/01-memory-inspector-870-pages.png)
+![Matrixel Conversation Memory – Live Benchmark](docs/screenshots/01-memory-inspector-1170-pages.png)
 
 ---
 
