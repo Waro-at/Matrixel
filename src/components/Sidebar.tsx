@@ -84,6 +84,7 @@ interface SidebarProps {
   workbenchBadgeActive?: boolean;
   workbenchBlockCount?: number;
   onOpenWorkbenchForConversation?: (conversationId: string) => void;
+  onUnlinkWorkbenchForConversation?: (conversationId: string) => void;
 }
 
 function groupUncategorizedByTime(items: Conversation[]) {
@@ -163,6 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   workbenchBadgeActive = false,
   workbenchBlockCount = 0,
   onOpenWorkbenchForConversation,
+  onUnlinkWorkbenchForConversation,
 }) => {
   const { locale, t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
@@ -413,6 +415,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
             : folderLabel || t('sidebar.conversationFallback'),
         items: simpleMode
           ? [
+              ...(workbenchModuleEnabled && onOpenWorkbenchForConversation
+                ? [
+                    {
+                      id: 'wb-open',
+                      label: conv.workbenchLinked ? t('sidebar.wbOpenOrSwitch') : t('sidebar.wbLink'),
+                      icon: <Wrench className="w-4 h-4" />,
+                      onSelect: () => onOpenWorkbenchForConversation(conv.id),
+                    },
+                    ...(conv.workbenchLinked && onUnlinkWorkbenchForConversation
+                      ? [
+                          {
+                            id: 'wb-unlink',
+                            label: t('sidebar.wbUnlink'),
+                            icon: <Wrench className="w-4 h-4 opacity-50" />,
+                            onSelect: () => onUnlinkWorkbenchForConversation(conv.id),
+                          },
+                        ]
+                      : []),
+                  ]
+                : []),
               {
                 id: 'rename',
                 label: t('contextMenu.rename'),
@@ -455,6 +477,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       icon: <FolderX className="w-4 h-4" />,
                       onSelect: () => onSetConversationCategory(conv.id, undefined),
                     },
+                  ]
+                : []),
+              ...(workbenchModuleEnabled && onOpenWorkbenchForConversation
+                ? [
+                    {
+                      id: 'wb-open',
+                      label: conv.workbenchLinked ? t('sidebar.wbOpenOrSwitch') : t('sidebar.wbLink'),
+                      icon: <Wrench className="w-4 h-4" />,
+                      onSelect: () => onOpenWorkbenchForConversation(conv.id),
+                    },
+                    ...(conv.workbenchLinked && onUnlinkWorkbenchForConversation
+                      ? [
+                          {
+                            id: 'wb-unlink',
+                            label: t('sidebar.wbUnlink'),
+                            icon: <Wrench className="w-4 h-4 opacity-50" />,
+                            onSelect: () => onUnlinkWorkbenchForConversation(conv.id),
+                          },
+                        ]
+                      : []),
                   ]
                 : []),
               {
@@ -670,14 +712,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                   className="shrink-0 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold font-mono tabular-nums text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
                   title={
-                    workbenchBlockCount > 0
-                      ? `Werkbank öffnen (${typeof conv.workbenchBlockCount === 'number' ? conv.workbenchBlockCount : workbenchBlockCount} Stenoblöcke)`
-                      : 'Werkbank öffnen (Split-Screen Entwickler-Chat)'
+                    (typeof conv.workbenchBlockCount === 'number' ? conv.workbenchBlockCount : workbenchBlockCount) > 0
+                      ? t('sidebar.wbBadgeTitleCount', { count: typeof conv.workbenchBlockCount === 'number' ? conv.workbenchBlockCount : workbenchBlockCount })
+                      : t('sidebar.wbBadgeTitleDefault')
                   }
-                  aria-label="Werkbank-Split-Screen öffnen"
+                  aria-label={t('sidebar.wbBadgeAria')}
                 >
                   <Wrench className="w-3.5 h-3.5 shrink-0" />
-                  {workbenchBlockCount > 0 && <span>{workbenchBlockCount}</span>}
+                  {(typeof conv.workbenchBlockCount === 'number' ? conv.workbenchBlockCount : (conv.id === activeConversationId ? workbenchBlockCount : 0)) > 0 && (
+                    <span>{typeof conv.workbenchBlockCount === 'number' ? conv.workbenchBlockCount : workbenchBlockCount}</span>
+                  )}
                 </button>
               )}
 

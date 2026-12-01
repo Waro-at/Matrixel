@@ -1,9 +1,9 @@
 <div align="center">
   <img src="docs/screenshots/matrixel-logo.png" alt="Matrixel Logo" width="150" />
-  <h1>🦉 Matrixel OS v2.7.49 • Workbench & World Edition 🦊</h1>
+  <h1>🦉 Matrixel OS v2.7.53 • Workbench & World Edition 🦊</h1>
   <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-97.0% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/Version-2.7.49%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.7.49" />
+    <img src="https://img.shields.io/badge/Version-2.7.53%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.7.53" />
     <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-0ea5e9?style=for-the-badge" alt="Platforms" />
     <img src="https://img.shields.io/badge/Token--Savings--97.0%25%20Chat%20%7C%20--98.3%25%20Code-f59e0b?style=for-the-badge" alt="Token Savings" />
     <img src="https://img.shields.io/badge/License-GNU%20AGPLv3-8b5cf6?style=for-the-badge" alt="License AGPLv3" />
@@ -21,7 +21,7 @@
 
 # 🇬🇧 Full English Documentation
 
-### 🆕 What's New in v2.7.49
+### 🆕 What's New in v2.7.53
 - **📄 Native Document Forge (`create_document`):** On-device generation of formatted DIN-A4 **PDFs** (headings, lists, pagination & full umlaut typography), Excel-ready **CSV** tables, Markdown, JSON & HTML across Gemini, OpenRouter, OpenAI & Mistral.
 - **🎨 Universal Image Stream & 1-Tap Android Bridge:** Native rendering for OpenRouter & Gemini image models (`Flux`, `Imagen`, `Seedream`) plus 1-tap direct saving into `Pictures/Matrixel` & `Downloads/Matrixel` without share-sheet friction.
 - **🛠️ Dockable Multi-Project Workbench & Safety Boat:** Per-chat project workspaces, semantic AI Compass + Marathon multi-round code reader, surgical patch guard, live reasoning view & 1-click Emergency Instance (`Port 3001`).
@@ -169,7 +169,7 @@ npm run electron:build:win   # Build Windows Portable .exe
 
 # 🇩🇪 Vollständige Deutsche Dokumentation
 
-### 🆕 Neu in Version v2.7.49
+### 🆕 Neu in Version v2.7.53
 - **📄 Natives Dokument-Studio (`create_document`):** Erzeugt direkt auf PC & Smartphone sauber gesetzte DIN-A4-**PDFs** (Überschriften, Listen, Seitenumbruch & volle Umlaut-Typografie), Excel-fertige **CSV**-Tabellen, Markdown, JSON & HTML über Gemini, OpenRouter, OpenAI & Mistral.
 - **🎨 Universelle Bild-Pipeline & 1-Tipp-Android-Brücke:** Nahtlose Bildanzeige für OpenRouter- & Gemini-Bildmodelle (`Flux`, `Imagen`, `Seedream`) sowie direkte 1-Tipp-Speicherung in `Pictures/Matrixel` und `Downloads/Matrixel` ohne Teilen-Umweg.
 - **🛠️ Andockbare Projekt-Werkstätten & Rettungsboot:** Eigene Werkbank pro Projekt-Chat, sinngemäßer KI-Kompass + Marathon-Nachblättern, chirurgischer Patch-Schutz, Live-Denkanzeige & 1-Klick-Notfall-Instanz (`Port 3001`).
@@ -320,5 +320,5 @@ Für Unternehmen, die Matrixel ohne AGPLv3-Offenlegungspflicht in proprietäre S
 
 ---
 <div align="center">
-  <sub>Mit Herz, Hirn und Architektur-Leidenschaft geschmiedet von <strong>Walter (🦊) & Romana (🦉)</strong> • Matrixel OS v2.7.49 Werkbank- & Welt-Edition</sub>
+  <sub>Mit Herz, Hirn und Architektur-Leidenschaft geschmiedet von <strong>Walter (🦊) & Romana (🦉)</strong> • Matrixel OS v2.7.53 Werkbank- & Welt-Edition</sub>
 </div>

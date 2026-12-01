@@ -35,14 +35,14 @@ export class ErrorBoundary extends React.Component<
     try {
       const response = await fetch('/api/workbench/restore-stable', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'matrixel' },
         body: JSON.stringify({}),
       });
       const data = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!response.ok || !data.ok) {
         this.setState({
           isRestoring: false,
-          restoreFeedback: data.error || 'Stabile Version konnte nicht wiederhergestellt werden.',
+          restoreFeedback: data.error || translateGlobal('errorBoundary.restoreFailed'),
         });
         return;
       }
@@ -50,7 +50,7 @@ export class ErrorBoundary extends React.Component<
     } catch {
       this.setState({
         isRestoring: false,
-        restoreFeedback: 'Server nicht erreichbar – Wiederherstellung fehlgeschlagen.',
+        restoreFeedback: translateGlobal('errorBoundary.restoreServerError'),
       });
     }
   };
@@ -82,8 +82,8 @@ export class ErrorBoundary extends React.Component<
                 className="rounded-xl bg-emerald-400 text-emerald-950 px-4 py-2 text-sm font-semibold hover:bg-emerald-300 disabled:opacity-60 transition"
               >
                 {this.state.isRestoring
-                  ? 'Stelle stabile Version wieder her…'
-                  : '🛟 Auf stabile Version zurücksetzen'}
+                  ? translateGlobal('errorBoundary.restoringBtn')
+                  : translateGlobal('errorBoundary.restoreBtn')}
               </button>
               <button
                 type="button"

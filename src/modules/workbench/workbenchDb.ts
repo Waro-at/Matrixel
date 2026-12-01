@@ -1,5 +1,50 @@
 import { getFirebaseAuthHeaders } from '../../firebase';
 import { isNativeApp } from '../../services/secureKeyStore';
+import {
+  fetchCloudWorkbenchMeta,
+  getWorkbenchCloudSyncUid,
+  listCloudWorkbenchProjects,
+  pullWorkbenchFromCloud,
+  pushWorkbenchToCloud,
+} from './workbenchCloudSync';
+
+const MOBILE_MODIFIED_KEY_PREFIX = 'matrixel_wb_mobile_mods_v1__';
+let cloudPushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function readMobileModifiedPaths(projectId: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(MOBILE_MODIFIED_KEY_PREFIX + projectId);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function addMobileModifiedPath(projectId: string, filePath: string): void {
+  try {
+    const set = new Set(readMobileModifiedPaths(projectId));
+    set.add(filePath);
+    window.localStorage.setItem(MOBILE_MODIFIED_KEY_PREFIX + projectId, JSON.stringify(Array.from(set)));
+  } catch {}
+}
+
+function clearMobileModifiedPaths(projectId: string): void {
+  try {
+    window.localStorage.removeItem(MOBILE_MODIFIED_KEY_PREFIX + projectId);
+  } catch {}
+}
+
+function scheduleBackgroundCloudPush(projectId: string, db: WorkbenchDatabase): void {
+  if (!getWorkbenchCloudSyncUid() || !projectId || projectId === '__unlinked__') return;
+  const hasContent = (db.sources && db.sources.length > 0) || (db.stenoBlocks && db.stenoBlocks.length > 0);
+  if (!hasContent) return;
+  if (cloudPushTimer) clearTimeout(cloudPushTimer);
+  cloudPushTimer = setTimeout(() => {
+    const mods = isNativeApp() ? readMobileModifiedPaths(projectId) : [];
+    void pushWorkbenchToCloud(projectId, db, { mobileModifiedPaths: mods });
+  }, 2200);
+}
 
 export type WorkbenchSymbolKind =
   | 'function'
@@ -494,6 +539,51 @@ export async function loadWorkbenchDb(explicitProjectId?: string | null): Promis
   } else {
     chosen = createEmptyWorkbenchDb(targetProjectId === MATRIXEL_CORE_WORKBENCH_ID ? 'Matrixel' : targetProjectId);
   }
+  // Verschlüsselter Cloud-Abgleich (Tablet/Handy-Mitnahme & PC-Heimkomm-Übernahme)
+  if (getWorkbenchCloudSyncUid()) {
+    try {
+      const localLatestCount = (chosen.sources || []).filter((s) => s.isLatest).length;
+      const cloudMeta = await fetchCloudWorkbenchMeta(targetProjectId);
+      const shouldPull =
+        cloudMeta &&
+        cloudMeta.chunkCount > 0 &&
+        (localLatestCount === 0 ||
+          (cloudMeta.updatedAt > (chosen.updatedAt || 0) + 1500 &&
+            cloudMeta.blockCount >= (chosen.stenoBlocks?.length || 0)));
+
+      if (shouldPull) {
+        const pulled = await pullWorkbenchFromCloud(targetProjectId);
+        if (pulled?.db) {
+          const cloudNorm = normalizeWorkbenchDb(pulled.db);
+          // Ältere lokale Dateiversionen am PC bewahren
+          const historicalLocal = (chosen.sources || []).filter((s) => !s.isLatest);
+          const mergedDb: WorkbenchDatabase = {
+            ...cloudNorm,
+            sources: [...historicalLocal, ...(cloudNorm.sources || [])],
+            updatedAt: pulled.meta.updatedAt || cloudNorm.updatedAt,
+          };
+          chosen = mergedDb;
+          await writeWorkbenchToIdb(chosen, targetProjectId);
+
+          // PC-Heimkomm-Schutz: Wurden am Tablet Dateien geändert, vorab Tresor-ZIP sichern & auf PC-Platte schreiben!
+          if (!isNativeApp() && pulled.meta.mobileModifiedPaths.length > 0) {
+            await exportProjectSourceZip(chosen.projectName || targetProjectId).catch(() => null);
+            for (const relPath of pulled.meta.mobileModifiedPaths) {
+              const latestRec = (cloudNorm.sources || []).find((s) => s.isLatest && s.path === relPath);
+              if (latestRec && typeof latestRec.rawCode === 'string') {
+                await writeWorkbenchFileToProject(relPath, latestRec.rawCode);
+              }
+            }
+            await writeWorkbenchToDisk(chosen, false, targetProjectId);
+            clearMobileModifiedPaths(targetProjectId);
+            void pushWorkbenchToCloud(targetProjectId, chosen, { mobileModifiedPaths: [] });
+          }
+        }
+      }
+    } catch {}
+  }
+
+  cachedDb = chosen;
   cachedDbByProject.set(targetProjectId, chosen);
   if (targetProjectId === activeWorkbenchProjectId) notifyWorkbenchChange(chosen);
   return chosen;
@@ -518,6 +608,7 @@ export async function saveWorkbenchDb(
 
   const tPid = activeWorkbenchProjectId;
   await Promise.allSettled([writeWorkbenchToIdb(normalized, tPid), writeWorkbenchToDisk(normalized, Boolean(options?.allowClear), tPid)]);
+  scheduleBackgroundCloudPush(tPid, normalized);
 
   notifyWorkbenchChange(normalized);
   return normalized;
@@ -656,6 +747,10 @@ export async function writeWorkbenchFileToProject(
   backupFileName?: string;
   error?: string;
 }> {
+  if (isNativeApp()) {
+    addMobileModifiedPath(activeWorkbenchProjectId || MATRIXEL_CORE_WORKBENCH_ID, filePath);
+    return { ok: true, backupCreated: false };
+  }
   try {
     const authHeaders = await getFirebaseAuthHeaders();
     const res = await fetch('/api/workbench/write-file', {
@@ -947,6 +1042,22 @@ export async function listWorkbenchProjects(): Promise<WorkbenchProjectSummary[]
       });
     }
   }
+  try {
+    const cloudList = await listCloudWorkbenchProjects();
+    for (const cp of cloudList) {
+      const ex = byId.get(cp.projectId);
+      if (!ex || cp.updatedAt > ex.updatedAt || (ex.fileCount === 0 && cp.fileCount > 0)) {
+        byId.set(cp.projectId, {
+          projectId: cp.projectId,
+          projectName: cp.projectName || ex?.projectName || cp.projectId,
+          fileCount: Math.max(cp.fileCount, ex?.fileCount || 0),
+          blockCount: Math.max(cp.blockCount, ex?.blockCount || 0),
+          updatedAt: Math.max(cp.updatedAt, ex?.updatedAt || 0),
+          isCore: cp.projectId === MATRIXEL_CORE_WORKBENCH_ID || Boolean(ex?.isCore),
+        });
+      }
+    }
+  } catch {}
   return Array.from(byId.values()).sort((a, b) => (a.isCore === b.isCore ? b.updatedAt - a.updatedAt : a.isCore ? -1 : 1));
 }
 export async function acquireWorkbenchLock(holder: string): Promise<{ ok: boolean; lockedBy?: string }> {
@@ -1053,5 +1164,52 @@ export async function importAllWorkbenchProjects(projectsMap: Record<string, unk
   }
 }
 
-export interface WorkbenchProjectMeta { id: string; title: string; updatedAt?: number }
-export function listKnownWorkbenchProjects(): WorkbenchProjectMeta[] { return [{ id: MATRIXEL_CORE_WORKBENCH_ID, title: 'Matrixel' }]; }
+export interface WorkbenchProjectMeta {
+  id: string;
+  title: string;
+  updatedAt?: number;
+  fileCount?: number;
+  blockCount?: number;
+}
+export function listKnownWorkbenchProjects(): WorkbenchProjectMeta[] {
+  return [{ id: MATRIXEL_CORE_WORKBENCH_ID, title: 'Matrixel' }];
+}
+
+export async function syncWorkbenchWithCloudNow(explicitProjectId?: string): Promise<{
+  ok: boolean;
+  direction?: 'pushed' | 'pulled';
+  fileCount?: number;
+  blockCount?: number;
+  error?: string;
+}> {
+  const pid = explicitProjectId ? sanitizeClientWorkbenchId(explicitProjectId) : activeWorkbenchProjectId;
+  if (!pid || pid === '__unlinked__') return { ok: false, error: 'Kein Projekt ausgewählt.' };
+  if (!getWorkbenchCloudSyncUid()) return { ok: false, error: 'Bitte zuerst Cloud-Sync (Supabase) verbinden.' };
+
+  const localDb = await loadWorkbenchDb(pid);
+  const localFiles = (localDb.sources || []).filter((s) => s.isLatest).length;
+  const localBlocks = (localDb.stenoBlocks || []).length;
+  const cloudMeta = await fetchCloudWorkbenchMeta(pid);
+
+  if (cloudMeta && cloudMeta.chunkCount > 0 && (localFiles === 0 || cloudMeta.updatedAt > (localDb.updatedAt || 0) + 1500)) {
+    const pulled = await pullWorkbenchFromCloud(pid);
+    if (pulled?.db) {
+      const merged = normalizeWorkbenchDb(pulled.db);
+      await writeWorkbenchToIdb(merged, pid);
+      cachedDb = merged;
+      cachedDbByProject.set(pid, merged);
+      notifyWorkbenchChange(merged);
+      return {
+        ok: true,
+        direction: 'pulled',
+        fileCount: (merged.sources || []).filter((s) => s.isLatest).length,
+        blockCount: (merged.stenoBlocks || []).length,
+      };
+    }
+  }
+
+  const mods = isNativeApp() ? readMobileModifiedPaths(pid) : [];
+  const pushRes = await pushWorkbenchToCloud(pid, localDb, { mobileModifiedPaths: mods });
+  if (!pushRes.ok) return { ok: false, error: pushRes.error || 'Sync fehlgeschlagen.' };
+  return { ok: true, direction: 'pushed', fileCount: localFiles, blockCount: localBlocks };
+}

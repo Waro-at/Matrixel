@@ -252,7 +252,7 @@ const recallChatHistoryDeclaration: FunctionDeclaration = {
       fromMsgIndex: {
         type: Type.INTEGER,
         description:
-          'Start-Nachrichtennummer aus dem Stenographie-Logbuch (z. B. 1 für [Msg 1-8]).',
+          'Start-Nachrichtennummer aus dem Verdichter-Logbuch (z. B. 1 für [Msg 1-8]).',
       },
       toMsgIndex: {
         type: Type.INTEGER,
@@ -5206,7 +5206,7 @@ async function createServer() {
       currentStyleAndFacts?: string;
       utilityModel?: string;
       fallbackActiveModel?: string;
-      mode?: 'chunk' | 'recompress';
+      mode?: 'chunk' | 'recompress' | 'merge_blocks';
       recalledTopics?: string[];
       language?: string;
     };
@@ -5278,11 +5278,16 @@ async function createServer() {
         ? 'Schreibe sowohl summaryText als auch updatedStyleAndFacts auf Deutsch.'
         : `CRITICAL LANGUAGE RULE: Write BOTH summaryText and updatedStyleAndFacts exclusively in ${targetLangName} (${langCode}).`;
 
+    const isMergeBlocks = body.mode === 'merge_blocks';
     const prompt = [
-      `Erstelle für den Chat-Abschnitt [Msg ${firstIdx}-${lastIdx}] eine extrem kompakte, faktenvollständige Stenographie-Zusammenfassung.`,
+      isMergeBlocks
+        ? `Verschmelze die folgenden aufeinanderfolgenden Logbuch-Blöcke aus [Msg ${firstIdx}-${lastIdx}] zu EINEM einzigen, informationsdichten Kapitel-Block.`
+        : `Erstelle für den Chat-Abschnitt [Msg ${firstIdx}-${lastIdx}] eine extrem kompakte, faktenvollständige Verdichter-Logbuch-Zusammenfassung.`,
       'Strikte Regeln:',
       `0. ${languageRule}`,
-      '1. summaryText: Fasse ausschließlich tatsächlich in diesen Nachrichten vorkommende konkrete Fakten, technische Angaben, Werte, Codewörter, Namen, Entscheidungen und Präferenzen als kompakte Stichpunkte zusammen (max. ~170 Wörter). Wenn Dateien, PDFs oder Bilder hochgeladen wurden, notiere zwingend deren exakten Dateinamen, Typ und Msg-Nummer (z. B. `Datei „bericht.pdf“ (Msg 4): Thema/Kerninhalt` oder `Bild „screenshot.png“ (Msg 6)`), damit sie bei Bedarf im Original wiedergefunden werden können.',
+      isMergeBlocks
+        ? '1. summaryText: Bewahre ZWINGEND alle konkreten Dateipfade, Funktionsnamen, Versionsstände, getroffenen Architektur-Entscheidungen, Regeln sowie alle Bild-/PDF-/Datei-Verweise samt Msg-Nummer (z. B. `Bild „x.png“ (Msg 54)`). Streiche nur doppelte Zwischenschritte, Wiederholungen und überholte Sackgassen. Strukturiere als dichte, glasklare Stichpunkte (ca. 180–320 Wörter).'
+        : '1. summaryText: Fasse ausschließlich tatsächlich in diesen Nachrichten vorkommende konkrete Fakten, technische Angaben, Werte, Codewörter, Namen, Entscheidungen und Präferenzen als kompakte Stichpunkte zusammen (max. ~170 Wörter). Wenn Dateien, PDFs oder Bilder hochgeladen wurden, notiere zwingend deren exakten Dateinamen, Typ und Msg-Nummer (z. B. `Datei „bericht.pdf“ (Msg 4): Thema/Kerninhalt` oder `Bild „screenshot.png“ (Msg 6)`), damit sie bei Bedarf im Original wiedergefunden werden können.',
       isRecompress
         ? '2. updatedStyleAndFacts (Selbstschärfendes Resonanz-Gedächtnis / HTK-Bus Kontrast-Verstärkung): Übernimm alle echten vorhandenen Fakten/Vorlieben aus dem bisherigen Profil, ergänze neue konkrete Fakten aus diesem Abschnitt und entferne Platzhalter wie „unbekannt“. Wende gezielte Signal-zu-Rausch-Schärfung an: Themen, Personen, Symbole, Codewörter und Denkmodelle, die über mehrere Abschnitte wiederkehren oder aktiv aus dem Archiv abgerufen wurden, erhalten oberste Priorität und werden präziser geschärft. Einmalige Nebensächlichkeiten ohne Wiederkehr dürfen verblassen/entfallen, damit nur der wesentliche Kern glasklar bleibt (max. ~180–200 Wörter).'
         : '2. updatedStyleAndFacts (Selbstschärfendes Resonanz-Gedächtnis / HTK-Bus Kontrast-Verstärkung): Pflege das Beziehungs- & Stil-Profil mit Fokus auf synaptische Verstärkung und hohes Signal-zu-Rausch-Verhältnis: Themen, Personen, Symbole, Codewörter, Vorlieben und Denkmodelle, die über mehrere Abschnitte wiederkehren oder aktiv aus dem Archiv abgerufen wurden, erhalten oberste Priorität und werden schärfer/präziser herausgearbeitet. Einmalige Nebensächlichkeiten ohne Relevanz dürfen allmählich verblassen/entfallen, während der wesentliche Kern und dauerhafte Fakten erhalten bleiben (max. ~180–200 Wörter).',

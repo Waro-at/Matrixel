@@ -1812,7 +1812,7 @@ export async function compressMemoryChunk(params: {
   currentStyleAndFacts: string;
   utilityModel?: string;
   fallbackActiveModel?: string;
-  mode?: 'chunk' | 'recompress';
+  mode?: 'chunk' | 'recompress' | 'merge_blocks';
   recalledTopics?: string[];
 }): Promise<{ summaryText: string; updatedStyleAndFacts: string; modelUsed?: string }> {
   const payloadMessages = params.messages.map((m, idx) => ({
@@ -1835,7 +1835,7 @@ export async function compressMemoryChunk(params: {
       currentStyleAndFacts: params.currentStyleAndFacts,
       utilityModel: params.utilityModel,
       fallbackActiveModel: params.fallbackActiveModel,
-      mode: params.mode ?? 'chunk',
+      mode: (params.mode === 'merge_blocks' ? 'recompress' : params.mode) ?? 'chunk',
       recalledTopics: params.recalledTopics,
       language: activeLanguage,
     });
@@ -1953,3 +1953,49 @@ export async function distillChatToGlobalMemory(params: {
   });
 }
 
+
+export async function mergeMemoryBlockGroup(params: {
+  blocks: MemorySummaryBlock[];
+  currentStyleAndFacts: string;
+  utilityModel?: string;
+  fallbackActiveModel?: string;
+}): Promise<MemorySummaryBlock> {
+  const ordered = [...params.blocks].sort((a, b) => a.fromMsgIndex - b.fromMsgIndex);
+  if (ordered.length === 0) {
+    throw new Error('Keine Blöcke zum Zusammenfassen ausgewählt.');
+  }
+  if (ordered.length === 1) {
+    return { ...ordered[0] };
+  }
+  const now = Date.now();
+  const syntheticMessages: ChatMessage[] = ordered.map((b, idx) => ({
+    id: `merge_blk_${b.id}_${idx}`,
+    role: idx === ordered.length - 1 ? 'assistant' : idx % 2 === 0 ? 'user' : 'assistant',
+    msgIndex: idx === 0 ? b.fromMsgIndex : idx === ordered.length - 1 ? b.toMsgIndex : b.fromMsgIndex,
+    createdAt: now + idx,
+    content: `[Logbuch-Block Msg #${b.fromMsgIndex}–#${b.toMsgIndex}]: ${b.text.trim()}`,
+  }));
+
+  const res = await compressMemoryChunk({
+    messages: syntheticMessages,
+    currentStyleAndFacts: params.currentStyleAndFacts,
+    utilityModel: params.utilityModel,
+    fallbackActiveModel: params.fallbackActiveModel,
+    mode: 'merge_blocks',
+  });
+
+  const mergedText = (res.summaryText || '').trim();
+  if (!mergedText) {
+    throw new Error('KI lieferte keinen zusammengefassten Text zurück.');
+  }
+
+  return {
+    id: `blk_merged_${now}_${ordered[0].fromMsgIndex}_${ordered[ordered.length - 1].toMsgIndex}`,
+    fromMsgIndex: ordered[0].fromMsgIndex,
+    toMsgIndex: ordered[ordered.length - 1].toMsgIndex,
+    text: mergedText,
+    createdAt: now,
+    updatedAt: now,
+    modelUsed: res.modelUsed,
+  };
+}

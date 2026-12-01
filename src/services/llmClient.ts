@@ -1,3 +1,4 @@
+import { ingestCloudModelPriceHints } from '../utils/costEstimator';
 import type {
   Attachment,
   ChatMessage,
@@ -1182,7 +1183,9 @@ export async function fetchCloudProviderModels(
         data?.error || `HTTP ${res.status}: Gemini-Modelle konnten nicht geladen werden.`
       );
     }
-    return Array.isArray(data?.models) ? data.models : [];
+    const list = Array.isArray(data?.models) ? data.models : [];
+  ingestCloudModelPriceHints(list as Array<{ id: string; priceHint?: string; tags?: string[] }>);
+  return list;
   }
 
   if (isNativeApp() || (await hasApiKey(provider))) {

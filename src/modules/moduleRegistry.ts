@@ -7,48 +7,14 @@ export interface EnabledModulesState {
   workbench: boolean;
 }
 
-export interface MatrixelModuleMetadata {
-  id: MatrixelModuleId;
-  icon: string;
-  nameDe: string;
-  nameEn: string;
-  descriptionDe: string;
-  descriptionEn: string;
-  platformBadgeDe: string;
-  platformBadgeEn: string;
-  hasDedicatedDb?: boolean;
-}
+export interface MatrixelModuleMetadata { id: MatrixelModuleId; icon: string; nameKey: string; descriptionKey: string; platformBadgeKey: string; hasDedicatedDb?: boolean; }
 
 const ENABLED_MODULES_STORAGE_KEY = 'matrixel_enabled_modules_v1';
 const MODULE_CHANGE_EVENT = 'matrixel:modules-changed';
 
 export const MATRIXEL_MODULES: ReadonlyArray<MatrixelModuleMetadata> = [
-  {
-    id: 'conference',
-    icon: '🤝',
-    nameDe: 'Konferenz- & P2P-Modul',
-    nameEn: 'Conference & P2P Module',
-    descriptionDe:
-      'Steuert Mehrpersonen-Konferenzräume, P2P-Direktverbindungen und die Konferenz-Leiste im Header.',
-    descriptionEn:
-      'Controls multi-person conference rooms, direct P2P sync, and header conference controls.',
-    platformBadgeDe: 'Desktop / Android / Web',
-    platformBadgeEn: 'Desktop / Android / Web',
-    hasDedicatedDb: false,
-  },
-  {
-    id: 'workbench',
-    icon: '🛠️',
-    nameDe: 'Code-Werkbank & Entwickler-Gedächtnis',
-    nameEn: 'Code Workbench & Developer Memory',
-    descriptionDe:
-      'Isolierte Quellcode- & Stenogramm-Datenbank mit Versionskontrolle, Symbol-Index und 2. Reiter im Gedächtnis-Inspektor.',
-    descriptionEn:
-      'Isolated source-code & stenogram database with version control, symbol index, and a dedicated tab in the Memory Inspector.',
-    platformBadgeDe: 'Linux / Windows / Tablet',
-    platformBadgeEn: 'Linux / Windows / Tablet',
-    hasDedicatedDb: true,
-  },
+  { id: 'conference', icon: '🤝', nameKey: 'module.conference.name', descriptionKey: 'module.conference.description', platformBadgeKey: 'module.conference.platformBadge', hasDedicatedDb: false },
+  { id: 'workbench', icon: '🛠️', nameKey: 'module.workbench.name', descriptionKey: 'module.workbench.description', platformBadgeKey: 'module.workbench.platformBadge', hasDedicatedDb: true },
 ];
 
 function isCompactPhoneViewport(): boolean {

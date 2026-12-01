@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Database,
   Download,
   FolderGit2,
@@ -24,6 +25,8 @@ import {
 import {
   loadWorkbenchDb,
   listKnownWorkbenchProjects,
+  listWorkbenchProjects,
+  syncWorkbenchWithCloudNow,
   MATRIXEL_CORE_WORKBENCH_ID,
   WorkbenchProjectMeta,
 } from './workbenchDb';
@@ -151,6 +154,8 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   // Manuelles Auf-/Zuklappen mit der Maus pro Karte (undefined = folgt Modus Einfach vs. Ausführlich)
   const [manualExpand, setManualExpand] = useState<Record<string, boolean>>({});
   const [forgingNow, setForgingNow] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudSyncMsg, setCloudSyncMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [forgeResults, setForgeResults] = useState<
     Array<{ label: string; ok: boolean; fileName?: string; downloadUrl?: string; message?: string }>
   >([]);
@@ -159,8 +164,22 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   const lastExternalOrderIdRef = useRef<number>(0);
 
   const refreshMeta = async () => {
-    const known = listKnownWorkbenchProjects();
-    setProjects(known);
+    const fallback = listKnownWorkbenchProjects();
+    setProjects((prev) => (prev.length > 0 ? prev : fallback));
+    try {
+      const full = await listWorkbenchProjects();
+      if (full.length > 0) {
+        setProjects(
+          full.map((p) => ({
+            id: p.projectId,
+            title: p.projectName || p.projectId,
+            updatedAt: p.updatedAt,
+            fileCount: p.fileCount,
+            blockCount: p.blockCount,
+          }))
+        );
+      }
+    } catch {}
     if (isProjectLinked && activeProjectId) {
       const db = await loadWorkbenchDb(activeProjectId);
       setBlockCount(db.stenoBlocks?.length || 0);
@@ -168,6 +187,30 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
     } else {
       setBlockCount(0);
       setFileCount(0);
+    }
+  };
+
+  const handleCloudSyncNow = async () => {
+    if (cloudSyncing) return;
+    setCloudSyncing(true);
+    setCloudSyncMsg(null);
+    try {
+      const res = await syncWorkbenchWithCloudNow(activeProjectId || MATRIXEL_CORE_WORKBENCH_ID);
+      if (res.ok) {
+        await refreshMeta();
+        const dirLabel = res.direction === 'pulled' ? t('wbPanel.cloudPulled') : t('wbPanel.cloudPushed');
+        setCloudSyncMsg({
+          ok: true,
+          text: t('wbPanel.cloudSyncOk', { dir: dirLabel, files: res.fileCount ?? 0, blocks: res.blockCount ?? 0 }),
+        });
+      } else {
+        setCloudSyncMsg({ ok: false, text: res.error || t('wbPanel.cloudSyncUnavailable') });
+      }
+    } catch (e: any) {
+      setCloudSyncMsg({ ok: false, text: e?.message || t('wbPanel.cloudSyncFailed') });
+    } finally {
+      setCloudSyncing(false);
+      setTimeout(() => setCloudSyncMsg(null), 9000);
     }
   };
 
@@ -183,7 +226,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
     }
   }, [isOpen, activeProjectId, isProjectLinked]);
 
-  const { language } = useTranslation();
+  const { t, language, locale } = useTranslation();
   const [planExpand, setPlanExpand] = useState<Record<string, boolean>>({});
   const [localRunning, setLocalRunning] = useState(false);
   const [syncingSources, setSyncingSources] = useState(false);
@@ -205,7 +248,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
     try {
       const r = await scanProjectFromServer();
       await refreshMeta();
-      setSyncNotice(`✓ Quellen aktuell (${r.addedFiles} neu, ${r.updatedFiles} aktualisiert, ${r.unchangedFiles} unverändert)`);
+      setSyncNotice(t('wbPanel.sourcesSynced', { added: r.addedFiles, updated: r.updatedFiles, unchanged: r.unchangedFiles }));
     } catch (e) {
       setSyncNotice(`⚠ ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -223,7 +266,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
           : {
               ...c,
               steps: c.steps.map((st) => (st.status === 'running' ? { ...st, status: 'error' as const } : st)),
-              closingNote: c.closingNote || '⏹ Vom Nutzer abgebrochen.',
+              closingNote: c.closingNote || t('wbPanel.abortedByUser'),
               isFinished: true,
               ok: false,
             }
@@ -244,7 +287,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             : {
                 ...c,
                 steps: c.steps.map((st) => (st.status === 'running' ? { ...st, status: 'done' as const } : st)),
-                closingNote: c.closingNote || 'Lauf beendet (Ansicht wurde zwischendurch aktualisiert).',
+                closingNote: c.closingNote || t('wbPanel.finishedAfterRefresh'),
                 isFinished: true,
               }
         );
@@ -369,7 +412,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             ? {
                 ...c,
                 steps: [...c.steps.map((s) => (s.status === 'running' ? { ...s, status: 'error' as const } : s)), { id: 'fatal', label: `Fehler: ${msg}`, status: 'error' as const }],
-                closingNote: `Ausführung gestoppt: ${msg}`,
+                closingNote: t('wbPanel.stoppedWithMsg', { msg }),
                 isFinished: true,
                 ok: false,
               }
@@ -444,18 +487,18 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] truncate">
               {isProjectLinked ? (
                 <span>
-                  Modus: <strong>{effectiveDetailLevel === 'detailed' ? 'Ausführlich' : effectiveDetailLevel === 'medium' ? 'Mittel' : 'Einfach'}</strong> ·{' '}
+                  {t('wbPanel.modeLabel')} <strong>{effectiveDetailLevel === 'detailed' ? t('wbPanel.modeDetailed') : effectiveDetailLevel === 'medium' ? t('wbPanel.modeMedium') : t('wbPanel.modeSimple')}</strong> ·{' '}
                   <button
                     type="button"
                     onClick={onUnlinkProject}
                     className="underline hover:text-[#1F1F1F] dark:hover:text-white"
-                    title="Anderes Projekt wählen"
+                    title={t('wbPanel.switchProjectTitle')}
                   >
-                    Projekt wechseln
+                    {t('wbPanel.switchProjectBtn')}
                   </button>
                 </span>
               ) : (
-                'Kein Projekt angedockt'
+                t('wbPanel.noProjectDocked')
               )}
             </div>
           </div>
@@ -467,21 +510,21 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             type="button"
             onClick={() => updateCfg({ detailLevel: effectiveDetailLevel === 'compact' ? 'detailed' : 'compact' })}
             className="px-2 py-1 rounded-lg text-[10px] font-medium border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-            title="Zwischen „Einfach“ (ohne Dateinamen) und „Ausführlich“ (mit Technik-Details) umschalten"
+            title={t('wbPanel.toggleDetailTitle')}
           >
-            {effectiveDetailLevel === 'compact' ? 'Einfach' : 'Ausführlich'}
+            {effectiveDetailLevel === 'compact' ? t('wbPanel.modeSimple') : t('wbPanel.modeDetailed')}
           </button>
           <button
             type="button"
             onClick={() => { setModelPickerOpen((v) => !v); setSettingsOpen(false); setForgeOpen(false); }}
             className={`px-2 py-1 rounded-lg text-[10px] font-medium border border-black/10 dark:border-white/10 flex items-center gap-1 max-w-[118px] transition-colors ${modelPickerOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border-transparent' : 'text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/5'}`}
-            title="Werkbank-KI & Parameter wählen"
+            title={t('wbPanel.pickModelTitle')}
           >
             <Cpu className="w-3 h-3 shrink-0 text-[var(--lumina-accent-text)]" />
             <span className="truncate">
               {effectiveModelOverride
                 ? (availableModelOptions.find((o) => o.value === effectiveModelOverride)?.label.replace(/^[^:]+:\s*/, '') || effectiveModelOverride.split('::').pop())
-                : (activeModelLabel || 'KI wählen')}
+                : (activeModelLabel || t('wbPanel.pickModelFallback'))}
             </span>
             <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
           </button>
@@ -489,7 +532,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             type="button"
             onClick={() => { setSettingsOpen((v) => !v); setModelPickerOpen(false); setForgeOpen(false); }}
             className={`p-1.5 rounded-lg transition-colors ${settingsOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]' : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'}`}
-            title="Ansicht & Optionen"
+            title={t('wbPanel.viewOptionsTitle')}
           >
             <Settings2 className="w-4 h-4" />
           </button>
@@ -497,16 +540,25 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             type="button"
             onClick={() => { setForgeOpen((v) => !v); setSettingsOpen(false); }}
             className={`p-1.5 rounded-lg transition-colors ${forgeOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]' : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'}`}
-            title="App-Pakete bauen (ZIP, Linux, Android, Windows)"
+            title={t('wbPanel.forgePackagesTitle')}
           >
             <Package className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCloudSyncNow()}
+            disabled={cloudSyncing}
+            className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+            title={t('wbPanel.cloudSyncTitle')}
+          >
+            {cloudSyncing ? <Loader2 className="w-4 h-4 animate-spin text-[var(--lumina-accent-text)]" /> : <Cloud className="w-4 h-4" />}
           </button>
           {(onOpenDatabaseModal || onOpenWorkbenchInspector) && (
             <button
               type="button"
               onClick={onOpenDatabaseModal || onOpenWorkbenchInspector}
               className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-              title={`Werkbank-Gedächtnis (${fileCount} Dateien · ${blockCount} Blöcke)`}
+              title={t('wbPanel.memoryBtnTitle', { files: fileCount, blocks: blockCount })}
             >
               <Database className="w-4 h-4" />
             </button>
@@ -515,7 +567,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-            title="Werkbank schließen"
+            title={t('wbPanel.closeTitle')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -537,7 +589,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
               {([
                 ['ollama', 'Ollama'],
                 ['lmstudio', 'LM Studio'],
-                ['cloud', 'Cloud KI'],
+                ['cloud', t('wbPanel.tabCloudAi')],
               ] as const).map(([tabKey, tabLabel]) => (
                 <button
                   key={tabKey}
@@ -564,7 +616,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   : 'hover:bg-black/5 dark:hover:bg-white/6 text-[#444746] dark:text-[#C4C7C5]'
               }`}
             >
-              <span className="truncate text-[11px]">Wie im Hauptchat ({activeModelLabel || 'Standard'})</span>
+              <span className="truncate text-[11px]">{t('wbPanel.sameAsChat', { model: activeModelLabel || t('wbPanel.defaultModel') })}</span>
               {!effectiveModelOverride && <Check className="w-4 h-4 shrink-0" />}
             </button>
 
@@ -572,7 +624,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             <div className="max-h-48 overflow-y-auto space-y-1 pr-0.5">
               {currentList.length === 0 ? (
                 <div className="px-2.5 py-3 rounded-xl bg-[#F8F9FA] dark:bg-[#141518] text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-                  Keine Modelle in „{pickerTab === 'ollama' ? 'Ollama' : pickerTab === 'lmstudio' ? 'LM Studio' : 'Cloud KI'}“ aktiv. Unten kannst du Modelle freischalten.
+                  {t('wbPanel.noModelsInTab', { tab: pickerTab === 'ollama' ? 'Ollama' : pickerTab === 'lmstudio' ? 'LM Studio' : t('wbPanel.tabCloudAi') })}
                 </div>
               ) : (
                 currentList.map((opt) => {
@@ -593,7 +645,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                       >
                         <div className="min-w-0">
                           <div className="text-xs font-medium truncate">{opt.label}</div>
-                          <div className="text-[10px] opacity-75 font-mono">Werkbank · T {wbTemp.toFixed(1)}</div>
+                          <div className="text-[10px] opacity-75 font-mono">{t('wbPanel.workbenchBadge')} · T {wbTemp.toFixed(1)}</div>
                         </div>
                         {isChosen && <Check className="w-4 h-4 shrink-0" />}
                       </button>
@@ -603,7 +655,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                         className={`h-8 w-8 flex items-center justify-center rounded-lg shrink-0 mr-1 ${
                           isChosen ? 'text-amber-500 bg-amber-500/12' : 'opacity-60 hover:opacity-100'
                         }`}
-                        title="Als feste Werkbank-KI merken"
+                        title={t('wbPanel.pinModelTitle')}
                       >
                         <Star className={`w-3.5 h-3.5 ${isChosen ? 'fill-current' : ''}`} />
                       </button>
@@ -616,7 +668,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             {/* Werkbank-Parameter: Temperatur & Denktiefe */}
             <div className="pt-2 border-t border-black/8 dark:border-white/8 space-y-2">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[#5F6368] dark:text-[#9AA0A6]">Werkbank-Temperatur</span>
+                <span className="text-[#5F6368] dark:text-[#9AA0A6]">{t('wbPanel.temperatureLabel')}</span>
                 <span className="font-mono font-medium">{wbTemp.toFixed(1)}</span>
               </div>
               <input
@@ -629,25 +681,25 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 className="w-full accent-[var(--lumina-accent)]"
               />
               <div className="flex items-center justify-between gap-2 pt-0.5">
-                <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">Denktiefe</span>
+                <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">{t('wbPanel.thinkingDepthLabel')}</span>
                 <select
                   value={agentCfg.thinkingLevel}
                   onChange={(e) => updateCfg({ thinkingLevel: e.target.value as WorkbenchAgentSettings['thinkingLevel'] })}
                   className="rounded-lg border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-2 py-1 text-[11px]"
                 >
-                  <option value="MINIMAL">Minimal</option>
-                  <option value="LOW">Schnell</option>
-                  <option value="MEDIUM">Gründlich</option>
-                  <option value="HIGH">Maximal</option>
+                  <option value="MINIMAL">{t('wbPanel.thinkMinimal')}</option>
+                  <option value="LOW">{t('wbPanel.thinkFast')}</option>
+                  <option value="MEDIUM">{t('wbPanel.thinkThorough')}</option>
+                  <option value="HIGH">{t('wbPanel.thinkMax')}</option>
                 </select>
               </div>
               <div className="pt-2 border-t border-black/6 dark:border-white/6 space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[#5F6368] dark:text-[#9AA0A6]">Etappen-Zeitlimit</span>
+                  <span className="text-[#5F6368] dark:text-[#9AA0A6]">{t('wbPanel.stageTimeLimit')}</span>
                   <span className="font-mono font-medium">{effectiveMaxMinutes}:00 min</span>
                 </div>
                 <input type="range" min={5} max={120} step={5} value={effectiveMaxMinutes} onChange={(e) => updateCfg({ maxRunMinutes: parseInt(e.target.value, 10) })} className="w-full accent-[var(--lumina-accent)]" />
-                <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">Schließt kurz vor Ablauf sauber ab (Rest für Anlauf 2).</div>
+                <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">{t('wbPanel.stageTimeHintShort')}</div>
               </div>
             </div>
 
@@ -660,7 +712,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   className="w-full py-1.5 px-2 rounded-xl flex items-center gap-2 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/6"
                 >
                   <Cpu className="w-4 h-4" />
-                  <span>Anbieter & Modelle verwalten…</span>
+                  <span>{t('wbPanel.manageModelsBtn')}</span>
                 </button>
               </div>
             )}
@@ -673,73 +725,67 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
         <div className="p-3.5 border-b border-black/8 dark:border-white/8 bg-white dark:bg-[#1B1C1F] space-y-3 text-xs shrink-0">
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
-              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">Werkbank-Modell (dieser Chat)</label>
+              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.chatModelLabel')}</label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
                 <input type="checkbox" checked={isChatModelAuto} onChange={(e) => {
                   if (e.target.checked) onUpdateChatWbSettings?.({ useActiveChatModel: true, lastCustomModel: effectiveModelOverride || chatWbSettings?.lastCustomModel, modelOverride: '' });
                   else { const next = chatWbSettings?.lastCustomModel || firstGroupModel(); onUpdateChatWbSettings?.({ useActiveChatModel: false, modelOverride: next, lastCustomModel: next }); }
                 }} className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer" />
-                <span>Aktive KI verwenden</span>
+                <span>{t('wbPanel.useActiveAi')}</span>
               </label>
             </div>
             <select disabled={isChatModelAuto} value={isChatModelAuto ? '' : effectiveModelOverride} onChange={(e) => updateCfg({ modelOverride: e.target.value })} className={`w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] transition-opacity ${isChatModelAuto ? 'opacity-50 cursor-not-allowed' : ''}`}>
-              {isChatModelAuto && <option value="">Aktive KI dieses Chats ({activeModelLabel || 'Standard'})</option>}
+              {isChatModelAuto && <option value="">{t('wbPanel.activeChatAiOption', { model: activeModelLabel || t('wbPanel.defaultModel') })}</option>}
               {assistantModelGroups.map((g) => (<optgroup key={g.groupLabel} label={g.groupLabel}>{g.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}</optgroup>))}
             </select>
           </div>
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
-              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">🛠️ Wartung & Stenoblöcke (dieser Chat)</label>
+              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.maintenanceLabel')}</label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
                 <input type="checkbox" checked={isMaintAuto} onChange={(e) => {
                   if (e.target.checked) onUpdateChatWbSettings?.({ useActiveForMaintenance: true, lastCustomMaintenanceModel: (!isMaintAuto && effectiveMaintModel !== 'auto') ? effectiveMaintModel : chatWbSettings?.lastCustomMaintenanceModel, maintenanceModel: 'auto' });
                   else { const next = chatWbSettings?.lastCustomMaintenanceModel || firstGroupModel() || 'auto'; onUpdateChatWbSettings?.({ useActiveForMaintenance: false, maintenanceModel: next, lastCustomMaintenanceModel: next }); }
                 }} className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer" />
-                <span>Aktive KI verwenden</span>
+                <span>{t('wbPanel.useActiveAi')}</span>
               </label>
             </div>
             <select disabled={isMaintAuto} value={isMaintAuto ? 'auto' : effectiveMaintModel} onChange={(e) => updateCfg({ maintenanceModel: e.target.value })} className={`w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] transition-opacity ${isMaintAuto ? 'opacity-50 cursor-not-allowed' : ''}`}>
-              {isMaintAuto && <option value="auto">Aktive KI wird automatisch verwendet</option>}
+              {isMaintAuto && <option value="auto">{t('wbPanel.activeAiUsedAuto')}</option>}
               {assistantModelGroups.map((g) => (<optgroup key={g.groupLabel} label={g.groupLabel}>{g.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}</optgroup>))}
             </select>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] mb-1">
-                Ansicht & Sprache
-              </label>
+              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] mb-1">{t('wbPanel.viewAndLangLabel')}</label>
               <select
                 value={effectiveDetailLevel}
                 onChange={(e) => updateCfg({ detailLevel: e.target.value as WorkbenchAgentSettings['detailLevel'] })}
                 className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2 py-1.5 text-xs"
               >
-                <option value="compact">Einfach (ohne Fachbegriffe)</option>
-                <option value="medium">Mittel</option>
-                <option value="detailed">Ausführlich (mit Dateinamen)</option>
+                <option value="compact">{t('wbPanel.detailCompactOpt')}</option>
+                <option value="medium">{t('wbPanel.modeMedium')}</option>
+                <option value="detailed">{t('wbPanel.detailDetailedOpt')}</option>
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] mb-1">
-                Denktiefe
-              </label>
+              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] mb-1">{t('wbPanel.thinkingDepthLabel')}</label>
               <select
                 value={agentCfg.thinkingLevel}
                 onChange={(e) => updateCfg({ thinkingLevel: e.target.value as WorkbenchAgentSettings['thinkingLevel'] })}
                 className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2 py-1.5 text-xs"
               >
-                <option value="MINIMAL">Minimal</option>
-                <option value="LOW">Schnell</option>
-                <option value="MEDIUM">Gründlich</option>
-                <option value="HIGH">Maximale Tiefe</option>
+                <option value="MINIMAL">{t('wbPanel.thinkMinimal')}</option>
+                <option value="LOW">{t('wbPanel.thinkFast')}</option>
+                <option value="MEDIUM">{t('wbPanel.thinkThorough')}</option>
+                <option value="HIGH">{t('wbPanel.thinkMaxDepth')}</option>
               </select>
             </div>
           </div>
           <div className="pt-2 border-t border-black/8 dark:border-white/8 space-y-2">
             <div>
-              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] mb-1">
-                Max. Ausgabe-Länge (Tokens)
-              </label>
+              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] mb-1">{t('wbPanel.maxOutputTokensLabel')}</label>
               <select
                 value={effectiveMaxOutputTokens}
                 onChange={(e) => updateCfg({ maxOutputTokens: parseInt(e.target.value, 10) })}
@@ -747,24 +793,24 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
               >
                 <option value={8192}>8.192</option>
                 <option value={16384}>16.384</option>
-                <option value={32768}>32.768 · Standard</option>
+                <option value={32768}>{t('wbPanel.tokensDefaultSuffix')}</option>
                 <option value={65536}>65.536</option>
               </select>
             </div>
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-[#444746] dark:text-[#C4C7C5]">Etappen-Zeitlimit</span>
+                <span className="font-medium text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.stageTimeLimit')}</span>
                 <span className="font-mono font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">{effectiveMaxMinutes}:00 min</span>
               </div>
               <input type="range" min={5} max={120} step={5} value={effectiveMaxMinutes} onChange={(e) => updateCfg({ maxRunMinutes: parseInt(e.target.value, 10) })} className="w-full accent-[var(--lumina-accent)]" />
-              <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">Schließt kurz vor Ablauf sauber ab & übergibt Restpunkte für Anlauf 2.</div>
+              <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">{t('wbPanel.stageTimeHintLong')}</div>
             </div>
           </div>
 
           <div className="flex flex-col gap-1.5 pt-1">
             {onToggleAutoWrite && (
               <label className="flex items-center justify-between cursor-pointer">
-                <span className="text-[11px] text-[#444746] dark:text-[#C4C7C5]">Änderungen direkt einbauen & prüfen</span>
+                <span className="text-[11px] text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.autoWriteLabel')}</span>
                 <input type="checkbox" checked={autoWrite} onChange={onToggleAutoWrite} className="rounded" />
               </label>
             )}
@@ -776,12 +822,12 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 className="w-full py-1.5 px-2.5 rounded-lg border border-black/12 dark:border-white/12 hover:border-[var(--lumina-accent)] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 {syncingSources ? <Loader2 className="w-3 h-3 animate-spin" /> : <span>🔄</span>}
-                <span>{syncingSources ? 'Gleiche Quellen ab…' : 'Projekt-Quellen jetzt abgleichen (passiert vor jedem Lauf automatisch)'}</span>
+                <span>{syncingSources ? t('wbPanel.syncingSourcesBtn') : t('wbPanel.syncSourcesNowBtn')}</span>
               </button>
               {syncNotice && <div className="text-[10px] text-emerald-700 dark:text-emerald-300 mt-1">{syncNotice}</div>}
             </div>
             <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-[11px] text-[#444746] dark:text-[#C4C7C5]">Automatische Sicherungs-ZIP im Tresor anlegen</span>
+              <span className="text-[11px] text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.autoZipLabel')}</span>
               <input
                 type="checkbox"
                 checked={agentCfg.autoZipIntermediate}
@@ -795,10 +841,10 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
 
       {!autoWrite && (
         <div className="px-3.5 py-2 bg-amber-500/15 border-b border-amber-500/30 text-amber-950 dark:text-amber-200 text-[11px] flex items-center justify-between gap-2 shrink-0">
-          <span>⚠️ <b>Schreibschutz aktiv:</b> „Änderungen direkt einbauen“ ist ausgeschaltet – die Werkbank darf keine Dateien speichern!</span>
+          <span>⚠️ <b>{t('wbPanel.writeProtectBold')}</b> {t('wbPanel.writeProtectHint')}</span>
           {onToggleAutoWrite && (
             <button type="button" onClick={onToggleAutoWrite} className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-semibold text-[11px] hover:bg-amber-700 shrink-0">
-              Einschalten
+              {t('wbPanel.enableBtn')}
             </button>
           )}
         </div>
@@ -808,14 +854,14 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
       {forgeOpen && (
         <div className="p-3.5 border-b border-black/8 dark:border-white/8 bg-white dark:bg-[#1B1C1F] space-y-2.5 text-xs shrink-0">
           <div className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-            📦 Fertige Pakete erstellen (~/Matrixel-Tresor)
+            {t('wbPanel.forgeHeader')}
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             {([
-              ['zip', 'Sicherungs-ZIP'],
-              ['linux', 'Linux App'],
-              ['android', 'Android APK'],
-              ['windows', 'Windows Paket'],
+              ['zip', t('wbPanel.forgeZip')],
+              ['linux', t('wbPanel.forgeLinux')],
+              ['android', t('wbPanel.forgeAndroid')],
+              ['windows', t('wbPanel.forgeWindows')],
             ] as const).map(([key, label]) => (
               <label key={key} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-black/10 dark:border-white/10 cursor-pointer">
                 <input
@@ -834,7 +880,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             className="w-full py-2 rounded-xl bg-[var(--lumina-accent)] text-white font-medium text-xs hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
             {forgingNow ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Package className="w-3.5 h-3.5" />}
-            <span>{forgingNow ? 'Erstelle Pakete…' : 'Ausgewählte Pakete jetzt erstellen'}</span>
+            <span>{forgingNow ? t('wbPanel.forgingNowBtn') : t('wbPanel.forgeSelectedBtn')}</span>
           </button>
           {forgeResults.length > 0 && (
             <div className="space-y-1 pt-1">
@@ -845,7 +891,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   </span>
                   {r.downloadUrl && (
                     <a href={r.downloadUrl} download className="underline font-medium ml-2 shrink-0">
-                      Laden
+                      {t('wbPanel.downloadShort')}
                     </a>
                   )}
                 </div>
@@ -855,13 +901,25 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
         </div>
       )}
 
+      {cloudSyncMsg && (
+        <div
+          className={`mx-3.5 mt-2 px-3 py-1.5 rounded-xl text-[11px] font-medium border ${
+            cloudSyncMsg.ok
+              ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+              : 'bg-amber-500/12 border-amber-500/30 text-amber-700 dark:text-amber-300'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2"><span>{cloudSyncMsg.text}</span><button type="button" onClick={() => setCloudSyncMsg(null)} className="opacity-70 hover:opacity-100">✕</button></div>
+        </div>
+      )}
+
       {/* Verlauf */}
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-4 scroll-smooth">
         {!isProjectLinked ? (
           <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1B1C1F] p-4 space-y-3">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
               <FolderGit2 className="w-4 h-4 text-[var(--lumina-accent-text)]" />
-              <span>Projekt auswählen</span>
+              <span>{t('wbPanel.selectProjectHeader')}</span>
             </div>
             <div className="space-y-1.5">
               {projects.map((p) => (
@@ -871,8 +929,15 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   onClick={() => onLinkProject(p.id)}
                   className="w-full px-3 py-2.5 rounded-xl border border-black/10 dark:border-white/10 hover:border-[var(--lumina-accent)] bg-[#F8F9FA] dark:bg-[#131314] flex items-center justify-between text-left transition-colors"
                 >
-                  <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">{p.title}</span>
-                  <span className="text-xs font-medium text-[var(--lumina-accent-text)]">Öffnen →</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">{p.title}</div>
+                    {(typeof p.fileCount === 'number' || typeof p.blockCount === 'number') && (
+                      <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
+                        {t('wbPanel.filesAndBlocksCount', { files: p.fileCount ?? 0, blocks: p.blockCount ?? 0 })}
+                      </div>
+                    )}
+                  </div>
+                  <span className="text-xs font-medium text-[var(--lumina-accent-text)] shrink-0 ml-2">{t('wbPanel.dockBtn')}</span>
                 </button>
               ))}
             </div>
@@ -883,7 +948,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 className="w-full py-2 rounded-xl border border-dashed border-black/20 dark:border-white/20 text-xs text-[#444746] dark:text-[#C4C7C5] flex items-center justify-center gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Neues Projekt starten</span>
+                <span>{t('wbPanel.startNewProjectBtn')}</span>
               </button>
             ) : (
               <div className="flex items-center gap-1.5 pt-1">
@@ -891,7 +956,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   type="text"
                   value={newProjName}
                   onChange={(e) => setNewProjName(e.target.value)}
-                  placeholder="Name (z. B. Tagebuch-App)"
+                  placeholder={t('wbPanel.newProjectPlaceholder')}
                   className="flex-1 rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-2.5 py-1.5 text-xs"
                 />
                 <button
@@ -904,7 +969,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   }}
                   className="px-3 py-1.5 rounded-lg bg-[var(--lumina-accent)] text-white text-xs font-medium"
                 >
-                  Anlegen
+                  {t('wbPanel.createBtn')}
                 </button>
               </div>
             )}
@@ -912,13 +977,13 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
         ) : cards.length === 0 ? (
           <div className="rounded-2xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1B1C1F] p-4 text-xs text-[#5F6368] dark:text-[#9AA0A6] space-y-2">
             <div className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-              Bereit – beschreibe einfach deinen Wunsch!
+              {t('wbPanel.readyTitle')}
             </div>
             <p className="leading-relaxed">
-              Die Werkbank fasst zuerst in klarer Sprache zusammen, was sie verstanden hat („1. Ich zeichne… 2. Ich füge…“), und setzt es danach direkt um.
+              {t('wbPanel.readyBody1')}
             </p>
             <p className="text-[11px] opacity-80">
-              Technische Dateinamen kannst du jederzeit per Mausklick aufklappen oder oben über <strong>Einfach / Ausführlich</strong> einblenden.
+              {t('wbPanel.readyBody2a')}<strong>{t('wbPanel.readyBody2b')}</strong>{t('wbPanel.readyBody2c')}
             </p>
           </div>
         ) : (
@@ -928,10 +993,10 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
               type="button"
               onClick={() => { setCards([]); persistCards([]); }}
               className="inline-flex items-center gap-1 text-[10px] text-[#5F6368] dark:text-[#9AA0A6] hover:text-rose-500 transition-colors"
-              title="Anzeige-Verlauf leeren"
+              title={t('wbPanel.clearHistoryTitle')}
             >
               <Trash2 className="w-3 h-3" />
-              <span>Verlauf leeren</span>
+              <span>{t('wbPanel.clearHistoryBtn')}</span>
             </button>
           </div>
           {cards.map((card) => {
@@ -953,13 +1018,13 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
               ? buildStep?.status === 'running'
                 ? buildStep.label
                 : fileSteps.length > 0
-                  ? `Bearbeitet ${fileSteps.length} ${fileSteps.length === 1 ? 'Datei' : 'Dateien'}…`
-                  : llmLiveStep?.label || sourceSyncStep?.label || 'Bereitet Umsetzung vor…'
+                  ? (fileSteps.length === 1 ? t('wbPanel.editingOneFile') : t('wbPanel.editingManyFiles', { count: fileSteps.length }))
+                  : llmLiveStep?.label || sourceSyncStep?.label || t('wbPanel.preparingRun')
               : hasAnyError
-                ? 'Hinweis bei der Prüfung – Details ansehen'
+                ? t('wbPanel.checkNoticeDetails')
                 : fileSteps.length > 0
-                  ? `${fileSteps.length} ${fileSteps.length === 1 ? 'Stelle' : 'Stellen'} angepasst${buildStep?.status === 'done' ? ' · Fehlerfrei geprüft' : ''}`
-                  : 'Geprüft';
+                  ? ((fileSteps.length === 1 ? t('wbPanel.adjustedOnePlace') : t('wbPanel.adjustedManyPlaces', { count: fileSteps.length })) + (buildStep?.status === 'done' ? t('wbPanel.verifiedCleanSuffix') : ''))
+                  : t('wbPanel.verifiedShort');
 
             return (
               <div key={card.id} className="space-y-2.5 pb-3.5 border-b border-black/6 dark:border-white/6 last:border-b-0">
@@ -971,10 +1036,10 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                         type="button"
                         onClick={handleImmediateStop}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-semibold hover:bg-rose-700 transition-colors"
-                        title="Diesen Werkbank-Lauf sofort abbrechen"
+                        title={t('wbPanel.abortRunTitle')}
                       >
                         <Square className="w-2.5 h-2.5 fill-current" />
-                        <span>Abbrechen</span>
+                        <span>{t('wbPanel.cancelBtn')}</span>
                       </button>
                     )}
                     <span>
@@ -996,14 +1061,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 )}
 
                 {(() => {
-    const L: Record<string, [string, string, string, string]> = {
-      de: ['Was ich verstanden habe & überlege', 'Laufende Gedanken & Prüfschritte', 'Keine Änderungen ausgeführt.', 'Analysiere & plane…'],
-      en: ['What I understood & am thinking', 'Live reasoning & checks', 'No changes written.', 'Analyzing & planning…'],
-      fr: ['Ce que j’ai compris & ma réflexion', 'Réflexion en cours', 'Aucune modification.', 'Analyse en cours…'],
-      es: ['Lo que entendí y estoy pensando', 'Razonamiento en curso', 'Sin cambios.', 'Analizando…'],
-      it: ['Cosa ho capito e sto valutando', 'Ragionamento in corso', 'Nessuna modifica.', 'Analisi…'],
-    };
-    const [tTitle, tThink, tEmpty, tWork] = L[language] || L.de;
+    const tTitle = t('wbPanel.planTitle'), tThink = t('wbPanel.planThinking'), tEmpty = t('wbPanel.planEmpty'), tWork = t('wbPanel.planAnalyzing');
     const isOpen = planExpand[card.id] ?? (effectiveDetailLevel === 'detailed');
     const prev = (card.understanding || '').split('\n').map((s) => s.trim()).find((s) => s && !/^#+\s/.test(s))?.replace(/^[-*•\d.)\s]+/, '') || (!card.isFinished ? (llmLiveStep?.label || sourceSyncStep?.label || tWork) : tEmpty);
     return (
@@ -1040,7 +1098,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                     type="button"
                     onClick={() => setManualExpand((prev) => ({ ...prev, [card.id]: !isTechOpen }))}
                     className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors"
-                    title="Klicken, um technische Details und Dateinamen auf- oder zuzuklappen"
+                    title={t('wbPanel.toggleTechDetailsTitle')}
                   >
                     <div className="flex items-center gap-2 min-w-0 text-[11px] text-[#444746] dark:text-[#C4C7C5]">
                       {!card.isFinished ? (
@@ -1053,7 +1111,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                       <span className="truncate font-medium">{compactSummaryLabel}</span>
                     </div>
                     <div className="flex items-center gap-1 text-[10px] text-[#5F6368] dark:text-[#9AA0A6] shrink-0">
-                      <span>{isTechOpen ? 'Details ausblenden' : 'Details'}</span>
+                      <span>{isTechOpen ? t('wbPanel.hideDetails') : t('wbPanel.showDetails')}</span>
                       {isTechOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                     </div>
                   </button>
@@ -1074,7 +1132,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                       {fileSteps.length > 0 && (
                         <div className="space-y-1">
                           <div className="text-[10px] uppercase tracking-wide font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
-                            Bearbeitete Dateien ({fileSteps.length})
+                            {t('wbPanel.editedFilesHeader', { count: fileSteps.length })}
                           </div>
                           {fileSteps.map((fsItem) => (
                             <div
@@ -1142,8 +1200,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 {card.isFinished && card.runStats && (
                   <div className="pt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-[#5F6368] dark:text-[#9AA0A6] leading-snug">
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/[0.04] dark:bg-white/[0.06] text-[#444746] dark:text-[#C4C7C5] font-medium">
-                      🛠️ Werkbank
-                    </span>
+                      🛠️ {t('wbPanel.workbenchBadge')}</span>
                     <span>
                       {new Date(card.runStats.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
@@ -1153,13 +1210,13 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                       <>
                         <span>·</span>
                         <span>
-                          In {(card.runStats.inputTokens ?? 0).toLocaleString('de-DE')} / Out {(card.runStats.outputTokens ?? 0).toLocaleString('de-DE')} Token
+                          {t('wbPanel.statsTokens', { inTok: (card.runStats.inputTokens ?? 0).toLocaleString(locale), outTok: (card.runStats.outputTokens ?? 0).toLocaleString(locale) })}
                         </span>
                       </>
                     )}
                     <span>·</span>
                     <span>
-                      Quellen: {card.runStats.sourcesLoaded} · Gedächtnis: {card.runStats.stenoBlocksCount} Blöcke
+                      {t('wbPanel.statsSourcesMem', { sources: card.runStats.sourcesLoaded, blocks: card.runStats.stenoBlocksCount })}
                     </span>
                     {typeof card.runStats.tokensPerSec === 'number' && card.runStats.tokensPerSec > 0 && (
                       <>
@@ -1168,7 +1225,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                       </>
                     )}
                     <span>·</span>
-                    <span>Dauer {formatWorkbenchDuration(card.runStats.totalDurationMs)}</span>
+                    <span>{t('wbPanel.statsDuration', { dur: formatWorkbenchDuration(card.runStats.totalDurationMs) })}</span>
                   </div>
                 )}
               </div>
@@ -1192,7 +1249,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 }
               }}
               rows={2}
-              placeholder="Was soll ich ändern oder einbauen?…"
+              placeholder={t('wbPanel.orderPlaceholder')}
               disabled={effectiveBusy}
               className="flex-1 resize-none rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-2 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
             />
@@ -1201,7 +1258,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 type="button"
                 onClick={handleImmediateStop}
                 className="h-9 w-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 hover:bg-rose-700"
-                title="Stopp"
+                title={t('app.wbStopBtn')}
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
               </button>
@@ -1211,7 +1268,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 disabled={!orderText.trim()}
                 onClick={() => void executeStudioRun()}
                 className="h-9 w-9 rounded-xl bg-[var(--lumina-accent)] text-white flex items-center justify-center shrink-0 disabled:opacity-40 hover:opacity-95"
-                title="Umsetzen"
+                title={t('wbPanel.executeTitle')}
               >
                 <Send className="w-3.5 h-3.5" />
               </button>

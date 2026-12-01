@@ -404,6 +404,7 @@ async function compressImageBase64ForSync(
       { maxDim: 768, quality: 0.65 },
       { maxDim: 512, quality: 0.55 },
       { maxDim: 384, quality: 0.5 },
+      { maxDim: 256, quality: 0.42 },
     ];
 
     for (const attempt of attempts) {
@@ -434,6 +435,7 @@ export interface SyncAttachmentPayload {
   mimeType: string;
   dataBase64?: string;
   textContent?: string;
+  hasCloudFullImage?: boolean;
 }
 
 export async function prepareAttachmentsForSync(
@@ -464,6 +466,7 @@ export async function prepareAttachmentsForSync(
         item.mimeType = compressed.mimeType;
         item.dataBase64 = compressed.dataBase64;
       }
+      item.hasCloudFullImage = true;
     }
 
     if (att.textContent) {

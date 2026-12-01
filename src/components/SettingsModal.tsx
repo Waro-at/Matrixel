@@ -1,3 +1,4 @@
+import { loadComposerWarnerPrefs, subscribeComposerWarnerPrefs, updateComposerWarnerPrefs, type ComposerWarnerPrefs } from '../utils/composerWarners';
 import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -317,9 +318,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onStopConference,
 }) => {
   const { language, setLanguage, languages, t } = useTranslation();
-  const l = (de: string, en: string) => (language === 'de' ? de : en);
   const formatCtxShort = (numCtx: number): string =>
     !numCtx || numCtx <= 0 ? t('modal.ctx.stdShort') : formatNumCtxShort(numCtx);
+  const [warnerPrefs, setWarnerPrefs] = useState<ComposerWarnerPrefs>(() => loadComposerWarnerPrefs());
+  React.useEffect(() => subscribeComposerWarnerPrefs(setWarnerPrefs), []);
   const [activeTab, setActiveTab] = useState<'engines' | 'behavior' | 'data' | 'conference'>(
     initialTab
   );
@@ -482,14 +484,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setWolTestFeedback({
         ok: res.ok,
         message: res.ok
-          ? l(
-              `Weck-Befehl gesendet! (${res.detail})`,
-              `Wake signal sent! (${res.detail})`
-            )
-          : l(
-              `Weck-Befehl fehlgeschlagen: ${res.detail}`,
-              `Wake command failed: ${res.detail}`
-            ),
+          ? t('settings.ui.wakeSignalSent', { v1: res.detail })
+          : t('settings.ui.wakeCommandFailed', { v1: res.detail }),
       });
     } catch (err: unknown) {
       setWolTestFeedback({
@@ -497,7 +493,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         message:
           err instanceof Error
             ? err.message
-            : l('Fehler beim Senden des Weck-Signals.', 'Error sending wake signal.'),
+            : t('settings.ui.errorSendingWakeSignal'),
       });
     } finally {
       setWolTestBusy(false);
@@ -718,10 +714,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!pw) {
       setSettingsBackupFeedback({
         ok: false,
-        message: l(
-          'Bitte zuerst ein Passwort für die AES-256-Verschlüsselung eingeben.',
-          'Please enter a password for AES-256 encryption first.'
-        ),
+        message: t('settings.ui.pleaseEnterAPassword'),
       });
       return;
     }
@@ -741,19 +734,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         ok: true,
         message:
           exportResult.method === 'share'
-            ? l(
-                `Verschlüsselte Datei "${SETTINGS_BACKUP_FILENAME}" über den System-Teilen-Dialog bereitgestellt.`,
-                `Encrypted file "${SETTINGS_BACKUP_FILENAME}" shared via the system share sheet.`
-              )
+            ? t('settings.ui.encryptedFileSharedVia', { v1: SETTINGS_BACKUP_FILENAME })
             : exportResult.method === 'clipboard'
-              ? l(
-                  `Verschlüsseltes Backup "${SETTINGS_BACKUP_FILENAME}" wurde in die Zwischenablage kopiert.`,
-                  `Encrypted backup "${SETTINGS_BACKUP_FILENAME}" was copied to your clipboard.`
-                )
-              : l(
-                  `Verschlüsselte Datei "${SETTINGS_BACKUP_FILENAME}" wurde erstellt und heruntergeladen.`,
-                  `Encrypted file "${SETTINGS_BACKUP_FILENAME}" was created and downloaded.`
-                ),
+              ? t('settings.ui.encryptedBackupWasCopied', { v1: SETTINGS_BACKUP_FILENAME })
+              : t('settings.ui.encryptedFileWasCreated', { v1: SETTINGS_BACKUP_FILENAME }),
       });
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -761,14 +745,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         ok: false,
         message:
           code === 'WEB_CRYPTO_UNAVAILABLE'
-            ? l(
-                'Web Crypto API ist in dieser Umgebung nicht verfügbar (HTTPS oder localhost erforderlich).',
-                'Web Crypto API is unavailable in this environment (HTTPS or localhost required).'
-              )
-            : l(
-                'Einstellungen konnten nicht verschlüsselt gespeichert werden.',
-                'Failed to encrypt and save settings.'
-              ),
+            ? t('settings.ui.webCryptoApiIs')
+            : t('settings.ui.failedToEncryptAnd'),
       });
     } finally {
       setSettingsBackupBusy(null);
@@ -780,10 +758,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!pw) {
       setSettingsBackupFeedback({
         ok: false,
-        message: l(
-          'Bitte zuerst das Backup-Passwort eingeben, bevor du eine Datei lädst.',
-          'Please enter the backup password before loading a file.'
-        ),
+        message: t('settings.ui.pleaseEnterTheBackup'),
       });
       return;
     }
@@ -803,18 +778,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
       const extras: string[] = [];
       if (effectiveKeys > 0) {
-        extras.push(l(`${effectiveKeys} API-Schlüssel`, `${effectiveKeys} API keys`));
+        extras.push(t('settings.ui.apiKeys', { v1: effectiveKeys }));
       }
       if (restoredGlobalMemory) {
-        extras.push(l('Ebene-3-Über-Gedächtnis', 'Level 3 Global Memory'));
+        extras.push(t('settings.ui.level3GlobalMemory'));
       }
       const extraSuffix = extras.length > 0 ? `, ${extras.join(', ')}` : '';
       setSettingsBackupFeedback({
         ok: true,
-        message: l(
-          `Einstellungen wiederhergestellt (${restoredStorageCount} Einträge${extraSuffix}). App wird neu geladen…`,
-          `Settings restored (${restoredStorageCount} entries${extraSuffix}). Reloading app…`
-        ),
+        message: t('settings.ui.settingsRestoredEntriesReloading', { v1: restoredStorageCount, v2: extraSuffix }),
       });
       window.setTimeout(() => {
         window.location.reload();
@@ -823,25 +795,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const code = err instanceof Error ? err.message : '';
       let msg: string;
       if (code === 'DECRYPT_FAILED') {
-        msg = l(
-          'Entschlüsselung fehlgeschlagen – falsches Passwort oder beschädigte Datei.',
-          'Decryption failed – wrong password or corrupted file.'
-        );
+        msg = t('settings.ui.decryptionFailedWrongPassword');
       } else if (code === 'INVALID_FORMAT' || code === 'INVALID_PAYLOAD') {
-        msg = l(
-          'Ungültige Backup-Datei. Erwartet wird eine Matrixel-Datei (matrixel-encrypted-settings-v1).',
-          'Invalid backup file. Expected a Matrixel encrypted settings file (matrixel-encrypted-settings-v1).'
-        );
+        msg = t('settings.ui.invalidBackupFileExpected');
       } else if (code === 'WEB_CRYPTO_UNAVAILABLE') {
-        msg = l(
-          'Web Crypto API ist in dieser Umgebung nicht verfügbar (HTTPS oder localhost erforderlich).',
-          'Web Crypto API is unavailable in this environment (HTTPS or localhost required).'
-        );
+        msg = t('settings.ui.webCryptoApiIs');
       } else {
-        msg = l(
-          'Einstellungen konnten nicht geladen werden.',
-          'Failed to load settings backup.'
-        );
+        msg = t('settings.ui.failedToLoadSettings');
       }
       setSettingsBackupFeedback({ ok: false, message: msg });
       setSettingsBackupBusy(null);
@@ -3860,10 +3820,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         htmlFor="local-fallback-url"
                         className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]"
                       >
-                        {l(
-                          '🌐 Fernzugriffs- / VPN-URL (Tailscale · NetBird · WireGuard · ZeroTier)',
-                          '🌐 Remote / VPN URL (Tailscale · NetBird · WireGuard · ZeroTier)'
-                        )}
+                        {t('settings.ui.remoteVpnUrlTailscale')}
                       </label>
                       <input
                         id="local-fallback-url"
@@ -3892,10 +3849,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <summary className="cursor-pointer text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] select-none flex items-center gap-1.5">
                           <Globe className="w-3.5 h-3.5 text-[var(--lumina-accent-text)] shrink-0" />
                           <span>
-                            {l(
-                              'Open-Source-VPN-Tipp (Tailscale · NetBird · WireGuard · ZeroTier / Headscale)',
-                              'Open-Source VPN Guide (Tailscale · NetBird · WireGuard · ZeroTier / Headscale)'
-                            )}
+                            {t('settings.ui.openSourceVpnGuide')}
                           </span>
                         </summary>
                         <div className="mt-2.5 space-y-2">
@@ -3905,11 +3859,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 { id: 'tailscale', label: 'Tailscale' },
                                 {
                                   id: 'netbird',
-                                  label: l('NetBird (Open Source / EU)', 'NetBird (Open Source / EU)'),
+                                  label: t('settings.ui.netbirdOpenSourceEu'),
                                 },
                                 {
                                   id: 'wireguard',
-                                  label: l('WireGuard (Fritz!Box / Nativ)', 'WireGuard (Fritz!Box / Native)'),
+                                  label: t('settings.ui.wireguardFritzBoxNative'),
                                 },
                                 { id: 'zerotier', label: 'ZeroTier / Headscale' },
                               ] as const
@@ -3937,10 +3891,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 <strong className="text-[#1F1F1F] dark:text-[#E3E3E3]">
                                   Tailscale / Headscale:
                                 </strong>{' '}
-                                {l(
-                                  'Virtuelle 100.x.x.x:11434 IP eintragen (z. B. http://100.64.0.1:11434). Bestehende Tailscale-Setups laufen unverändert mit automatischem 1,5s-Failover weiter.',
-                                  'Enter your virtual 100.x.x.x:11434 IP (e.g. http://100.64.0.1:11434). Existing Tailscale setups keep working with automatic 1.5s failover.'
-                                )}
+                                {t('settings.ui.enterYourVirtual100')}
                               </span>
                             )}
                             {selectedVpnTip === 'netbird' && (
@@ -3948,10 +3899,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 <strong className="text-[#1F1F1F] dark:text-[#E3E3E3]">
                                   NetBird (100 % Open Source, EU/DSGVO):
                                 </strong>{' '}
-                                {l(
-                                  'Virtuelle 100.x.x.x:11434 NetBird-Peer-IP deines Heim-PCs oben als Fernzugriffs-URL eintragen – funktioniert nahtlos mit dem 2-IP-Auto-Failover.',
-                                  'Enter your home PC’s virtual 100.x.x.x:11434 NetBird peer IP as the Remote/VPN URL above — works seamlessly with 2-IP auto-failover.'
-                                )}
+                                {t('settings.ui.enterYourHomePc')}
                               </span>
                             )}
                             {selectedVpnTip === 'wireguard' && (
@@ -3959,10 +3907,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 <strong className="text-[#1F1F1F] dark:text-[#E3E3E3]">
                                   WireGuard (z. B. Fritz!Box VPN):
                                 </strong>{' '}
-                                {l(
-                                  'Verbindet direkt ins Heimnetz – deine normale Heimnetz-IP (192.168.x.x:11434) funktioniert damit auch weltweit! Optional kannst du zusätzlich eine zweite VPN-IP hinterlegen.',
-                                  'Connects directly into your home LAN — your regular home IP (192.168.x.x:11434) works worldwide! You can still add a secondary VPN IP if needed.'
-                                )}
+                                {t('settings.ui.connectsDirectlyIntoYour')}
                               </span>
                             )}
                             {selectedVpnTip === 'zerotier' && (
@@ -3970,10 +3915,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 <strong className="text-[#1F1F1F] dark:text-[#E3E3E3]">
                                   ZeroTier / Headscale:
                                 </strong>{' '}
-                                {l(
-                                  'Virtuelle Peer-IP (100.x.x.x, 10.x.x.x oder 172.x.x.x) inkl. Port :11434 (Ollama) bzw. :1234/v1 (LM Studio) als Fernzugriffs-URL eintragen.',
-                                  'Enter the virtual peer IP (100.x.x.x, 10.x.x.x, or 172.x.x.x) including port :11434 (Ollama) or :1234/v1 (LM Studio) as the Remote/VPN URL.'
-                                )}
+                                {t('settings.ui.enterTheVirtualPeer')}
                               </span>
                             )}
                           </div>
@@ -4294,17 +4236,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] flex items-center gap-1.5">
                           <WakePcIcon className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
                           <span>
-                            {l(
-                              '"Heim-PC aufwecken"-Button (Wake-on-LAN) in der Kopfleiste anzeigen',
-                              'Show "Wake Home PC" (Wake-on-LAN) button in top header'
-                            )}
+                            {t('settings.ui.showWakeHomePc')}
                           </span>
                         </div>
                         <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] mt-0.5 leading-relaxed">
-                          {l(
-                            'Optional: Weckt deinen KI-Rechner per Raspberry-Pi-Wächter oder direkt im LAN und prüft automatisch, wann Ollama bereit ist.',
-                            'Optional: Wakes your local AI PC via a Raspberry Pi wake server or direct LAN Magic Packet and automatically checks when Ollama is ready.'
-                          )}
+                          {t('settings.ui.optionalWakesYourLocal')}
                         </p>
                       </div>
                       <button
@@ -4317,10 +4253,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             ? 'bg-[var(--lumina-accent)]'
                             : 'bg-black/20 dark:bg-white/20'
                         }`}
-                        aria-label={l(
-                          'Heim-PC aufwecken Button umschalten',
-                          'Toggle Wake Home PC button'
-                        )}
+                        aria-label={t('settings.ui.toggleWakeHomePc')}
                       >
                         <span
                           className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
@@ -4337,10 +4270,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             htmlFor="wol-url-vpn"
                             className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]"
                           >
-                            {l(
-                              'Wake-Server URL (VPN / Tailscale / NetBird)',
-                              'Wake Server URL (VPN / Tailscale / NetBird)'
-                            )}
+                            {t('settings.ui.wakeServerUrlVpn')}
                           </label>
                           <input
                             id="wol-url-vpn"
@@ -4357,10 +4287,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             htmlFor="wol-url-lan"
                             className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]"
                           >
-                            {l(
-                              'Wake-Server URL (Heimnetz / LAN – optional)',
-                              'Wake Server URL (Home LAN – optional)'
-                            )}
+                            {t('settings.ui.wakeServerUrlHome')}
                           </label>
                           <input
                             id="wol-url-lan"
@@ -4377,10 +4304,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             htmlFor="wol-mac-address"
                             className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]"
                           >
-                            {l(
-                              'MAC-Adresse des Ziel-PCs (für direktes Aufwecken im LAN)',
-                              'Target PC MAC Address (for direct LAN Wake-on-LAN)'
-                            )}
+                            {t('settings.ui.targetPcMacAddress')}
                           </label>
                           <input
                             id="wol-mac-address"
@@ -4402,8 +4326,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <WakePcIcon className={`w-4 h-4 shrink-0 ${wolTestBusy ? 'animate-pulse' : ''}`} />
                             <span>
                               {wolTestBusy
-                                ? l('Sende Weck-Signal…', 'Sending wake signal…')
-                                : l('Jetzt testen: PC aufwecken', 'Test now: Wake PC')}
+                                ? t('settings.ui.sendingWakeSignal')
+                                : t('settings.ui.testNowWakePc')}
                             </span>
                           </button>
                           {wolTestFeedback && (
@@ -4515,6 +4439,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </span>
                         <span className="text-[11px] opacity-80 leading-snug mt-0.5">
                           {opt.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
+                <div>
+                  <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">{t('settings.behavior.warnersTitle')}</div>
+                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5 leading-relaxed">{t('settings.behavior.warnersDesc')}</p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {([
+                    { key: 'archive' as const, label: t('settings.behavior.warnerArchive') },
+                    { key: 'web' as const, label: t('settings.behavior.warnerWeb') },
+                    { key: 'workbench' as const, label: t('settings.behavior.warnerWorkbench') },
+                    { key: 'thinking' as const, label: t('settings.behavior.warnerThinking') },
+                  ]).map((item) => {
+                    const enabled = warnerPrefs[item.key];
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        role="switch"
+                        aria-checked={enabled}
+                        onClick={() => setWarnerPrefs(updateComposerWarnerPrefs({ [item.key]: !enabled }))}
+                        className={'min-h-[44px] flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors ' + (enabled ? 'border-[var(--lumina-accent)]/50 bg-[var(--lumina-accent-soft)]/35 text-[#1F1F1F] dark:text-[#E3E3E3]' : 'border-black/10 dark:border-white/10 text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/4 dark:hover:bg-white/4')}
+                      >
+                        <span className="text-xs font-medium truncate">{item.label}</span>
+                        <span className={'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ' + (enabled ? 'bg-[var(--lumina-accent)]' : 'bg-black/20 dark:bg-white/20')}>
+                          <span className={'inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ' + (enabled ? 'translate-x-4.5' : 'translate-x-0.5')} />
                         </span>
                       </button>
                     );
@@ -4731,7 +4687,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       return (
                         <div className="space-y-1.5 pt-2">
                           <div className="flex items-center justify-between gap-2">
-                            <label htmlFor="wb-maint-select" className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">🛠️ Werkbank-Wartung & Stenoblock-KI (Standard für neue Chats)</label>
+                            <label htmlFor="wb-maint-select" className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">🛠️ Werkbank-Wartung & Verdichter-Block-KI (Standard für neue Chats)</label>
                             <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none shrink-0">
                               <input
                                 type="checkbox"
@@ -4836,13 +4792,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="rounded-2xl border border-[var(--lumina-accent)]/30 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
                 <div className="space-y-0.5">
                   <h3 className="text-xs sm:text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                    {l('🧩 Erweiterungs-Module (Add-ons)', '🧩 Extension Modules (Add-ons)')}
+                    {t('settings.ui.extensionModulesAddOns')}
                   </h3>
                   <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
-                    {l(
-                      'Aktiviere oder deaktiviere nachladbare Matrixel-OS-Module je nach Gerät und Einsatzzweck. Gespeicherte Daten bleiben beim Deaktivieren sicher erhalten.',
-                      'Enable or disable modular Matrixel OS add-ons per device and workflow. Stored data stays safely preserved when disabled.'
-                    )}
+                    {t('settings.ui.enableOrDisableModular')}
                   </p>
                 </div>
 
@@ -4853,15 +4806,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       mod.id === 'workbench'
                         ? isEnabled
                           ? workbenchDbStats.isPopulated
-                            ? l(
-                                `Datenbank aktiv • ${workbenchDbStats.blockCount} Blöcke / ${workbenchDbStats.fileCount} Dateien`,
-                                `Database active • ${workbenchDbStats.blockCount} blocks / ${workbenchDbStats.fileCount} files`
-                              )
-                            : l('Modul geladen • Datenbank bereit', 'Module loaded • Database ready')
-                          : l('Deaktiviert', 'Disabled')
+                            ? t('settings.ui.databaseActiveBlocksFiles', { v1: workbenchDbStats.blockCount, v2: workbenchDbStats.fileCount })
+                            : t('settings.ui.moduleLoadedDatabaseReady')
+                          : t('settings.ui.disabled')
                         : isEnabled
-                          ? l('Modul geladen • Aktiv', 'Module loaded • Active')
-                          : l('Deaktiviert', 'Disabled');
+                          ? t('settings.ui.moduleLoadedActive')
+                          : t('settings.ui.disabled');
 
                     return (
                       <div
@@ -4876,13 +4826,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <div className="flex items-start justify-between gap-2.5">
                             <div className="min-w-0">
                               <div className="text-xs sm:text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                                {mod.icon} {language === 'de' ? mod.nameDe : mod.nameEn}
+                                {mod.icon} {t(mod.nameKey)}
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                 <span className="rounded-md border border-black/10 dark:border-white/12 bg-black/4 dark:bg-white/6 px-1.5 py-0.5 text-[10px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-                                  {language === 'de'
-                                    ? mod.platformBadgeDe
-                                    : mod.platformBadgeEn}
+                                  {t(mod.platformBadgeKey)}
                                 </span>
                               </div>
                             </div>
@@ -4891,7 +4839,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               type="button"
                               role="switch"
                               aria-checked={isEnabled}
-                              aria-label={language === 'de' ? mod.nameDe : mod.nameEn}
+                              aria-label={t(mod.nameKey)}
                               onClick={() => {
                                 const updated = setModuleEnabled(
                                   mod.id as MatrixelModuleId,
@@ -4914,7 +4862,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </div>
 
                           <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
-                            {language === 'de' ? mod.descriptionDe : mod.descriptionEn}
+                            {t(mod.descriptionKey)}
                           </p>
                         </div>
 
@@ -5020,10 +4968,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 <p className="text-xs leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
-                  {l(
-                    'Synchronisiert alle deine eigenen Chats zwischen deinen persönlichen Geräten (PC, Handy, Tablet).',
-                    'Synchronizes all of your own chats across your personal devices (PC, phone, tablet).'
-                  )}
+                  {t('settings.ui.synchronizesAllOfYour')}
                 </p>
 
                 {/* Provider-Umschalter */}
@@ -5780,10 +5725,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
                     {syncProvider === 'p2p' ? (
-                      l(
-                        'Im P2P-Modus werden Chat-Nachrichten und Titel zusätzlich zum WebRTC-Tunnel Ende-zu-Ende mit deinem Tresor-Passwort verschlüsselt (AES-256-GCM). Beide Partner benötigen dasselbe E2EE-Passwort.',
-                        'In P2P mode, chat messages and titles are additionally end-to-end encrypted with your vault passphrase (AES-256-GCM) on top of the WebRTC tunnel. Both peers need the same E2EE passphrase.'
-                      )
+                      t('settings.ui.inP2pModeChat')
                     ) : (
                       <>
                         {t('e2ee.hintPrefix')}
@@ -6006,23 +5948,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <div className="min-w-0">
                     <div className="text-xs sm:text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                      {l(
-                        '🔒 Einstellungen sichern & wiederherstellen (AES-256 verschlüsselt)',
-                        '🔒 Back up & restore settings (AES-256 encrypted)'
-                      )}
+                      {t('settings.ui.backUpRestoreSettings')}
                     </div>
                     <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
-                      {l(
-                        'Sichert alle App-Einstellungen (Profil, Avatar, Sprache, Theme, Ollama-/VPN-URLs, Wake-on-LAN, Sync-/Supabase-Daten, Raum-Code, E2EE, Ebene-3-Über-Gedächtnis & alle 5 Provider-API-Keys inkl. Server-.env) clientseitig mit AES-256-GCM – ohne große Chat-Verläufe.',
-                        'Client-side AES-256-GCM backup of all app settings (profile, avatar, language, theme, Ollama/VPN URLs, Wake-on-LAN, sync/Supabase config, room code, E2EE, Level 3 Global Memory & all 5 provider API keys incl. server .env) — excluding large chat histories.'
-                      )}
+                      {t('settings.ui.clientSideAes256')}
                     </p>
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-                    {l('Backup-Passwort (AES-256-GCM)', 'Backup password (AES-256-GCM)')}
+                    {t('settings.ui.backupPasswordAes256')}
                   </label>
                   <div className="relative">
                     <input
@@ -6033,10 +5969,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         if (settingsBackupFeedback) setSettingsBackupFeedback(null);
                       }}
                       autoComplete="new-password"
-                      placeholder={l(
-                        'Sicheres Passwort zum Verschlüsseln / Entschlüsseln…',
-                        'Strong password to encrypt / decrypt…'
-                      )}
+                      placeholder={t('settings.ui.strongPasswordToEncrypt')}
                       className="w-full min-h-[42px] rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#131417] pl-3.5 pr-11 py-2 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#80868B] focus:outline-none focus:border-[var(--lumina-accent)]"
                     />
                     <button
@@ -6044,8 +5977,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onClick={() => setShowSettingsBackupPassword((prev) => !prev)}
                       aria-label={
                         showSettingsBackupPassword
-                          ? l('Passwort verbergen', 'Hide password')
-                          : l('Passwort anzeigen', 'Show password')
+                          ? t('authUi.hidePwd')
+                          : t('authUi.showPwd')
                       }
                       className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
                     >
@@ -6070,11 +6003,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <Download className="w-4 h-4 shrink-0" />
                     <span>
                       {settingsBackupBusy === 'save'
-                        ? l('Verschlüssele…', 'Encrypting…')
-                        : l(
-                            '💾 Einstellungen verschlüsselt speichern',
-                            '💾 Save encrypted settings'
-                          )}
+                        ? t('settings.ui.encrypting')
+                        : t('settings.ui.saveEncryptedSettings')}
                     </span>
                   </button>
 
@@ -6098,10 +6028,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       if (!settingsBackupPassword.trim()) {
                         setSettingsBackupFeedback({
                           ok: false,
-                          message: l(
-                            'Bitte zuerst das Backup-Passwort eingeben, bevor du eine Datei lädst.',
-                            'Please enter the backup password before loading a file.'
-                          ),
+                          message: t('settings.ui.pleaseEnterTheBackup'),
                         });
                         return;
                       }
@@ -6112,8 +6039,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <Upload className="w-4 h-4 shrink-0" />
                     <span>
                       {settingsBackupBusy === 'load'
-                        ? l('Entschlüssele…', 'Decrypting…')
-                        : l('📂 Einstellungen laden', '📂 Load settings')}
+                        ? t('settings.ui.decrypting')
+                        : t('settings.ui.loadSettings')}
                     </span>
                   </button>
                 </div>

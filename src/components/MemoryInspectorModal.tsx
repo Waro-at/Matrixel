@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Brain,
   Check,
   ChevronDown,
   ChevronUp,
+  Download,
   Globe,
   Loader2,
   Pin,
@@ -25,6 +27,7 @@ import {
   hasGlobalMemoryContent,
   loadGlobalMemory,
   loadImageRetentionCount,
+  mergeMemoryBlockGroup,
   pinBlockToGlobalMemory,
   recalcLastCompressedIndex,
   removeGlobalMemoryPin,
@@ -45,6 +48,7 @@ import {
   subscribeWorkbenchDbChange,
 } from '../modules/workbench/workbenchDb';
 import { WorkbenchMemoryTab } from './WorkbenchMemoryTab';
+import { exportFileCrossPlatform } from '../utils/exportFile';
 import { useTranslation } from '../i18n/LanguageContext';
 
 interface MemoryInspectorModalProps {
@@ -118,7 +122,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   initialTab,
 }) => {
   const { t, language, locale } = useTranslation();
-  const l = (de: string, en: string) => (language === 'de' ? de : en);
+  const fmtBlocks = (n: number) => (n === 1 ? t('memoryInspector.unitBlockOne') : t('memoryInspector.unitBlocksMany', { count: n }));
   const [styleDraft, setStyleDraft] = useState(memory.styleAndFacts);
   const [windowDraft, setWindowDraft] = useState(String(memory.windowSize));
   const [chunkDraft, setChunkDraft] = useState(String(memory.chunkSize));
@@ -150,8 +154,46 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     'conversation'
   );
   const [workbenchBlockCount, setWorkbenchBlockCount] = useState<number>(0);
+  const [rangeFromDraft, setRangeFromDraft] = useState<string>('1');
+  const [rangeToDraft, setRangeToDraft] = useState<string>(() =>
+    String(Math.max(1, memory.summaryBlocks.length))
+  );
+  const [groupSizeDraft, setGroupSizeDraft] = useState<string>('3');
+  const [isMergingRange, setIsMergingRange] = useState<boolean>(false);
+  const [mergeProgress, setMergeProgress] = useState<{ current: number; total: number } | null>(null);
+  const [mergeError, setMergeError] = useState<string | null>(null);
+  const [showDeleteRangeModal, setShowDeleteRangeModal] = useState<boolean>(false);
+  const [deleteRangeConfirmInput, setDeleteRangeConfirmInput] = useState<string>('');
+  const [deleteRangeBackupBusy, setDeleteRangeBackupBusy] = useState<boolean>(false);
+  const [deleteRangeBackupFeedback, setDeleteRangeBackupFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const mergeAbortRef = React.useRef<boolean>(false);
   const prevScopeRef = React.useRef<string>('');
   const prevBlockTextsRef = React.useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    const count = Math.max(1, memory.summaryBlocks.length);
+    setRangeFromDraft('1');
+    setRangeToDraft(String(count));
+    setMergeError(null);
+    setShowDeleteRangeModal(false);
+    setDeleteRangeConfirmInput('');
+    setDeleteRangeBackupFeedback(null);
+  }, [conversationId, isOpen]);
+
+  useEffect(() => {
+    const maxCount = Math.max(1, memory.summaryBlocks.length);
+    const parsedTo = Number.parseInt(rangeToDraft, 10);
+    if (Number.isNaN(parsedTo) || parsedTo > maxCount) {
+      setRangeToDraft(String(maxCount));
+    }
+    const parsedFrom = Number.parseInt(rangeFromDraft, 10);
+    if (Number.isNaN(parsedFrom) || parsedFrom > maxCount) {
+      setRangeFromDraft('1');
+    }
+  }, [memory.summaryBlocks.length]);
 
   useEffect(() => {
     return subscribeModuleRegistryChange((next) => {
@@ -354,7 +396,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     }
 
     if (humanMap.size === 0 && hasUnnamedUser) {
-      humanMap.set('self', language === 'de' ? 'Du' : 'You');
+      humanMap.set('self', t('memoryInspector.selfAuthor'));
     }
 
     const rawTextTokens = Math.round(totalWords * TOKENS_PER_WORD);
@@ -523,6 +565,162 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     });
   };
 
+  const totalBlockCount = sortedBlocks.length;
+  const parsedFromRaw = Number.parseInt(rangeFromDraft, 10);
+  const parsedToRaw = Number.parseInt(rangeToDraft, 10);
+  const parsedGroupRaw = Number.parseInt(groupSizeDraft, 10);
+  const clampedFrom =
+    totalBlockCount > 0
+      ? Math.max(1, Math.min(totalBlockCount, Number.isNaN(parsedFromRaw) ? 1 : parsedFromRaw))
+      : 1;
+  const clampedTo =
+    totalBlockCount > 0
+      ? Math.max(
+          clampedFrom,
+          Math.min(totalBlockCount, Number.isNaN(parsedToRaw) ? totalBlockCount : parsedToRaw)
+        )
+      : 1;
+  const clampedGroupSize = Math.max(2, Math.min(25, Number.isNaN(parsedGroupRaw) ? 3 : parsedGroupRaw));
+  const selectedRangeBlocks = sortedBlocks.slice(clampedFrom - 1, clampedTo);
+  const expectedMergedCount =
+    selectedRangeBlocks.length > 0 ? Math.ceil(selectedRangeBlocks.length / clampedGroupSize) : 0;
+  const untouchedBlockCount = Math.max(0, totalBlockCount - selectedRangeBlocks.length);
+  const canMergeSelectedRange =
+    !isCompressing && !isMergingRange && selectedRangeBlocks.length >= 2;
+  const canDeleteSelectedRange =
+    !isCompressing && !isMergingRange && selectedRangeBlocks.length >= 1;
+
+  const handleMergeBlockRange = async () => {
+    if (!canMergeSelectedRange) return;
+    const prefix = sortedBlocks.slice(0, clampedFrom - 1);
+    const target = sortedBlocks.slice(clampedFrom - 1, clampedTo);
+    const suffix = sortedBlocks.slice(clampedTo);
+
+    const groups: MemorySummaryBlock[][] = [];
+    for (let i = 0; i < target.length; i += clampedGroupSize) {
+      groups.push(target.slice(i, i + clampedGroupSize));
+    }
+    if (groups.length === 0) return;
+
+    mergeAbortRef.current = false;
+    setIsMergingRange(true);
+    setMergeError(null);
+    setMergeProgress({ current: 0, total: groups.length });
+
+    const finishedMerged: MemorySummaryBlock[] = [];
+    try {
+      for (let gIdx = 0; gIdx < groups.length; gIdx += 1) {
+        if (mergeAbortRef.current) break;
+        setMergeProgress({ current: gIdx + 1, total: groups.length });
+        const group = groups[gIdx];
+        const mergedBlock =
+          group.length === 1
+            ? { ...group[0] }
+            : await mergeMemoryBlockGroup({
+                blocks: group,
+                currentStyleAndFacts: styleDraft.trim() || memory.styleAndFacts,
+                utilityModel,
+                fallbackActiveModel: activeModelLabel,
+              });
+        finishedMerged.push(mergedBlock);
+        const remainingTarget = groups.slice(gIdx + 1).flat();
+        const nextBlocks = [...prefix, ...finishedMerged, ...remainingTarget, ...suffix];
+        onUpdateMemory({
+          ...memory,
+          summaryBlocks: nextBlocks,
+          lastCompressedMsgIndex: Math.max(
+            memory.lastCompressedMsgIndex,
+            recalcLastCompressedIndex(nextBlocks)
+          ),
+          updatedAt: Date.now(),
+        });
+      }
+      if (!mergeAbortRef.current) {
+        const nextTotal = prefix.length + finishedMerged.length + suffix.length;
+        setRangeFromDraft('1');
+        setRangeToDraft(String(Math.max(1, nextTotal)));
+      }
+    } catch (err) {
+      setMergeError(
+        err instanceof Error
+          ? err.message
+          : t('memoryInspector.ui.failedToMergeSummary')
+      );
+    } finally {
+      setIsMergingRange(false);
+      setMergeProgress(null);
+    }
+  };
+
+  const deleteConfirmWord = t('memoryInspector.deleteConfirmWord');
+  const isDeleteRangeConfirmed =
+    deleteRangeConfirmInput.trim().toUpperCase() === deleteConfirmWord;
+  const deleteRangeFirstMsg = selectedRangeBlocks[0]?.fromMsgIndex ?? 1;
+  const deleteRangeLastMsg =
+    selectedRangeBlocks[selectedRangeBlocks.length - 1]?.toMsgIndex ?? deleteRangeFirstMsg;
+
+  const handleDeleteBlockRange = () => {
+    if (!canDeleteSelectedRange) return;
+    setDeleteRangeConfirmInput('');
+    setDeleteRangeBackupFeedback(null);
+    setShowDeleteRangeModal(true);
+  };
+
+  const handleBackupMemoryBeforeRangeDelete = async () => {
+    if (deleteRangeBackupBusy) return;
+    setDeleteRangeBackupBusy(true);
+    setDeleteRangeBackupFeedback(null);
+    try {
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const filename = `matrixel-gedaechtnis-backup-${dateStamp}.json`;
+      const payload = {
+        conversationTitle,
+        exportedAt: new Date().toISOString(),
+        memory,
+      };
+      const result = await exportFileCrossPlatform(
+        filename,
+        JSON.stringify(payload, null, 2),
+        'application/json'
+      );
+      if (result.cancelled) return;
+      setDeleteRangeBackupFeedback({
+        ok: true,
+        message: t('memoryInspector.ui.backupHasBeenCreated', { v1: filename }),
+      });
+    } catch {
+      setDeleteRangeBackupFeedback({
+        ok: false,
+        message: t('memoryInspector.ui.failedToExportMemory'),
+      });
+    } finally {
+      setDeleteRangeBackupBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteBlockRange = () => {
+    if (!canDeleteSelectedRange || !isDeleteRangeConfirmed) return;
+    const remaining = [
+      ...sortedBlocks.slice(0, clampedFrom - 1),
+      ...sortedBlocks.slice(clampedTo),
+    ];
+    onUpdateMemory({
+      ...memory,
+      summaryBlocks: remaining,
+      lastCompressedMsgIndex: Math.max(
+        memory.lastCompressedMsgIndex,
+        recalcLastCompressedIndex(remaining)
+      ),
+      updatedAt: Date.now(),
+    });
+    setRangeFromDraft('1');
+    setRangeToDraft(String(Math.max(1, remaining.length)));
+    setMergeError(null);
+    setShowDeleteRangeModal(false);
+    setDeleteRangeConfirmInput('');
+    setDeleteRangeBackupFeedback(null);
+  };
+
   const handleWindowChange = (raw: string) => {
     setWindowDraft(raw);
     const parsed = Number.parseInt(raw, 10);
@@ -631,10 +829,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
       setDistillError(
         err instanceof Error
           ? err.message
-          : l(
-              'Destillation ins Über-Gedächtnis fehlgeschlagen.',
-              'Failed to distill chat into global memory.'
-            )
+          : t('memoryInspector.ui.failedToDistillChat')
       );
     } finally {
       setIsDistillingGlobal(false);
@@ -656,7 +851,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   const handleCreateManualPin = () => {
     if (!newPinContent.trim()) return;
     const updated = pinBlockToGlobalMemory({
-      label: newPinLabel.trim() || l('Notiz / Regel', 'Note / Rule'),
+      label: newPinLabel.trim() || t('memoryInspector.ui.noteRule'),
       content: newPinContent.trim(),
       sourceChatTitle: hasActiveConversation ? conversationTitle : undefined,
     });
@@ -707,10 +902,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
               </h2>
               <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] truncate">
                 {workbenchModuleEnabled && inspectorTab === 'workbench'
-                  ? l(
-                      'Isoliertes Werkbank-Gedächtnis (Code-Datenbank & Versionierung)',
-                      'Isolated Workbench Memory (Code Database & Version Control)'
-                    )
+                  ? t('memoryInspector.ui.isolatedWorkbenchMemoryCode')
                   : hasActiveConversation
                     ? conversationTitle
                     : t('modal.mem.defaultForNextChat')}
@@ -740,7 +932,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
                 }`}
               >
-                <span>{l('💬 Gesprächs-Gedächtnis', '💬 Conversation Memory')}</span>
+                <span>{t('memoryInspector.ui.conversationMemory')}</span>
               </button>
               <button
                 type="button"
@@ -751,7 +943,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
                 }`}
               >
-                <span>{l('🛠️ Werkbank-Gedächtnis', '🛠️ Workbench Memory')}</span>
+                <span>{t('memoryInspector.ui.workbenchMemory')}</span>
                 {workbenchBlockCount > 0 && (
                   <span className="rounded-md bg-[var(--lumina-accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--lumina-accent-text)] tabular-nums">
                     {workbenchBlockCount}
@@ -783,28 +975,22 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                      {l(
-                        '🌐 Ebene 3: Chat-übergreifendes Über-Gedächtnis (Gilt über alle Chats hinweg)',
-                        '🌐 Level 3: Cross-Chat Global Memory (Applies across all chats)'
-                      )}
+                      {t('memoryInspector.ui.level3CrossChat')}
                     </span>
                     <span className="rounded-md border border-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/50 px-2 py-0.5 text-[11px] font-mono tabular-nums text-[var(--lumina-accent-text)]">
                       {globalWordCount > 0
                         ? `~${formatCompactTokens(globalApproxTokens, locale)} Tokens`
-                        : l('Leer', 'Empty')}
+                        : t('memoryInspector.ui.empty')}
                     </span>
                     {globalHasActiveContent && (
                       <span
                         className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
-                        title={l('Über-Gedächtnis aktiv', 'Global memory active')}
+                        title={t('memoryInspector.ui.globalMemoryActive')}
                       />
                     )}
                   </div>
                   <p className="text-xs leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
-                    {l(
-                      'Wird automatisch in jeden Chat (auch brandneue Chats & beim Modellwechsel) injiziert.',
-                      'Automatically injected into every chat (including brand-new chats and across model switches).'
-                    )}
+                    {t('memoryInspector.ui.automaticallyInjectedIntoEvery')}
                   </p>
                 </div>
               </button>
@@ -824,7 +1010,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                   type="button"
                   role="switch"
                   aria-checked={globalMemory.enabled}
-                  aria-label={l('Ebene 3 Über-Gedächtnis umschalten', 'Toggle Level 3 Global Memory')}
+                  aria-label={t('memoryInspector.ui.toggleLevel3Global')}
                   onClick={handleToggleGlobalEnabled}
                   className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ${
                     globalMemory.enabled
@@ -842,7 +1028,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                   type="button"
                   onClick={() => setGlobalSectionOpen((prev) => !prev)}
                   className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5"
-                  aria-label={globalSectionOpen ? l('Einklappen', 'Collapse') : l('Ausklappen', 'Expand')}
+                  aria-label={globalSectionOpen ? t('settings.data.dangerCollapse') : t('settings.data.dangerExpand')}
                 >
                   {globalSectionOpen ? (
                     <ChevronUp className="w-4 h-4" />
@@ -867,37 +1053,28 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     title={
                       !hasActiveConversation ||
                       (styleDraft.trim().length === 0 && memory.summaryBlocks.length === 0)
-                        ? l(
-                            'Benötigt ein Chat-Profil oder mindestens einen Logbuch-Block im aktuellen Chat.',
-                            'Requires a chat profile or at least one logbook block in the current chat.'
-                          )
-                        : l(
-                            'Destilliert Profil & Logbuch-Blöcke dieses Chats in die übergreifende Kern-Essenz',
-                            'Distills this chat profile & logbook blocks into the cross-chat Core Essence'
-                          )
+                        ? t('memoryInspector.ui.requiresAChatProfile')
+                        : t('memoryInspector.ui.distillsThisChatProfile')
                     }
                   >
                     {isDistillingGlobal ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                        <span>{l('Destilliere ins Über-Gedächtnis…', 'Distilling into global memory…')}</span>
+                        <span>{t('memoryInspector.ui.distillingIntoGlobalMemory')}</span>
                       </>
                     ) : savedFlag === 'global-distill' ? (
                       <>
                         <Check className="w-3.5 h-3.5 shrink-0" />
-                        <span>{l('Ins Über-Gedächtnis destilliert', 'Distilled into global memory')}</span>
+                        <span>{t('memoryInspector.ui.distilledIntoGlobalMemory')}</span>
                       </>
                     ) : (
                       <span>
-                        {l(
-                          '⚗️ Diesen Chat ins Über-Gedächtnis destillieren',
-                          '⚗️ Distill this chat into Global Memory'
-                        )}
+                        {t('memoryInspector.ui.distillThisChatInto')}
                       </span>
                     )}
                   </button>
                   <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-                    {l(`Modell: ${utilityLabel}`, `Model: ${utilityLabel}`)}
+                    {t('memoryInspector.ui.model', { v1: utilityLabel })}
                   </span>
                 </div>
 
@@ -915,13 +1092,10 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                       htmlFor="global-core-essence"
                       className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]"
                     >
-                      {l(
-                        'Übergreifende Essenz (Beziehung, Kern-Fakten & Regeln über alle Chats)',
-                        'Cross-Chat Core Essence (Relationship, Core Facts & Rules)'
-                      )}
+                      {t('memoryInspector.ui.crossChatCoreEssence')}
                     </label>
                     <span className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
-                      {countWords(coreEssenceDraft)} {l('Wörter', 'words')}
+                      {countWords(coreEssenceDraft)} {t('memoryInspector.ui.words')}
                     </span>
                   </div>
                   <textarea
@@ -929,10 +1103,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     rows={3}
                     value={coreEssenceDraft}
                     onChange={(e) => setCoreEssenceDraft(e.target.value)}
-                    placeholder={l(
-                      'z. B. Arbeitsstil, feste Architektur-Grundsätze, bevorzugte Sprache/Stack, zentrale Projektregeln…',
-                      'e.g. Working style, permanent architecture principles, preferred stack/language, core project rules…'
-                    )}
+                    placeholder={t('memoryInspector.ui.eGWorkingStyle')}
                     className="w-full rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 p-3 text-xs sm:text-sm leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                   />
                   <div className="flex items-center justify-end">
@@ -961,13 +1132,10 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                       htmlFor="global-project-stenogram"
                       className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]"
                     >
-                      {l(
-                        '📐 Projekt-Stenogramm & Fertigungsplan (Brücke zum Werkstatt-Chat)',
-                        '📐 Project Stenogram & Build Plan (Bridge to Workshop Chat)'
-                      )}
+                      {t('memoryInspector.ui.projectStenogramBuildPlan')}
                     </label>
                     <span className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
-                      {countWords(projectStenogramDraft)} {l('Wörter', 'words')}
+                      {countWords(projectStenogramDraft)} {t('memoryInspector.ui.words')}
                     </span>
                   </div>
                   <textarea
@@ -975,10 +1143,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     rows={3}
                     value={projectStenogramDraft}
                     onChange={(e) => setProjectStenogramDraft(e.target.value)}
-                    placeholder={l(
-                      'Kompaktes Code-/Projekt-Inhaltsverzeichnis, Dateipfade, offene Meilensteine & nächster Fertigungsschritt…',
-                      'Compact code/project index, key file paths, active milestones & next build step…'
-                    )}
+                    placeholder={t('memoryInspector.ui.compactCodeProjectIndex')}
                     className="w-full rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 p-3 text-xs sm:text-sm leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                   />
                   <div className="flex items-center justify-end">
@@ -1004,10 +1169,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                      {l(
-                        `Angeheftete Wissens-Blöcke (${globalMemory.pinnedBlocks.length})`,
-                        `Pinned Knowledge Blocks (${globalMemory.pinnedBlocks.length})`
-                      )}
+                      {t('memoryInspector.ui.pinnedKnowledgeBlocks', { v1: globalMemory.pinnedBlocks.length })}
                     </span>
                     <button
                       type="button"
@@ -1015,7 +1177,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                       className="min-h-[32px] inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-2.5 py-1 text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>{l('Neuer Pin', 'New Pin')}</span>
+                      <span>{t('memoryInspector.ui.newPin')}</span>
                     </button>
                   </div>
 
@@ -1025,17 +1187,14 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                         type="text"
                         value={newPinLabel}
                         onChange={(e) => setNewPinLabel(e.target.value)}
-                        placeholder={l('Titel / Thema des Pins…', 'Pin title / label…')}
+                        placeholder={t('memoryInspector.ui.pinTitleLabel')}
                         className="w-full min-h-[36px] rounded-lg bg-[#F8F9FA] dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                       <textarea
                         rows={2}
                         value={newPinContent}
                         onChange={(e) => setNewPinContent(e.target.value)}
-                        placeholder={l(
-                          'Wichtige Entscheidung, API-Vertrag oder kompakter Wissenseintrag…',
-                          'Important decision, API contract, or compact knowledge block…'
-                        )}
+                        placeholder={t('memoryInspector.ui.importantDecisionApiContract')}
                         className="w-full rounded-lg bg-[#F8F9FA] dark:bg-[#131314] border border-black/12 dark:border-white/12 p-2.5 text-xs leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                       <div className="flex items-center justify-end gap-2">
@@ -1048,7 +1207,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                           }}
                           className="min-h-[32px] rounded-lg px-2.5 py-1 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5"
                         >
-                          {l('Abbrechen', 'Cancel')}
+                          {t('common.cancel')}
                         </button>
                         <button
                           type="button"
@@ -1057,7 +1216,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                           className="min-h-[32px] inline-flex items-center gap-1 rounded-lg bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-3 py-1 text-xs font-medium disabled:opacity-45"
                         >
                           <Pin className="w-3 h-3" />
-                          <span>{l('Anheften', 'Pin')}</span>
+                          <span>{t('contextMenu.pin')}</span>
                         </button>
                       </div>
                     </div>
@@ -1065,10 +1224,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
 
                   {globalMemory.pinnedBlocks.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-black/12 dark:border-white/12 px-3.5 py-3 text-center text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-                      {l(
-                        'Noch keine Blöcke angeheftet. Klicke unten bei einem Logbuch-Block auf „📌 Ins Über-Gedächtnis“ oder erstelle einen eigenen Pin.',
-                        'No pinned blocks yet. Click "📌 To Global Memory" on any logbook block below or create a manual pin.'
-                      )}
+                      {t('memoryInspector.ui.noPinnedBlocksYet')}
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -1093,8 +1249,8 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                               type="button"
                               onClick={() => handleDeleteGlobalPin(pin.id)}
                               className="min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors shrink-0"
-                              title={l('Pin entfernen', 'Remove pin')}
-                              aria-label={l('Pin entfernen', 'Remove pin')}
+                              title={t('memoryInspector.ui.removePin')}
+                              aria-label={t('memoryInspector.ui.removePin')}
                             >
                               ×
                             </button>
@@ -1344,10 +1500,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
               >
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                    {l(
-                      '📈 Gedächtnis-Statistik & Effizienz-Bilanz',
-                      '📈 Memory Statistics & Efficiency Balance'
-                    )}
+                    {t('memoryInspector.ui.memoryStatisticsEfficiencyBalance')}
                   </span>
                   {memoryStats.savingsPercent > 0 ? (
                     <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
@@ -1355,11 +1508,11 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                         minimumFractionDigits: 1,
                         maximumFractionDigits: 1,
                       })}{' '}
-                      % {l('Tokens/Aufruf', 'tokens/call')}
+                      % {t('memoryInspector.ui.tokensCall')}
                     </span>
                   ) : (
                     <span className="rounded-md border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] px-2 py-0.5 text-[10px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
-                      {l('Live-Bilanz', 'Live metrics')}
+                      {t('memoryInspector.ui.liveMetrics')}
                     </span>
                   )}
                 </div>
@@ -1367,7 +1520,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                   {!statsOpen && (
                     <span className="font-mono tabular-nums hidden sm:inline">
                       ≈ {memoryStats.bookPages.toLocaleString(locale)}{' '}
-                      {l('Buchseiten', 'pages')}
+                      {t('memoryInspector.ui.pages')}
                     </span>
                   )}
                   {statsOpen ? (
@@ -1384,10 +1537,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                   <div className="rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/6 dark:border-white/6 px-3 py-2.5 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                       <span className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                        {l(
-                          '⚡ Gedächtnis-Wirkungsgrad (Token-Ersparnis pro Aufruf)',
-                          '⚡ Memory Efficiency (Token Savings per Call)'
-                        )}
+                        {t('memoryInspector.ui.memoryEfficiencyTokenSavings')}
                       </span>
                       <span
                         className={`font-mono font-semibold tabular-nums ${
@@ -1397,13 +1547,13 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                         }`}
                       >
                         {memoryStats.rawTokensTotal === 0
-                          ? l('0 %', '0 %')
+                          ? t('memoryInspector.ui.0')
                           : memoryStats.savingsPercent > 0
                           ? `-${memoryStats.savingsPercent.toLocaleString(locale, {
                               minimumFractionDigits: 1,
                               maximumFractionDigits: 1,
                             })} %`
-                          : l('0,0 % (noch unkomprimiert)', '0.0 % (uncompressed yet)')}
+                          : t('memoryInspector.ui.00UncompressedYet')}
                       </span>
                     </div>
 
@@ -1413,7 +1563,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                       aria-valuenow={Math.round(memoryStats.savingsPercent)}
                       aria-valuemin={0}
                       aria-valuemax={100}
-                      aria-label={l('Token-Ersparnis in Prozent', 'Token savings percentage')}
+                      aria-label={t('memoryInspector.ui.tokenSavingsPercentage')}
                     >
                       <svg
                         viewBox="0 0 100 8"
@@ -1438,11 +1588,11 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
 
                     <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
                       <span>
-                        {l('Aktiv:', 'Active:')} ~
+                        {t('memoryInspector.ui.active')} ~
                         {formatCompactTokens(memoryStats.activeMemoryTokens, locale)}{' '}
-                        {l('Tokens statt', 'tokens vs.')} ~
+                        {t('memoryInspector.ui.tokensVs')} ~
                         {formatCompactTokens(memoryStats.rawTokensTotal, locale)}{' '}
-                        {l('Roh-Tokens', 'raw tokens')}
+                        {t('memoryInspector.ui.rawTokens')}
                         {memoryStats.savingsPercent > 0
                           ? ` · -${memoryStats.savingsPercent.toLocaleString(locale, {
                               minimumFractionDigits: 1,
@@ -1452,12 +1602,12 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                       </span>
                       {memoryStats.rawTokensTotal > memoryStats.activeMemoryTokens && (
                         <span className="text-emerald-700 dark:text-emerald-300">
-                          {l('Spart', 'Saves')} ~
+                          {t('memoryInspector.ui.saves')} ~
                           {formatCompactTokens(
                             memoryStats.rawTokensTotal - memoryStats.activeMemoryTokens,
                             locale
                           )}{' '}
-                          {l('Tokens/Frage', 'tokens/turn')}
+                          {t('memoryInspector.ui.tokensTurn')}
                         </span>
                       )}
                     </div>
@@ -1468,24 +1618,24 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     {/* 1. Chat Scope (Words & Book Pages) */}
                     <div className="rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/6 dark:border-white/6 px-3 py-2.5 space-y-1">
                       <div className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-                        {l('📚 Chat-Umfang', '📚 Chat Volume')}
+                        {t('memoryInspector.ui.chatVolume')}
                       </div>
                       <div className="font-mono font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] leading-snug">
                         {memoryStats.totalWords.toLocaleString(locale)}{' '}
-                        {l('Wörter', 'words')} · ≈{' '}
+                        {t('memoryInspector.ui.words')} · ≈{' '}
                         {memoryStats.bookPages.toLocaleString(locale)}{' '}
                         {memoryStats.bookPages === 1
-                          ? l('Buchseite', 'book page')
-                          : l('Buchseiten', 'book pages')}
+                          ? t('memoryInspector.ui.bookPage')
+                          : t('memoryInspector.ui.bookPages')}
                       </div>
                       <div className="text-[10px] font-mono text-[#5F6368] dark:text-[#9AA0A6]">
-                        {l('Roh-Umfang:', 'Raw total:')} ~
+                        {t('memoryInspector.ui.rawTotal')} ~
                         {formatCompactTokens(memoryStats.rawTokensTotal, locale)} Tokens
                         {memoryStats.totalImages > 0
                           ? ` (${memoryStats.totalImages} ${
                               memoryStats.totalImages === 1
-                                ? l('Bild', 'img')
-                                : l('Bilder', 'imgs')
+                                ? t('memoryInspector.ui.img')
+                                : t('memoryInspector.ui.imgs')
                             })`
                           : ''}
                       </div>
@@ -1494,38 +1644,29 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     {/* 3. Media Archive & Image Diet */}
                     <div className="rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/6 dark:border-white/6 px-3 py-2.5 space-y-1">
                       <div className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-                        {l('📎 Medien-Archiv & Bilder-Diät', '📎 Media Archive & Image Diet')}
+                        {t('memoryInspector.ui.mediaArchiveImageDiet')}
                       </div>
                       <div className="font-mono font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] leading-snug">
                         {memoryStats.totalAttachments}{' '}
                         {memoryStats.totalAttachments === 1
-                          ? l('Anhang', 'attachment')
-                          : l('Anhänge', 'attachments')}
+                          ? t('memoryInspector.ui.attachment')
+                          : t('memoryInspector.ui.attachments')}
                         {memoryStats.otherFiles > 0
-                          ? ` (${memoryStats.totalImages} ${l('Bilder', 'imgs')}, ${memoryStats.otherFiles} ${l('Dok.', 'docs')})`
+                          ? ` (${memoryStats.totalImages} ${t('memoryInspector.ui.imgs')}, ${memoryStats.otherFiles} ${t('memoryInspector.ui.docs')})`
                           : memoryStats.totalImages > 0
                           ? ` (${memoryStats.totalImages} ${
                               memoryStats.totalImages === 1
-                                ? l('Bild', 'image')
-                                : l('Bilder', 'images')
+                                ? t('memoryInspector.ui.image')
+                                : t('memoryInspector.ui.images')
                             })`
                           : ''}
                       </div>
                       <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] leading-snug">
                         {memoryStats.totalImages === 0
-                          ? l(
-                              'Keine Bilder im Verlauf vorhanden',
-                              'No images in conversation yet'
-                            )
+                          ? t('memoryInspector.ui.noImagesInConversation')
                           : memoryStats.dietHiddenImages > 0
-                          ? l(
-                              `${memoryStats.dietHiddenImages} von ${memoryStats.totalImages} ausgeblendet & im Langzeit-Index gesichert`,
-                              `${memoryStats.dietHiddenImages} of ${memoryStats.totalImages} filtered & kept in long-term index`
-                            )
-                          : l(
-                              `Alle ${memoryStats.activeVisionImages} aktiv im Kurzzeit-Kontext`,
-                              `All ${memoryStats.activeVisionImages} active in short-term context`
-                            )}
+                          ? t('memoryInspector.ui.ofFilteredKeptIn', { v1: memoryStats.dietHiddenImages, v2: memoryStats.totalImages })
+                          : t('memoryInspector.ui.allActiveInShort', { v1: memoryStats.activeVisionImages })}
                       </div>
                     </div>
 
@@ -1533,15 +1674,15 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     <div className="rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/6 dark:border-white/6 px-3 py-2.5 space-y-1">
                       <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
                         <Users className="w-3.5 h-3.5 shrink-0 text-[var(--lumina-accent-text)]" />
-                        <span>{l('Beteiligte Stimmen & Modelle', 'Voices & AI Models')}</span>
+                        <span>{t('memoryInspector.ui.voicesAiModels')}</span>
                       </div>
                       <div className="font-mono font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] leading-snug">
                         {memoryStats.humans.length}{' '}
                         {memoryStats.humans.length === 1
-                          ? l('Mensch', 'human')
-                          : l('Menschen', 'humans')}{' '}
+                          ? t('memoryInspector.ui.human')
+                          : t('memoryInspector.ui.humans')}{' '}
                         · {memoryStats.aiModels.length}{' '}
-                        {memoryStats.aiModels.length === 1 ? 'KI' : l('KIs', 'AIs')}
+                        {memoryStats.aiModels.length === 1 ? 'KI' : t('memoryInspector.ui.ais')}
                       </div>
                       <div
                         className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] truncate"
@@ -1551,7 +1692,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                         }
                       >
                         {memoryStats.humans.length === 0 && memoryStats.aiModels.length === 0
-                          ? l('Noch keine Beiträge im Chat', 'No messages in chat yet')
+                          ? t('memoryInspector.ui.noMessagesInChat')
                           : [...memoryStats.humans, ...memoryStats.aiModels].join(' · ')}
                       </div>
                     </div>
@@ -1674,6 +1815,121 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
               </span>
             </div>
 
+            {sortedBlocks.length > 0 && (
+              <div className="rounded-2xl border border-[var(--lumina-accent)]/30 bg-[#F8F9FA] dark:bg-[#131314] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                    {t('memoryInspector.ui.mergeOrDeleteBlock')}
+                  </span>
+                  <span className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                    {t('memoryInspector.currentlyBlocks', { blocks: fmtBlocks(totalBlockCount) })}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                      {t('memoryInspector.ui.fromBlock')}
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={totalBlockCount}
+                      disabled={isMergingRange}
+                      value={rangeFromDraft}
+                      onChange={(e) => setRangeFromDraft(e.target.value)}
+                      onBlur={() => setRangeFromDraft(String(clampedFrom))}
+                      className="w-full min-h-[38px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-2.5 text-xs font-mono tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)] disabled:opacity-50"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                      {t('memoryInspector.ui.toBlock')}
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={totalBlockCount}
+                      disabled={isMergingRange}
+                      value={rangeToDraft}
+                      onChange={(e) => setRangeToDraft(e.target.value)}
+                      onBlur={() => setRangeToDraft(String(clampedTo))}
+                      className="w-full min-h-[38px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-2.5 text-xs font-mono tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)] disabled:opacity-50"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                      {t('memoryInspector.ui.everyNBlocksInto')}
+                    </span>
+                    <input
+                      type="number"
+                      min={2}
+                      max={25}
+                      disabled={isMergingRange}
+                      value={groupSizeDraft}
+                      onChange={(e) => setGroupSizeDraft(e.target.value)}
+                      onBlur={() => setGroupSizeDraft(String(clampedGroupSize))}
+                      className="w-full min-h-[38px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-2.5 text-xs font-mono tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)] disabled:opacity-50"
+                    />
+                  </label>
+                </div>
+
+                {selectedRangeBlocks.length > 0 && (
+                  <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
+                    {t('memoryInspector.rangeSelectionSummary', { selected: fmtBlocks(selectedRangeBlocks.length), from: clampedFrom, to: clampedTo, firstMsg: selectedRangeBlocks[0].fromMsgIndex, lastMsg: selectedRangeBlocks[selectedRangeBlocks.length - 1].toMsgIndex, merged: fmtBlocks(expectedMergedCount), untouched: fmtBlocks(untouchedBlockCount) })}
+                  </p>
+                )}
+
+                {mergeProgress && (
+                  <div className="flex items-center gap-2 rounded-xl border border-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/35 px-3 py-2 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
+                    <span className="font-mono tabular-nums">
+                      {t('memoryInspector.ui.batch', { v1: mergeProgress.current, v2: mergeProgress.total })}
+                    </span>
+                  </div>
+                )}
+
+                {mergeError && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                    <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                    <span>{mergeError}</span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleMergeBlockRange()}
+                    disabled={!canMergeSelectedRange}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-3 py-1.5 text-xs font-medium hover:opacity-95 disabled:opacity-45 transition-opacity"
+                  >
+                    <span>{t('memoryInspector.ui.mergeRange')}</span>
+                  </button>
+
+                  {isMergingRange && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        mergeAbortRef.current = true;
+                      }}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/12 px-3 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 transition-colors"
+                    >
+                      <span>{t('memoryInspector.ui.stop')}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleDeleteBlockRange}
+                    disabled={!canDeleteSelectedRange}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/18 disabled:opacity-45 transition-colors"
+                  >
+                    <span>{t('memoryInspector.ui.deleteRange')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {sortedBlocks.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-black/12 dark:border-white/12 px-4 py-6 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">
                 {t('modal.mem.logbookEmpty', {
@@ -1683,7 +1939,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
-                {sortedBlocks.map((block) => {
+                {sortedBlocks.map((block, idx) => {
                   const draftValue = blockDrafts[block.id] ?? block.text;
                   const isDirty = draftValue !== block.text;
                   const isRecompressingThis = compressingBlockId === block.id;
@@ -1700,6 +1956,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-mono font-semibold text-[var(--lumina-accent-text)] tabular-nums">
+                          {`#${idx + 1} · `}
                           {t('modal.mem.blockHeaderRange', {
                             from: block.fromMsgIndex,
                             to: block.toMsgIndex,
@@ -1710,18 +1967,15 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                             type="button"
                             onClick={() => handlePinBlockToGlobal(block)}
                             className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] px-2.5 py-1 text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] transition-colors"
-                            title={l(
-                              'Diesen Block in Ebene 3 (Über-Gedächtnis) anheften',
-                              'Pin this block to Level 3 (Global Memory)'
-                            )}
+                            title={t('memoryInspector.ui.pinThisBlockTo')}
                           >
                             {savedFlag === `pin-${block.id}` ? (
                               <>
                                 <Check className="w-3.5 h-3.5 text-emerald-500" />
-                                <span>{l('Angeheftet', 'Pinned')}</span>
+                                <span>{t('sidebar.pinnedSection')}</span>
                               </>
                             ) : (
-                              <span>{l('📌 Ins Über-Gedächtnis', '📌 To Global Memory')}</span>
+                              <span>{t('memoryInspector.ui.toGlobalMemory')}</span>
                             )}
                           </button>
 
@@ -1845,6 +2099,117 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
           )}
         </div>
       </div>
+
+      {showDeleteRangeModal && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+          onClick={() => setShowDeleteRangeModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('memoryInspector.ui.permanentlyDeleteMemoryBlocks')}
+            className="max-w-md w-full rounded-3xl bg-white dark:bg-[#1E1F20] p-6 shadow-2xl border border-black/10 dark:border-white/10 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <h3 className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] leading-snug pt-0.5">
+                  {(selectedRangeBlocks.length === 1 ? t('memoryInspector.confirmDeleteRangeTitleOne') : t('memoryInspector.confirmDeleteRangeTitleMany', { count: selectedRangeBlocks.length }))}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeleteRangeModal(false)}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8 text-[#444746] dark:text-[#C4C7C5] shrink-0"
+                aria-label={t('common.close')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
+              {t('memoryInspector.confirmDeleteRangeBody', { from: clampedFrom, to: clampedTo, firstMsg: deleteRangeFirstMsg, lastMsg: deleteRangeLastMsg, untouched: fmtBlocks(untouchedBlockCount) })}
+            </p>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="delete-range-confirm-input"
+                className="block text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3]"
+              >
+                {t('memoryInspector.ui.pleaseTypeDeleteTo')}
+              </label>
+              <input
+                id="delete-range-confirm-input"
+                type="text"
+                autoFocus
+                value={deleteRangeConfirmInput}
+                onChange={(e) => setDeleteRangeConfirmInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && isDeleteRangeConfirmed) {
+                    handleConfirmDeleteBlockRange();
+                  } else if (e.key === 'Escape') {
+                    setShowDeleteRangeModal(false);
+                  }
+                }}
+                placeholder={deleteConfirmWord}
+                className="w-full min-h-[42px] rounded-xl border-2 border-rose-500/45 bg-white dark:bg-[#131314] px-3 py-2 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368]/60 dark:placeholder:text-[#9AA0A6]/60 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={deleteRangeBackupBusy}
+                onClick={() => void handleBackupMemoryBeforeRangeDelete()}
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#282A2C] hover:bg-black/5 dark:hover:bg-white/8 px-3.5 py-2 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors disabled:opacity-50"
+              >
+                {deleteRangeBackupBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Download className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {t('memoryInspector.ui.backUpMemoryAs')}
+                </span>
+              </button>
+
+              {deleteRangeBackupFeedback && (
+                <div
+                  className={`rounded-xl px-3 py-2 text-[11px] leading-relaxed ${
+                    deleteRangeBackupFeedback.ok
+                      ? 'bg-emerald-500/12 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-rose-500/12 border border-rose-500/20 text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {deleteRangeBackupFeedback.message}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDeleteRangeModal(false)}
+                className="min-h-[40px] rounded-xl px-4 py-2 text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={!isDeleteRangeConfirmed}
+                onClick={handleConfirmDeleteBlockRange}
+                className="min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:bg-rose-300 dark:disabled:bg-rose-900/50 disabled:text-white/85 disabled:cursor-not-allowed"
+              >
+                {(selectedRangeBlocks.length === 1 ? t('memoryInspector.confirmDeleteRangeBtnOne') : t('memoryInspector.confirmDeleteRangeBtnMany', { count: selectedRangeBlocks.length }))}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

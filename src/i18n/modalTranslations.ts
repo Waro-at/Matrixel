@@ -1,76 +1,15 @@
-import {
-  SUPPORTED_LANGUAGES,
-  TRANSLATIONS,
-  type LanguageCode,
-} from './translations';
+import { SUPPORTED_LANGUAGES, TRANSLATIONS, translateKey, type LanguageCode } from './translations';
 import type { CloudProviderId, ColorPaletteId } from '../types/chat';
-import { de } from './locales/de';
-import { en } from './locales/en';
-import { fr } from './locales/fr';
-import { es } from './locales/es';
-import { it } from './locales/it';
-import { nl } from './locales/nl';
-import { pl } from './locales/pl';
-import { pt } from './locales/pt';
-import { uk } from './locales/uk';
-import { ru } from './locales/ru';
-import { tr } from './locales/tr';
-import { ja } from './locales/ja';
-import { zh } from './locales/zh';
-
 export type ModalTranslationKey = string;
 export type ModalTranslationDict = Record<string, string>;
-
-export const modalTranslations: Record<LanguageCode, Record<string, string>> = {
-  de,
-  en,
-  fr,
-  es,
-  it,
-  nl,
-  pl,
-  pt,
-  uk,
-  ru,
-  tr,
-  ja,
-  zh,
-};
-
-export const MODAL_TRANSLATIONS = modalTranslations;
-
+export const modalTranslations = TRANSLATIONS;
+export const MODAL_TRANSLATIONS = TRANSLATIONS;
 export function isModalTranslationKey(key: string, lang?: LanguageCode): boolean {
-  if (lang && Object.prototype.hasOwnProperty.call(modalTranslations[lang] ?? {}, key)) {
-    return true;
-  }
-  return (
-    Object.prototype.hasOwnProperty.call(de, key) ||
-    Object.prototype.hasOwnProperty.call(en, key)
-  );
+  if (lang && Object.prototype.hasOwnProperty.call(TRANSLATIONS[lang] ?? {}, key)) return true;
+  return Object.prototype.hasOwnProperty.call(TRANSLATIONS.de, key) || Object.prototype.hasOwnProperty.call(TRANSLATIONS.en, key);
 }
-
-export function translateModalKey(
-  lang: LanguageCode,
-  key: string,
-  vars?: Record<string, string | number>
-): string {
-  const raw =
-    modalTranslations[lang]?.[key] ??
-    modalTranslations.en?.[key] ??
-    modalTranslations.de?.[key] ??
-    key;
-  if (!vars) return raw;
-  return raw.replace(/\{(\w+)\}/g, (_match, token: string) =>
-    Object.prototype.hasOwnProperty.call(vars, token) ? String(vars[token]) : `{${token}}`
-  );
-}
-
-export function getModalT(
-  lang: LanguageCode
-): (key: string, vars?: Record<string, string | number>) => string {
-  return (key: string, vars?: Record<string, string | number>) =>
-    translateModalKey(lang, key, vars);
-}
+export function translateModalKey(lang: LanguageCode, key: string, vars?: Record<string, string | number>): string { return translateKey(lang, key, vars); }
+export function getModalT(lang: LanguageCode) { return (key: string, vars?: Record<string, string | number>) => translateKey(lang, key, vars); }
 
 const LEGACY_DEFAULT_SYSTEM_PROMPTS: ReadonlySet<string> = new Set<string>([
   'Du bist Matrixel, ein präziser, hilfsbereiter KI-Assistent. Antworte klar, strukturiert und auf Deutsch, sofern der Nutzer keine andere Sprache verwendet.',

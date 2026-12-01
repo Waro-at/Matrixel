@@ -1,3 +1,4 @@
+import { estimateMessageCost, formatCostBadgeText } from '../utils/costEstimator';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -108,6 +109,7 @@ interface ChatMessageListProps {
   workbenchModuleEnabled?: boolean;
   isWorkbenchRunning?: boolean;
   onExecuteInWorkbench?: (message: ChatMessage) => void;
+  onFetchMissingAttachment?: (messageId: string, attachmentId: string) => Promise<boolean>;
 }
 
 const DOWNLOAD_SERVER_STORAGE_KEY = 'matrixel_download_server_url';
@@ -727,6 +729,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   workbenchModuleEnabled = false,
   isWorkbenchRunning = false,
   onExecuteInWorkbench,
+  onFetchMissingAttachment,
 }) => {
   const { language, locale, t } = useTranslation();
   const showAvatars = userProfile.showChatAvatars !== false;
@@ -735,6 +738,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     [messages]
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [fetchingAttIds, setFetchingAttIds] = useState<Record<string, boolean>>({});
+  const [missingAttUnavailable, setMissingAttUnavailable] = useState<Record<string, boolean>>({});
   const [lightboxImage, setLightboxImage] = useState<{
     src: string;
     alt?: string;
@@ -959,13 +964,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       window.clearTimeout(galleryToastTimerRef.current);
     }
     setGalleryToast(
-      target === 'downloads'
-        ? language === 'en'
-          ? 'Saved to Downloads ✓'
-          : 'In Downloads gespeichert ✓'
-        : language === 'en'
-        ? 'Saved to gallery ✓'
-        : 'In Galerie gespeichert ✓'
+      target === 'downloads' ? t('chat.savedToDownloads') : t('chat.savedToGallery')
     );
     galleryToastTimerRef.current = window.setTimeout(() => {
       setGalleryToast(null);
@@ -1686,7 +1685,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     );
   };
 
-  const renderMessageAttachment = (att: Attachment, role: 'user' | 'assistant') => {
+  const renderMessageAttachment = (att: Attachment, role: 'user' | 'assistant', msgId?: string) => {
     const isViewOnly = att.viewOnly === true;
     const imgUrl = getAttachmentImageUrl(att);
     const mediaUrl = getAttachmentMediaOrBlobUrl(att);
@@ -1745,6 +1744,43 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             </span>
             {renderAttachmentRightsControl(att)}
           </div>
+        </div>
+      );
+    }
+
+    if ((att.mimeType || '').startsWith('image/') && !imgUrl && !(att as ChatAttachment & { e2eeLocked?: boolean }).e2eeLocked && onFetchMissingAttachment && msgId) {
+      const busy = Boolean(fetchingAttIds[att.id]);
+      const unavail = Boolean(missingAttUnavailable[att.id]);
+      return (
+        <div key={att.id} className="inline-flex flex-col gap-2 rounded-2xl border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] p-3 max-w-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <ImageDown className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] truncate">{att.name}</div>
+              <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">{t('messageList.imageNotOnDeviceHint')}</div>
+            </div>
+          </div>
+          {unavail ? (
+            <div className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">{t('messageList.fetchImageUnavailable')}</div>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setFetchingAttIds((p) => ({ ...p, [att.id]: true }));
+                try {
+                  const ok = await onFetchMissingAttachment(msgId, att.id);
+                  if (!ok) setMissingAttUnavailable((p) => ({ ...p, [att.id]: true }));
+                } finally {
+                  setFetchingAttIds((p) => ({ ...p, [att.id]: false }));
+                }
+              }}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--lumina-accent-soft)] hover:bg-[var(--lumina-accent-soft-hover)] text-[var(--lumina-accent-soft-fg)] px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-60"
+            >
+              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Download className="w-3.5 h-3.5 shrink-0" />}
+              <span>{busy ? t('messageList.fetchingImageBtn') : t('messageList.fetchImageBtn')}</span>
+            </button>
+          )}
         </div>
       );
     }
@@ -1857,7 +1893,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
 
   return (
     <>
-      <div ref={listRootRef} className="w-full max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-7">
+      <div ref={listRootRef} className="w-full max-w-3xl mx-auto px-3 sm:pl-1 sm:pr-7 lg:-translate-x-3 py-6 space-y-7">
         {hasMoreOlderMessages && (onLoadOlderMessages || onLoadAllOlderMessages) && (
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1 pb-2">
             {onLoadOlderMessages && (
@@ -2040,7 +2076,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                     showAvatars
                       ? 'max-w-[78%] sm:max-w-[72%]'
                       : 'max-w-[86%] sm:max-w-[80%]'
-                  } flex flex-col items-end space-y-1.5 rounded-3xl transition-shadow ${
+                  } min-w-0 flex flex-col items-end space-y-1.5 rounded-3xl transition-shadow ${
                     isMenuOpenForThis ? 'ring-2 ring-[var(--lumina-accent)]/45' : ''
                   }`}
                 >
@@ -2055,12 +2091,12 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
 
                   {msg.attachments && msg.attachments.length > 0 && (
                     <div className="flex flex-wrap justify-end gap-2">
-                      {msg.attachments.map((att) => renderMessageAttachment(att, 'user'))}
+                      {msg.attachments.map((att) => renderMessageAttachment(att, 'user', msg.id))}
                     </div>
                   )}
 
                   {msg.content && (
-                    <div className="rounded-3xl rounded-tr-lg bg-[var(--lumina-surface)] px-5 py-3 text-[15px] leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] whitespace-pre-wrap">
+                    <div className="rounded-3xl rounded-tr-lg bg-[var(--lumina-surface)] px-5 py-3 text-[15px] leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] whitespace-pre-wrap max-w-full break-words [overflow-wrap:anywhere]">
                       {msg.content}
                     </div>
                   )}
@@ -2231,7 +2267,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                     )}
                     {msg.attachments && msg.attachments.length > 0 && (
                       <div className="flex flex-wrap gap-2.5">
-                        {msg.attachments.map((att) => renderMessageAttachment(att, 'assistant'))}
+                        {msg.attachments.map((att) => renderMessageAttachment(att, 'assistant', msg.id))}
                       </div>
                     )}
                     {msg.content && (
@@ -2404,16 +2440,12 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                             onClick={() => onExecuteInWorkbench(msg)}
                             className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/50 transition-colors disabled:opacity-50"
                             title={
-                              language === 'de'
-                                ? 'Destilliert diesen Plan durch die Gequatsche-Firewall und führt ihn direkt rechts in der Werkbank aus'
-                                : 'Distills this plan and executes it directly in the right-hand Workbench'
+                              t('chat.runInWorkbenchTitle')
                             }
                           >
                             <Wrench className="w-3.5 h-3.5 shrink-0" />
                             <span>
-                              {language === 'de'
-                                ? 'In Werkbank ausführen'
-                                : 'Run in Workbench'}
+                              {t('chat.runInWorkbenchBtn')}
                             </span>
                           </button>
                         )}
@@ -2529,6 +2561,29 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                           </span>
                         </>
                       )}
+                      {(() => {
+                        const rawRec = msg as unknown as Record<string, unknown>;
+                        const est = estimateMessageCost({
+                          modelId: String(rawRec.model || msg.modelLabel || ''),
+                          provider: String(rawRec.provider || rawRec.modelProvider || ''),
+                          inputTokens: msg.metrics?.inputTokens,
+                          outputTokens: msg.metrics?.outputTokens,
+                          thinkingTokens: msg.metrics?.thinkingTokens,
+                        });
+                        const formatted = formatCostBadgeText(est, locale, {
+                          localZero: t('messageList.costLocalZero'),
+                          freeZero: t('messageList.costFreeZero'),
+                        });
+                        if (!formatted) return null;
+                        return (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums font-medium text-[#444746] dark:text-[#C4C7C5]" title={t('messageList.costTooltip', { exact: formatted.exactStr })}>
+                              {formatted.badge}
+                            </span>
+                          </>
+                        );
+                      })()}
 
                       {msg.metrics?.memoryBlocksUsed !== undefined &&
                         msg.metrics.memoryBlocksUsed > 0 && (
@@ -2579,8 +2634,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
               type="button"
               onClick={handleScrollToMessageTopClick}
               className="pointer-events-auto min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-surface-hover)] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] shadow-md transition-colors"
-              title="Zum Anfang dieser Nachricht springen (nochmal klicken = Nachricht darüber)"
-              aria-label="Zum Anfang dieser Nachricht springen"
+              title={t('chat.scrollToMessageTopTitle')}
+              aria-label={t('chat.scrollToMessageTopAria')}
             >
               <ArrowUp className="w-4 h-4" />
             </button>

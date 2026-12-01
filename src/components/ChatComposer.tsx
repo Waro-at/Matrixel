@@ -1,3 +1,4 @@
+import { loadComposerWarnerPrefs, subscribeComposerWarnerPrefs, type ComposerWarnerPrefs } from '../utils/composerWarners';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
@@ -94,8 +95,8 @@ interface ChatComposerProps {
   onOpenSettings: () => void;
   quoteInsert?: { id: number; text: string } | null;
   onSendWithVisionModel?: (text: string, attachments: Attachment[]) => void;
-  visionTarget?: {
   visionWarning?: string | null;
+  visionTarget?: {
     provider: string;
     model: string;
     showButton: boolean;
@@ -727,7 +728,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   isWorkbenchRunning = false,
 }) => {
   const { language, locale, t } = useTranslation();
-  const l = (de: string, en: string) => (language === 'de' ? de : en);
   const offWord = t('composer.archiveOffBtn').split(/[:：]/).pop()?.trim() || 'AUS';
   const onWord = t('composer.archiveOnBtn').split(/[:：]/).pop()?.trim() || 'EIN';
   const deepWebWord = DEEP_WEB_LABELS[language] || 'Deep';
@@ -750,10 +750,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       depth: webSearchDepth,
       shortLabel: offWord,
       label: `${t('composer.webSearchLabel')}: ${offWord}`,
-      description: l(
-        'Kein Internet-Zugriff – Antwort basiert rein auf Trainingswissen.',
-        'No internet access – answer relies purely on training knowledge.'
-      ),
+      description: t('composer.ui.noInternetAccessAnswer'),
     },
     {
       id: 'fast',
@@ -761,10 +758,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       depth: 'fast',
       shortLabel: t('modelSpeed.fast'),
       label: t('modelSpeed.fast'),
-      description: l(
-        'Rasche Faktenprüfung der wichtigsten aktuellen Punkte.',
-        'Quick fact-check of the most important current points.'
-      ),
+      description: t('composer.ui.quickFactCheckOf'),
     },
     {
       id: 'thorough',
@@ -772,10 +766,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       depth: 'thorough',
       shortLabel: t('modelSpeed.thorough'),
       label: t('modelSpeed.thorough'),
-      description: l(
-        'Sorgfältiger Quellenabgleich über mehrere Treffer hinweg.',
-        'Careful cross-checking across multiple web sources.'
-      ),
+      description: t('composer.ui.carefulCrossCheckingAcross'),
     },
     {
       id: 'deep',
@@ -783,10 +774,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       depth: 'deep',
       shortLabel: deepWebWord,
       label: deepWebWord,
-      description: l(
-        'Umfassende Tiefenrecherche mit Hintergründen & Details.',
-        'Comprehensive deep research with background & details.'
-      ),
+      description: t('composer.ui.comprehensiveDeepResearchWith'),
     },
   ];
 
@@ -812,10 +800,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       id: 'low',
       shortLabel: lowThinkingWord,
       label: lowThinkingWord,
-      description: l(
-        'Kurzes, schnelles Nachdenken bei geringem Token-Verbrauch.',
-        'Brief, fast reasoning with low token usage.'
-      ),
+      description: t('composer.ui.briefFastReasoningWith'),
     },
     {
       id: 'medium',
@@ -844,6 +829,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [fileError, setFileError] = useState<string | null>(null);
   const [micIssue, setMicIssue] = useState<MicIssueKind | null>(null);
   const [imageMode, setImageMode] = useState(false);
+  const [warnerPrefs, setWarnerPrefs] = useState<ComposerWarnerPrefs>(() => loadComposerWarnerPrefs());
+  useEffect(() => subscribeComposerWarnerPrefs(setWarnerPrefs), []);
   const [webMenuOpen, setWebMenuOpen] = useState(false);
   const [thinkingMenuOpen, setThinkingMenuOpen] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -1081,10 +1068,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       try {
         const att = await fileToAttachment(file, {
           tooLarge: (name) =>
-            l(
-              `„${name}“ überschreitet das Limit von 250 MB.`,
-              `"${name}" exceeds the 250 MB limit.`
-            ),
+            t('composer.ui.exceedsThe250Mb', { v1: name }),
           readFailed: (name) => t('composer.fileReadError', { name }),
         });
         loaded.push(att);
@@ -1327,10 +1311,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const clipboard = navigator.clipboard;
     if (!clipboard) {
       setFileError(
-        l(
-          'Zwischenablage wird in diesem Kontext nicht unterstützt. Bitte Strg+V nutzen.',
-          'Clipboard is unavailable in this context. Please use Ctrl+V.'
-        )
+        t('composer.ui.clipboardIsUnavailableIn')
       );
       return;
     }
@@ -1411,10 +1392,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         // Ignore secondary failure
       }
       setFileError(
-        l(
-          'Zugriff auf Zwischenablage blockiert. Bitte Strg+V (bzw. Tippen → Einfügen) verwenden.',
-          'Clipboard access blocked. Please use Ctrl+V (or tap → Paste).'
-        )
+        t('composer.ui.clipboardAccessBlockedPlease')
       );
     }
   };
@@ -2157,12 +2135,45 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`rounded-[28px] bg-[var(--lumina-surface)] border transition-colors shadow-sm ${
+        className={`relative rounded-[28px] bg-[var(--lumina-surface)] border transition-colors shadow-sm ${
           isDraggingOver
             ? 'border-dashed border-[var(--lumina-accent)] ring-2 ring-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/15'
             : 'border-black/8 dark:border-white/8 focus-within:border-[var(--lumina-accent)]'
         }`}
       >
+        {!simpleMode && !isNoAiMode && (() => {
+          const showArc = Boolean(warnerPrefs.archive && allowArchiveAccess && onToggleArchive);
+          const showWeb = Boolean(warnerPrefs.web && webEnabled && !imageMode && activeCloudMeta?.category !== 'image' && (onChangeWebSearch || onToggleWeb));
+          const showWb = Boolean(warnerPrefs.workbench && showWorkbenchSendButton && workbenchContextEnabled);
+          const showThink = Boolean(warnerPrefs.thinking && activeProfile.provider === 'gemini' && !imageMode && activeCloudMeta?.category !== 'image' && activeCloudMeta?.supportsThinking && (effectiveThinkingSelection === 'medium' || effectiveThinkingSelection === 'high'));
+          if (!showArc && !showWeb && !showWb && !showThink) return null;
+          const base = 'pointer-events-auto h-6 inline-flex items-center gap-1 rounded-full px-2 backdrop-blur-md bg-[var(--lumina-surface)] shadow-xs transition-all hover:scale-[1.04] active:scale-95';
+          const thinkLvl = thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.shortLabel ?? effectiveThinkingSelection;
+          return (
+            <div className="absolute -top-3 left-6 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
+              {showArc && (
+                <button type="button" onClick={onToggleArchive} title={t('composer.pillTurnOffTitle', { name: t('composer.pillArchiveActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillArchiveActive') })} className={base + ' border border-amber-500/45 text-amber-700 dark:text-amber-300'}>
+                  <BookOpen className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
+                </button>
+              )}
+              {showWeb && (
+                <button type="button" onClick={() => { if (onChangeWebSearch) onChangeWebSearch(false, webSearchDepth); else onToggleWeb?.(); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillWebActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWebActive') })} className={base + ' border border-emerald-500/45 text-emerald-700 dark:text-emerald-300'}>
+                  <Globe className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
+                </button>
+              )}
+              {showWb && (
+                <button type="button" onClick={() => { setWorkbenchContextEnabled(false); try { localStorage.setItem('matrixel_workbench_context_enabled', 'false'); } catch {} window.dispatchEvent(new CustomEvent('matrixel-workbench-context-change')); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })} className={base + ' border border-violet-500/45 text-violet-700 dark:text-violet-300'}>
+                  <Wrench className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
+                </button>
+              )}
+              {showThink && (
+                <button type="button" onClick={() => { if (onChangeThinkingSelection) onChangeThinkingSelection('auto'); else onChangeThinkingMode('auto'); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillThinkingActive', { level: thinkLvl }) })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillThinkingActive', { level: thinkLvl }) })} className={base + ' border border-sky-500/45 text-sky-700 dark:text-sky-300'}>
+                  <Brain className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
+                </button>
+              )}
+            </div>
+          );
+        })()}
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 px-4 pt-3.5">
             {attachments.map((att) => {
@@ -2226,20 +2237,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                         }`}
                         title={
                           att.viewOnly
-                            ? l(
-                                'Download & Rechtsklick beim Empfänger gesperrt (Klicken zum Umschalten)',
-                                'Download & right-click locked for recipient (click to toggle)'
-                              )
-                            : l(
-                                'Download & Speichern beim Empfänger erlaubt (Klicken zum Umschalten)',
-                                'Download & saving allowed for recipient (click to toggle)'
-                              )
+                            ? t('composer.ui.downloadRightClickLocked')
+                            : t('composer.ui.downloadSavingAllowedFor')
                         }
                       >
                         <span>
                           {att.viewOnly
-                            ? l('👁️ Nur Ansicht', '👁️ View only')
-                            : l('⬇️ Frei', '⬇️ Free')}
+                            ? t('conf.attViewOnly')
+                            : t('composer.ui.free')}
                         </span>
                       </button>
                     </div>
@@ -2322,17 +2327,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <button
                 type="button"
                 onClick={() => setImageMode((prev) => !prev)}
-                className={`min-h-[40px] sm:min-h-[44px] inline-flex items-center gap-1.5 rounded-full px-2.5 sm:px-3 text-xs font-medium transition-colors ${
-                  imageMode
-                    ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
-                    : 'text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8'
-                }`}
+                className={'min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full transition-colors ' + (imageMode ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]' : 'text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8')}
                 title={t('composer.imageModeTitle')}
                 aria-label={t('composer.imageModeAria')}
                 aria-pressed={imageMode}
               >
-                <ImagePlus className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">{t('composer.imageBtn')}</span>
+                <ImagePlus className="w-5 h-5 shrink-0" />
               </button>
             )}
 
@@ -2373,7 +2373,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <button
                 type="button"
                 onClick={onToggleArchive}
-                className={getUnifiedSwitchClass(allowArchiveAccess)}
+                className={getUnifiedSwitchClass(allowArchiveAccess) + ' justify-center min-w-[40px]'}
                 title={
                   allowArchiveAccess
                     ? t('composer.archiveOnTitle')
@@ -2383,10 +2383,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 aria-pressed={allowArchiveAccess}
               >
                 <BookOpen className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">
-                  {allowArchiveAccess ? t('composer.archiveOnBtn') : t('composer.archiveOffBtn')}
-                </span>
-                <span className="sm:hidden">{allowArchiveAccess ? onWord : offWord}</span>
               </button>
             )}
 
@@ -2417,13 +2413,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     aria-expanded={webMenuOpen}
                   >
                     <Globe className="w-4 h-4 shrink-0" />
-                    <span>
-                      {webEnabled
-                        ? webSearchOptions.find((o) => o.id === webSearchDepth)?.shortLabel ??
-                          t('modelSpeed.fast')
-                        : offWord}
-                    </span>
-                    <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                    <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
                   </button>
 
                   {webMenuOpen && (
@@ -2485,16 +2475,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                       setThinkingMenuOpen((prev) => !prev);
                     }}
                     className={getUnifiedSwitchClass(effectiveThinkingSelection !== 'off')}
-                    title={t('composer.thinkingSelectTitle')}
+                    title={thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.label ?? t('composer.thinkingSelectTitle')}
                     aria-label={t('composer.thinkingSelectTitle')}
                     aria-expanded={thinkingMenuOpen}
                   >
                     <Brain className="w-4 h-4 shrink-0" />
-                    <span className="tabular-nums">
-                      {thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)
-                        ?.shortLabel ?? t('composer.thinkingShortAuto')}
-                    </span>
-                    <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                    <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
                   </button>
 
                   {thinkingMenuOpen && (
@@ -2541,6 +2527,34 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 </div>
               )}
 
+            {!simpleMode && !isNoAiMode && showWorkbenchSendButton && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !workbenchContextEnabled;
+                  setWorkbenchContextEnabled(next);
+                  try {
+                    localStorage.setItem(
+                      'matrixel_workbench_context_enabled',
+                      next ? 'true' : 'false'
+                    );
+                  } catch {
+                    // Ignore storage errors
+                  }
+                  window.dispatchEvent(new CustomEvent('matrixel-workbench-context-change'));
+                }}
+                className={getUnifiedSwitchClass(workbenchContextEnabled) + ' justify-center min-w-[40px]'}
+                title={
+                  workbenchContextEnabled
+                    ? t('composer.ui.workbenchMemoryActiveIn')
+                    : t('composer.ui.workbenchMemoryDisabledIn')
+                }
+                aria-pressed={workbenchContextEnabled}
+              >
+                <Wrench className="w-4 h-4 shrink-0" />
+              </button>
+            )}
+
             {showVisionButton && visionTarget && (
               <button
                 type="button"
@@ -2580,45 +2594,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               </button>
             )}
 
-            {!simpleMode && !isNoAiMode && showWorkbenchSendButton && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !workbenchContextEnabled;
-                  setWorkbenchContextEnabled(next);
-                  try {
-                    localStorage.setItem(
-                      'matrixel_workbench_context_enabled',
-                      next ? 'true' : 'false'
-                    );
-                  } catch {
-                    // Ignore storage errors
-                  }
-                  window.dispatchEvent(new CustomEvent('matrixel-workbench-context-change'));
-                }}
-                className={getUnifiedSwitchClass(workbenchContextEnabled)}
-                title={
-                  workbenchContextEnabled
-                    ? l(
-                        'Werkbank-Gedächtnis im Hauptchat aktiv: KI sieht automatisch das Code-Inhaltsverzeichnis & relevante Quelldateien (Klicken zum Ausschalten)',
-                        'Workbench memory active in main chat: AI automatically sees the code directory & relevant source files (Click to disable)'
-                      )
-                    : l(
-                        'Werkbank-Gedächtnis im Hauptchat ausgeschaltet (Klicken zum Einschalten)',
-                        'Workbench memory disabled in main chat (Click to enable)'
-                      )
-                }
-                aria-pressed={workbenchContextEnabled}
-              >
-                <Wrench className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">
-                  {workbenchContextEnabled
-                    ? l('Werkbank: EIN', 'Workbench: ON')
-                    : l('Werkbank: AUS', 'Workbench: OFF')}
-                </span>
-              </button>
-            )}
-
             {showWorkbenchSendButton && (
               <button
                 type="button"
@@ -2629,14 +2604,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     ? 'bg-[var(--lumina-accent-soft)] hover:bg-[var(--lumina-accent-soft-hover)] text-[var(--lumina-accent-soft-fg)] border border-[var(--lumina-accent)]/45 shadow-sm active:scale-95'
                     : 'bg-black/6 dark:bg-white/6 text-[#9AA0A6] dark:text-[#5F6368] cursor-not-allowed'
                 }`}
-                title={l(
-                  'Direkt als Fertigungsauftrag an die Werkbank senden',
-                  'Send directly as a build order to the Workbench'
-                )}
-                aria-label={l(
-                  'Direkt als Fertigungsauftrag an die Werkbank senden',
-                  'Send directly as a build order to the Workbench'
-                )}
+                title={t('composer.ui.sendDirectlyAsA')}
+                aria-label={t('composer.ui.sendDirectlyAsA')}
               >
                 <svg
                   viewBox="0 0 36 36"

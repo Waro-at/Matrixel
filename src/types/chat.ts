@@ -137,7 +137,9 @@ export interface MemorySummaryBlock {
   fromMsgIndex: number;
   toMsgIndex: number;
   text: string;
+  createdAt?: number;
   updatedAt: number;
+  modelUsed?: string;
 }
 
 export interface ConversationMemory {

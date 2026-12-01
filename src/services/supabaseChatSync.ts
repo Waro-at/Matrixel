@@ -291,7 +291,9 @@ export async function fetchConversationsOnceSupabase(
   }
 
   return Promise.all(
-    ((data ?? []) as SupabaseConversationRow[]).map((row) => mapSupabaseConversationRowAsync(row))
+    ((data ?? []) as SupabaseConversationRow[])
+      .filter((row) => !String(row.id || "").startsWith("__wb_vault__") && !String(row.id || "").startsWith("__img_vault__"))
+      .map((row) => mapSupabaseConversationRowAsync(row))
   );
 }
 
@@ -351,7 +353,7 @@ export function subscribeConversationsSupabase(
               return;
             }
             const row = payload.new as SupabaseConversationRow | null;
-            if (!row || !row.id || row.owner_id !== uid) return;
+            if (!row || !row.id || row.owner_id !== uid || (String(row.id).startsWith("__wb_vault__") || String(row.id).startsWith("__img_vault__"))) return;
             const mapped = await mapSupabaseConversationRowAsync(row);
             if (disposed) return;
             itemsById.set(mapped.id, mapped);
@@ -977,6 +979,9 @@ export async function saveTurnMessageToCloudSupabase(params: {
   }
 
   updateConversationSyncWatermark(uid, safeConvId, { supabaseLastTsMs: msgTs }, 'supabase');
+  if (message.attachments && message.attachments.some((a) => a.mimeType?.startsWith('image/') && a.dataBase64)) {
+    void uploadOnDemandAttachmentsSupabase(uid, safeConvId, message.attachments).catch(() => {});
+  }
 }
 
 export async function togglePinConversationInCloudSupabase(
@@ -1503,4 +1508,123 @@ export async function uploadCompleteConversationToSupabase(
   if (maxMsgTs > 0) {
     updateConversationSyncWatermark(uid, safeConvId, { supabaseLastTsMs: maxMsgTs }, 'supabase');
   }
+}
+
+const IMG_VAULT_CONV_ID = '__img_vault__';
+const MAX_ONDEMAND_IMAGE_B64 = 1_450_000;
+let imgVaultHeaderEnsuredForUid: string | null = null;
+
+async function compressImageForVault(dataBase64: string, mimeType: string): Promise<{ dataBase64: string; mimeType: string }> {
+  if (!dataBase64) return { dataBase64: '', mimeType };
+  if (dataBase64.length <= MAX_ONDEMAND_IMAGE_B64) return { dataBase64, mimeType };
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return { dataBase64: '', mimeType };
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('img decode failed'));
+      el.src = 'data:' + mimeType + ';base64,' + dataBase64;
+    });
+    const steps = [{ maxDim: 1920, q: 0.86 }, { maxDim: 1440, q: 0.80 }, { maxDim: 1080, q: 0.74 }, { maxDim: 800, q: 0.68 }];
+    for (const s of steps) {
+      const scale = Math.min(1, s.maxDim / Math.max(img.width, img.height, 1));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) break;
+      ctx.drawImage(img, 0, 0, w, h);
+      const b64 = (canvas.toDataURL('image/jpeg', s.q).split(',')[1]) || '';
+      if (b64 && b64.length <= MAX_ONDEMAND_IMAGE_B64) return { dataBase64: b64, mimeType: 'image/jpeg' };
+    }
+  } catch { /* ignore */ }
+  return { dataBase64: '', mimeType };
+}
+
+export async function uploadOnDemandAttachmentsSupabase(
+  uid: string,
+  conversationId: string,
+  attachments?: Attachment[]
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client || !uid || !attachments || attachments.length === 0) return;
+  const safeConvId = toSafeFirestoreId(conversationId, 'chat');
+  const imageAtts = attachments.filter((a) => a.mimeType?.startsWith('image/') && a.dataBase64);
+  if (imageAtts.length === 0) return;
+  if (imgVaultHeaderEnsuredForUid !== uid) {
+    await client.from('conversations').upsert({
+      id: IMG_VAULT_CONV_ID,
+      owner_id: uid,
+      title: 'Matrixel Image Vault',
+      updated_at: Date.now(),
+      data: { internalVault: true },
+    }, { onConflict: 'id' });
+    imgVaultHeaderEnsuredForUid = uid;
+  }
+  for (const att of imageAtts) {
+    const safeAttId = toSafeFirestoreId(att.id, 'att');
+    const packed = await compressImageForVault(att.dataBase64!, att.mimeType);
+    if (!packed.dataBase64) continue;
+    const payloadContent = await encryptTextIfActive(packed.dataBase64);
+    const rowId = ('__img__' + safeConvId + '__' + safeAttId).slice(0, 120);
+    await client.from('messages').upsert({
+      id: rowId,
+      conversation_id: IMG_VAULT_CONV_ID,
+      owner_id: uid,
+      role: 'user',
+      content: payloadContent,
+      timestamp: Date.now(),
+      data: { mimeType: packed.mimeType, name: (att.name || 'image.jpg').slice(0, 180), origConvId: safeConvId, origAttId: safeAttId },
+    }, { onConflict: 'id' });
+  }
+}
+
+export async function fetchAttachmentFromCloudVaultSupabase(params: {
+  uid: string;
+  conversationId: string;
+  attachmentId: string;
+  messageId?: string;
+}): Promise<{ dataBase64: string; mimeType: string; name?: string } | null> {
+  const client = getSupabaseClient();
+  if (!client || !params.uid) return null;
+  const safeConvId = toSafeFirestoreId(params.conversationId, 'chat');
+  const safeAttId = toSafeFirestoreId(params.attachmentId, 'att');
+  const rowId = ('__img__' + safeConvId + '__' + safeAttId).slice(0, 120);
+  const { data: vaultRow } = await client
+    .from('messages')
+    .select('content, data')
+    .eq('owner_id', params.uid)
+    .eq('id', rowId)
+    .maybeSingle();
+  if (vaultRow && typeof vaultRow.content === 'string' && vaultRow.content) {
+    const dec = await decryptTextWithStatusAsync(vaultRow.content);
+    if (!dec.locked && dec.text) {
+      const d = (vaultRow.data && typeof vaultRow.data === 'object' ? vaultRow.data : {}) as Record<string, unknown>;
+      return {
+        dataBase64: dec.text,
+        mimeType: typeof d.mimeType === 'string' ? d.mimeType : 'image/jpeg',
+        name: typeof d.name === 'string' ? d.name : undefined,
+      };
+    }
+  }
+  if (params.messageId) {
+    const safeMsgId = toSafeFirestoreId(params.messageId, 'msg');
+    const { data: msgRow } = await client
+      .from('messages')
+      .select('data')
+      .eq('owner_id', params.uid)
+      .eq('conversation_id', safeConvId)
+      .eq('id', safeMsgId)
+      .maybeSingle();
+    const rawAtts = (msgRow?.data as Record<string, unknown> | undefined)?.attachments;
+    if (rawAtts !== undefined && rawAtts !== null) {
+      const attRes = await decryptAttachmentsWithStatusAsync(rawAtts);
+      const found = attRes.attachments?.find((a) => a.id === safeAttId || a.id === params.attachmentId);
+      if (found && found.dataBase64) {
+        return { dataBase64: found.dataBase64, mimeType: found.mimeType || 'image/jpeg', name: found.name };
+      }
+    }
+  }
+  return null;
 }

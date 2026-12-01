@@ -1,3 +1,4 @@
+import { fetchAttachmentFromCloudVaultSupabase } from './services/supabaseChatSync';
 import { buildAllAssistantModelGroups, checkMemoryHealthWarning, checkVisionTargetWarning, humanizeModelError, isEmbeddingOnlyModel } from './utils/modelHealth';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
@@ -143,6 +144,10 @@ import {
   type CloudConversationMeta,
   type ConversationMessagesDelta,
 } from './services/chatSync';
+import {
+  setWorkbenchCloudSyncUid,
+  syncConversationWorkbenchLinkToCloud,
+} from './modules/workbench/workbenchCloudSync';
 import {
   hasEncryptedOrLockedPrefix,
   hydrateE2EEPersistentStorage,
@@ -964,6 +969,7 @@ export default function App() {
   settingsRef.current = settings;
   const cloudUserRef = useRef<CloudUser | null>(cloudUser);
   cloudUserRef.current = cloudUser;
+  setWorkbenchCloudSyncUid(cloudUser?.uid ?? null);
   const localWebEnabledRef = useRef(localWebEnabled);
   localWebEnabledRef.current = localWebEnabled;
   const webSearchDepthRef = useRef<WebSearchDepth>(webSearchDepth);
@@ -6515,21 +6521,31 @@ export default function App() {
     const sourceMsgs = await resolveConversationMessages(source);
     const now = Date.now();
     const newId = `chat-${now}`;
-    const clonedMessages: ChatMessage[] = sourceMsgs.map((m, idx) => ({
-      ...m,
-      id: `${m.role === 'user' ? 'u' : 'a'}-${now + idx + 1}`,
-      createdAt: now + idx + 1,
-    }));
+    const clonedMessages: ChatMessage[] = ensureMessageIndices(
+      sourceMsgs.map((m, idx) => ({
+        ...m,
+        id: `${m.type === 'system_notice' ? 'n' : m.role === 'user' ? 'u' : 'a'}-${now + idx + 1}`,
+        createdAt: now + idx + 1,
+      }))
+    );
+    const clonedMemory: ConversationMemory | undefined = source.memory
+      ? JSON.parse(JSON.stringify(source.memory))
+      : undefined;
     const copyConv: Conversation = {
       id: newId,
       title: `${t('app.copyPrefix')} ${source.title}`.slice(0, 120),
       updatedAt: now,
       profileId: source.profileId || activeProfile.id,
       modelOverride: source.modelOverride,
-      workbenchSettings: source.workbenchSettings,
+      workbenchLinked: source.workbenchLinked,
+      workbenchId: source.workbenchId,
+      workbenchSettings: source.workbenchSettings
+        ? JSON.parse(JSON.stringify(source.workbenchSettings))
+        : undefined,
       temperatureOverride: source.temperatureOverride,
       numCtxOverride: source.numCtxOverride,
       thinkingMode: source.thinkingMode,
+      memory: clonedMemory,
       lastMessagePreview: source.lastMessagePreview,
       messageCount: clonedMessages.length,
       pinned: false,
@@ -6771,7 +6787,11 @@ export default function App() {
       updatedAt: now,
       profileId: activeConversation.profileId || activeProfile.id,
       modelOverride: activeConversation.modelOverride,
-      workbenchSettings: activeConversation.workbenchSettings,
+      workbenchLinked: activeConversation.workbenchLinked,
+      workbenchId: activeConversation.workbenchId,
+      workbenchSettings: activeConversation.workbenchSettings
+        ? JSON.parse(JSON.stringify(activeConversation.workbenchSettings))
+        : undefined,
       temperatureOverride: activeConversation.temperatureOverride,
       numCtxOverride: activeConversation.numCtxOverride,
       thinkingMode: activeConversation.thinkingMode,
@@ -7130,14 +7150,16 @@ export default function App() {
   }, [activeConversation?.id, activeConvProjectId]);
 
   const markConversationWorkbenchLinked = (convId: string, explicitProjectId?: string) => {
-    const pid = explicitProjectId || MATRIXEL_CORE_WORKBENCH_ID;
+    const existing = conversationsRef.current.find((c) => c.id === convId);
+    const pid = explicitProjectId || existing?.workbenchId || MATRIXEL_CORE_WORKBENCH_ID;
     setActiveWorkbenchId(pid);
     conversationsRef.current = conversationsRef.current.map((c) =>
-      c.id === convId ? { ...c, workbenchLinked: true, workbenchId: c.workbenchId || pid } : c
+      c.id === convId ? { ...c, workbenchLinked: true, workbenchId: pid } : c
     );
     setConversations((prev) =>
-      prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: true, workbenchId: c.workbenchId || pid } : c))
+      prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: true, workbenchId: pid } : c))
     );
+    void syncConversationWorkbenchLinkToCloud(convId, { workbenchLinked: true, workbenchId: pid });
   };
 
   const linkConversationToProject = async (convId: string, projectId: string) => {
@@ -7151,6 +7173,11 @@ export default function App() {
     setConversations((prev) =>
       prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: true, workbenchId: projectId, workbenchBlockCount: st.blockCount } : c))
     );
+    void syncConversationWorkbenchLinkToCloud(convId, {
+      workbenchLinked: true,
+      workbenchId: projectId,
+      workbenchBlockCount: st.blockCount,
+    });
   };
 
   const createNewProjectForConversation = async (convId: string, projectName: string) => {
@@ -7166,6 +7193,11 @@ export default function App() {
     setConversations((prev) =>
       prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: true, workbenchId: newPid, workbenchBlockCount: 0 } : c))
     );
+    void syncConversationWorkbenchLinkToCloud(convId, {
+      workbenchLinked: true,
+      workbenchId: newPid,
+      workbenchBlockCount: 0,
+    });
   };
 
   const unlinkProjectFromConversation = (convId: string) => {
@@ -7176,6 +7208,7 @@ export default function App() {
     setConversations((prev) =>
       prev.map((c) => (c.id === convId ? { ...c, workbenchLinked: false, workbenchId: undefined } : c))
     );
+    void syncConversationWorkbenchLinkToCloud(convId, { workbenchLinked: false });
   };
 
   const handleStopWorkbenchRun = () => {
@@ -7483,6 +7516,7 @@ export default function App() {
           markConversationWorkbenchLinked(convId);
           setWorkbenchPanelOpen(true);
         }}
+        onUnlinkWorkbenchForConversation={(convId) => unlinkProjectFromConversation(convId)}
       />
 
       {/* Main Column */}
@@ -8694,27 +8728,15 @@ export default function App() {
                     ? 'px-2.5 text-[var(--lumina-accent-text)] bg-[var(--lumina-accent-soft)]/50 cursor-wait'
                     : 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
                 }`}
-                title={
-                  wolButtonState === 'waking'
-                    ? language === 'de'
-                      ? 'Wecke Heim-PC & warte auf Ollama...'
-                      : 'Waking Home PC & waiting for Ollama...'
-                    : wolButtonState === 'awake'
-                    ? language === 'de'
-                      ? 'Heim-PC ist wach & Ollama bereit!'
-                      : 'Home PC is awake & Ollama ready!'
-                    : language === 'de'
-                    ? 'Heim-PC per Wake-on-LAN aufwecken & Ollama-Start prüfen'
-                    : 'Wake Home PC via Wake-on-LAN & check Ollama boot status'
-                }
-                aria-label={language === 'de' ? 'PC wecken' : 'Wake PC'}
+                title={wolButtonState === 'waking' ? t('app.wolWakingTitle') : wolButtonState === 'awake' ? t('app.wolAwakeTitle') : t('app.wolIdleTitle')}
+                aria-label={t('app.wolAriaLabel')}
               >
                 {wolButtonState === 'idle' && <WakePcIcon className="w-5 h-5 shrink-0" />}
                 {wolButtonState === 'waking' && (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
                     <span className="hidden sm:inline text-[11px] font-semibold">
-                      {language === 'de' ? 'Weckt…' : 'Waking…'}
+                      {t('app.wolWakingShort')}
                     </span>
                   </>
                 )}
@@ -8722,7 +8744,7 @@ export default function App() {
                   <>
                     <Check className="w-4 h-4 shrink-0" />
                     <span className="hidden sm:inline text-[11px] font-semibold">
-                      {language === 'de' ? 'Wach' : 'Awake'}
+                      {t('app.wolAwakeShort')}
                     </span>
                   </>
                 )}
@@ -8791,11 +8813,9 @@ export default function App() {
                     : 'text-[var(--lumina-accent-text)]/45 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/35'
                 }`}
                 title={
-                  language === 'de'
-                    ? 'Werkbank-Entwickler-Chat (Split-Screen) ein-/ausblenden'
-                    : 'Toggle Workbench Developer Chat (Split-Screen)'
+                  t('app.wbToggleTitle')
                 }
-                aria-label={language === 'de' ? 'Werkbank umschalten' : 'Toggle Workbench'}
+                aria-label={t('app.wbToggleAria')}
                 aria-pressed={workbenchPanelOpen}
               >
                 <Wrench className={`w-5 h-5 shrink-0 ${isWorkbenchRunning ? 'animate-pulse' : ''}`} />
@@ -9377,6 +9397,42 @@ export default function App() {
                 onDeleteMessages={handleDeleteMessages}
                 onBranchFromMessage={(msgId) => void handleBranchFromMessage(msgId)}
                 onRegenerateFromMessage={handleRegenerateFromMessage}
+                onFetchMissingAttachment={
+                  cloudUser && activeConversation
+                    ? async (msgId, attId) => {
+                        const targetConvId = activeConversation.id;
+                        const res = await fetchAttachmentFromCloudVaultSupabase({
+                          uid: cloudUser.uid,
+                          conversationId: targetConvId,
+                          attachmentId: attId,
+                          messageId: msgId,
+                        });
+                        if (!res || !res.dataBase64) return false;
+                        setConversations((prev) =>
+                          prev.map((c) =>
+                            c.id !== targetConvId
+                              ? c
+                              : {
+                                  ...c,
+                                  messages: c.messages.map((m) =>
+                                    m.id !== msgId
+                                      ? m
+                                      : {
+                                          ...m,
+                                          attachments: m.attachments?.map((a) =>
+                                            a.id !== attId
+                                              ? a
+                                              : { ...a, dataBase64: res.dataBase64, mimeType: res.mimeType || a.mimeType }
+                                          ),
+                                        }
+                                  ),
+                                }
+                          )
+                        );
+                        return true;
+                      }
+                    : undefined
+                }
                 simpleMode={simpleMode}
                 hasMoreOlderMessages={Boolean(
                   cloudUser &&
@@ -9457,9 +9513,7 @@ export default function App() {
                 <div className="flex items-center gap-2 min-w-0">
                   <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
                   <span className="truncate">
-                    {language === 'de'
-                      ? `⚙️ Werkbank arbeitet gerade... (${workbenchElapsedSec}s) – Bitte kurz warten!`
-                      : `⚙️ Workbench is working... (${workbenchElapsedSec}s) – Please wait!`}
+                    {t('app.wbWorkingBanner', { sec: workbenchElapsedSec })}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -9469,7 +9523,7 @@ export default function App() {
                       onClick={() => setWorkbenchPanelOpen(true)}
                       className="rounded-lg border border-[var(--lumina-accent)]/35 bg-white/80 dark:bg-black/30 px-2 py-0.5 text-[11px] font-semibold hover:opacity-90"
                     >
-                      {language === 'de' ? 'Werkbank öffnen' : 'Open Workbench'}
+                      {t('app.wbOpenBtn')}
                     </button>
                   )}
                   <button
@@ -9477,7 +9531,7 @@ export default function App() {
                     onClick={handleStopWorkbenchRun}
                     className="rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2 py-0.5 text-[11px] font-semibold"
                   >
-                    {language === 'de' ? 'Stopp' : 'Stop'}
+                    {t('app.wbStopBtn')}
                   </button>
                 </div>
               </div>
@@ -9755,7 +9809,7 @@ export default function App() {
         messages={activeConversation?.messages ?? []}
         isCompressing={isCompressingMemory}
         compressingBlockId={compressingBlockId}
-        memoryError={memoryError ? humanizeModelError(memoryError, 'Das gewählte Gedächtnis-Modell') : null}
+        memoryError={memoryError ? humanizeModelError(memoryError, t('modelHealth.selectedMemoryModel')) : null}
         utilityModel={settings.utilityModel ?? 'auto'}
         onChangeUtilityModel={(nextMod) => {
           setMemoryError(null);
