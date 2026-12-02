@@ -1,5 +1,8 @@
 package com.matrixel.app;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.media.MediaScannerConnection;
@@ -181,5 +184,27 @@ public class MatrixelMediaPlugin extends Plugin {
                 call.resolve(ret);
             }
         }).start();
+    }
+
+    @PluginMethod
+    public void copyText(final PluginCall call) {
+        final String text = call.getString("text", "");
+        if (getActivity() == null) {
+            call.reject("Keine Activity");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("Matrixel", text != null ? text : ""));
+                }
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject(e.getMessage());
+            }
+        });
     }
 }

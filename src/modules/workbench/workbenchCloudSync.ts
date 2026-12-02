@@ -262,6 +262,20 @@ export async function pullWorkbenchFromCloud(
   }
 }
 
+export async function deleteWorkbenchFromCloud(projectId: string): Promise<boolean> {
+  const client = getSupabaseClient();
+  const uid = activeCloudUid;
+  if (!client || !uid || !projectId || projectId === 'matrixel-core') return false;
+  try {
+    const vid = vaultRowId(projectId);
+    await client.from('messages').delete().eq('owner_id', uid).eq('conversation_id', vid);
+    await client.from('conversations').delete().eq('owner_id', uid).eq('id', vid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function syncConversationWorkbenchLinkToCloud(
   conversationId: string,
   link: { workbenchLinked: boolean; workbenchId?: string; workbenchBlockCount?: number }

@@ -37,6 +37,10 @@ export interface CloudConversationMeta {
   temperatureOverride?: number;
   numCtxOverride?: number;
   thinkingMode?: ThinkingMode;
+  workbenchLinked?: boolean;
+  workbenchId?: string;
+  workbenchBlockCount?: number;
+  workbenchSettings?: import('../types/chat').ConversationWorkbenchSettings;
   memory?: ConversationMemory;
   lastMessagePreview?: string;
   messageCount: number;

@@ -1,3 +1,4 @@
+import { deleteWorkbenchProject } from './workbenchDb';
 import type { ConversationWorkbenchSettings } from '../../types/chat';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   loadWorkbenchDb,
+  subscribeWorkbenchDbChange,
   listKnownWorkbenchProjects,
   listWorkbenchProjects,
   syncWorkbenchWithCloudNow,
@@ -79,6 +81,7 @@ export interface WorkbenchPanelProps {
   onLinkProject: (projectId: string) => void;
   onCreateProject: (name: string) => void;
   onUnlinkProject: () => void;
+  projectChatCounts?: Record<string, number>;
   autoWrite?: boolean;
   onToggleAutoWrite?: () => void;
   isRunning?: boolean;
@@ -110,7 +113,16 @@ function makeShortOrderTitle(raw: string): string {
 }
 
 function cardsStorageKey(projectId: string | null): string {
-  return `matrixel_wb_human_cards_v2_${projectId || 'core'}`;
+  return `matrixel_wb_human_cards_v2_${projectId || '__unlinked__'}`;
+}
+
+function readStoredCardsForProject(projectId: string | null): StoredRunCard[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(cardsStorageKey(projectId)) || '[]');
+    return Array.isArray(parsed) ? parsed.slice(-15) : [];
+  } catch {
+    return [];
+  }
 }
 
 export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
@@ -137,6 +149,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   defaultMaintenanceModel = 'auto',
   onUpdateChatWbSettings,
   assistantModelGroups = [],
+  projectChatCounts = {},
 }) => {
   const [projects, setProjects] = useState<WorkbenchProjectMeta[]>([]);
   const [blockCount, setBlockCount] = useState<number>(0);
@@ -145,6 +158,8 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   const [pickerTab, setPickerTab] = useState<'cloud' | 'ollama' | 'lmstudio'>('cloud');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [forgeOpen, setForgeOpen] = useState(false);
+  const [cabinetOpen, setCabinetOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [newProjOpen, setNewProjOpen] = useState(false);
   const [newProjName, setNewProjName] = useState('');
   const [orderText, setOrderText] = useState('');
@@ -156,9 +171,27 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   const [forgingNow, setForgingNow] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [cloudSyncMsg, setCloudSyncMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [forgeResults, setForgeResults] = useState<
+  const FORGE_RESULTS_STORAGE_KEY = 'matrixel_wb_forge_results_v1';
+  const [forgeResults, setForgeResultsState] = useState<
     Array<{ label: string; ok: boolean; fileName?: string; downloadUrl?: string; message?: string }>
-  >([]);
+  >(() => {
+    try {
+      const raw = localStorage.getItem('matrixel_wb_forge_results_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const setForgeResults = (next: 
+    Array<{ label: string; ok: boolean; fileName?: string; downloadUrl?: string; message?: string }>
+  ) => {
+    setForgeResultsState(next);
+    try {
+      if (next.length > 0) localStorage.setItem(FORGE_RESULTS_STORAGE_KEY, JSON.stringify(next));
+      else localStorage.removeItem(FORGE_RESULTS_STORAGE_KEY);
+    } catch {}
+  };
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastExternalOrderIdRef = useRef<number>(0);
@@ -188,6 +221,42 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
       setBlockCount(0);
       setFileCount(0);
     }
+  };
+
+  const refreshingMetaRef = React.useRef(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    return subscribeWorkbenchDbChange(() => {
+      if (refreshingMetaRef.current) return;
+      refreshingMetaRef.current = true;
+      Promise.resolve(refreshMeta()).finally(() => {
+        window.setTimeout(() => { refreshingMetaRef.current = false; }, 800);
+      });
+    });
+  }, [isOpen, isProjectLinked, activeProjectId]);
+
+  const [dupProjWarn, setDupProjWarn] = useState<string | null>(null);
+  const tryCreateOrWarnDuplicate = (rawName: string) => {
+    const clean = rawName.trim();
+    if (!clean) return;
+    const norm = clean.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const existing = projects.find(
+      (p) => p.title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '') === norm || p.id.toLowerCase() === norm
+    );
+    if (existing) {
+      setDupProjWarn(
+        t('wbPanel.projectAlreadyExistsWarn', {
+          name: existing.title,
+          defaultValue: `Projekt „${existing.title}“ existiert bereits – bitte direkt oben in der Liste anklicken.`,
+        })
+      );
+      return;
+    }
+    setDupProjWarn(null);
+    onCreateProject(clean);
+    setNewProjName('');
+    setNewProjOpen(false);
+    setCabinetOpen(false);
   };
 
   const handleCloudSyncNow = async () => {
@@ -298,11 +367,23 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
     return () => clearTimeout(timer);
   }, [effectiveBusy, activeProjectId]);
 
-  const persistCards = (next: StoredRunCard[]) => {
+  const activeProjectIdRef = useRef<string | null>(activeProjectId);
+  activeProjectIdRef.current = activeProjectId;
+
+  const persistCards = (next: StoredRunCard[], targetPid: string | null = activeProjectIdRef.current) => {
     const trimmed = next.slice(-15);
     try {
-      window.localStorage.setItem(cardsStorageKey(activeProjectId), JSON.stringify(trimmed));
+      window.localStorage.setItem(cardsStorageKey(targetPid), JSON.stringify(trimmed));
     } catch {}
+  };
+
+  const updateCardsForProject = (targetPid: string | null, updater: (prev: StoredRunCard[]) => StoredRunCard[]) => {
+    const base = activeProjectIdRef.current === targetPid ? readStoredCardsForProject(targetPid) : readStoredCardsForProject(targetPid);
+    const next = updater(base).slice(-15);
+    persistCards(next, targetPid);
+    if (activeProjectIdRef.current === targetPid) {
+      setCards(next);
+    }
   };
 
   const effectiveDetailLevel = chatWbSettings?.detailLevel ?? agentCfg.detailLevel;
@@ -339,7 +420,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
     const text = (isExternal ? overrideRequirement : orderText).trim();
     if (!text || effectiveBusy || !onRunOrder) return;
     if (!isExternal) setOrderText('');
-    const runProjectId = activeProjectId;
+    const runProjectId = activeProjectId || (isExternal ? 'matrixel-core' : null);
     setLocalRunning(true);
 
     const cardId = `run-${Date.now()}`;
@@ -354,14 +435,14 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
       ok: true,
     };
 
-    setCards((prev) => { const next = [...prev, initialCard]; persistCards(next); return next; });
+    updateCardsForProject(runProjectId, (prev) => [...prev, initialCard]);
     setTimeout(() => {
       scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
     }, 50);
 
     const handleStep = (step: WorkbenchProgressStep) => {
-      setCards((prev) => {
-        const next = prev.map((c) => {
+      updateCardsForProject(runProjectId, (prev) =>
+        prev.map((c) => {
           if (c.id !== cardId) return c;
           if (step.id === 'understanding') {
             return { ...c, understanding: step.detail || c.understanding };
@@ -373,16 +454,14 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
               ? c.steps.map((s, i) => (i === idx ? { ...s, ...step } : s))
               : [...c.steps, step];
           return { ...c, steps: nextSteps };
-        });
-        persistCards(next);
-        return next;
-      });
+        })
+      );
     };
 
     try {
       const res = await onRunOrder(text, handleStep);
-      setCards((prev) => {
-        const next = prev.map((c) => {
+      updateCardsForProject(runProjectId, (prev) =>
+        prev.map((c) => {
           if (c.id !== cardId) return c;
           return {
             ...c,
@@ -393,10 +472,8 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             isFinished: true,
             ok: res ? res.ok !== false : true,
           };
-        });
-        persistCards(next);
-        return next;
-      });
+        })
+      );
       await refreshMeta();
       setTimeout(() => {
         scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -406,8 +483,8 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setCards((prev) => {
-        const next = prev.map((c) =>
+      updateCardsForProject(runProjectId, (prev) =>
+        prev.map((c) =>
           c.id === cardId
             ? {
                 ...c,
@@ -417,10 +494,8 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 ok: false,
               }
             : c
-        );
-        persistCards(next);
-        return next;
-      });
+        )
+      );
     } finally {
       setLocalRunning(false);
     }
@@ -449,7 +524,10 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
         setForgeResults([{ label: 'Schmiede', ok: false, message: data.error || 'Unbekannte Antwort' }]);
       }
     } catch (e) {
-      setForgeResults([{ label: 'Server', ok: false, message: e instanceof Error ? e.message : String(e) }]);
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/failed to fetch|networkerror|load failed/i.test(msg)) {
+        setForgeResults([{ label: 'Server', ok: false, message: msg }]);
+      }
     } finally {
       setForgingNow(false);
     }
@@ -466,111 +544,105 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
 
   return (
     <aside className="w-full md:w-[400px] lg:w-[440px] xl:w-[470px] shrink-0 h-full border-l border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] flex flex-col overflow-hidden select-text h-full max-h-full min-h-0 overflow-hidden">
-      {/* Kopfzeile */}
-      <div className="h-13 px-3.5 border-b border-black/8 dark:border-white/8 flex items-center justify-between gap-2 shrink-0 bg-white dark:bg-[#18191B]">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] flex items-center justify-center shrink-0">
-            <Wrench className="w-3.5 h-3.5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
-                Werkbank
+      {/* Luftige 2-zeilige Kopfzeile */}
+      <div className="px-3.5 py-2 border-b border-black/8 dark:border-white/8 shrink-0 bg-white dark:bg-[#18191B] space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] flex items-center justify-center shrink-0">
+              <Wrench className="w-3.5 h-3.5" />
+            </div>
+            {isProjectLinked ? (
+              <button
+                type="button"
+                onClick={() => setCabinetOpen((v) => !v)}
+                title={t('wbPanel.cabinetBtnTitle')}
+                className="inline-flex items-center gap-1.5 px-2 py-1 -ml-1 rounded-lg text-[13px] font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/5 min-w-0 transition-colors"
+              >
+                <span className="truncate">{activeProjTitle}</span>
+                <ChevronDown className={`w-3.5 h-3.5 shrink-0 opacity-70 transition-transform ${cabinetOpen ? 'rotate-180' : ''}`} />
+              </button>
+            ) : (
+              <span className="text-[13px] font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+                {t('wbPanel.typeCodeWorkbench')}
               </span>
-              {isProjectLinked && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 truncate max-w-[130px]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                  {activeProjTitle}
-                </span>
-              )}
-            </div>
-            <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] truncate">
-              {isProjectLinked ? (
-                <span>
-                  {t('wbPanel.modeLabel')} <strong>{effectiveDetailLevel === 'detailed' ? t('wbPanel.modeDetailed') : effectiveDetailLevel === 'medium' ? t('wbPanel.modeMedium') : t('wbPanel.modeSimple')}</strong> ·{' '}
-                  <button
-                    type="button"
-                    onClick={onUnlinkProject}
-                    className="underline hover:text-[#1F1F1F] dark:hover:text-white"
-                    title={t('wbPanel.switchProjectTitle')}
-                  >
-                    {t('wbPanel.switchProjectBtn')}
-                  </button>
-                </span>
-              ) : (
-                t('wbPanel.noProjectDocked')
-              )}
-            </div>
+            )}
           </div>
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          {/* Direkt-Umschalter Einfach <-> Ausführlich oben in der Leiste + Zahnrad */}
-          <button
-            type="button"
-            onClick={() => updateCfg({ detailLevel: effectiveDetailLevel === 'compact' ? 'detailed' : 'compact' })}
-            className="px-2 py-1 rounded-lg text-[10px] font-medium border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-            title={t('wbPanel.toggleDetailTitle')}
-          >
-            {effectiveDetailLevel === 'compact' ? t('wbPanel.modeSimple') : t('wbPanel.modeDetailed')}
-          </button>
-          <button
-            type="button"
-            onClick={() => { setModelPickerOpen((v) => !v); setSettingsOpen(false); setForgeOpen(false); }}
-            className={`px-2 py-1 rounded-lg text-[10px] font-medium border border-black/10 dark:border-white/10 flex items-center gap-1 max-w-[118px] transition-colors ${modelPickerOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border-transparent' : 'text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/5'}`}
-            title={t('wbPanel.pickModelTitle')}
-          >
-            <Cpu className="w-3 h-3 shrink-0 text-[var(--lumina-accent-text)]" />
-            <span className="truncate">
-              {effectiveModelOverride
-                ? (availableModelOptions.find((o) => o.value === effectiveModelOverride)?.label.replace(/^[^:]+:\s*/, '') || effectiveModelOverride.split('::').pop())
-                : (activeModelLabel || t('wbPanel.pickModelFallback'))}
-            </span>
-            <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
-          </button>
-          <button
-            type="button"
-            onClick={() => { setSettingsOpen((v) => !v); setModelPickerOpen(false); setForgeOpen(false); }}
-            className={`p-1.5 rounded-lg transition-colors ${settingsOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]' : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'}`}
-            title={t('wbPanel.viewOptionsTitle')}
-          >
-            <Settings2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => { setForgeOpen((v) => !v); setSettingsOpen(false); }}
-            className={`p-1.5 rounded-lg transition-colors ${forgeOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]' : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'}`}
-            title={t('wbPanel.forgePackagesTitle')}
-          >
-            <Package className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCloudSyncNow()}
-            disabled={cloudSyncing}
-            className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
-            title={t('wbPanel.cloudSyncTitle')}
-          >
-            {cloudSyncing ? <Loader2 className="w-4 h-4 animate-spin text-[var(--lumina-accent-text)]" /> : <Cloud className="w-4 h-4" />}
-          </button>
-          {(onOpenDatabaseModal || onOpenWorkbenchInspector) && (
+          <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
-              onClick={onOpenDatabaseModal || onOpenWorkbenchInspector}
-              className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-              title={t('wbPanel.memoryBtnTitle', { files: fileCount, blocks: blockCount })}
+              onClick={() => { setSettingsOpen((v) => !v); setModelPickerOpen(false); setForgeOpen(false); }}
+              className={`p-1.5 rounded-lg transition-colors ${settingsOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]' : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'}`}
+              title={t('wbPanel.viewOptionsTitle')}
             >
-              <Database className="w-4 h-4" />
+              <Settings2 className="w-4 h-4" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-            title={t('wbPanel.closeTitle')}
-          >
-            <X className="w-4 h-4" />
-          </button>
+            <button
+              type="button"
+              onClick={() => { setForgeOpen((v) => !v); setSettingsOpen(false); }}
+              className={`p-1.5 rounded-lg transition-colors ${forgeOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]' : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'}`}
+              title={t('wbPanel.forgePackagesTitle')}
+            >
+              <Package className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCloudSyncNow()}
+              disabled={cloudSyncing}
+              className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
+              title={t('wbPanel.cloudSyncTitle')}
+            >
+              {cloudSyncing ? <Loader2 className="w-4 h-4 animate-spin text-[var(--lumina-accent-text)]" /> : <Cloud className="w-4 h-4" />}
+            </button>
+            {(onOpenDatabaseModal || onOpenWorkbenchInspector) && (
+              <button
+                type="button"
+                onClick={onOpenDatabaseModal || onOpenWorkbenchInspector}
+                className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                title={t('wbPanel.memoryBtnTitle', { files: fileCount, blocks: blockCount })}
+              >
+                <Database className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+              title={t('wbPanel.closeTitle')}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate pl-0.5">
+            {isProjectLinked
+              ? t('wbPanel.filesAndBlocksCount', { files: fileCount, blocks: blockCount })
+              : t('wbPanel.noProjectDocked')}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => updateCfg({ detailLevel: effectiveDetailLevel === 'compact' ? 'detailed' : 'compact' })}
+              className="px-2 py-0.5 rounded-md text-[10px] font-medium border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+              title={t('wbPanel.toggleDetailTitle')}
+            >
+              {effectiveDetailLevel === 'compact' ? t('wbPanel.modeSimple') : t('wbPanel.modeDetailed')}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setModelPickerOpen((v) => !v); setSettingsOpen(false); setForgeOpen(false); }}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-medium border border-black/10 dark:border-white/10 flex items-center gap-1 max-w-[185px] transition-colors ${modelPickerOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border-transparent' : 'text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/5'}`}
+              title={t('wbPanel.pickModelTitle')}
+            >
+              <Cpu className="w-3 h-3 shrink-0 text-[var(--lumina-accent-text)]" />
+              <span className="truncate">
+                {effectiveModelOverride
+                  ? (availableModelOptions.find((o) => o.value === effectiveModelOverride)?.label.replace(/^[^:]+:\s*/, '') || effectiveModelOverride.split('::').pop())
+                  : (activeModelLabel || t('wbPanel.pickModelFallback'))}
+              </span>
+              <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -882,20 +954,43 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             {forgingNow ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Package className="w-3.5 h-3.5" />}
             <span>{forgingNow ? t('wbPanel.forgingNowBtn') : t('wbPanel.forgeSelectedBtn')}</span>
           </button>
-          {forgeResults.length > 0 && (
-            <div className="space-y-1 pt-1">
-              {forgeResults.map((r, i) => (
-                <div key={i} className="flex items-center justify-between text-[11px] px-2 py-1 rounded-lg bg-black/[0.03] dark:bg-white/[0.04]">
-                  <span className={r.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}>
-                    {r.ok ? '✓' : '⚠'} {r.label}: {r.fileName || r.message}
-                  </span>
-                  {r.downloadUrl && (
-                    <a href={r.downloadUrl} download className="underline font-medium ml-2 shrink-0">
-                      {t('wbPanel.downloadShort')}
-                    </a>
-                  )}
+        </div>
+      )}
+
+      {(forgingNow || forgeResults.length > 0) && (
+        <div className="mx-3.5 mt-2 px-3 py-2 rounded-xl text-[11px] border bg-emerald-500/10 border-emerald-500/30 dark:bg-emerald-500/12">
+          {forgingNow ? (
+            <div className="flex items-center gap-2 font-medium text-[#202124] dark:text-[#E8EAED]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[var(--lumina-accent)]" />
+              <span>{t('wbPanel.forgingNowBtn')}</span>
+            </div>
+          ) : (
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-1 min-w-0 flex-1">
+                {forgeResults.map((r, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2">
+                    <span className={`font-medium break-all ${r.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>
+                      {r.ok ? '✓' : '⚠'} {r.label}: {r.fileName || r.message}
+                    </span>
+                    {r.downloadUrl && (
+                      <a href={r.downloadUrl} download className="underline font-medium shrink-0">
+                        {t('wbPanel.downloadShort')}
+                      </a>
+                    )}
+                  </div>
+                ))}
+                <div className="text-[10px] opacity-75 text-[#5F6368] dark:text-[#9AA0A6]">
+                  📁 ~/Matrixel-Tresor/
                 </div>
-              ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setForgeResults([])}
+                className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-[#5F6368] dark:text-[#9AA0A6] shrink-0"
+                aria-label="Close"
+              >
+                ✕
+              </button>
             </div>
           )}
         </div>
@@ -915,32 +1010,89 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
 
       {/* Verlauf */}
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-4 scroll-smooth">
-        {!isProjectLinked ? (
+        {!isProjectLinked || cabinetOpen ? (
           <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1B1C1F] p-4 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-              <FolderGit2 className="w-4 h-4 text-[var(--lumina-accent-text)]" />
-              <span>{t('wbPanel.selectProjectHeader')}</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                <FolderGit2 className="w-4 h-4 text-[var(--lumina-accent-text)]" />
+                <span>{t('wbPanel.selectProjectHeader')}</span>
+              </div>
+              {isProjectLinked && (
+                <button
+                  type="button"
+                  onClick={() => setCabinetOpen(false)}
+                  className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-white"
+                >
+                  {t('wbPanel.closeCabinetBtn')}
+                </button>
+              )}
             </div>
             <div className="space-y-1.5">
-              {projects.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => onLinkProject(p.id)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-black/10 dark:border-white/10 hover:border-[var(--lumina-accent)] bg-[#F8F9FA] dark:bg-[#131314] flex items-center justify-between text-left transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">{p.title}</div>
-                    {(typeof p.fileCount === 'number' || typeof p.blockCount === 'number') && (
-                      <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
-                        {t('wbPanel.filesAndBlocksCount', { files: p.fileCount ?? 0, blocks: p.blockCount ?? 0 })}
+              {projects.map((p) => {
+                const chatCount = projectChatCounts[p.id] || 0;
+                const isCurrent = isProjectLinked && activeProjectId === p.id;
+                const canDelete = chatCount === 0 && !isCurrent && p.id !== 'matrixel-core';
+                return (
+                  <div
+                    key={p.id}
+                    className={`w-full px-3 py-2.5 rounded-xl border ${isCurrent ? 'border-emerald-500/50 bg-emerald-500/5' : 'border-black/10 dark:border-white/10 hover:border-[var(--lumina-accent)] bg-[#F8F9FA] dark:bg-[#131314]'} flex items-center justify-between gap-2 transition-colors`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => { onLinkProject(p.id); setCabinetOpen(false); }}
+                      className="min-w-0 flex-1 text-left space-y-0.5"
+                    >
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">{p.title}</span>
+                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-medium ${chatCount > 0 ? 'bg-sky-500/12 text-sky-700 dark:text-sky-300' : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'}`}>
+                          {chatCount > 0 ? t('wbPanel.cabinetLinkedCount', { count: chatCount }) : t('wbPanel.cabinetFreeBadge')}
+                        </span>
                       </div>
-                    )}
+                      {(typeof p.fileCount === 'number' || typeof p.blockCount === 'number') && (
+                        <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
+                          {t('wbPanel.filesAndBlocksCount', { files: p.fileCount ?? 0, blocks: p.blockCount ?? 0 })}
+                        </div>
+                      )}
+                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {canDelete && (
+                        confirmDeleteId === p.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={async () => { await deleteWorkbenchProject(p.id); setConfirmDeleteId(null); await refreshMeta(); }}
+                              className="px-2 py-0.5 rounded bg-red-500 text-white text-[10px] font-medium hover:bg-red-600"
+                            >
+                              {t('wbPanel.confirmDeleteBtn')}
+                            </button>
+                            <button type="button" onClick={() => setConfirmDeleteId(null)} className="p-0.5 rounded text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white">
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button type="button" onClick={() => setConfirmDeleteId(p.id)} title={t('wbPanel.deleteProjectTitle')} className="p-1 rounded-md text-[#5F6368] dark:text-[#9AA0A6] hover:text-red-500 hover:bg-red-500/10 transition-colors">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )
+                      )}
+                      {isCurrent ? (
+                        <Check className="w-4 h-4 text-emerald-500" />
+                      ) : (
+                        <button type="button" onClick={() => { onLinkProject(p.id); setCabinetOpen(false); }} className="text-xs font-medium text-[var(--lumina-accent-text)]">
+                          {t('wbPanel.dockBtn')}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <span className="text-xs font-medium text-[var(--lumina-accent-text)] shrink-0 ml-2">{t('wbPanel.dockBtn')}</span>
-                </button>
-              ))}
+                );
+              })}
             </div>
+            {dupProjWarn && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+                <span>{dupProjWarn}</span>
+                <button type="button" onClick={() => setDupProjWarn(null)} className="shrink-0 opacity-70 hover:opacity-100"><X className="w-3.5 h-3.5" /></button>
+              </div>
+            )}
             {!newProjOpen ? (
               <button
                 type="button"
@@ -956,22 +1108,34 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   type="text"
                   value={newProjName}
                   onChange={(e) => setNewProjName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newProjName.trim()) {
+                      tryCreateOrWarnDuplicate(newProjName);
+                    }
+                  }}
                   placeholder={t('wbPanel.newProjectPlaceholder')}
                   className="flex-1 rounded-lg border border-black/15 dark:border-white/15 bg-transparent px-2.5 py-1.5 text-xs"
                 />
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!newProjName.trim()) return;
-                    onCreateProject(newProjName.trim());
-                    setNewProjName('');
-                    setNewProjOpen(false);
-                  }}
+                  onClick={() => tryCreateOrWarnDuplicate(newProjName)}
                   className="px-3 py-1.5 rounded-lg bg-[var(--lumina-accent)] text-white text-xs font-medium"
                 >
                   {t('wbPanel.createBtn')}
                 </button>
               </div>
+            )}
+            {isProjectLinked && (
+              <button
+                type="button"
+                onClick={() => {
+                  onUnlinkProject();
+                  setCabinetOpen(false);
+                }}
+                className="w-full py-2 px-3 rounded-xl border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 text-[11px] text-[#5F6368] dark:text-[#9AA0A6] transition-colors text-center"
+              >
+                🔌 {t('wbPanel.detachKeepInCabinet')}
+              </button>
             )}
           </div>
         ) : cards.length === 0 ? (

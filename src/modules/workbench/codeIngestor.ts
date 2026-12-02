@@ -3,6 +3,7 @@ import {
   computeFastContentHash,
   formatSourceId,
   getLatestSourceForPath,
+  getActiveWorkbenchId,
   loadWorkbenchDb,
   saveWorkbenchDb,
   type WorkbenchDatabase,
@@ -646,7 +647,9 @@ export async function scanProjectFromServer(
 ): Promise<WorkbenchIngestResult> {
   onProgress?.({ phase: 'scanning', processed: 0, total: 0 });
   const authHeaders = await getFirebaseAuthHeaders();
-  const res = await fetch('/api/workbench/scan-project', {
+  const activePid = getActiveWorkbenchId();
+  const scanUrl = `/api/workbench/scan-project?projectId=${encodeURIComponent(activePid)}`;
+  const res = await fetch(scanUrl, {
     method: 'GET',
     headers: {
       ...authHeaders,

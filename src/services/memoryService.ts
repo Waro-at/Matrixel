@@ -1576,8 +1576,10 @@ export function buildMemoryPayload(
 
   // Include every message not covered by an existing summary block so nothing falls into a gap
   // between lastCompressedMsgIndex and windowSize.
+  const lastCompressedCeiling = Math.max(0, memory.lastCompressedMsgIndex || 0);
   const isCoveredByBlock = (msgIndex?: number): boolean => {
     if (!msgIndex) return false;
+    if (msgIndex <= lastCompressedCeiling) return true;
     return sortedBlocks.some((b) => msgIndex >= b.fromMsgIndex && msgIndex <= b.toMsgIndex);
   };
 
@@ -1585,7 +1587,9 @@ export function buildMemoryPayload(
 
   // Ensure at least the latest `windowSize` messages remain verbatim if blocks overlap near the end
   if (uncoveredMessages.length < Math.min(windowSize, realMessages.length)) {
-    let sliceStart = Math.max(0, realMessages.length - windowSize);
+    const step = Math.max(4, chunkSize);
+    const rawExcess = Math.max(0, realMessages.length - windowSize);
+    let sliceStart = Math.floor(rawExcess / step) * step;
     if (sliceStart > 0 && realMessages[sliceStart]?.role === 'assistant') {
       sliceStart = Math.max(0, sliceStart - 1);
     }
@@ -1595,8 +1599,10 @@ export function buildMemoryPayload(
     !trimmedStyle &&
     uncoveredMessages.length > windowSize + chunkSize * 2
   ) {
-    // Safety cap only when compression cannot run (e.g. offline/local mode without Gemini)
-    let sliceStart = Math.max(0, realMessages.length - (windowSize + chunkSize));
+    // Stepped safety cap when compression cannot run (preserves local Ollama KV-cache across 'step' turns!)
+    const step = Math.max(4, chunkSize);
+    const rawExcess = Math.max(0, realMessages.length - (windowSize + step));
+    let sliceStart = Math.floor(rawExcess / step) * step;
     if (sliceStart > 0 && realMessages[sliceStart]?.role === 'assistant') {
       sliceStart = Math.max(0, sliceStart - 1);
     }
@@ -1660,8 +1666,10 @@ export function buildMemoryPayload(
       sortedBlocks,
       lastUserMsg?.content ?? ''
     );
-    if (recall.recalledMessages.length > 0) {
-      finalApiMessages = [...recall.recalledMessages, ...uncoveredMessages];
+    if (recall.recalledMessages.length > 0 && uncoveredMessages.length > 0) {
+      const archiveSnippet = recall.recalledMessages.map((rm) => `[Archiv Msg #${rm.msgIndex ?? '?'} · ${rm.role === 'user' ? 'Nutzer' : 'KI'}]: ${(rm.content || '').trim()}`).join('\n\n');
+      const lastIdx = uncoveredMessages.length - 1;
+      finalApiMessages = uncoveredMessages.map((m, idx) => idx === lastIdx && m.role === 'user' ? { ...m, content: `${m.content}\n\n---\n[Automatisch beigezogener Archiv-Kontext:]\n${archiveSnippet}` } : m);
       recalledNotice = recall.recalledNotice;
       recalledRange = recall.recalledRange;
     }
@@ -1670,9 +1678,6 @@ export function buildMemoryPayload(
   const sections: string[] = [];
   if (hasGlobalMemory && globalMemorySection) {
     sections.push(globalMemorySection);
-  }
-  if (workbenchLiveSection) {
-    sections.push(workbenchLiveSection);
   }
   if (trimmedStyle || sortedBlocks.length > 0) {
     sections.push(translateKey(lang, 'memory.payloadHeader'));
@@ -1706,6 +1711,7 @@ export function buildMemoryPayload(
     sections.push(translateKey(lang, 'memory.recallNotice'));
     sections.push('=========================================');
   }
+  if (workbenchLiveSection) sections.push(workbenchLiveSection);
 
   const memoryHeader = sections.join('\n\n');
   const combinedPrompt = [baseSystemPrompt.trim(), memoryHeader]
@@ -1777,6 +1783,13 @@ export async function classifyThinkingRoute(params: {
   signal?: AbortSignal;
 }): Promise<{ tier: ResolvedThinkingTier; modelUsed: string }> {
   try {
+    const utilLower = (params.utilityModel || '').trim().toLowerCase();
+    if (utilLower.startsWith('ollama::') || utilLower.startsWith('lmstudio::')) {
+      const txt = (params.userMessage || '').trim();
+      const isHigh = txt.length > 1100 || /\b(schritt für schritt|vollständig|beweise|sicherheitslücke|race condition|deadlock)\b/i.test(txt);
+      const isDeep = txt.length > 520 || /\b(architektur|beweis|algorithmus|refactor|debug|ursache|analyse|warum|vergleich|mathemat|komplex|strategie)\b/i.test(txt);
+      return { tier: isHigh ? 'high' : isDeep ? 'medium' : 'off_min', modelUsed: 'local-zero-evict' };
+    }
     if (isNativeApp() && (await hasApiKey('gemini'))) {
       return await nativeRouteThinking(params);
     }

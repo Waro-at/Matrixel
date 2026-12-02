@@ -1,3 +1,4 @@
+import { loadCacheCompressionPrefs } from '../utils/cacheManager';
 import { ingestCloudModelPriceHints } from '../utils/costEstimator';
 import type {
   Attachment,
@@ -52,7 +53,6 @@ export interface GeminiCloudModelOption extends LocalModelInfo {
   modelId?: string;
   category: 'text' | 'reasoning' | 'image';
   tagline: string;
-  tierLabel: string;
   roleLabel: string;
   contextLabel: string;
   speedLabel: string;
@@ -70,7 +70,7 @@ export interface CloudProviderMeta {
   shortName: string;
   envVar: string;
   healthKey: keyof CloudProvidersHealth;
-  beginnerBadge?: string;
+  beginnerBadge?: boolean;
   summary: string;
   consoleUrl: string;
   consoleLabel: string;
@@ -83,8 +83,7 @@ export const CLOUD_PROVIDERS: CloudProviderMeta[] = [
     shortName: 'Gemini',
     envVar: 'GEMINI_API_KEY',
     healthKey: 'geminiConfigured',
-    summary:
-      'Direkt integriert mit 1M Kontext, Websuche, Bild-Erzeugung und Gedächtnis-Tools.',
+    summary: 'prov.gemini.summary',
     consoleUrl: 'https://aistudio.google.com/apikey',
     consoleLabel: 'Google AI Studio',
   },
@@ -94,9 +93,8 @@ export const CLOUD_PROVIDERS: CloudProviderMeta[] = [
     shortName: 'OpenRouter',
     envVar: 'OPENROUTER_API_KEY',
     healthKey: 'openrouterConfigured',
-    beginnerBadge: 'Einsteiger-Tipp',
-    summary:
-      'Ein Konto & ein Schlüssel für fast alle Modelle (Claude, ChatGPT, DeepSeek, Qwen) ohne Einzelverträge.',
+    beginnerBadge: true,
+    summary: 'prov.openrouter.summary',
     consoleUrl: 'https://openrouter.ai/keys',
     consoleLabel: 'openrouter.ai',
   },
@@ -106,8 +104,7 @@ export const CLOUD_PROVIDERS: CloudProviderMeta[] = [
     shortName: 'Claude',
     envVar: 'ANTHROPIC_API_KEY',
     healthKey: 'anthropicConfigured',
-    summary:
-      'Sehr natürliche deutsche Texte, starkes Coding und zuverlässige PDF-/Dokumentenanalyse.',
+    summary: 'prov.anthropic.summary',
     consoleUrl: 'https://console.anthropic.com/',
     consoleLabel: 'console.anthropic.com',
   },
@@ -117,8 +114,7 @@ export const CLOUD_PROVIDERS: CloudProviderMeta[] = [
     shortName: 'OpenAI',
     envVar: 'OPENAI_API_KEY',
     healthKey: 'openaiConfigured',
-    summary:
-      'Der bekannte Klassiker hinter ChatGPT (GPT-5, GPT-4o, o4-mini) für Alltag, Logik und Code.',
+    summary: 'prov.openai.summary',
     consoleUrl: 'https://platform.openai.com/api-keys',
     consoleLabel: 'platform.openai.com',
   },
@@ -128,8 +124,7 @@ export const CLOUD_PROVIDERS: CloudProviderMeta[] = [
     shortName: 'Mistral',
     envVar: 'MISTRAL_API_KEY',
     healthKey: 'mistralConfigured',
-    summary:
-      'Europäischer Anbieter aus Paris (DSGVO-nah) mit schnellen Allround- und Code-Modellen.',
+    summary: 'prov.mistral.summary',
     consoleUrl: 'https://console.mistral.ai/',
     consoleLabel: 'console.mistral.ai',
   },
@@ -146,138 +141,118 @@ export const GEMINI_CLOUD_MODELS: GeminiCloudModelOption[] = [
   {
     id: 'gemini-4-hydrogen',
     name: 'Gemini 4 Hydrogen',
-    parameterSize: 'Standard · Alltag & Tools',
     category: 'text',
-    roleLabel: 'Allrounder',
-    tierLabel: 'Empfohlen',
-    contextLabel: '1M Kontext',
-    speedLabel: 'Schnell',
-    capabilities: ['Web', 'PDF & Dateien', 'Bild-Tool'],
+    roleLabel: 'modelRole.allrounder',
+    contextLabel: 'modelCtx.1m',
+    speedLabel: 'modelSpeed.fast',
+    capabilities: ['modelCap.web', 'modelCap.pdfFiles', 'modelCap.imageTool'],
     defaultThinkingMode: 'auto',
     recommended: true,
-    tagline: 'Beste Alltags-Balance für Gespräche, Dokumente, Websuche und automatische Bilder',
+    tagline: 'modelTag.gemini-4-hydrogen',
   },
   {
     id: 'gemini-3.1-flash-lite',
     name: 'Gemini 3.1 Flash Lite',
-    parameterSize: 'Ultra-schnell · Sparsam',
     category: 'text',
-    roleLabel: 'Sofort-Antwort',
-    tierLabel: 'Leicht',
-    contextLabel: '1M Kontext',
-    speedLabel: 'Sehr schnell',
-    capabilities: ['Web', 'PDF & Dateien'],
+    roleLabel: 'modelRole.instant',
+    contextLabel: 'modelCtx.1m',
+    speedLabel: 'modelSpeed.veryFast',
+    capabilities: ['modelCap.web', 'modelCap.pdfFiles'],
     defaultThinkingMode: 'off_min',
-    tagline: 'Minimale Wartezeit für kurze Rückfragen, Entwürfe und schnelle Zusammenfassungen',
+    tagline: 'modelTag.gemini-3.1-flash-lite',
   },
   {
     id: 'gemini-4-argon',
     name: 'Gemini 4 Argon (Pro)',
-    parameterSize: 'Stark · Coding & STEM',
     category: 'reasoning',
-    roleLabel: 'Coding & Analyse',
-    tierLabel: 'Pro',
-    contextLabel: '1M Kontext',
-    speedLabel: 'Ausgewogen',
-    capabilities: ['Web', 'PDF & Dateien', 'Bild-Tool'],
+    roleLabel: 'modelRole.codingAnalysis',
+    contextLabel: 'modelCtx.1m',
+    speedLabel: 'modelSpeed.balanced',
+    capabilities: ['modelCap.web', 'modelCap.pdfFiles', 'modelCap.imageTool'],
     defaultThinkingMode: 'auto',
     requiresPaidKey: true,
-    tagline: 'Präzise bei Code, Mathematik, technischen Fragen und strukturierten Auswertungen',
+    tagline: 'modelTag.gemini-4-argon',
   },
   {
     id: 'gemini-4-neon',
     name: 'Gemini 4 Neon',
-    parameterSize: 'Pro · Komplexe Aufgaben',
     category: 'reasoning',
-    roleLabel: 'Komplexe Logik',
-    tierLabel: 'Pro+',
-    contextLabel: '1M Kontext',
-    speedLabel: 'Ausgewogen',
-    capabilities: ['Web', 'PDF & Dateien', 'XHigh-Denken'],
+    roleLabel: 'modelRole.complexLogic',
+    contextLabel: 'modelCtx.1m',
+    speedLabel: 'modelSpeed.balanced',
+    capabilities: ['modelCap.web', 'modelCap.pdfFiles', 'modelCap.xhighThinking'],
     defaultThinkingMode: 'medium',
     requiresPaidKey: true,
-    tagline: 'Für anspruchsvolle Recherchen, große Dokument-Synthesen und schwierigen Code',
+    tagline: 'modelTag.gemini-4-neon',
   },
   {
     id: 'gemini-4-carbon',
     name: 'Gemini 4 Carbon',
-    parameterSize: 'Deep Reasoning · Architektur',
     category: 'reasoning',
-    roleLabel: 'Tiefes Denken',
-    tierLabel: 'Deep',
-    contextLabel: '1M Kontext',
-    speedLabel: 'Gründlich',
-    capabilities: ['Web', 'PDF & Dateien', 'Architektur'],
+    roleLabel: 'modelRole.deepThinking',
+    contextLabel: 'modelCtx.1m',
+    speedLabel: 'modelSpeed.thorough',
+    capabilities: ['modelCap.web', 'modelCap.pdfFiles', 'modelCap.architecture'],
     defaultThinkingMode: 'high',
     requiresPaidKey: true,
-    tagline: 'Maximale Denktiefe für Systemarchitektur, knifflige Fehlersuche und Beweise',
+    tagline: 'modelTag.gemini-4-carbon',
   },
   {
     id: 'gemini-3.1-pro-preview',
     name: 'Gemini 3.1 Pro (Preview)',
-    parameterSize: 'Pro · Komplexes Reasoning & Code',
     category: 'reasoning',
-    roleLabel: 'Pro Preview',
-    tierLabel: 'Pro',
-    contextLabel: '1M Kontext',
-    speedLabel: 'Ausgewogen',
-    capabilities: ['Web', 'PDF & Dateien', 'Reasoning'],
+    roleLabel: 'modelRole.proPreview',
+    contextLabel: 'modelCtx.1m',
+    speedLabel: 'modelSpeed.balanced',
+    capabilities: ['modelCap.web', 'modelCap.pdfFiles', 'modelCap.reasoning'],
     defaultThinkingMode: 'auto',
     requiresPaidKey: true,
-    tagline: 'Aktuelles Gemini 3.1 Pro Preview-Modell für komplexe Analyse, Code und Dokumente',
+    tagline: 'modelTag.gemini-3.1-pro-preview',
   },
   {
     id: 'gemini-2.5-pro',
     name: 'Gemini 2.5 Pro',
-    parameterSize: 'Pro · Analyse & Coding',
     category: 'reasoning',
-    roleLabel: 'Pro',
-    tierLabel: 'Pro',
-    contextLabel: '1M Kontext',
-    speedLabel: 'Ausgewogen',
-    capabilities: ['Web', 'PDF & Dateien', 'Thinking'],
+    roleLabel: 'modelRole.pro',
+    contextLabel: 'modelCtx.1m',
+    speedLabel: 'modelSpeed.balanced',
+    capabilities: ['modelCap.web', 'modelCap.pdfFiles', 'modelCap.thinking'],
     defaultThinkingMode: 'auto',
     requiresPaidKey: true,
-    tagline: 'Bewährtes Pro-Modell mit Thinking für tiefe Analysen, Mathematik und Programmierung',
+    tagline: 'modelTag.gemini-2.5-pro',
   },
   {
     id: 'gemini-2.5-flash',
     name: 'Gemini 2.5 Flash',
-    parameterSize: 'Schnell · Allrounder',
     category: 'text',
-    roleLabel: 'Schnell & Stark',
-    tierLabel: 'Flash',
-    contextLabel: '1M Kontext',
-    speedLabel: 'Sehr schnell',
-    capabilities: ['Web', 'PDF & Dateien', 'Thinking'],
+    roleLabel: 'modelRole.fastStrong',
+    contextLabel: 'modelCtx.1m',
+    speedLabel: 'modelSpeed.veryFast',
+    capabilities: ['modelCap.web', 'modelCap.pdfFiles', 'modelCap.thinking'],
     defaultThinkingMode: 'auto',
-    tagline: 'Bewährtes, schnelles Alltagsmodell mit optionalem Thinking-Budget',
+    tagline: 'modelTag.gemini-2.5-flash',
   },
   {
     id: 'gemini-3.1-flash-lite-image',
     name: 'Flash Image (Nano Banana)',
-    parameterSize: 'Bild-KI · Schnell',
     category: 'image',
-    roleLabel: 'Bild-Studio',
-    tierLabel: 'Bild',
-    contextLabel: '1K Bild',
-    speedLabel: 'Sehr schnell',
-    capabilities: ['Text-zu-Bild', 'Bild-Edit'],
+    roleLabel: 'modelRole.imageStudio',
+    contextLabel: 'modelCtx.1kImg',
+    speedLabel: 'modelSpeed.veryFast',
+    capabilities: ['modelCap.textToImage', 'modelCap.imageEdit'],
     requiresPaidKey: true,
-    tagline: 'Erstellt und bearbeitet Bilder direkt aus deinem Prompt in Sekunden',
+    tagline: 'modelTag.gemini-3.1-flash-lite-image',
   },
   {
     id: 'gemini-nano-banana-2.1',
     name: 'Nano Banana 2.1',
-    parameterSize: 'Bild-KI · Bis 4K Qualität',
     category: 'image',
-    roleLabel: '4K Bild-Profi',
-    tierLabel: 'Bild Pro',
-    contextLabel: '1K–4K Bild',
-    speedLabel: 'Hochwertig',
-    capabilities: ['4K-Ausgabe', 'Detail-Edit'],
+    roleLabel: 'modelRole.image4kPro',
+    contextLabel: 'modelCtx.1k4kImg',
+    speedLabel: 'modelSpeed.highQuality',
+    capabilities: ['modelCap.output4k', 'modelCap.detailEdit'],
     requiresPaidKey: true,
-    tagline: 'Detailreiche High-End-Bildgenerierung und Fotoretusche bis 4K',
+    tagline: 'modelTag.gemini-nano-banana-2.1',
   },
 ];
 
@@ -289,17 +264,15 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'OpenRouter',
     modelId: 'anthropic/claude-sonnet-4.5',
     name: 'Claude Sonnet 4.5 (via OpenRouter)',
-    parameterSize: 'Allrounder · Text & Code',
     category: 'text',
-    roleLabel: 'Text & Code',
-    tierLabel: 'Empfohlen',
-    contextLabel: '200K–1M',
-    speedLabel: 'Schnell',
-    capabilities: ['Natürlicher Stil', 'Coding', 'Vision'],
+    roleLabel: 'modelRole.textCode',
+    contextLabel: 'modelCtx.200k_1m',
+    speedLabel: 'modelSpeed.fast',
+    capabilities: ['modelCap.naturalStyle', 'modelCap.coding', 'modelCap.vision'],
     supportsTemperature: true,
     recommended: true,
     requiresPaidKey: true,
-    tagline: 'Claude ohne separates Anthropic-Konto direkt über deinen OpenRouter-Schlüssel nutzen',
+    tagline: 'modelTag.openrouter:anthropic/claude-sonnet-4.5',
   },
   {
     id: 'openrouter:openai/gpt-5',
@@ -307,16 +280,14 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'OpenRouter',
     modelId: 'openai/gpt-5',
     name: 'GPT-5 (via OpenRouter)',
-    parameterSize: 'Flaggschiff · Logik & Alltag',
     category: 'reasoning',
-    roleLabel: 'Flaggschiff',
-    tierLabel: 'Pro',
-    contextLabel: '400K Kontext',
-    speedLabel: 'Ausgewogen',
-    capabilities: ['Logik', 'Code', 'Vision'],
+    roleLabel: 'modelRole.flagship',
+    contextLabel: 'modelCtx.400k',
+    speedLabel: 'modelSpeed.balanced',
+    capabilities: ['modelCap.logic', 'modelCap.code', 'modelCap.vision'],
     supportsTemperature: true,
     requiresPaidKey: true,
-    tagline: 'OpenAIs Topmodell flexibel über OpenRouter per Guthaben abrechnen',
+    tagline: 'modelTag.openrouter:openai/gpt-5',
   },
   {
     id: 'openrouter:deepseek/deepseek-r1',
@@ -324,16 +295,14 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'OpenRouter',
     modelId: 'deepseek/deepseek-r1',
     name: 'DeepSeek R1 (via OpenRouter)',
-    parameterSize: 'Tiefes Denken · Preiswert',
     category: 'reasoning',
-    roleLabel: 'Reasoning',
-    tierLabel: 'Sparsam',
-    contextLabel: '128K Kontext',
-    speedLabel: 'Gründlich',
-    capabilities: ['Schritt-für-Schritt', 'Mathe', 'Sehr günstig'],
+    roleLabel: 'modelRole.reasoning',
+    contextLabel: 'modelCtx.128k',
+    speedLabel: 'modelSpeed.thorough',
+    capabilities: ['modelCap.stepByStep', 'modelCap.math', 'modelCap.veryCheap'],
     supportsTemperature: true,
     requiresPaidKey: true,
-    tagline: 'Starkes Denkmodell für knifflige Logik & Code zu sehr niedrigen Token-Preisen',
+    tagline: 'modelTag.openrouter:deepseek/deepseek-r1',
   },
   {
     id: 'openrouter:qwen/qwen3-235b-a22b',
@@ -341,16 +310,14 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'OpenRouter',
     modelId: 'qwen/qwen3-235b-a22b',
     name: 'Qwen 3 235B (via OpenRouter)',
-    parameterSize: 'Open-Weight · Vielseitig',
     category: 'text',
-    roleLabel: 'Open-Weight',
-    tierLabel: 'Groß',
-    contextLabel: '128K Kontext',
-    speedLabel: 'Schnell',
-    capabilities: ['Mehrsprachig', 'Code', 'Günstig'],
+    roleLabel: 'modelRole.openWeight',
+    contextLabel: 'modelCtx.128k',
+    speedLabel: 'modelSpeed.fast',
+    capabilities: ['modelCap.multilingual', 'modelCap.code', 'modelCap.cheap'],
     supportsTemperature: true,
     requiresPaidKey: true,
-    tagline: 'Großes offenes Cloud-Modell mit starkem Preis-Leistungs-Verhältnis',
+    tagline: 'modelTag.openrouter:qwen/qwen3-235b-a22b',
   },
 
   // Anthropic Claude
@@ -360,19 +327,17 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'Claude',
     modelId: 'claude-sonnet-5-5',
     name: 'Claude Sonnet 5.5',
-    parameterSize: 'Allrounder · Text & Code',
     category: 'text',
-    roleLabel: 'Allrounder',
-    tierLabel: 'Empfohlen',
-    contextLabel: '1M Kontext',
-    speedLabel: 'Schnell',
-    capabilities: ['Text & Stil', 'PDF & Vision', 'Thinking'],
+    roleLabel: 'modelRole.allrounder',
+    contextLabel: 'modelCtx.1m',
+    speedLabel: 'modelSpeed.fast',
+    capabilities: ['modelCap.textStyle', 'modelCap.pdfVision', 'modelCap.thinking'],
     defaultThinkingMode: 'off_min',
     supportsThinking: true,
     supportsTemperature: true,
     recommended: true,
     requiresPaidKey: true,
-    tagline: 'Ideal für klare Briefe, sauberen Code und gründliche Dokumentenarbeit',
+    tagline: 'modelTag.anthropic:claude-sonnet-5-5',
   },
   {
     id: 'anthropic:claude-opus-5-5',
@@ -380,18 +345,16 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'Claude',
     modelId: 'claude-opus-5-5',
     name: 'Claude Opus 5.5',
-    parameterSize: 'Profi · Komplexe Analysen',
     category: 'reasoning',
-    roleLabel: 'Profi & Tiefe',
-    tierLabel: 'Pro+',
-    contextLabel: '1M Kontext',
-    speedLabel: 'Gründlich',
-    capabilities: ['Tiefes Denken', 'Architektur', 'PDF & Vision'],
+    roleLabel: 'modelRole.proDepth',
+    contextLabel: 'modelCtx.1m',
+    speedLabel: 'modelSpeed.thorough',
+    capabilities: ['modelCap.deepThinking', 'modelCap.architecture', 'modelCap.pdfVision'],
     defaultThinkingMode: 'medium',
     supportsThinking: true,
     supportsTemperature: true,
     requiresPaidKey: true,
-    tagline: 'Anthropics stärkstes Modell für große Codebasen, Verträge und komplexe Aufgaben',
+    tagline: 'modelTag.anthropic:claude-opus-5-5',
   },
   {
     id: 'anthropic:claude-haiku-5-5',
@@ -399,18 +362,16 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'Claude',
     modelId: 'claude-haiku-5-5',
     name: 'Claude Haiku 5.5',
-    parameterSize: 'Leicht · Sehr schnell',
     category: 'text',
-    roleLabel: 'Schnell',
-    tierLabel: 'Leicht',
-    contextLabel: '200K Kontext',
-    speedLabel: 'Sehr schnell',
-    capabilities: ['Kurze Antworten', 'Günstig', 'Vision'],
+    roleLabel: 'modelRole.fast',
+    contextLabel: 'modelCtx.200k',
+    speedLabel: 'modelSpeed.veryFast',
+    capabilities: ['modelCap.shortAnswers', 'modelCap.cheap', 'modelCap.vision'],
     defaultThinkingMode: 'off_min',
     supportsThinking: true,
     supportsTemperature: true,
     requiresPaidKey: true,
-    tagline: 'Flottes Claude-Modell für schnelle Alltagsfragen, Übersetzungen und Entwürfe',
+    tagline: 'modelTag.anthropic:claude-haiku-5-5',
   },
 
   // OpenAI / ChatGPT
@@ -420,19 +381,17 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'OpenAI',
     modelId: 'gpt-5',
     name: 'GPT-5',
-    parameterSize: 'Flaggschiff · Reasoning',
     category: 'reasoning',
-    roleLabel: 'Flaggschiff',
-    tierLabel: 'Pro',
-    contextLabel: '400K Kontext',
-    speedLabel: 'Ausgewogen',
-    capabilities: ['Logik', 'Code', 'Vision'],
+    roleLabel: 'modelRole.flagship',
+    contextLabel: 'modelCtx.400k',
+    speedLabel: 'modelSpeed.balanced',
+    capabilities: ['modelCap.logic', 'modelCap.code', 'modelCap.vision'],
     defaultThinkingMode: 'medium',
     supportsThinking: true,
     supportsTemperature: false,
     recommended: true,
     requiresPaidKey: true,
-    tagline: 'OpenAIs aktuelles Flaggschiff für anspruchsvolle Aufgaben, Code und Planung',
+    tagline: 'modelTag.openai:gpt-5',
   },
   {
     id: 'openai:gpt-5-mini',
@@ -440,18 +399,16 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'OpenAI',
     modelId: 'gpt-5-mini',
     name: 'GPT-5 mini',
-    parameterSize: 'Alltag · Schnell & sparsam',
     category: 'text',
-    roleLabel: 'Alltag',
-    tierLabel: 'Empfohlen',
-    contextLabel: '400K Kontext',
-    speedLabel: 'Sehr schnell',
-    capabilities: ['Alltag', 'Sparsam', 'Vision'],
+    roleLabel: 'modelRole.everyday',
+    contextLabel: 'modelCtx.400k',
+    speedLabel: 'modelSpeed.veryFast',
+    capabilities: ['modelCap.everyday', 'modelCap.economical', 'modelCap.vision'],
     defaultThinkingMode: 'off_min',
     supportsThinking: true,
     supportsTemperature: false,
     requiresPaidKey: true,
-    tagline: 'Ausgewogenes ChatGPT-Alltagsmodell mit niedriger Latenz und geringen Kosten',
+    tagline: 'modelTag.openai:gpt-5-mini',
   },
   {
     id: 'openai:gpt-4o',
@@ -459,16 +416,14 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'OpenAI',
     modelId: 'gpt-4o',
     name: 'GPT-4o',
-    parameterSize: 'Klassiker · Multimodal',
     category: 'text',
-    roleLabel: 'Klassiker',
-    tierLabel: 'Bewährt',
-    contextLabel: '128K Kontext',
-    speedLabel: 'Schnell',
-    capabilities: ['Alltag', 'Temperatur', 'Vision'],
+    roleLabel: 'modelRole.classic',
+    contextLabel: 'modelCtx.128k',
+    speedLabel: 'modelSpeed.fast',
+    capabilities: ['modelCap.everyday', 'modelCap.temperature', 'modelCap.vision'],
     supportsTemperature: true,
     requiresPaidKey: true,
-    tagline: 'Bewährtes Allround-Modell mit feiner Temperatur-Steuerung und Bildverständnis',
+    tagline: 'modelTag.openai:gpt-4o',
   },
   {
     id: 'openai:o4-mini',
@@ -476,18 +431,16 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'OpenAI',
     modelId: 'o4-mini',
     name: 'OpenAI o4-mini',
-    parameterSize: 'Reasoning · STEM & Code',
     category: 'reasoning',
-    roleLabel: 'Logik & Code',
-    tierLabel: 'Reasoning',
-    contextLabel: '200K Kontext',
-    speedLabel: 'Schnell',
-    capabilities: ['Mathe', 'Fehlersuche', 'Thinking'],
+    roleLabel: 'modelRole.logicCode',
+    contextLabel: 'modelCtx.200k',
+    speedLabel: 'modelSpeed.fast',
+    capabilities: ['modelCap.math', 'modelCap.debugging', 'modelCap.thinking'],
     defaultThinkingMode: 'medium',
     supportsThinking: true,
     supportsTemperature: false,
     requiresPaidKey: true,
-    tagline: 'Spezialist für Mathematik, kniffligen Code und schrittweises Nachdenken',
+    tagline: 'modelTag.openai:o4-mini',
   },
 
   // Mistral AI (EU)
@@ -497,17 +450,15 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'Mistral',
     modelId: 'mistral-large-latest',
     name: 'Mistral Large',
-    parameterSize: 'EU-Cloud · Flaggschiff',
     category: 'reasoning',
-    roleLabel: 'EU-Flaggschiff',
-    tierLabel: 'EU',
-    contextLabel: '128K Kontext',
-    speedLabel: 'Ausgewogen',
-    capabilities: ['DSGVO-nah', 'Mehrsprachig', 'Code'],
+    roleLabel: 'modelRole.euFlagship',
+    contextLabel: 'modelCtx.128k',
+    speedLabel: 'modelSpeed.balanced',
+    capabilities: ['modelCap.gdprFriendly', 'modelCap.multilingual', 'modelCap.code'],
     supportsTemperature: true,
     recommended: true,
     requiresPaidKey: true,
-    tagline: 'Leistungsstarkes europäisches Modell aus Frankreich für anspruchsvolle Texte & Analyse',
+    tagline: 'modelTag.mistral:mistral-large-latest',
   },
   {
     id: 'mistral:mistral-small-latest',
@@ -515,16 +466,14 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'Mistral',
     modelId: 'mistral-small-latest',
     name: 'Mistral Small',
-    parameterSize: 'EU-Cloud · Schnell & günstig',
     category: 'text',
-    roleLabel: 'Alltag (EU)',
-    tierLabel: 'Leicht',
-    contextLabel: '128K Kontext',
-    speedLabel: 'Sehr schnell',
-    capabilities: ['DSGVO-nah', 'Schnell', 'Sparsam'],
+    roleLabel: 'modelRole.euEveryday',
+    contextLabel: 'modelCtx.128k',
+    speedLabel: 'modelSpeed.veryFast',
+    capabilities: ['modelCap.gdprFriendly', 'modelSpeed.fast', 'modelCap.economical'],
     supportsTemperature: true,
     requiresPaidKey: true,
-    tagline: 'Schnelles europäisches Alltagsmodell für Zusammenfassungen und E-Mails',
+    tagline: 'modelTag.mistral:mistral-small-latest',
   },
   {
     id: 'mistral:codestral-latest',
@@ -532,16 +481,14 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     providerLabel: 'Mistral',
     modelId: 'codestral-latest',
     name: 'Codestral',
-    parameterSize: 'EU-Cloud · Coding-Fokus',
     category: 'reasoning',
-    roleLabel: 'Coding (EU)',
-    tierLabel: 'Code',
-    contextLabel: '256K Kontext',
-    speedLabel: 'Schnell',
-    capabilities: ['Programmierung', 'Refactoring', 'DSGVO-nah'],
+    roleLabel: 'modelRole.euCoding',
+    contextLabel: 'modelCtx.256k',
+    speedLabel: 'modelSpeed.fast',
+    capabilities: ['modelCap.programming', 'modelCap.refactoring', 'modelCap.gdprFriendly'],
     supportsTemperature: true,
     requiresPaidKey: true,
-    tagline: 'Speziell auf Programmierung, Skripte und Code-Reviews trainiert',
+    tagline: 'modelTag.mistral:codestral-latest',
   },
 ];
 
@@ -615,12 +562,24 @@ export function getCloudModelCatalogItem(
   );
   const providerMeta = CLOUD_PROVIDERS.find((p) => p.id === parsed.provider);
   const lowerId = parsed.modelId.toLowerCase();
-  const isGeminiImage =
-    parsed.provider === 'gemini' &&
-    (lowerId.includes('-image') || lowerId.includes('nano-banana') || lowerId.includes('imagen'));
+  const isPureImage =
+    lowerId.includes('-image') ||
+    lowerId.includes('/image') ||
+    lowerId.includes('imagen') ||
+    lowerId.includes('nano-banana') ||
+    lowerId.includes('flux') ||
+    lowerId.includes('dall-e') ||
+    lowerId.includes('gpt-image') ||
+    lowerId.includes('recraft') ||
+    lowerId.includes('ideogram') ||
+    lowerId.includes('seedream') ||
+    lowerId.includes('stable-diffusion') ||
+    lowerId.includes('sdxl') ||
+    lowerId.includes('riverflow');
+  const isGeminiImage = parsed.provider === 'gemini' && isPureImage;
   const isGeminiReasoning =
     parsed.provider === 'gemini' &&
-    !isGeminiImage &&
+    !isPureImage &&
     (lowerId.includes('pro') ||
       lowerId.includes('carbon') ||
       lowerId.includes('neon') ||
@@ -628,15 +587,37 @@ export function getCloudModelCatalogItem(
       lowerId.includes('thinking'));
   const isOpenAiReasoning =
     parsed.provider === 'openai' &&
+    !isPureImage &&
     (/^o[1-9]\b/.test(lowerId) ||
       lowerId.startsWith('o1-') ||
       lowerId.startsWith('o3') ||
       lowerId.startsWith('o4') ||
       lowerId.startsWith('gpt-5'));
+  const isOpenRouterReasoning =
+    parsed.provider === 'openrouter' &&
+    !isPureImage &&
+    (lowerId.includes('gemini-2.5') ||
+      lowerId.includes('gemini-3') ||
+      lowerId.includes('gemini-4') ||
+      lowerId.includes('claude-3.7') ||
+      lowerId.includes('claude-sonnet-4') ||
+      lowerId.includes('claude-opus-4') ||
+      lowerId.includes('claude-4') ||
+      lowerId.includes('deepseek-r1') ||
+      lowerId.includes('qwq') ||
+      lowerId.includes('qwen3') ||
+      lowerId.includes('/o1') ||
+      lowerId.includes('/o3') ||
+      lowerId.includes('/o4') ||
+      lowerId.includes('gpt-5') ||
+      lowerId.includes('thinking') ||
+      lowerId.includes('reasoning'));
   const supportsThinking =
-    (parsed.provider === 'gemini' && !isGeminiImage) ||
-    parsed.provider === 'anthropic' ||
-    isOpenAiReasoning;
+    !isPureImage &&
+    (parsed.provider === 'gemini' ||
+      parsed.provider === 'anthropic' ||
+      isOpenAiReasoning ||
+      isOpenRouterReasoning);
 
   return {
     id: parsed.qualifiedKey,
@@ -645,17 +626,16 @@ export function getCloudModelCatalogItem(
     modelId: parsed.modelId,
     name: custom?.name?.trim() || parsed.modelId,
     parameterSize: providerMeta?.name ?? parsed.provider,
-    category: isGeminiImage ? 'image' : isGeminiReasoning || isOpenAiReasoning ? 'reasoning' : 'text',
-    roleLabel: custom?.roleLabel?.trim() || providerMeta?.shortName || 'Cloud',
-    tierLabel: 'Eigenes',
-    contextLabel: 'Cloud',
-    speedLabel: 'Flexibel',
+    category: isPureImage ? 'image' : isGeminiReasoning || isOpenAiReasoning || isOpenRouterReasoning ? 'reasoning' : 'text',
+    roleLabel: custom?.roleLabel?.trim() || providerMeta?.shortName || 'modelRole.cloud',
+    contextLabel: 'modelCtx.cloud',
+    speedLabel: 'modelSpeed.flexible',
     capabilities: [providerMeta?.shortName ?? parsed.provider],
     supportsThinking,
     supportsTemperature: !isOpenAiReasoning && parsed.provider !== 'gemini',
     defaultThinkingMode: supportsThinking ? 'auto' : undefined,
     requiresPaidKey: parsed.provider !== 'gemini' ? true : undefined,
-    tagline: `Benutzerdefiniertes Modell über ${providerMeta?.name ?? parsed.provider}`,
+    tagline: 'modal.model.customTagline',
   };
 }
 
@@ -1824,7 +1804,8 @@ async function formulateLocalSearchQuery(params: {
 
     if (profile.provider === 'ollama') {
       const numCtxOption =
-        profile.numCtx > 0 ? { num_ctx: Math.min(profile.numCtx, 4096) } : {};
+        profile.numCtx > 0 ? { num_ctx: profile.numCtx } : {};
+      const ollamaKeepAlive = `${Math.max(1, loadCacheCompressionPrefs().ttlMinutes)}m`;
 
       // 1st attempt: disable reasoning tokens cleanly via think: false (supported by Ollama for Gemma4/Qwen3/DeepSeek)
       let res = await fetchTarget(
@@ -1836,6 +1817,7 @@ async function formulateLocalSearchQuery(params: {
           messages: [{ role: 'user', content: queryPrompt }],
           stream: false,
           think: false,
+          keep_alive: ollamaKeepAlive,
           options: {
             temperature: 0,
             num_predict: 96,
@@ -1860,6 +1842,7 @@ async function formulateLocalSearchQuery(params: {
             model,
             messages: [{ role: 'user', content: queryPrompt }],
             stream: false,
+            keep_alive: ollamaKeepAlive,
             options: {
               temperature: 0,
               num_predict: 1200,
@@ -2578,9 +2561,7 @@ export async function streamChatCompletion(params: {
 
         const decoder = new TextDecoder();
         let buffer = '';
-        let extUsage:
-          | { inputTokens?: number; outputTokens?: number; totalTokens?: number }
-          | undefined;
+        let extUsage: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; totalTokens?: number } | undefined;
         let receivedAnySseEvent = false;
         let receivedDoneEvent = false;
         let roundToolCalls: OpenAiToolCall[] = [];
@@ -2738,6 +2719,7 @@ export async function streamChatCompletion(params: {
         const outCount = extUsage?.outputTokens;
         callbacks.onComplete(accumulated, {
           inputTokens: extUsage?.inputTokens,
+          cachedInputTokens: extUsage?.cachedInputTokens,
           outputTokens: outCount,
           totalTokens: extUsage?.totalTokens,
           tokensPerSec:
@@ -2871,12 +2853,7 @@ export async function streamChatCompletion(params: {
         return;
       }
 
-      let geminiUsage: {
-        inputTokens?: number;
-        outputTokens?: number;
-        thinkingTokens?: number;
-        totalTokens?: number;
-      } | undefined;
+      let geminiUsage: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; thinkingTokens?: number; totalTokens?: number } | undefined;
 
       const readGeminiSse = async (targetModel: string) => {
         const authHeaders = await getFirebaseAuthHeaders();
@@ -2941,12 +2918,7 @@ export async function streamChatCompletion(params: {
               error?: string;
               done?: boolean;
               groundingUsed?: boolean;
-              usage?: {
-                inputTokens?: number;
-                outputTokens?: number;
-                thinkingTokens?: number;
-                totalTokens?: number;
-              };
+              usage?: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; thinkingTokens?: number; totalTokens?: number };
             };
             try {
               parsed = JSON.parse(jsonStr);
@@ -3071,6 +3043,7 @@ export async function streamChatCompletion(params: {
       const outCount = geminiUsage?.outputTokens;
       callbacks.onComplete(accumulated, {
         inputTokens: geminiUsage?.inputTokens,
+        cachedInputTokens: geminiUsage?.cachedInputTokens,
         outputTokens: outCount,
         thinkingTokens: geminiUsage?.thinkingTokens,
         totalTokens: geminiUsage?.totalTokens,
@@ -3202,6 +3175,7 @@ export async function streamChatCompletion(params: {
           model,
           messages: ollamaMessages,
           stream: true,
+          keep_alive: `${Math.max(1, loadCacheCompressionPrefs().ttlMinutes)}m`,
           options: {
             temperature: profile.temperature,
             ...(profile.numCtx > 0 ? { num_ctx: profile.numCtx } : {}),
@@ -3401,9 +3375,7 @@ export async function streamChatCompletion(params: {
       (mutableArchivedMessages.length > 0 || Boolean(onLoadArchiveMessages));
     let tokenApprox = 0;
     let startedOpenAiWriting = false;
-    let openAiUsage:
-      | { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
-      | undefined;
+    let openAiUsage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | undefined;
 
     for (let round = 0; round < 4; round++) {
       const roundTools =
@@ -3661,6 +3633,7 @@ export async function streamChatCompletion(params: {
     const speedBase = finalOutputTokens ?? (tokenApprox > 3 ? tokenApprox : undefined);
     callbacks.onComplete(accumulated, {
       inputTokens: openAiUsage?.prompt_tokens,
+      cachedInputTokens: openAiUsage?.prompt_tokens_details?.cached_tokens || undefined,
       outputTokens: finalOutputTokens,
       totalTokens: openAiUsage?.total_tokens,
       tokensPerSec:

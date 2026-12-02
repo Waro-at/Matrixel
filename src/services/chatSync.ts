@@ -1533,10 +1533,11 @@ export async function saveTurnMessageToCloud(params: {
       if (conversation.modelOverride) {
         convData.modelOverride = truncateUtf8(conversation.modelOverride, 128);
       }
-      if (typeof conversation.workbenchLinked === 'boolean') convData.workbenchLinked = conversation.workbenchLinked;
-      if (conversation.workbenchId) convData.workbenchId = truncateUtf8(conversation.workbenchId, 128);
-      if (typeof conversation.workbenchBlockCount === 'number') convData.workbenchBlockCount = conversation.workbenchBlockCount;
-      if (conversation.workbenchSettings) convData.workbenchSettings = conversation.workbenchSettings;
+      const wbInit = conversation as { workbenchLinked?: boolean; workbenchId?: string; workbenchBlockCount?: number; workbenchSettings?: unknown };
+      if (typeof wbInit.workbenchLinked === 'boolean') convData.workbenchLinked = wbInit.workbenchLinked;
+      if (wbInit.workbenchId) convData.workbenchId = truncateUtf8(wbInit.workbenchId, 128);
+      if (typeof wbInit.workbenchBlockCount === 'number') convData.workbenchBlockCount = wbInit.workbenchBlockCount;
+      if (wbInit.workbenchSettings) convData.workbenchSettings = wbInit.workbenchSettings;
       if (
         typeof conversation.temperatureOverride === 'number' &&
         Number.isFinite(conversation.temperatureOverride)
@@ -1583,10 +1584,11 @@ export async function saveTurnMessageToCloud(params: {
       if (conversation.modelOverride) {
         convUpdate.modelOverride = truncateUtf8(conversation.modelOverride, 128);
       }
-      if (typeof conversation.workbenchLinked === 'boolean') convUpdate.workbenchLinked = conversation.workbenchLinked;
-      if (conversation.workbenchId) convUpdate.workbenchId = truncateUtf8(conversation.workbenchId, 128);
-      if (typeof conversation.workbenchBlockCount === 'number') convUpdate.workbenchBlockCount = conversation.workbenchBlockCount;
-      if (conversation.workbenchSettings) convUpdate.workbenchSettings = conversation.workbenchSettings;
+      const wbConv = conversation as { workbenchLinked?: boolean; workbenchId?: string; workbenchBlockCount?: number; workbenchSettings?: unknown };
+      if (typeof wbConv.workbenchLinked === 'boolean') convUpdate.workbenchLinked = wbConv.workbenchLinked;
+      if (wbConv.workbenchId) convUpdate.workbenchId = truncateUtf8(wbConv.workbenchId, 128);
+      if (typeof wbConv.workbenchBlockCount === 'number') convUpdate.workbenchBlockCount = wbConv.workbenchBlockCount;
+      if (wbConv.workbenchSettings) convUpdate.workbenchSettings = wbConv.workbenchSettings;
       if (
         typeof conversation.temperatureOverride === 'number' &&
         Number.isFinite(conversation.temperatureOverride)

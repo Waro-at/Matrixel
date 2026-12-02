@@ -1,3 +1,4 @@
+import { copyTextReliable } from '../utils/clipboardBridge';
 import { estimateMessageCost, formatCostBadgeText } from '../utils/costEstimator';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -57,7 +58,7 @@ import { getContextMenuLabels } from '../constants/contextMenuLabels';
 import { useTouchLongPress } from '../hooks/useLongPress';
 import { useTranslation } from '../i18n/LanguageContext';
 import type { TranslationKey } from '../i18n/translations';
-import { ct } from '../i18n/conferenceTranslations';
+import { ct } from '../i18n/translations';
 
 function formatMessageTimestamp(timestampMs: number, locale = 'de-DE'): string {
   const d = new Date(timestampMs);
@@ -931,7 +932,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   const copyPlainText = async (text: string, markId?: string) => {
     if (!text) return;
     try {
-      await navigator.clipboard.writeText(text);
+      await copyTextReliable(text);
       if (markId) {
         setCopiedId(markId);
         window.setTimeout(() => setCopiedId(null), 1800);
@@ -2585,6 +2586,17 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                         );
                       })()}
 
+                      {msg.metrics?.cachedInputTokens !== undefined && msg.metrics.cachedInputTokens > 0 && msg.metrics.inputTokens !== undefined && msg.metrics.inputTokens > 0 && (() => {
+                        const pct = Math.min(100, Math.round((msg.metrics.cachedInputTokens / msg.metrics.inputTokens) * 100));
+                        return pct > 0 ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums font-medium text-[var(--lumina-accent-text)]" title={t('messageList.cacheHitTooltip', { cached: msg.metrics.cachedInputTokens.toLocaleString(), total: msg.metrics.inputTokens.toLocaleString(), pct })}>
+                              {t('messageList.cacheHitBadge', { pct })}
+                            </span>
+                          </>
+                        ) : null;
+                      })()}
                       {msg.metrics?.memoryBlocksUsed !== undefined &&
                         msg.metrics.memoryBlocksUsed > 0 && (
                           <>

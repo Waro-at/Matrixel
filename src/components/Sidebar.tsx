@@ -415,26 +415,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             : folderLabel || t('sidebar.conversationFallback'),
         items: simpleMode
           ? [
-              ...(workbenchModuleEnabled && onOpenWorkbenchForConversation
-                ? [
-                    {
-                      id: 'wb-open',
-                      label: conv.workbenchLinked ? t('sidebar.wbOpenOrSwitch') : t('sidebar.wbLink'),
-                      icon: <Wrench className="w-4 h-4" />,
-                      onSelect: () => onOpenWorkbenchForConversation(conv.id),
-                    },
-                    ...(conv.workbenchLinked && onUnlinkWorkbenchForConversation
-                      ? [
-                          {
-                            id: 'wb-unlink',
-                            label: t('sidebar.wbUnlink'),
-                            icon: <Wrench className="w-4 h-4 opacity-50" />,
-                            onSelect: () => onUnlinkWorkbenchForConversation(conv.id),
-                          },
-                        ]
-                      : []),
-                  ]
-                : []),
               {
                 id: 'rename',
                 label: t('contextMenu.rename'),
@@ -477,26 +457,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       icon: <FolderX className="w-4 h-4" />,
                       onSelect: () => onSetConversationCategory(conv.id, undefined),
                     },
-                  ]
-                : []),
-              ...(workbenchModuleEnabled && onOpenWorkbenchForConversation
-                ? [
-                    {
-                      id: 'wb-open',
-                      label: conv.workbenchLinked ? t('sidebar.wbOpenOrSwitch') : t('sidebar.wbLink'),
-                      icon: <Wrench className="w-4 h-4" />,
-                      onSelect: () => onOpenWorkbenchForConversation(conv.id),
-                    },
-                    ...(conv.workbenchLinked && onUnlinkWorkbenchForConversation
-                      ? [
-                          {
-                            id: 'wb-unlink',
-                            label: t('sidebar.wbUnlink'),
-                            icon: <Wrench className="w-4 h-4 opacity-50" />,
-                            onSelect: () => onUnlinkWorkbenchForConversation(conv.id),
-                          },
-                        ]
-                      : []),
                   ]
                 : []),
               {

@@ -39,6 +39,7 @@ export interface NativeStreamCallbacks {
     finalText: string,
     metrics?: {
       inputTokens?: number;
+      cachedInputTokens?: number;
       outputTokens?: number;
       thinkingTokens?: number;
       totalTokens?: number;
@@ -1151,8 +1152,26 @@ export async function streamNativeExternalCloudChat(params: {
       model,
       max_tokens: useExtendedThinking ? Math.max(8192, budgetTokens + 4096) : 8192,
       stream: true,
-      messages: anthropicMessages,
-      ...(systemInstruction.trim() ? { system: systemInstruction.trim() } : {}),
+      messages: anthropicMessages.length < 2 ? anthropicMessages : anthropicMessages.map((m, idx) => {
+        if (idx !== anthropicMessages.length - 2) return m;
+        const c = m.content as unknown;
+        if (typeof c === 'string' && c.length > 0) {
+          return { ...m, content: [{ type: 'text', text: c, cache_control: { type: 'ephemeral' } }] };
+        }
+        if (Array.isArray(c) && c.length > 0) {
+          const arr = c as Array<Record<string, unknown>>;
+          return { ...m, content: arr.map((b, bi) => bi === arr.length - 1 ? { ...b, cache_control: { type: 'ephemeral' } } : b) };
+        }
+        return m;
+      }),
+      ...(systemInstruction.trim()
+        ? {
+            system:
+              systemInstruction.trim().length >= 1024
+                ? [{ type: 'text', text: systemInstruction.trim(), cache_control: { type: 'ephemeral' } }]
+                : systemInstruction.trim(),
+          }
+        : {}),
       ...(useExtendedThinking
         ? { thinking: { type: 'enabled', budget_tokens: budgetTokens } }
         : { temperature: Math.min(1, rawTemp) }),
@@ -1182,6 +1201,7 @@ export async function streamNativeExternalCloudChat(params: {
     callbacks.onStatus?.('Antwort wird generiert…');
 
     let inputTokens = 0;
+    let cachedInputTokens = 0;
     let outputTokens = 0;
 
     const handleAnthropicLine = (rawLine: string) => {
@@ -1255,6 +1275,7 @@ export async function streamNativeExternalCloudChat(params: {
     const durationMs = Math.max(1, Math.round(performance.now() - startTime));
     callbacks.onComplete(accumulated, {
       inputTokens: inputTokens || undefined,
+      cachedInputTokens: cachedInputTokens || undefined,
       outputTokens: outputTokens || undefined,
       totalTokens: inputTokens + outputTokens || undefined,
       tokensPerSec:
@@ -1272,7 +1293,12 @@ export async function streamNativeExternalCloudChat(params: {
   // OpenAI, OpenRouter & Mistral
   const openAiMessages: Array<Record<string, unknown>> = [];
   if (systemInstruction.trim()) {
-    openAiMessages.push({ role: 'system', content: systemInstruction.trim() });
+    const sysTxt = systemInstruction.trim();
+    const orAnthSys = provider === 'openrouter' && model.toLowerCase().startsWith('anthropic/') && sysTxt.length >= 1024;
+    openAiMessages.push({
+      role: 'system',
+      content: orAnthSys ? [{ type: 'text', text: sysTxt, cache_control: { type: 'ephemeral' } }] : sysTxt,
+    });
   }
   for (const m of messages) {
     if (m.role === 'system') continue;
@@ -1342,7 +1368,24 @@ export async function streamNativeExternalCloudChat(params: {
   const hasTools = Array.isArray(tools) && tools.length > 0 && !isOpenRouterImageModel;
   const requestBody: Record<string, unknown> = {
     model,
-    messages: openAiMessages,
+    messages: (() => {
+          const orAnthMsgs = provider === 'openrouter' && lowerModel.startsWith('anthropic/');
+          if (!orAnthMsgs || openAiMessages.length < 2) return openAiMessages;
+          return openAiMessages.map((m, idx) => {
+            if (idx !== openAiMessages.length - 2 || m.role === 'system') return m;
+            if (typeof m.content === 'string' && m.content.length > 0) {
+              return { ...m, content: [{ type: 'text', text: m.content, cache_control: { type: 'ephemeral' } }] };
+            }
+            if (Array.isArray(m.content) && m.content.length > 0) {
+              const arr = m.content as Array<Record<string, unknown>>;
+              return {
+                ...m,
+                content: arr.map((b, bi) => (bi === arr.length - 1 ? { ...b, cache_control: { type: 'ephemeral' } } : b)),
+              };
+            }
+            return m;
+          });
+        })(),
     stream: !isOpenRouterImageModel,
     ...(provider !== 'mistral' && !isOpenRouterImageModel
       ? { stream_options: { include_usage: true } }
@@ -1451,7 +1494,7 @@ export async function streamNativeExternalCloudChat(params: {
     return '';
   };
 
-  let usageStats: { inputTokens?: number; outputTokens?: number; totalTokens?: number } | undefined;
+  let usageStats: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; totalTokens?: number } | undefined;
   let lastFinishReason = '';
   const toolCallsMap = new Map<number, OpenAiToolCall>();
   const seenAttachmentKeys = new Set<string>();
@@ -1656,16 +1699,9 @@ export async function streamNativeExternalCloudChat(params: {
       }
     }
     if (parsed.usage && typeof parsed.usage === 'object') {
-      const u = parsed.usage as {
-        prompt_tokens?: number;
-        completion_tokens?: number;
-        total_tokens?: number;
-      };
-      usageStats = {
-        inputTokens: u.prompt_tokens,
-        outputTokens: u.completion_tokens,
-        totalTokens: u.total_tokens,
-      };
+      const u = parsed.usage as { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_cache_hit_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
+      const cachedTok = u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens;
+      usageStats = { inputTokens: u.prompt_tokens, cachedInputTokens: typeof cachedTok === 'number' && cachedTok > 0 ? cachedTok : undefined, outputTokens: u.completion_tokens, totalTokens: u.total_tokens };
     }
     const firstChoice = Array.isArray(parsed.choices)
       ? (parsed.choices[0] as Record<string, unknown> | undefined)
@@ -1819,6 +1855,7 @@ export async function streamNativeExternalCloudChat(params: {
   const outCount = usageStats?.outputTokens;
   callbacks.onComplete(accumulated, {
     inputTokens: usageStats?.inputTokens,
+    cachedInputTokens: usageStats?.cachedInputTokens,
     outputTokens: outCount,
     totalTokens: usageStats?.totalTokens,
     tokensPerSec:
@@ -1889,12 +1926,7 @@ export async function streamNativeGeminiChat(params: {
   const isDirectImage = Boolean(forceImage) || DIRECT_IMAGE_MODELS.has(model);
 
   let latestUsage:
-    | {
-        inputTokens?: number;
-        outputTokens?: number;
-        thinkingTokens?: number;
-        totalTokens?: number;
-      }
+    | { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; thinkingTokens?: number; totalTokens?: number }
     | undefined;
 
   const generateImageDirect = async (
@@ -2497,6 +2529,7 @@ export async function streamNativeGeminiChat(params: {
         }>;
         usageMetadata?: {
           promptTokenCount?: number;
+          cachedContentTokenCount?: number;
           candidatesTokenCount?: number;
           thoughtsTokenCount?: number;
           totalTokenCount?: number;
@@ -2508,12 +2541,15 @@ export async function streamNativeGeminiChat(params: {
         if (chunk.usageMetadata) {
           roundUsage = {
             inputTokens: chunk.usageMetadata.promptTokenCount ?? roundUsage?.inputTokens ?? 0,
+            cachedInputTokens: chunk.usageMetadata.cachedContentTokenCount ?? roundUsage?.cachedInputTokens ?? 0,
             outputTokens: chunk.usageMetadata.candidatesTokenCount ?? roundUsage?.outputTokens ?? 0,
             thinkingTokens: chunk.usageMetadata.thoughtsTokenCount ?? roundUsage?.thinkingTokens ?? 0,
             totalTokens: chunk.usageMetadata.totalTokenCount ?? roundUsage?.totalTokens ?? 0,
           };
+          const sumCached = (completedRoundsUsage?.cachedInputTokens ?? 0) + (roundUsage.cachedInputTokens ?? 0);
           latestUsage = {
             inputTokens: (completedRoundsUsage?.inputTokens ?? 0) + (roundUsage.inputTokens ?? 0),
+            cachedInputTokens: sumCached > 0 ? sumCached : undefined,
             outputTokens: (completedRoundsUsage?.outputTokens ?? 0) + (roundUsage.outputTokens ?? 0),
             thinkingTokens:
               (completedRoundsUsage?.thinkingTokens ?? 0) + (roundUsage.thinkingTokens ?? 0),
@@ -2892,6 +2928,7 @@ export async function streamNativeGeminiChat(params: {
     const outCount = latestUsage?.outputTokens;
     callbacks.onComplete(accumulated, {
       inputTokens: latestUsage?.inputTokens,
+      cachedInputTokens: latestUsage?.cachedInputTokens,
       outputTokens: outCount,
       thinkingTokens: latestUsage?.thinkingTokens,
       totalTokens: latestUsage?.totalTokens,
@@ -3033,6 +3070,7 @@ export async function nativeCompressMemoryChunk(params: {
   }>;
   currentStyleAndFacts: string;
   utilityModel?: string;
+  fallbackActiveModel?: string;
   mode?: 'chunk' | 'recompress';
   recalledTopics?: string[];
   language?: string;

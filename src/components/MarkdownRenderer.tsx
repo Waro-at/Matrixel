@@ -1,3 +1,4 @@
+import { copyTextReliable } from '../utils/clipboardBridge';
 import React, { useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -225,7 +226,7 @@ const SvgPreviewBlock: React.FC<{
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(code);
+      await copyTextReliable(code);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -310,7 +311,7 @@ const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, co
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(code);
+      await copyTextReliable(code);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -460,14 +461,14 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
         <div className="lumina-prose text-[#1F1F1F] dark:text-[#E3E3E3]">
           {splitCollapsibleSections(parsed.answer).map((seg, segIdx) => {
             const mdComponents = {
-              pre({ children }) {
+              pre({ children }: { children?: React.ReactNode }) {
                 return <>{children}</>;
               },
-              img({ src, alt }) {
+              img({ src, alt }: { src?: string; alt?: string }) {
                 if (!src) return null;
                 return <MarkdownImage src={src} alt={alt} onImageClick={onImageClick} />;
               },
-              code({ className, children, ...props }) {
+              code({ className, children, ...props }: { className?: string; children?: React.ReactNode; [key: string]: unknown }) {
                 const match = /language-(\w+)/.exec(className || '');
                 const lang = match?.[1]?.toLowerCase();
                 const rawCode = String(children).replace(/\n$/, '');

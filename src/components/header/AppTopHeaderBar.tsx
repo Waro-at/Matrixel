@@ -1,0 +1,782 @@
+import React from 'react';
+import { buildAllAssistantModelGroups, checkMemoryHealthWarning, checkVisionTargetWarning, humanizeModelError, isEmbeddingOnlyModel } from '../../utils/modelHealth';
+import { Capacitor } from '@capacitor/core';
+import {
+  Ban,
+  Brain,
+  Check,
+  ChevronDown,
+  Cloud,
+  Cpu,
+  Download,
+  Folder,
+  KeyRound,
+  Lock,
+  Menu,
+  Moon,
+  Palette,
+  PanelLeftOpen,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Sun,
+  Users,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { WakePcIcon } from '../../components/WakePcIcon';
+import { ct } from '../../i18n/translations';
+import type {
+  ActivityStep,
+  AppSettings,
+  Attachment,
+  ChatMessage,
+  CloudProvidersHealth,
+  CloudUser,
+  ColorPaletteId,
+  Conversation,
+  ConversationMemory,
+  EngineProfile,
+  MemorySummaryBlock,
+  RecalledRangeMetadata,
+  ResolvedThinkingTier,
+  SyncProvider,
+  ThinkingDepth,
+  ThinkingMode,
+  ThinkingRoutedBy,
+} from '../../types/chat';
+import { COLOR_PALETTES } from '../../constants/palettes';
+import {
+  checkCloudHealth,
+  clearLocalRouteCache,
+  CONTEXT_WINDOW_OPTIONS,
+  DEFAULT_PROFILES,
+  discoverLocalModels,
+  fetchCloudProviderModels,
+  formatNumCtxShort,
+  GEMINI_CLOUD_MODELS,
+  getActiveLocalRouteInfo,
+  getCloudModelCatalogItem,
+  getCloudModelDefaultThinking,
+  getEnabledCloudModelsList,
+  getModelDefaults,
+  isCloudProviderConfigured,
+  loadWolConfig,
+  OLLAMA_FALLBACK_URL_STORAGE_KEY,
+  OLLAMA_PRIMARY_URL_STORAGE_KEY,
+  parseCloudModelKey,
+  streamChatCompletion,
+  subscribeLocalRouteChange,
+  subscribeWolConfigChange,
+  triggerWakePc,
+  type ResolvedLocalRouteInfo,
+  type WolConfig,
+} from '../../services/llmClient';
+import {
+  getStoredP2PBoundConvId,
+  getStoredP2PRoomCode,
+  isP2PAutoConnectEnabled,
+  p2pSync,
+  type P2PPeerLifecycleEvent,
+  type P2PStatusSnapshot,
+} from '../../services/p2pSync';
+import {
+  adjustMemoryForDeletedMessage,
+  analyzeArchiveRecallDemand,
+  buildMemoryPayload,
+  classifyThinkingRoute,
+  compressMemoryChunk,
+  createDefaultMemory,
+  ensureMessageIndices,
+  formatResolvedThinkingShort,
+  formatThinkingModeLabel,
+  getNextChunkToCompress,
+  getUncompressedMessages,
+  hasGlobalMemoryContent,
+  loadGlobalMemory,
+  mapTierToThinkingDepth,
+  recalcLastCompressedIndex,
+  saveGlobalMemory,
+  subscribeGlobalMemoryChange,
+  truncateMemoryAfterIndex,
+  type GlobalCrossChatMemory,
+} from '../../services/memoryService';
+import {
+  loadEnabledModules,
+  saveEnabledModules,
+  subscribeModuleRegistryChange,
+  type EnabledModulesState,
+} from '../../modules/moduleRegistry';
+import { Sidebar } from '../../components/Sidebar';
+import {
+  DEFAULT_USER_AVATAR,
+  DEFAULT_USER_NAME,
+  getOrCreateMatrixelDeviceId,
+  getProviderDisplayMeta,
+  loadLocalUserProfile,
+  MATRIXEL_LOGO_PATH,
+  resolveAssistantSenderInfo,
+  saveLocalUserProfile,
+  stripLeadingAssistantPrefixes,
+  type LocalUserProfile,
+} from '../../constants/avatars';
+import {
+  clearDefaultAi,
+  isSameDefaultAi,
+  loadDefaultAi,
+  normalizeDefaultAiModel,
+  saveDefaultAi,
+  type DefaultAiConfig,
+} from '../../constants/defaultAi';
+import {
+  getLocalizedDefaultSystemPrompt,
+  isDefaultSystemPrompt,
+  localizeModelCapability,
+  localizeModelContext,
+  localizeModelRole,
+  localizeModelSpeed,
+  localizeModelTagline,
+  localizePaletteName,
+  localizePaletteSubtitle,
+} from '../../i18n/translations';
+import { HeaderModelPickerPopover } from './HeaderModelPickerPopover';
+
+export interface AppTopHeaderBarProps {
+  activeConvProjectId: any;
+  activeConversation: Conversation | null | undefined;
+  activeMemory: ConversationMemory;
+  activePaletteId: any;
+  activeProfile: EngineProfile;
+  activeThinkingMode: any;
+  appLockActive: any;
+  baseDefaultProfile: any;
+  chatParamSnapshot: any;
+  chatParamsHighlightTimerRef: any;
+  chatParamsHighlighted: any;
+  chatParamsSectionRef: any;
+  cloudCategoryFilter: any;
+  cloudHealth: CloudProvidersHealth;
+  cloudUser: any;
+  defaultAi: any;
+  defaultAiToast: any;
+  desktopSidebarCollapsed: any;
+  e2eeActive: any;
+  enabledModules: EnabledModulesState;
+  fetchingGeminiLive: any;
+  formatCtxShortLocalized: any;
+  formatProfileDisplayName: any;
+  geminiConfigured: any;
+  geminiLiveError: any;
+  handleActivateLiveOrManualGeminiModel: any;
+  handleChangeChatNumCtx: any;
+  handleChangeChatTemperature: any;
+  handleChangeThinkingMode: any;
+  handleClearDefaultAi: any;
+  handleExportMarkdown: any;
+  handleLoadLiveGeminiModels: any;
+  handleNewChat: any;
+  handleResetChatParamsToDefault: any;
+  handleSaveCurrentAsModelDefault: any;
+  handleSelectEngineProfile: any;
+  handleSelectModel: any;
+  handleSelectNoAiMode: any;
+  handleSetDefaultAi: any;
+  handleToggleNoAiMode: any;
+  handleWakeHomePc: any;
+  isNoAiMode: any;
+  isWorkbenchRunning: any;
+  language: any;
+  lastActiveAi: any;
+  liveGeminiModels: Array<{ id: string; name: string; contextLength?: number; description?: string }>;
+  localRouteVersion: any;
+  locale: any;
+  manualGeminiId: any;
+  memoryError: any;
+  modelPickerOpen: any;
+  modelPickerRef: any;
+  openSettings: any;
+  p2pDisconnectedAlert: any;
+  p2pStatus: P2PStatusSnapshot;
+  palettePickerOpen: any;
+  palettePickerRef: any;
+  profiles: EngineProfile[];
+  savedDefaultToast: any;
+  setChatParamSnapshot: any;
+  setChatParamsHighlighted: any;
+  setCloudCategoryFilter: any;
+  setDesktopSidebarCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsAppLocked: any;
+  setLiveGeminiModels: any;
+  setManualGeminiId: any;
+  setMemoryInspectorInitialTab: any;
+  setMemoryModalOpen: any;
+  setMobileMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setModelPickerOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setPalettePickerOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setProfileModalOpen: any;
+  setSettings: React.Dispatch<React.SetStateAction<AppSettings>>;
+  setShowManualGeminiInput: React.Dispatch<React.SetStateAction<boolean>>;
+  setWorkbenchPanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  settings: AppSettings;
+  showManualGeminiInput: any;
+  simpleMode: any;
+  syncProvider: any;
+  t: any;
+  toggleTheme: any;
+  userProfile: any;
+  wolButtonState: any;
+  wolConfig: any;
+  workbenchDbStats: any;
+  workbenchPanelOpen: any;
+}
+
+export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activeMemory, activePaletteId, activeProfile, activeThinkingMode, appLockActive, baseDefaultProfile, chatParamSnapshot, chatParamsHighlightTimerRef, chatParamsHighlighted, chatParamsSectionRef, cloudCategoryFilter, cloudHealth, cloudUser, defaultAi, defaultAiToast, desktopSidebarCollapsed, e2eeActive, enabledModules, fetchingGeminiLive, formatCtxShortLocalized, formatProfileDisplayName, geminiConfigured, geminiLiveError, handleActivateLiveOrManualGeminiModel, handleChangeChatNumCtx, handleChangeChatTemperature, handleChangeThinkingMode, handleClearDefaultAi, handleExportMarkdown, handleLoadLiveGeminiModels, handleNewChat, handleResetChatParamsToDefault, handleSaveCurrentAsModelDefault, handleSelectEngineProfile, handleSelectModel, handleSelectNoAiMode, handleSetDefaultAi, handleToggleNoAiMode, handleWakeHomePc, isNoAiMode, isWorkbenchRunning, language, lastActiveAi, liveGeminiModels, localRouteVersion, locale, manualGeminiId, memoryError, modelPickerOpen, modelPickerRef, openSettings, p2pDisconnectedAlert, p2pStatus, palettePickerOpen, palettePickerRef, profiles, savedDefaultToast, setChatParamSnapshot, setChatParamsHighlighted, setCloudCategoryFilter, setDesktopSidebarCollapsed, setIsAppLocked, setLiveGeminiModels, setManualGeminiId, setMemoryInspectorInitialTab, setMemoryModalOpen, setMobileMenuOpen, setModelPickerOpen, setPalettePickerOpen, setProfileModalOpen, setSettings, setShowManualGeminiInput, setWorkbenchPanelOpen, settings, showManualGeminiInput, simpleMode, syncProvider, t, toggleTheme, userProfile, wolButtonState, wolConfig, workbenchDbStats, workbenchPanelOpen }: AppTopHeaderBarProps) {
+  return (
+    <>
+        {/* Compact Top Bar (extra top padding clears Android status bar on phones AND tablets; KI-Auswahl protected against horizontal squeeze) */}
+        <header
+          className={`relative z-40 shrink-0 min-h-14 ${
+            Capacitor.isNativePlatform()
+              ? 'pt-7 pb-1.5 sm:pb-2'
+              : 'pt-7 pb-1.5 sm:pt-2.5 sm:pb-2'
+          } flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1 px-2.5 sm:px-5 border-b border-black/6 dark:border-white/6 bg-[var(--lumina-bg)]/90 backdrop-blur-md`}
+          style={
+            Capacitor.isNativePlatform()
+              ? { paddingTop: 'max(1.75rem, env(safe-area-inset-top))' }
+              : undefined
+          }
+        >
+          <div className="flex items-center gap-1.5 w-full sm:w-auto sm:flex-1 min-w-0">
+            {/* Mobile Hamburger */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8 text-[#444746] dark:text-[#C4C7C5]"
+              aria-label={t('app.headerOpenMenu')}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            {/* Desktop Expand Sidebar */}
+            {desktopSidebarCollapsed && (
+              <button
+                type="button"
+                onClick={() => setDesktopSidebarCollapsed(false)}
+                className="hidden lg:flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl hover:bg-black/6 dark:hover:bg-white/8 text-[#444746] dark:text-[#C4C7C5]"
+                title={t('app.headerOpenSidebar')}
+                aria-label={t('app.headerOpenSidebar')}
+              >
+                <PanelLeftOpen className="w-5 h-5" />
+              </button>
+            )}
+
+            {/* Quick Model & Engine Switcher (calm brand title in Simple Mode) */}
+            {simpleMode ? (
+              <div className="min-h-[42px] flex items-center gap-2.5 px-2 min-w-0">
+                <img
+                  src={MATRIXEL_LOGO_PATH}
+                  alt={t('modal.app.logoAlt')}
+                  className="w-8 h-8 rounded-full object-cover border-2 border-amber-400/70 shadow-sm shrink-0 bg-[#0f172a]"
+                />
+                <span className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+                  {t('modal.app.brandName')}
+                </span>
+              </div>
+            ) : (
+            <div className="sm:relative flex flex-1 sm:flex-initial shrink-0 items-center gap-1 min-w-0" ref={modelPickerRef}>
+              <button
+                type="button"
+                onClick={() =>
+                  setModelPickerOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setChatParamSnapshot({
+                        profileId: activeProfile.id,
+                        model: activeProfile.selectedModel,
+                        temperature: activeProfile.temperature,
+                        numCtx: activeProfile.numCtx,
+                      });
+                    }
+                    return next;
+                  })
+                }
+                aria-label={t('app.modelSelectAria')}
+                className={`min-h-[42px] flex-1 sm:flex-initial shrink-0 min-w-[145px] sm:min-w-[200px] flex items-center gap-2 rounded-2xl px-2 sm:px-2.5 py-1 transition-colors max-w-full sm:max-w-xs ${
+                  isNoAiMode
+                    ? 'border border-rose-500/50 bg-rose-500/10 hover:bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                    : 'hover:bg-black/5 dark:hover:bg-white/6'
+                }`}
+              >
+                <img
+                  src={MATRIXEL_LOGO_PATH}
+                  alt={t('modal.app.logoAlt')}
+                  className={`w-8 h-8 rounded-full object-cover border-2 border-amber-400/70 shadow-sm shrink-0 bg-[#0f172a] ${
+                    desktopSidebarCollapsed ? '' : 'lg:hidden'
+                  }`}
+                />
+                {isNoAiMode ? (
+                  <div className="min-w-0 flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+                    <Ban className="w-4 h-4 shrink-0" />
+                    <span className="font-display text-sm sm:text-base font-semibold truncate">
+                      {t('common.noAi')}
+                    </span>
+                    <ChevronDown className="w-4 h-4 shrink-0" />
+                  </div>
+                ) : (
+                  <div className="min-w-0 text-left">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-display text-sm sm:text-base font-semibold truncate">
+                        {formatProfileDisplayName(activeProfile)}
+                      </span>
+                      <ChevronDown className="w-4 h-4 shrink-0 text-[#5F6368] dark:text-[#9AA0A6]" />
+                    </div>
+                    <div className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6] truncate">
+                      {activeProfile.provider === 'gemini'
+                        ? (() => {
+                            const meta = getCloudModelCatalogItem(
+                              activeProfile.selectedModel,
+                              settings.customCloudModels
+                            );
+                            const provSuffix = meta.providerLabel ? ` · ${meta.providerLabel}` : '';
+                            if (meta.category === 'image') {
+                              return `${meta.name}${provSuffix} · ${localizeModelRole(meta.roleLabel, t)}`;
+                            }
+                            if (meta.supportsThinking && meta.supportsTemperature) {
+                              return `${meta.name}${provSuffix} · T ${activeProfile.temperature.toFixed(1)} · ${formatThinkingModeLabel(activeThinkingMode, language)}`;
+                            }
+                            if (meta.supportsThinking) {
+                              return `${meta.name}${provSuffix} · ${t('app.thinkingPrefix')}: ${formatThinkingModeLabel(
+                                activeThinkingMode,
+                                language
+                              )}`;
+                            }
+                            if (meta.supportsTemperature) {
+                              return `${meta.name}${provSuffix} · T ${activeProfile.temperature.toFixed(1)}`;
+                            }
+                            return `${meta.name}${provSuffix}`;
+                          })()
+                        : `${activeProfile.selectedModel} · T ${activeProfile.temperature.toFixed(1)}${
+                            activeProfile.provider === 'ollama'
+                              ? ` · ${formatCtxShortLocalized(activeProfile.numCtx)}`
+                              : ''
+                          }`}
+                    </div>
+                  </div>
+                )}
+              </button>
+
+              {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) */}
+              <button
+                type="button"
+                onClick={handleToggleNoAiMode}
+                aria-pressed={isNoAiMode}
+                className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 ${
+                  isNoAiMode
+                    ? 'bg-rose-500/18 border border-rose-500/45 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25'
+                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400'
+                }`}
+                title={
+                  isNoAiMode
+                    ? t('app.resumeAiTooltip', { model: lastActiveAi.model })
+                    : t('app.pauseAiTooltip')
+                }
+                aria-label={
+                  isNoAiMode
+                    ? t('app.resumeAiTooltip', { model: lastActiveAi.model })
+                    : t('app.pauseAiTooltip')
+                }
+              >
+                <Ban className="w-4 h-4" />
+              </button>
+
+              {!isNoAiMode && (() => {
+                const isHeaderModelDefault = isSameDefaultAi(
+                  defaultAi,
+                  activeProfile.id,
+                  activeProfile.selectedModel
+                );
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isHeaderModelDefault) {
+                        handleClearDefaultAi();
+                      } else {
+                        handleSetDefaultAi(activeProfile.id, activeProfile.selectedModel);
+                      }
+                    }}
+                    className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 ${
+                      isHeaderModelDefault
+                        ? 'text-amber-500 dark:text-amber-400 bg-amber-500/12 hover:bg-amber-500/20'
+                        : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/6 dark:hover:bg-white/8 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                    }`}
+                    title={
+                      defaultAiToast
+                        ? t('app.defaultAiSavedToast')
+                        : isHeaderModelDefault
+                        ? t('app.defaultAiActiveTooltip')
+                        : t('settings.engines.defaultAiSetBtn')
+                    }
+                    aria-label={
+                      isHeaderModelDefault
+                        ? t('app.defaultAiActiveTooltip')
+                        : t('settings.engines.defaultAiSetBtn')
+                    }
+                    aria-pressed={isHeaderModelDefault}
+                  >
+                    <Star className={`w-4 h-4 ${isHeaderModelDefault ? 'fill-current' : ''}`} />
+                  </button>
+                );
+              })()}
+
+              {modelPickerOpen && (
+                <HeaderModelPickerPopover
+                  activeConversation={activeConversation}
+                  activeProfile={activeProfile}
+                  activeThinkingMode={activeThinkingMode}
+                  baseDefaultProfile={baseDefaultProfile}
+                  chatParamSnapshot={chatParamSnapshot}
+                  chatParamsHighlightTimerRef={chatParamsHighlightTimerRef}
+                  chatParamsHighlighted={chatParamsHighlighted}
+                  chatParamsSectionRef={chatParamsSectionRef}
+                  cloudCategoryFilter={cloudCategoryFilter}
+                  cloudHealth={cloudHealth}
+                  defaultAi={defaultAi}
+                  defaultAiToast={defaultAiToast}
+                  fetchingGeminiLive={fetchingGeminiLive}
+                  formatCtxShortLocalized={formatCtxShortLocalized}
+                  formatProfileDisplayName={formatProfileDisplayName}
+                  geminiConfigured={geminiConfigured}
+                  geminiLiveError={geminiLiveError}
+                  handleActivateLiveOrManualGeminiModel={handleActivateLiveOrManualGeminiModel}
+                  handleChangeChatNumCtx={handleChangeChatNumCtx}
+                  handleChangeChatTemperature={handleChangeChatTemperature}
+                  handleChangeThinkingMode={handleChangeThinkingMode}
+                  handleClearDefaultAi={handleClearDefaultAi}
+                  handleLoadLiveGeminiModels={handleLoadLiveGeminiModels}
+                  handleResetChatParamsToDefault={handleResetChatParamsToDefault}
+                  handleSaveCurrentAsModelDefault={handleSaveCurrentAsModelDefault}
+                  handleSelectEngineProfile={handleSelectEngineProfile}
+                  handleSelectModel={handleSelectModel}
+                  handleSelectNoAiMode={handleSelectNoAiMode}
+                  handleSetDefaultAi={handleSetDefaultAi}
+                  isNoAiMode={isNoAiMode}
+                  language={language}
+                  liveGeminiModels={liveGeminiModels}
+                  localRouteVersion={localRouteVersion}
+                  locale={locale}
+                  manualGeminiId={manualGeminiId}
+                  openSettings={openSettings}
+                  profiles={profiles}
+                  savedDefaultToast={savedDefaultToast}
+                  setChatParamsHighlighted={setChatParamsHighlighted}
+                  setCloudCategoryFilter={setCloudCategoryFilter}
+                  setLiveGeminiModels={setLiveGeminiModels}
+                  setManualGeminiId={setManualGeminiId}
+                  setModelPickerOpen={setModelPickerOpen}
+                  setShowManualGeminiInput={setShowManualGeminiInput}
+                  settings={settings}
+                  showManualGeminiInput={showManualGeminiInput}
+                  t={t}
+                />
+              )}
+            </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-0.5 sm:gap-1 w-full sm:w-auto shrink-0 border-t border-black/5 dark:border-white/5 pt-1 sm:border-t-0 sm:pt-0">
+            {wolConfig.enabled && (
+              <button
+                type="button"
+                onClick={() => void handleWakeHomePc()}
+                disabled={wolButtonState === 'waking'}
+                className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1 rounded-full transition-colors shrink-0 ${
+                  wolButtonState === 'awake'
+                    ? 'px-2.5 text-emerald-600 dark:text-emerald-400 bg-emerald-500/12 hover:bg-emerald-500/18'
+                    : wolButtonState === 'waking'
+                    ? 'px-2.5 text-[var(--lumina-accent-text)] bg-[var(--lumina-accent-soft)]/50 cursor-wait'
+                    : 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
+                }`}
+                title={wolButtonState === 'waking' ? t('app.wolWakingTitle') : wolButtonState === 'awake' ? t('app.wolAwakeTitle') : t('app.wolIdleTitle')}
+                aria-label={t('app.wolAriaLabel')}
+              >
+                {wolButtonState === 'idle' && <WakePcIcon className="w-5 h-5 shrink-0" />}
+                {wolButtonState === 'waking' && (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                    <span className="hidden sm:inline text-[11px] font-semibold">
+                      {t('app.wolWakingShort')}
+                    </span>
+                  </>
+                )}
+                {wolButtonState === 'awake' && (
+                  <>
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline text-[11px] font-semibold">
+                      {t('app.wolAwakeShort')}
+                    </span>
+                  </>
+                )}
+              </button>
+            )}
+            {enabledModules.conference && (() => {
+              const rememberedRoom =
+                p2pStatus.roomCode ||
+                p2pSync.getLastRoomCode() ||
+                activeConversation?.conferenceRoomCode ||
+                '';
+              const showConferenceBarBelow = Boolean(
+                p2pStatus.roomCode ||
+                  p2pStatus.connectedPeers.length > 0 ||
+                  p2pStatus.connectionState === 'signaling' ||
+                  p2pStatus.connectionState === 'connecting' ||
+                  p2pStatus.connectionState === 'error' ||
+                  (p2pDisconnectedAlert && rememberedRoom)
+              );
+
+              if (showConferenceBarBelow) {
+                return null;
+              }
+
+              return (
+                <button
+                  type="button"
+                  onClick={() => openSettings('conference')}
+                  className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors shrink-0"
+                  title={ct(language, 'barStartTooltip')}
+                  aria-label={ct(language, 'tabConference')}
+                >
+                  <Users className="w-5 h-5" />
+                </button>
+              );
+            })()}
+            {e2eeActive &&
+              ((cloudUser && (syncProvider === 'firebase' || syncProvider === 'supabase')) ||
+                Boolean(p2pStatus.roomCode || p2pStatus.connectedPeers.length > 0)) && (
+              <button
+                type="button"
+                onClick={() => openSettings('data')}
+                className="inline-flex items-center gap-1 min-h-[32px] rounded-full border border-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/45 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/70 transition-colors shrink-0 mr-0.5"
+                title={t('app.e2eeHeaderTitle')}
+                aria-label={t('app.e2eeHeaderTitle')}
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>{t('modal.app.e2eeBadgeShort')}</span>
+              </button>
+            )}
+            {!simpleMode && enabledModules.workbench && (
+              <button
+                type="button"
+                onClick={() => setWorkbenchPanelOpen((prev) => !prev)}
+                className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 transition-colors ${
+                  workbenchPanelOpen || workbenchDbStats.isPopulated
+                    ? 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
+                    : 'text-[var(--lumina-accent-text)]/45 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/35'
+                }`}
+                title={
+                  t('app.wbToggleTitle')
+                }
+                aria-label={t('app.wbToggleAria')}
+                aria-pressed={workbenchPanelOpen}
+              >
+                <Wrench className={`w-5 h-5 shrink-0 ${isWorkbenchRunning ? 'animate-pulse' : ''}`} />
+                {Boolean(activeConvProjectId) && workbenchDbStats.blockCount > 0 && (
+                  <span className="text-[11px] font-mono font-semibold tabular-nums">
+                    {workbenchDbStats.blockCount}
+                  </span>
+                )}
+              </button>
+            )}
+            {!simpleMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMemoryInspectorInitialTab('conversation');
+                  setMemoryModalOpen(true);
+                }}
+                className={(() => {
+                  const uncomp = getUncompressedMessages(activeConversation?.messages ?? [], activeMemory);
+                  const dueCnt = uncomp.length >= activeMemory.windowSize + activeMemory.chunkSize
+                    ? Math.floor((uncomp.length - activeMemory.windowSize) / activeMemory.chunkSize)
+                    : 0;
+                  const brainWarn = activeMemory.enabled
+                    ? checkMemoryHealthWarning({ utilityModel: settings.utilityModel, memoryError, dueChunkCount: dueCnt, cloudHealth })
+                    : null;
+                  if (brainWarn) {
+                    return 'min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 bg-rose-500/15 text-rose-600 dark:text-rose-400 ring-2 ring-rose-500/70 animate-pulse transition-all';
+                  }
+                  return `min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 transition-colors ${
+                    activeMemory.enabled
+                      ? 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
+                      : 'text-[var(--lumina-accent-text)]/45 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/35'
+                  }`;
+                })()}
+                title={(() => {
+                  const uncomp = getUncompressedMessages(activeConversation?.messages ?? [], activeMemory);
+                  const dueCnt = uncomp.length >= activeMemory.windowSize + activeMemory.chunkSize
+                    ? Math.floor((uncomp.length - activeMemory.windowSize) / activeMemory.chunkSize)
+                    : 0;
+                  return (activeMemory.enabled
+                    ? checkMemoryHealthWarning({ utilityModel: settings.utilityModel, memoryError, dueChunkCount: dueCnt, cloudHealth })
+                    : null) || t('app.memoryHeaderTitle');
+                })()}
+                aria-label={t('app.headerMemoryTitle')}
+              >
+                <Brain className="w-5 h-5" />
+                {activeMemory.summaryBlocks.length > 0 && (
+                  <span className="text-[11px] font-mono font-semibold tabular-nums">
+                    {activeMemory.summaryBlocks.length}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {!simpleMode && activeConversation && activeConversation.messages.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportMarkdown}
+                className="hidden sm:flex min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
+                title={t('app.exportMarkdownTitle')}
+                aria-label={t('app.exportMarkdownTitle')}
+              >
+                <Download className="w-5 h-5" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleNewChat()}
+              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
+              title={t('sidebar.newChat')}
+              aria-label={t('sidebar.newChat')}
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+
+            {/* Quick Color Palette Picker */}
+            <div className="relative" ref={palettePickerRef}>
+              <button
+                type="button"
+                onClick={() => setPalettePickerOpen((prev) => !prev)}
+                className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
+                title={t('app.choosePaletteTitle')}
+                aria-label={t('app.choosePaletteTitle')}
+              >
+                <Palette className="w-5 h-5" />
+              </button>
+
+              {palettePickerOpen && (
+                <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-1rem)] rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-2 z-50">
+                  <div className="flex items-center justify-between gap-2 pl-2.5 pr-1 py-1 mb-0.5">
+                    <span className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                      {t('app.choosePaletteTitle')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={toggleTheme}
+                      className="h-8 w-8 flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/50 transition-colors shrink-0"
+                      title={t('app.toggleThemeTitle')}
+                      aria-label={t('app.toggleThemeTitle')}
+                    >
+                      <Sun className="w-4 h-4 hidden dark:block" />
+                      <Moon className="w-4 h-4 block dark:hidden" />
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    {COLOR_PALETTES.map((pal) => {
+                      const isChosen = activePaletteId === pal.id;
+                      return (
+                        <button
+                          key={pal.id}
+                          type="button"
+                          onClick={() => {
+                            setSettings((prev) => ({ ...prev, palette: pal.id }));
+                            setPalettePickerOpen(false);
+                          }}
+                          className={`w-full min-h-[40px] flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left transition-colors ${
+                            isChosen
+                              ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
+                              : 'hover:bg-black/5 dark:hover:bg-white/6'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">
+                              {localizePaletteName(pal.id, t)}
+                            </div>
+                            <div className="text-[10px] opacity-75 truncate">
+                              {localizePaletteSubtitle(pal.id, t)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {pal.swatches.map((hex, idx) => (
+                              <span
+                                key={idx}
+                                className="w-3 h-3 rounded-full border border-black/10 dark:border-white/15"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openSettings('engines')}
+              className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
+              title={t('app.settingsHeaderTitle')}
+              aria-label={t('app.headerSettingsBtn')}
+            >
+              <Settings className="w-5 h-5" />
+            </button>
+
+            {appLockActive && (
+              <button
+                type="button"
+                onClick={() => setIsAppLocked(true)}
+                className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
+                title={t('appLock.headerLockTitle')}
+                aria-label={t('appLock.headerLockAria')}
+              >
+                <Lock className="w-5 h-5" />
+              </button>
+            )}
+
+            {(() => {
+              const displayUserName =
+                userProfile.userName === DEFAULT_USER_NAME
+                  ? t('profile.userFallback')
+                  : userProfile.userName;
+              const profileLabel = t('app.myProfileTitle', { name: displayUserName });
+              return (
+                <button
+                  type="button"
+                  onClick={() => setProfileModalOpen(true)}
+                  className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full hover:bg-[var(--lumina-accent-soft)]/45 transition-colors p-0.5 sm:p-1"
+                  title={profileLabel}
+                  aria-label={profileLabel}
+                >
+                  <img
+                    src={userProfile.userAvatar}
+                    alt={displayUserName}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = DEFAULT_USER_AVATAR;
+                    }}
+                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover border-2 border-[var(--lumina-accent)]/75 shadow-sm bg-[#0f172a]"
+                  />
+                </button>
+              );
+            })()}
+          </div>
+        </header>
+    </>
+  );
+}

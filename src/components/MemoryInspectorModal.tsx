@@ -18,7 +18,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { ChatMessage, ConversationMemory, MemorySummaryBlock } from '../types/chat';
+import type { ChatMessage, ConversationMemory,
+  EngineProfile, MemorySummaryBlock } from '../types/chat';
 import {
   DEFAULT_MEMORY_WINDOW,
   distillChatToGlobalMemory,
@@ -50,6 +51,7 @@ import {
 import { WorkbenchMemoryTab } from './WorkbenchMemoryTab';
 import { exportFileCrossPlatform } from '../utils/exportFile';
 import { useTranslation } from '../i18n/LanguageContext';
+import { loadCacheCompressionPrefs, resolveAdaptiveMemorySizing, saveCacheCompressionPrefs, subscribeCacheStateChange, type CacheCompressionPrefs } from '../utils/cacheManager';
 
 interface MemoryInspectorModalProps {
   isOpen: boolean;
@@ -67,9 +69,11 @@ interface MemoryInspectorModalProps {
   onChangeUtilityModel?: (nextModel: string) => void;
   assistantModelOptions?: Array<{ value: string; label: string }>;
   onUpdateMemory: (next: ConversationMemory) => void;
+  onDeleteMemoryBlocks?: (blockIds: string[]) => Promise<void> | void;
   onCompressNow: () => void;
   onRecompressBlock: (blockId: string) => void;
   onOpenSettings: () => void;
+  activeProfile?: EngineProfile | null;
   initialTab?: 'conversation' | 'workbench';
 }
 
@@ -107,6 +111,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   conversationTitle,
   hasActiveConversation,
   activeModelLabel,
+  activeProfile,
   memory,
   messages,
   isCompressing,
@@ -116,6 +121,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   onChangeUtilityModel,
   assistantModelOptions = [],
   onUpdateMemory,
+  onDeleteMemoryBlocks,
   onCompressNow,
   onRecompressBlock,
   onOpenSettings,
@@ -124,6 +130,8 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   const { t, language, locale } = useTranslation();
   const fmtBlocks = (n: number) => (n === 1 ? t('memoryInspector.unitBlockOne') : t('memoryInspector.unitBlocksMany', { count: n }));
   const [styleDraft, setStyleDraft] = useState(memory.styleAndFacts);
+  const [cachePrefs, setCachePrefs] = useState<CacheCompressionPrefs>(() => loadCacheCompressionPrefs());
+  useEffect(() => subscribeCacheStateChange(() => setCachePrefs(loadCacheCompressionPrefs())), []);
   const [windowDraft, setWindowDraft] = useState(String(memory.windowSize));
   const [chunkDraft, setChunkDraft] = useState(String(memory.chunkSize));
   const [imageRetention, setImageRetention] = useState<ImageRetentionSetting>(() =>
@@ -556,13 +564,14 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   };
 
   const handleDeleteBlock = (blockId: string) => {
-    const remaining = memory.summaryBlocks.filter((b) => b.id !== blockId);
-    onUpdateMemory({
-      ...memory,
-      summaryBlocks: remaining,
-      lastCompressedMsgIndex: recalcLastCompressedIndex(remaining),
-      updatedAt: Date.now(),
-    });
+    const idx = sortedBlocks.findIndex((b) => b.id === blockId);
+    if (idx === -1 || isCompressing || isMergingRange) return;
+    const pos = String(idx + 1);
+    setRangeFromDraft(pos);
+    setRangeToDraft(pos);
+    setDeleteRangeConfirmInput('');
+    setDeleteRangeBackupFeedback(null);
+    setShowDeleteRangeModal(true);
   };
 
   const totalBlockCount = sortedBlocks.length;
@@ -677,6 +686,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
         conversationTitle,
         exportedAt: new Date().toISOString(),
         memory,
+        messages,
       };
       const result = await exportFileCrossPlatform(
         filename,
@@ -704,15 +714,16 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
       ...sortedBlocks.slice(0, clampedFrom - 1),
       ...sortedBlocks.slice(clampedTo),
     ];
-    onUpdateMemory({
-      ...memory,
-      summaryBlocks: remaining,
-      lastCompressedMsgIndex: Math.max(
-        memory.lastCompressedMsgIndex,
-        recalcLastCompressedIndex(remaining)
-      ),
-      updatedAt: Date.now(),
-    });
+    if (onDeleteMemoryBlocks) {
+      void onDeleteMemoryBlocks(selectedRangeBlocks.map((b) => b.id));
+    } else {
+      onUpdateMemory({
+        ...memory,
+        summaryBlocks: remaining,
+        lastCompressedMsgIndex: recalcLastCompressedIndex(remaining),
+        updatedAt: Date.now(),
+      });
+    }
     setRangeFromDraft('1');
     setRangeToDraft(String(Math.max(1, remaining.length)));
     setMergeError(null);
@@ -1382,6 +1393,44 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                 />
               </div>
             </div>
+
+            {(() => {
+              const sizing = resolveAdaptiveMemorySizing(memory, activeProfile, activeProfile?.selectedModel, cachePrefs);
+              return (
+                <div className="rounded-xl border border-[var(--lumina-accent)]/35 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">{t('modal.mem.cacheCardTitle')}</span>
+                    <span className="inline-flex items-center gap-1">
+                      {Array.from({ length: 5 }).map((_, i) => <span key={i} style={{ backgroundColor: 'var(--lumina-accent)' }} className="w-1.5 h-1.5 rounded-full opacity-90" />)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <button type="button" onClick={() => setCachePrefs(saveCacheCompressionPrefs({ mode: 'thermal' }))} className={`rounded-xl px-3 py-2 text-xs font-medium text-left border transition-all ${cachePrefs.mode === 'thermal' ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]' : 'border-black/10 dark:border-white/10 text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/4 dark:hover:bg-white/4'}`}>{t('modal.mem.cacheModeThermal')}</button>
+                    <button type="button" onClick={() => setCachePrefs(saveCacheCompressionPrefs({ mode: 'immediate' }))} className={`rounded-xl px-3 py-2 text-xs font-medium text-left border transition-all ${cachePrefs.mode === 'immediate' ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]' : 'border-black/10 dark:border-white/10 text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/4 dark:hover:bg-white/4'}`}>{t('modal.mem.cacheModeImmediate')}</button>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">{cachePrefs.mode === 'thermal' ? t('modal.mem.cacheModeDescThermal') : t('modal.mem.cacheModeDescImmediate')}</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">{t('modal.mem.cacheTtlLabel')}</span>
+                    <div className="inline-flex items-center gap-1">
+                      {[3, 5, 10, 15, 30].map((m) => (
+                        <button key={m} type="button" onClick={() => setCachePrefs(saveCacheCompressionPrefs({ ttlMinutes: m }))} className={`rounded-lg px-2 py-1 text-[11px] font-mono font-semibold transition-colors ${cachePrefs.ttlMinutes === m ? 'bg-[var(--lumina-accent)] text-white' : 'bg-black/5 dark:bg-white/8 text-[#5F6368] dark:text-[#9AA0A6]'}`}>{m}m</button>
+                      ))}
+                    </div>
+                  </div>
+                  <label className="flex items-start justify-between gap-3 pt-1 cursor-pointer">
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">{t('modal.mem.cacheAutoAdaptLabel')}</div>
+                      {sizing.isAutoAdapted && <div className="text-[11px] font-mono text-[var(--lumina-accent-text)] mt-0.5">{t('modal.mem.cacheAutoAdaptActive', { win: sizing.windowSize, chunk: sizing.chunkSize })}</div>}
+                    </div>
+                    <input type="checkbox" checked={cachePrefs.autoAdaptToModel} onChange={(e) => setCachePrefs(saveCacheCompressionPrefs({ autoAdaptToModel: e.target.checked }))} className="mt-0.5 w-4 h-4 rounded accent-[var(--lumina-accent)] shrink-0" />
+                  </label>
+                  <label className="flex items-center justify-between gap-3 pt-0.5 cursor-pointer">
+                    <span className="text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">{t('modal.mem.cacheShowPearlsLabel')}</span>
+                    <input type="checkbox" checked={cachePrefs.showComposerPearls} onChange={(e) => setCachePrefs(saveCacheCompressionPrefs({ showComposerPearls: e.target.checked }))} className="w-4 h-4 rounded accent-[var(--lumina-accent)] shrink-0" />
+                  </label>
+                </div>
+              );
+            })()}
 
             {(() => {
               const maxRetentionWindow = Math.max(4, memory.windowSize || DEFAULT_MEMORY_WINDOW);

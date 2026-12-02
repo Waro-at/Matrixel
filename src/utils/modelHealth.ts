@@ -46,7 +46,8 @@ export function buildAllAssistantModelGroups(params: { profiles: EngineProfile[]
     const customNames = new Map<string, string>();
     for (const c of settings?.customCloudModels ?? []) {
       const k = c.provider === 'gemini' ? c.modelId : c.provider + ':' + c.modelId;
-      if (c.displayName) customNames.set(k, c.displayName);
+      const disp = (c as { label?: string; displayName?: string }).label || (c as { displayName?: string }).displayName;
+      if (disp) customNames.set(k, disp);
     }
     const menuItems: Array<{ value: string; label: string }> = [];
     for (const rawItem of enabledCloud) {

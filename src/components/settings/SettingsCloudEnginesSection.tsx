@@ -1,0 +1,1178 @@
+import React, { useState } from 'react';
+import { Check, Cloud, Copy, ExternalLink, Eye, EyeOff, KeyRound, Plus, RefreshCw, Settings, ShieldCheck, Star, Trash2, X } from 'lucide-react';
+import { useTranslation } from '../../i18n/LanguageContext';
+import { localizeModelCapability, localizeModelContext, localizeModelRole, localizeModelSpeed, localizeModelTagline, localizeProviderSummary } from '../../i18n/translations';
+import { type AppSettings, type CloudProviderId, type CloudProvidersHealth, type CustomCloudModelEntry, type EngineProfile, type ThinkingMode } from '../../types/chat';
+import { ALL_CURATED_CLOUD_MODELS, CLOUD_PROVIDERS, DEFAULT_ENABLED_CLOUD_MODELS, fetchCloudProviderModels, getCloudModelCatalogItem, getCloudModelDefaultThinking, getModelDefaults, isCloudProviderConfigured, parseCloudModelKey, toCloudModelKey, type GeminiCloudModelOption } from '../../services/llmClient';
+import { formatThinkingModeLabel } from '../../services/memoryService';
+import { isSameDefaultAi, type DefaultAiConfig } from '../../constants/defaultAi';
+import { getAllProviderKeyStatuses, isNativeApp, removeApiKey, setApiKey } from '../../services/secureKeyStore';
+import { testNativeCloudApiKey } from '../../services/nativeCloudClient';
+import { SettingsCloudModelDefaultsCard } from './SettingsCloudModelDefaultsCard';
+
+export interface SettingsCloudEnginesSectionProps {
+  activeProfile: EngineProfile;
+  baselineCloudThinking: ThinkingMode;
+  cloudHealth: CloudProvidersHealth;
+  copiedCmd: string | null;
+  copyCommand: (cmd: string) => Promise<void>;
+  currentModelId: string;
+  defaultAi: DefaultAiConfig | null;
+  draftDefaults: { temperature: number; numCtx: number; thinkingMode?: ThinkingMode };
+  editingModelId: string | null;
+  effectiveCloudThinking: ThinkingMode;
+  handleResetModelDefaultToBaseline: () => void;
+  handleSaveModelDefaults: () => void;
+  isDefaultsDirty: boolean;
+  isOpen: boolean;
+  modelDefaultsEditorRef: React.RefObject<HTMLDivElement | null>;
+  onClearDefaultAi: () => void;
+  onRefreshCloudHealth?: () => void | Promise<void>;
+  onSetDefaultAi: (providerId: string, modelId: string) => void;
+  onUpdateProfile: (profile: EngineProfile) => void;
+  onUpdateSettings: (partial: Partial<AppSettings>) => void;
+  openInlineModelEditor: (modelId: string) => void;
+  savedCustomEntry: { temperature: number; numCtx: number; thinkingMode?: ThinkingMode } | undefined;
+  savedDefaultsToast: boolean;
+  savedModelDefaults: { temperature: number; numCtx: number; thinkingMode?: ThinkingMode };
+  setDraftDefaults: React.Dispatch<React.SetStateAction<{ temperature: number; numCtx: number; thinkingMode?: ThinkingMode }>>;
+  setEditingModelId: React.Dispatch<React.SetStateAction<string | null>>;
+  settings: AppSettings;
+  targetCloudMeta: GeminiCloudModelOption | undefined;
+  targetEditModelId: string;
+}
+
+export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionProps> = ({
+  activeProfile,
+  baselineCloudThinking,
+  cloudHealth,
+  copiedCmd,
+  copyCommand,
+  currentModelId,
+  defaultAi,
+  draftDefaults,
+  editingModelId,
+  effectiveCloudThinking,
+  handleResetModelDefaultToBaseline,
+  handleSaveModelDefaults,
+  isDefaultsDirty,
+  isOpen,
+  modelDefaultsEditorRef,
+  onClearDefaultAi,
+  onRefreshCloudHealth,
+  onSetDefaultAi,
+  onUpdateProfile,
+  onUpdateSettings,
+  openInlineModelEditor,
+  savedCustomEntry,
+  savedDefaultsToast,
+  savedModelDefaults,
+  setDraftDefaults,
+  setEditingModelId,
+  settings,
+  targetCloudMeta,
+  targetEditModelId,
+}) => {
+  const { t } = useTranslation();
+  const [liveModelFilter, setLiveModelFilter] = useState('');
+  const [liveModelTagFilter, setLiveModelTagFilter] = useState<'all' | 'budget' | 'pro' | 'image' | 'free'>('all');
+  const [cloudCategoryFilter, setCloudCategoryFilter] = useState<
+    'all' | 'text' | 'reasoning' | 'image'
+  >('all');
+  const [selectedCloudProvider, setSelectedCloudProvider] = useState<CloudProviderId>('gemini');
+  const [liveCloudModels, setLiveCloudModels] = useState<
+    Partial<Record<CloudProviderId, Array<{ id: string; name: string; contextLength?: number }>>>
+  >({});
+  const [fetchingCloudProvider, setFetchingCloudProvider] = useState<CloudProviderId | null>(null);
+  const [cloudCatalogError, setCloudCatalogError] = useState<string | null>(null);
+  const [customCloudInput, setCustomCloudInput] = useState('');
+  const nativePlatform = isNativeApp();
+  const isFullMode = settings.uiMode !== 'simple';
+  const [nativeKeyStatuses, setNativeKeyStatuses] = useState<Record<CloudProviderId, boolean>>({
+    gemini: false,
+    openai: false,
+    anthropic: false,
+    openrouter: false,
+    mistral: false,
+  });
+  const [nativeKeyInput, setNativeKeyInput] = useState('');
+  const [showNativeKey, setShowNativeKey] = useState(false);
+  const [nativeKeyBusy, setNativeKeyBusy] = useState<null | 'save' | 'test' | 'delete'>(null);
+  const [nativeKeyFeedback, setNativeKeyFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const enabledCloudKeyList =
+    Array.isArray(settings.enabledCloudModels) && settings.enabledCloudModels.length > 0
+      ? settings.enabledCloudModels
+      : DEFAULT_ENABLED_CLOUD_MODELS;
+  const enabledCloudKeySet = new Set(
+    enabledCloudKeyList.map((k) => parseCloudModelKey(k).qualifiedKey)
+  );
+  React.useEffect(() => {
+    if (isOpen) {
+      setCloudCatalogError(null);
+      const parsedActive = parseCloudModelKey(activeProfile.selectedModel);
+      setSelectedCloudProvider(parsedActive.provider);
+    }
+  }, [isOpen]);
+  React.useEffect(() => {
+    if (!isOpen || !nativePlatform) return;
+    void getAllProviderKeyStatuses().then((statuses) => {
+      setNativeKeyStatuses(statuses);
+    });
+  }, [isOpen, nativePlatform]);
+
+  React.useEffect(() => {
+    setNativeKeyInput('');
+    setShowNativeKey(false);
+    setNativeKeyFeedback(null);
+  }, [isOpen, selectedCloudProvider]);
+  const handleSaveNativeKey = async (providerId: CloudProviderId) => {
+    const trimmed = nativeKeyInput.trim();
+    if (!trimmed) {
+      setNativeKeyFeedback({
+        ok: false,
+        message: t('settings.engines.nativeKeyInsertFirst'),
+      });
+      return;
+    }
+    setNativeKeyBusy('save');
+    setNativeKeyFeedback(null);
+    try {
+      await setApiKey(providerId, trimmed);
+      setNativeKeyInput('');
+      setShowNativeKey(false);
+      const nextStatuses = await getAllProviderKeyStatuses();
+      setNativeKeyStatuses(nextStatuses);
+      await onRefreshCloudHealth?.();
+      setNativeKeyFeedback({
+        ok: true,
+        message: t('settings.engines.nativeKeySavedMsg'),
+      });
+    } catch (err: unknown) {
+      setNativeKeyFeedback({
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : t('settings.engines.nativeKeySaveError'),
+      });
+    } finally {
+      setNativeKeyBusy(null);
+    }
+  };
+
+  const handleTestNativeKey = async (providerId: CloudProviderId) => {
+    setNativeKeyBusy('test');
+    setNativeKeyFeedback(null);
+    try {
+      const result = await testNativeCloudApiKey(
+        providerId,
+        nativeKeyInput.trim() || undefined
+      );
+      setNativeKeyFeedback({ ok: result.ok, message: result.message });
+    } catch (err: unknown) {
+      setNativeKeyFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : t('settings.engines.nativeKeyTestError'),
+      });
+    } finally {
+      setNativeKeyBusy(null);
+    }
+  };
+
+  const handleDeleteNativeKey = async (providerId: CloudProviderId) => {
+    setNativeKeyBusy('delete');
+    setNativeKeyFeedback(null);
+    try {
+      await removeApiKey(providerId);
+      setNativeKeyInput('');
+      const nextStatuses = await getAllProviderKeyStatuses();
+      setNativeKeyStatuses(nextStatuses);
+      await onRefreshCloudHealth?.();
+      setNativeKeyFeedback({
+        ok: true,
+        message: t('settings.engines.nativeKeyDeletedMsg'),
+      });
+    } catch {
+      setNativeKeyFeedback({
+        ok: false,
+        message: t('settings.engines.nativeKeyDeleteError'),
+      });
+    } finally {
+      setNativeKeyBusy(null);
+    }
+  };
+  const toggleCloudModelEnabled = (qualifiedKey: string, displayName?: string) => {
+    const parsed = parseCloudModelKey(qualifiedKey);
+    const normalized = parsed.qualifiedKey;
+    const isCurrentlyEnabled = enabledCloudKeySet.has(normalized);
+    if (isCurrentlyEnabled) {
+      if (enabledCloudKeySet.size <= 1) return;
+      const nextList = enabledCloudKeyList.filter(
+        (k) => parseCloudModelKey(k).qualifiedKey !== normalized
+      );
+      onUpdateSettings({ enabledCloudModels: nextList });
+      if (parseCloudModelKey(activeProfile.selectedModel).qualifiedKey === normalized && nextList[0]) {
+        onUpdateProfile({ ...activeProfile, selectedModel: nextList[0] });
+      }
+    } else {
+      const nextList = [...enabledCloudKeyList, normalized];
+      const inCurated = ALL_CURATED_CLOUD_MODELS.some((m) => m.id === normalized);
+      const existingCustom = settings.customCloudModels ?? [];
+      const inCustom = existingCustom.some(
+        (c) => toCloudModelKey(c.provider, c.modelId) === normalized
+      );
+      const nextHidden = (settings.hiddenCloudModels ?? []).filter(
+        (k) => parseCloudModelKey(k).qualifiedKey !== normalized
+      );
+      if (!inCurated && !inCustom) {
+        onUpdateSettings({
+          enabledCloudModels: nextList,
+          hiddenCloudModels: nextHidden,
+          customCloudModels: [
+            ...existingCustom,
+            {
+              provider: parsed.provider,
+              modelId: parsed.modelId,
+              ...(displayName && displayName !== parsed.modelId ? { name: displayName } : {}),
+            },
+          ],
+        });
+      } else {
+        onUpdateSettings({ enabledCloudModels: nextList, hiddenCloudModels: nextHidden });
+      }
+    }
+  };
+
+  const ensureCloudModelEnabledAndActive = (qualifiedKey: string) => {
+    const normalized = parseCloudModelKey(qualifiedKey).qualifiedKey;
+    const nextHidden = (settings.hiddenCloudModels ?? []).filter(
+      (k) => parseCloudModelKey(k).qualifiedKey !== normalized
+    );
+    if (!enabledCloudKeySet.has(normalized) || nextHidden.length !== (settings.hiddenCloudModels ?? []).length) {
+      onUpdateSettings({
+        enabledCloudModels: enabledCloudKeySet.has(normalized)
+          ? enabledCloudKeyList
+          : [...enabledCloudKeyList, normalized],
+        hiddenCloudModels: nextHidden,
+      });
+    }
+    onUpdateProfile({
+      ...activeProfile,
+      selectedModel: normalized,
+    });
+    setEditingModelId(null);
+  };
+
+  const handleFetchLiveCloudModels = async (provider: CloudProviderId) => {
+    setFetchingCloudProvider(provider);
+    setCloudCatalogError(null);
+    try {
+      const models = await fetchCloudProviderModels(provider);
+      setLiveCloudModels((prev) => ({ ...prev, [provider]: models }));
+    } catch (err: unknown) {
+      setCloudCatalogError(
+        err instanceof Error ? err.message : t('settings.engines.fetchModelsError')
+      );
+    } finally {
+      setFetchingCloudProvider(null);
+    }
+  };
+
+  const handleAddCustomCloudModel = (provider: CloudProviderId) => {
+    const rawId = customCloudInput.trim();
+    if (!rawId) return;
+    const qualifiedKey = toCloudModelKey(provider, rawId);
+    const existingCustom = settings.customCloudModels ?? [];
+    const alreadyInCurated = ALL_CURATED_CLOUD_MODELS.some((m) => m.id === qualifiedKey);
+    const alreadyInCustom = existingCustom.some(
+      (c) => toCloudModelKey(c.provider, c.modelId) === qualifiedKey
+    );
+    const nextCustom: CustomCloudModelEntry[] =
+      alreadyInCurated || alreadyInCustom
+        ? existingCustom
+        : [...existingCustom, { provider, modelId: rawId }];
+    const nextEnabled = enabledCloudKeySet.has(qualifiedKey)
+      ? enabledCloudKeyList
+      : [...enabledCloudKeyList, qualifiedKey];
+    const nextHidden = (settings.hiddenCloudModels ?? []).filter(
+      (k) => parseCloudModelKey(k).qualifiedKey !== qualifiedKey
+    );
+    onUpdateSettings({
+      customCloudModels: nextCustom,
+      enabledCloudModels: nextEnabled,
+      hiddenCloudModels: nextHidden,
+    });
+    setCustomCloudInput('');
+  };
+
+  const handleRemoveCloudModel = (qualifiedKey: string) => {
+    const normalized = parseCloudModelKey(qualifiedKey).qualifiedKey;
+    const nextCustom = (settings.customCloudModels ?? []).filter(
+      (c) => toCloudModelKey(c.provider, c.modelId) !== normalized
+    );
+    const prevHiddenSet = new Set(
+      (settings.hiddenCloudModels ?? []).map((k) => parseCloudModelKey(k).qualifiedKey)
+    );
+    const isCurated = ALL_CURATED_CLOUD_MODELS.some((m) => m.id === normalized);
+    if (isCurated) {
+      prevHiddenSet.add(normalized);
+    }
+    const nextHidden = Array.from(prevHiddenSet);
+    const filteredEnabled = enabledCloudKeyList.filter(
+      (k) => parseCloudModelKey(k).qualifiedKey !== normalized
+    );
+    const fallbackPool = [
+      ...ALL_CURATED_CLOUD_MODELS.map((m) => m.id),
+      ...nextCustom.map((c) => toCloudModelKey(c.provider, c.modelId)),
+    ].filter((id) => !prevHiddenSet.has(parseCloudModelKey(id).qualifiedKey));
+    const nextEnabled =
+      filteredEnabled.length > 0
+        ? filteredEnabled
+        : fallbackPool.length > 0
+        ? [fallbackPool[0]]
+        : [DEFAULT_ENABLED_CLOUD_MODELS[0]];
+
+    onUpdateSettings({
+      customCloudModels: nextCustom,
+      hiddenCloudModels: nextHidden,
+      enabledCloudModels: nextEnabled,
+    });
+    if (parseCloudModelKey(activeProfile.selectedModel).qualifiedKey === normalized && nextEnabled[0]) {
+      onUpdateProfile({
+        ...activeProfile,
+        selectedModel: nextEnabled[0],
+      });
+    }
+    if (editingModelId && parseCloudModelKey(editingModelId).qualifiedKey === normalized) {
+      setEditingModelId(null);
+    }
+  };
+
+  const handleRestoreHiddenCloudModels = (provider: CloudProviderId) => {
+    const remainingHidden = (settings.hiddenCloudModels ?? []).filter(
+      (k) => parseCloudModelKey(k).provider !== provider
+    );
+    onUpdateSettings({ hiddenCloudModels: remainingHidden });
+  };
+
+  const handleRemoveLiveModelRow = (provider: CloudProviderId, modelId: string) => {
+    const qKey = toCloudModelKey(provider, modelId);
+    setLiveCloudModels((prev) => ({
+      ...prev,
+      [provider]: (prev[provider] ?? []).filter((item) => item.id !== modelId),
+    }));
+    if (
+      enabledCloudKeySet.has(qKey) ||
+      (settings.customCloudModels ?? []).some(
+        (c) => toCloudModelKey(c.provider, c.modelId) === qKey
+      )
+    ) {
+      handleRemoveCloudModel(qKey);
+    }
+  };
+
+                const activeProviderMeta =
+                  CLOUD_PROVIDERS.find((p) => p.id === selectedCloudProvider) ?? CLOUD_PROVIDERS[0];
+                const providerConfigured = isCloudProviderConfigured(
+                  cloudHealth,
+                  activeProviderMeta.id
+                );
+                const hiddenCloudSet = new Set(
+                  (settings.hiddenCloudModels ?? []).map((k) => parseCloudModelKey(k).qualifiedKey)
+                );
+                const hiddenForProviderCount = (settings.hiddenCloudModels ?? []).filter(
+                  (k) => parseCloudModelKey(k).provider === activeProviderMeta.id
+                ).length;
+                const curatedForProvider = ALL_CURATED_CLOUD_MODELS.filter(
+                  (m) =>
+                    (m.provider ?? 'gemini') === activeProviderMeta.id &&
+                    !hiddenCloudSet.has(parseCloudModelKey(m.id).qualifiedKey)
+                );
+                const customForProvider: GeminiCloudModelOption[] = (
+                  settings.customCloudModels ?? []
+                )
+                  .filter(
+                    (c) =>
+                      c.provider === activeProviderMeta.id &&
+                      !hiddenCloudSet.has(toCloudModelKey(c.provider, c.modelId))
+                  )
+                  .map((c) =>
+                    getCloudModelCatalogItem(
+                      toCloudModelKey(c.provider, c.modelId),
+                      settings.customCloudModels
+                    )
+                  )
+                  .filter((cm) => !curatedForProvider.some((cur) => cur.id === cm.id));
+
+                const providerModels = [...curatedForProvider, ...customForProvider];
+                const filteredProviderModels =
+                  activeProviderMeta.id === 'gemini'
+                    ? providerModels.filter(
+                        (m) =>
+                          cloudCategoryFilter === 'all' || m.category === cloudCategoryFilter
+                      )
+                    : providerModels;
+
+                const liveModelsForProvider = liveCloudModels[activeProviderMeta.id] ?? [];
+
+                const activeEnabledProvidersSummary = Array.from(
+                  new Set(
+                    enabledCloudKeyList.map((k) => {
+                      const p = parseCloudModelKey(k).provider;
+                      return CLOUD_PROVIDERS.find((m) => m.id === p)?.shortName ?? p;
+                    })
+                  )
+                ).join(', ');
+                const envLineSample = `${activeProviderMeta.envVar}="${t('modal.set.envPlaceholderValue')}"`;
+
+                return (
+                  <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
+                    {/* Beginner Guide + Purpose */}
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                          {t('settings.engines.cloudHeader')}
+                        </div>
+                        <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+                          {t('settings.engines.cloudHeaderDesc', {
+                            count: enabledCloudKeySet.size,
+                            providers: activeEnabledProvidersSummary,
+                          })}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Beginner Info Banner */}
+                    <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#444746] dark:text-[#C4C7C5]">
+                      <span className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                        {t('settings.engines.beginnerTitle')}
+                      </span>{' '}
+                      {nativePlatform
+                        ? t('settings.engines.beginnerNative')
+                        : t('settings.engines.beginnerWeb')}
+                    </div>
+
+                    {/* Provider Tabs */}
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                      {CLOUD_PROVIDERS.map((prov) => {
+                        const isSelected = prov.id === activeProviderMeta.id;
+                        const isReady =
+                          isCloudProviderConfigured(cloudHealth, prov.id) ||
+                          (nativePlatform && nativeKeyStatuses[prov.id]);
+                        return (
+                          <button
+                            key={prov.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedCloudProvider(prov.id);
+                              setCloudCatalogError(null);
+                              setCustomCloudInput('');
+                            }}
+                            className={`min-h-[54px] flex flex-col items-start justify-between rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                              isSelected
+                                ? 'border-[var(--lumina-accent)] bg-white dark:bg-[#282A2C]'
+                                : 'border-black/10 dark:border-white/10 bg-white/60 dark:bg-[#1E1F20]/70 hover:bg-white dark:hover:bg-[#242628]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 w-full">
+                              <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+                                {prov.shortName}
+                              </span>
+                              {prov.beginnerBadge && (
+                                <span className="text-[9px] font-medium text-[var(--lumina-accent-text)] shrink-0">
+                                  {t('settings.engines.tipBadge')}
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              className={`text-[10px] font-medium truncate ${
+                                isReady
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-[#5F6368] dark:text-[#9AA0A6]'
+                              }`}
+                            >
+                              {isReady
+                                ? t('settings.engines.ready')
+                                : t('settings.engines.keyMissing')}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Active Provider Info & Setup Hint */}
+                    <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                              {activeProviderMeta.name}
+                            </span>
+                            <span
+                              className={`text-[11px] font-medium ${
+                                providerConfigured || (nativePlatform && nativeKeyStatuses[activeProviderMeta.id])
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              ·{' '}
+                              {nativePlatform
+                                ? nativeKeyStatuses[activeProviderMeta.id] || providerConfigured
+                                  ? t('settings.engines.deviceKeyActive')
+                                  : t('settings.engines.noDeviceKey')
+                                : providerConfigured
+                                ? t('settings.engines.serverKeyActive')
+                                : t('settings.engines.envNotFound', {
+                                    envVar: activeProviderMeta.envVar,
+                                  })}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-snug">
+                            {localizeProviderSummary(activeProviderMeta.id, t)}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <a
+                            href={activeProviderMeta.consoleUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-black/10 dark:border-white/10 px-2.5 py-1 text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
+                          >
+                            <span>{activeProviderMeta.consoleLabel}</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                          <button
+                            type="button"
+                            disabled={
+                              !(providerConfigured || (nativePlatform && nativeKeyStatuses[activeProviderMeta.id])) ||
+                              fetchingCloudProvider === activeProviderMeta.id
+                            }
+                            onClick={() => void handleFetchLiveCloudModels(activeProviderMeta.id)}
+                            className="min-h-[32px] inline-flex items-center gap-1.5 rounded-lg bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-2.5 py-1 text-[11px] font-medium hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none transition-opacity"
+                            title={
+                              providerConfigured || (nativePlatform && nativeKeyStatuses[activeProviderMeta.id])
+                                ? t('settings.engines.fetchModelsTooltipReady', {
+                                    name: activeProviderMeta.name,
+                                  })
+                                : nativePlatform
+                                ? t('settings.engines.fetchModelsTooltipNoDevice')
+                                : t('settings.engines.fetchModelsTooltipNoEnv', {
+                                    envVar: activeProviderMeta.envVar,
+                                  })
+                            }
+                          >
+                            <RefreshCw
+                              className={`w-3 h-3 ${
+                                fetchingCloudProvider === activeProviderMeta.id ? 'animate-spin' : ''
+                              }`}
+                            />
+                            <span>
+                              {liveModelsForProvider.length > 0
+                                ? t('settings.engines.reloadModels')
+                                : t('settings.engines.loadLiveList')}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Stage 2.0 Native Device Keystore Management (strictly native app + Full Mode) */}
+                      {nativePlatform && isFullMode ? (
+                        <div className="rounded-xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-3 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                              <KeyRound className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
+                              <span>
+                                {t('settings.engines.nativeKeyTitle', {
+                                  provider: activeProviderMeta.shortName,
+                                })}
+                              </span>
+                            </div>
+                            <span
+                              className={`inline-flex items-center gap-1 text-[11px] font-medium ${
+                                nativeKeyStatuses[activeProviderMeta.id]
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-[#5F6368] dark:text-[#9AA0A6]'
+                              }`}
+                            >
+                              {nativeKeyStatuses[activeProviderMeta.id] && (
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                              )}
+                              {nativeKeyStatuses[activeProviderMeta.id]
+                                ? t('settings.engines.nativeKeyStored')
+                                : t('settings.engines.nativeKeyNotStored')}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <div className="relative flex-1 min-w-0">
+                              <input
+                                type={showNativeKey ? 'text' : 'password'}
+                                value={nativeKeyInput}
+                                onChange={(e) => setNativeKeyInput(e.target.value)}
+                                placeholder={
+                                  nativeKeyStatuses[activeProviderMeta.id]
+                                    ? t('settings.engines.nativeKeyOverwritePlaceholder')
+                                    : t('settings.engines.nativeKeyInsertPlaceholder', {
+                                        provider: activeProviderMeta.shortName,
+                                      })
+                                }
+                                autoComplete="off"
+                                spellCheck={false}
+                                className="w-full min-h-[40px] rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] pl-3 pr-9 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowNativeKey((prev) => !prev)}
+                                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/10"
+                                title={
+                                  showNativeKey
+                                    ? t('settings.engines.nativeKeyHide')
+                                    : t('settings.engines.nativeKeyShow')
+                                }
+                                aria-label={
+                                  showNativeKey
+                                    ? t('settings.engines.nativeKeyHide')
+                                    : t('settings.engines.nativeKeyShow')
+                                }
+                              >
+                                {showNativeKey ? (
+                                  <EyeOff className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={nativeKeyBusy !== null || !nativeKeyInput.trim()}
+                              onClick={() => void handleSaveNativeKey(activeProviderMeta.id)}
+                              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-3 py-1.5 text-xs font-medium hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none transition-opacity"
+                            >
+                              {nativeKeyBusy === 'save' ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
+                              <span>{t('common.save')}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={
+                                nativeKeyBusy !== null ||
+                                (!nativeKeyInput.trim() && !nativeKeyStatuses[activeProviderMeta.id])
+                              }
+                              onClick={() => void handleTestNativeKey(activeProviderMeta.id)}
+                              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/4 dark:hover:bg-white/6 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${nativeKeyBusy === 'test' ? 'animate-spin' : ''}`}
+                              />
+                              <span>{t('common.test')}</span>
+                            </button>
+
+                            {nativeKeyStatuses[activeProviderMeta.id] && (
+                              <button
+                                type="button"
+                                disabled={nativeKeyBusy !== null}
+                                onClick={() => void handleDeleteNativeKey(activeProviderMeta.id)}
+                                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/8 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/15 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>{t('common.delete')}</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {nativeKeyFeedback && (
+                            <div
+                              className={`rounded-lg px-3 py-2 text-[11px] leading-relaxed ${
+                                nativeKeyFeedback.ok
+                                  ? 'bg-emerald-500/12 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-rose-500/12 border border-rose-500/20 text-rose-700 dark:text-rose-300'
+                              }`}
+                            >
+                              {nativeKeyFeedback.message}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        !providerConfigured && (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F8F9FA] dark:bg-[#131314] border border-black/8 dark:border-white/8 px-3 py-2 text-[11px]">
+                              <code className="font-mono text-[#1F1F1F] dark:text-[#E3E3E3] overflow-x-auto">
+                                {envLineSample}
+                              </code>
+                              <button
+                                type="button"
+                                onClick={() => void copyCommand(envLineSample)}
+                                className="shrink-0 p-1 rounded-md hover:bg-black/8 dark:hover:bg-white/10"
+                                title={t('settings.engines.envCopyTitle')}
+                                aria-label={t('settings.engines.envCopyTitle')}
+                              >
+                                {copiedCmd === envLineSample ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5 text-[#5F6368] dark:text-[#9AA0A6]" />
+                                )}
+                              </button>
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
+                              {t('settings.engines.envHint', {
+                                envVar: activeProviderMeta.envVar,
+                              })}
+                            </p>
+                          </div>
+                        )
+                      )}
+
+                      {cloudCatalogError && (
+                        <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300">
+                          {cloudCatalogError}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Category Filter (Gemini) */}
+                    {activeProviderMeta.id === 'gemini' && (
+                      <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/6">
+                        {(
+                          [
+                            { id: 'all', label: t('settings.engines.catAll') },
+                            { id: 'text', label: t('settings.engines.catText') },
+                            { id: 'reasoning', label: t('settings.engines.catReasoning') },
+                            { id: 'image', label: t('settings.engines.catImage') },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setCloudCategoryFilter(tab.id)}
+                            className={`min-h-[34px] rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap truncate transition-colors ${
+                              cloudCategoryFilter === tab.id
+                                ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
+                                : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Curated + Custom Models for Selected Provider */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {filteredProviderModels.map((m) => {
+                        const qualifiedKey = parseCloudModelKey(m.id).qualifiedKey;
+                        const isChosen =
+                          parseCloudModelKey(activeProfile.selectedModel).qualifiedKey === qualifiedKey;
+                        const isInQuickMenu = enabledCloudKeySet.has(qualifiedKey);
+                        const isEditingThis =
+                          parseCloudModelKey(targetEditModelId).qualifiedKey === qualifiedKey &&
+                          editingModelId !== null;
+                        const customEntry = activeProfile.modelDefaults?.[qualifiedKey];
+                        const defaultThinking = getCloudModelDefaultThinking(
+                          activeProfile,
+                          qualifiedKey
+                        );
+                        const modelDefaultsVal = getModelDefaults(activeProfile, qualifiedKey);
+                        const isImageModel = m.category === 'image';
+                        const canEditDefaults =
+                          !isImageModel &&
+                          (Boolean(m.supportsThinking) || Boolean(m.supportsTemperature));
+
+                        return (
+                          <div
+                            key={qualifiedKey}
+                            className={`rounded-xl border transition-colors flex flex-col justify-between ${
+                              isChosen
+                                ? 'border-[var(--lumina-accent)] bg-white dark:bg-[#282A2C]'
+                                : isEditingThis
+                                ? 'border-[var(--lumina-accent)]/60 bg-white/95 dark:bg-[#242628]'
+                                : 'border-black/10 dark:border-white/10 bg-white/75 dark:bg-[#1E1F20] hover:bg-white dark:hover:bg-[#282A2C]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => ensureCloudModelEnabledAndActive(qualifiedKey)}
+                              className="w-full p-3 pb-2 text-left space-y-1.5"
+                            >
+                              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2 w-full">
+                                <div className="min-w-0 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                  <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] break-all sm:truncate">
+                                    {m.name}
+                                  </span>
+                                  {m.recommended && (
+                                    <span className="text-[10px] font-medium text-[var(--lumina-accent-text)] shrink-0">
+                                      · {t('common.recommended')}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] shrink-0">
+                                  {isChosen ? t('common.active') : localizeModelRole(m.roleLabel, t)}
+                                </span>
+                              </div>
+
+                              <div className="text-[11px] leading-snug text-[#5F6368] dark:text-[#9AA0A6] line-clamp-2">
+                                {localizeModelTagline(m, t)}
+                              </div>
+
+                              <div className="text-[10px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6] break-words sm:truncate">
+                                {[
+                                  localizeModelContext(m.contextLabel, t),
+                                  localizeModelSpeed(m.speedLabel, t),
+                                  ...m.capabilities.slice(0, 2).map((cap) => localizeModelCapability(cap, t)),
+                                  m.requiresPaidKey && activeProviderMeta.id === 'gemini'
+                                    ? t('modal.model.paidKey')
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </div>
+                            </button>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-t border-black/6 dark:border-white/6">
+                              <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] select-none min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={isInQuickMenu}
+                                  disabled={isInQuickMenu && enabledCloudKeySet.size <= 1}
+                                  onChange={() => toggleCloudModelEnabled(qualifiedKey)}
+                                  className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer shrink-0"
+                                />
+                                <span className="truncate">
+                                  {isInQuickMenu
+                                    ? t('settings.engines.inQuickMenu')
+                                    : t('settings.engines.addToMenu')}
+                                </span>
+                              </label>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <span className="text-[10px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                                  {isImageModel
+                                    ? t('settings.engines.imageTag')
+                                    : m.supportsThinking && defaultThinking
+                                    ? formatThinkingModeLabel(defaultThinking)
+                                    : m.supportsTemperature
+                                    ? `T ${modelDefaultsVal.temperature.toFixed(1)}`
+                                    : ''}
+                                  {customEntry ? ' · ✓' : ''}
+                                </span>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCloudModel(qualifiedKey)}
+                                  className="min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                                  title={t('settings.engines.removeFromList', { name: m.name })}
+                                  aria-label={t('settings.engines.removeFromList', { name: m.name })}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+
+                                {canEditDefaults && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openInlineModelEditor(qualifiedKey)}
+                                    className={`min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg transition-colors ${
+                                      isEditingThis
+                                        ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
+                                        : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/6 dark:hover:bg-white/8 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                                    }`}
+                                    title={t('settings.engines.editDefaultsTitle', { name: m.name })}
+                                    aria-label={t('settings.engines.editDefaultsTitle', { name: m.name })}
+                                  >
+                                    <Settings className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+
+                                {(() => {
+                                  const isStdModel = isSameDefaultAi(
+                                    defaultAi,
+                                    activeProfile.id,
+                                    qualifiedKey
+                                  );
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (isStdModel) {
+                                          onClearDefaultAi();
+                                        } else {
+                                          onSetDefaultAi(activeProfile.id, qualifiedKey);
+                                        }
+                                      }}
+                                      className={`min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg transition-colors ${
+                                        isStdModel
+                                          ? 'text-amber-500 dark:text-amber-400 bg-amber-500/12'
+                                          : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/6 dark:hover:bg-white/8 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                                      }`}
+                                      title={
+                                        isStdModel
+                                          ? t('app.modelIsDefaultTooltip', { name: m.name })
+                                          : t('app.setModelAsDefaultTooltip', { name: m.name })
+                                      }
+                                      aria-label={
+                                        isStdModel
+                                          ? t('app.modelIsDefaultTooltip', { name: m.name })
+                                          : t('app.setModelAsDefaultTooltip', { name: m.name })
+                                      }
+                                      aria-pressed={isStdModel}
+                                    >
+                                      <Star className={`w-3.5 h-3.5 ${isStdModel ? 'fill-current' : ''}`} />
+                                    </button>
+                                  );
+                                })()}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {hiddenForProviderCount > 0 && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreHiddenCloudModels(activeProviderMeta.id)}
+                          className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:text-[var(--lumina-accent-text)] underline underline-offset-2 transition-colors"
+                        >
+                          {t('settings.engines.restoreHiddenCloud', {
+                            count: hiddenForProviderCount,
+                            provider: activeProviderMeta.shortName,
+                          })}
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Manual Model ID Adder + Live Model Picker (all Cloud Providers including Gemini) */}
+                    <div className="space-y-2.5 pt-1">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={customCloudInput}
+                          onChange={(e) => setCustomCloudInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddCustomCloudModel(activeProviderMeta.id);
+                            }
+                          }}
+                          placeholder={
+                            activeProviderMeta.id === 'gemini'
+                              ? t('settings.engines.addModelPlaceholderGemini')
+                              : activeProviderMeta.id === 'openrouter'
+                              ? t('settings.engines.addModelPlaceholderOpenrouter')
+                              : activeProviderMeta.id === 'anthropic'
+                              ? t('settings.engines.addModelPlaceholderAnthropic')
+                              : activeProviderMeta.id === 'openai'
+                              ? t('settings.engines.addModelPlaceholderOpenai')
+                              : t('settings.engines.addModelPlaceholderMistral')
+                          }
+                          className="flex-1 min-h-[38px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                        />
+                        <button
+                          type="button"
+                          disabled={!customCloudInput.trim()}
+                          onClick={() => handleAddCustomCloudModel(activeProviderMeta.id)}
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] disabled:opacity-40 transition-colors shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{t('common.add')}</span>
+                        </button>
+                      </div>
+
+                      {liveModelsForProvider.length > 0 && (
+                        <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3 space-y-2">
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                              <span>
+                                {t('settings.engines.liveLoadedTitle', {
+                                  provider: activeProviderMeta.shortName,
+                                  count: liveModelsForProvider.length,
+                                })}
+                              </span>
+                              <input
+                                type="text"
+                                value={liveModelFilter}
+                                onChange={(e) => setLiveModelFilter(e.target.value)}
+                                placeholder="🔍 Modell suchen (z. B. flash, lite, hydrogen, qwen)…"
+                                className="min-w-[210px] flex-1 sm:flex-initial rounded-lg border border-black/12 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]"
+                              />
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {([
+                                ['all', 'Alle'],
+                                ['budget', '⚡ Spar-Tipp'],
+                                ['pro', '🧠 Profi & Code'],
+                                ['image', '🎨 Bild-KI'],
+                                ['free', '🆓 Kostenlos'],
+                              ] as const).map(([tagId, tagLabel]) => {
+                                const active = liveModelTagFilter === tagId;
+                                return (
+                                  <button
+                                    key={tagId}
+                                    type="button"
+                                    onClick={() => setLiveModelTagFilter(tagId)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors border ${
+                                      active
+                                        ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border-transparent'
+                                        : 'border-black/10 dark:border-white/10 text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'
+                                    }`}
+                                  >
+                                    {tagLabel}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <div className="max-h-64 overflow-y-auto">
+                            {liveModelsForProvider
+                              .filter((lm) => {
+                                const lmTags = ((lm: { id: string; name: string; contextLength?: number; tags?: string[]; priceHint?: string }): string[] => {
+                                if (Array.isArray(lm.tags) && lm.tags.length > 0) return lm.tags;
+                                const idLow = String(lm.id || '').toLowerCase();
+                                const tgs: string[] = [];
+                                if (idLow.endsWith(':free')) tgs.push('free');
+                                if (/flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image/.test(idLow)) tgs.push('image');
+                                if (/coder|deepseek-r1|deepseek-pro|qwq|-pro\b|sonnet|opus|\bo1\b|\bo3\b|\bo4\b|argon|neon|carbon/.test(idLow)) tgs.push('pro');
+                                if (tgs.includes('free') || /flash|lite|mini|nano|haiku|hydrogen|8b|7b|3b/.test(idLow)) tgs.push('budget');
+                                return tgs;
+                              })(lm);
+                                if (liveModelTagFilter !== 'all' && !lmTags.includes(liveModelTagFilter)) return false;
+                                const q = liveModelFilter.trim().toLowerCase();
+                                if (!q) return true;
+                                return lm.id.toLowerCase().includes(q) || (lm.name || '').toLowerCase().includes(q);
+                              })
+                              .map((lm) => {
+                              const qKey = toCloudModelKey(activeProviderMeta.id, lm.id);
+                              const isEnabled = enabledCloudKeySet.has(qKey);
+                              const isChosenLive =
+                                parseCloudModelKey(activeProfile.selectedModel).qualifiedKey === qKey;
+                              return (
+                                <div
+                                  key={lm.id}
+                                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 py-2 border-b border-black/5 dark:border-white/5 last:border-b-0 text-xs"
+                                >
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    {(() => {
+                                      const rowTags = ((lm: { id: string; name: string; contextLength?: number; tags?: string[]; priceHint?: string }): string[] => {
+                                if (Array.isArray(lm.tags) && lm.tags.length > 0) return lm.tags;
+                                const idLow = String(lm.id || '').toLowerCase();
+                                const tgs: string[] = [];
+                                if (idLow.endsWith(':free')) tgs.push('free');
+                                if (/flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image/.test(idLow)) tgs.push('image');
+                                if (/coder|deepseek-r1|deepseek-pro|qwq|-pro\b|sonnet|opus|\bo1\b|\bo3\b|\bo4\b|argon|neon|carbon/.test(idLow)) tgs.push('pro');
+                                if (tgs.includes('free') || /flash|lite|mini|nano|haiku|hydrogen|8b|7b|3b/.test(idLow)) tgs.push('budget');
+                                return tgs;
+                              })(lm);
+                                      const ctxK = typeof lm.contextLength === 'number' && lm.contextLength > 0
+                                        ? (lm.contextLength >= 1_000_000 ? `${(lm.contextLength / 1_000_000).toFixed(1).replace('.0', '')}M Kontext` : `${Math.round(lm.contextLength / 1000)}k Kontext`)
+                                        : null;
+                                      const pHint = (lm as { id: string; name: string; contextLength?: number; tags?: string[]; priceHint?: string }).priceHint;
+                                      return (
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span className="font-mono text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3] break-all sm:truncate">{lm.id}</span>
+                                          {rowTags.includes('free') && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">🆓 Gratis</span>
+                                          )}
+                                          {rowTags.includes('budget') && !rowTags.includes('free') && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-sky-500/12 text-sky-700 dark:text-sky-300">⚡ Spar-Tipp</span>
+                                          )}
+                                          {rowTags.includes('pro') && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-purple-500/12 text-purple-700 dark:text-purple-300">🧠 Profi</span>
+                                          )}
+                                          {rowTags.includes('image') && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300">🎨 Bild-KI</span>
+                                          )}
+                                          {(ctxK || pHint) && (
+                                            <span className="text-[9.5px] text-[#5F6368] dark:text-[#9AA0A6] font-mono">
+                                              {[ctxK, pHint].filter(Boolean).join(' · ')}
+                                            </span>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
+                                    {lm.name && lm.name !== lm.id && (
+                                      <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] break-words sm:truncate">
+                                        {lm.name}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center justify-end sm:justify-start gap-1.5 shrink-0 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!isEnabled) {
+                                          toggleCloudModelEnabled(qKey, lm.name);
+                                        }
+                                        ensureCloudModelEnabledAndActive(qKey);
+                                      }}
+                                      className={`min-h-[28px] rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
+                                        isChosenLive
+                                          ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]'
+                                          : 'border border-black/10 dark:border-white/10 text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)]'
+                                      }`}
+                                    >
+                                      {isChosenLive ? t('common.active') : t('common.choose')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleCloudModelEnabled(qKey, lm.name)}
+                                      className={`min-h-[28px] rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                                        isEnabled
+                                          ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
+                                          : 'border border-black/10 dark:border-white/10 text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                                      }`}
+                                    >
+                                      {isEnabled
+                                        ? t('settings.engines.inMenuCheck')
+                                        : t('settings.engines.addToMenu')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleRemoveLiveModelRow(activeProviderMeta.id, lm.id)
+                                      }
+                                      className="min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                                      title={t('settings.engines.removeFromList', { name: lm.id })}
+                                      aria-label={t('settings.engines.removeFromList', { name: lm.id })}
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <SettingsCloudModelDefaultsCard
+              baselineCloudThinking={baselineCloudThinking}
+              currentModelId={currentModelId}
+              draftDefaults={draftDefaults}
+              editingModelId={editingModelId}
+              effectiveCloudThinking={effectiveCloudThinking}
+              handleResetModelDefaultToBaseline={handleResetModelDefaultToBaseline}
+              handleSaveModelDefaults={handleSaveModelDefaults}
+              isDefaultsDirty={isDefaultsDirty}
+              modelDefaultsEditorRef={modelDefaultsEditorRef}
+              savedCustomEntry={savedCustomEntry}
+              savedDefaultsToast={savedDefaultsToast}
+              savedModelDefaults={savedModelDefaults}
+              setDraftDefaults={setDraftDefaults}
+              setEditingModelId={setEditingModelId}
+              settings={settings}
+              targetCloudMeta={targetCloudMeta}
+            />
+                  </div>
+                );
+};

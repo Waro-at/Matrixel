@@ -1,3 +1,4 @@
+import { notifyLocalModelSlotClaimed } from '../../utils/cacheManager';
 import { detectInitialLanguage, getLanguageOption } from '../../i18n/translations';
 
 export function formatWorkbenchDuration(ms: number): string {
@@ -18,7 +19,7 @@ function getActiveWbLang(): string {
   try {
     const c = detectInitialLanguage();
     const o = getLanguageOption(c);
-    return o ? o.nativeLabel + ' (' + o.label + ')' : c;
+    return o ? o.label + ' (' + o.code + ')' : c;
   } catch { return 'Deutsch (German)'; }
 }
 import type { ChatMessage, EngineProfile, ThinkingDepth } from '../../types/chat';
@@ -666,8 +667,8 @@ async function runMemoryCompassSelection(params: {
 
   const recentWork = [...db.stenoBlocks]
     .filter((b) => b.blockType === 'WORK_LOG')
-    .sort((a, b) => b.blockId - a.blockId)
-    .slice(0, 8)
+    .sort((a, b) => a.blockId - b.blockId)
+    .slice(-8)
     .map((b) => `[#${b.blockId}] ${b.title}: ${b.summary.replace(/\s+/g, ' ').slice(0, 160)}`);
 
   const compassSystem = [
@@ -681,9 +682,9 @@ async function runMemoryCompassSelection(params: {
   ].join('\n');
 
   const compassUserContent = [
-    `AUFTRAG:\n${requirement}`,
-    recentWork.length > 0 ? `\nLETZTE WERKSTATT-AKTIVITÄTEN:\n${recentWork.join('\n')}` : '',
-    `\nPROJEKT-GEDÄCHTNIS (${latestSources.length} aktive Dateien):\n${catalogLines.join('\n')}`,
+    `PROJEKT-GEDÄCHTNIS (${latestSources.length} aktive Dateien):\n${catalogLines.join('\n')}`,
+    recentWork.length > 0 ? `\nLETZTE WERKSTATT-AKTIVITÄTEN (ALT -> NEU):\n${recentWork.join('\n')}` : '',
+    `\nAKTUELLER AUFTRAG:\n${requirement}`,
   ].join('\n');
 
   let raw = '';
@@ -886,35 +887,20 @@ function buildWorkbenchSystemPrompt(params: {
     isInquiryMode = false,
   } = params;
 
-  // Compact Table of Contents from NEWEST to OLDEST (deduplicated per file path where possible)
   const seenFilePaths = new Set<string>();
-  const tocLines: string[] = [];
+  const selectedBlocks = [];
   for (const block of orderedBlocks) {
-    if (tocLines.length >= 90) break;
-    const linkedFiles = block.linkedSourceIds
-      .map((sid) => getSourceById(db, sid))
-      .filter((s): s is WorkbenchSourceRecord => Boolean(s));
-
-    // Skip older INITIAL_SCAN duplicate if we already listed a newer block for the same single file
-    if (
-      block.blockType === 'INITIAL_SCAN' &&
-      linkedFiles.length === 1 &&
-      seenFilePaths.has(linkedFiles[0].filePath)
-    ) {
-      continue;
-    }
-    for (const lf of linkedFiles) {
-      seenFilePaths.add(lf.filePath);
-    }
-
-    const srcTag = linkedFiles
-      .map((lf) => `${lf.sourceId} (${lf.filePath} v${lf.version}${lf.isLatest ? '*' : ''})`)
-      .join(', ');
-    const compactSummary = block.summary.replace(/\s+/g, ' ').slice(0, 220);
-    tocLines.push(
-      `[#${block.blockId} | ${block.blockType}] ${block.title}${srcTag ? ` -> ${srcTag}` : ''}: ${compactSummary}`
-    );
+    if (selectedBlocks.length >= 90) break;
+    const linkedFiles = block.linkedSourceIds.map((sid) => getSourceById(db, sid)).filter((s): s is WorkbenchSourceRecord => Boolean(s));
+    if (block.blockType === 'INITIAL_SCAN' && linkedFiles.length === 1 && seenFilePaths.has(linkedFiles[0].filePath)) continue;
+    for (const lf of linkedFiles) seenFilePaths.add(lf.filePath);
+    selectedBlocks.push({ block, linkedFiles });
   }
+  selectedBlocks.sort((a, b) => a.block.blockId - b.block.blockId);
+  const tocLines: string[] = selectedBlocks.map(({ block, linkedFiles }) => {
+    const srcTag = linkedFiles.map((lf) => `${lf.sourceId} (${lf.filePath} v${lf.version}${lf.isLatest ? '*' : ''})`).join(', ');
+    return `[#${block.blockId} | ${block.blockType}] ${block.title}${srcTag ? ` -> ${srcTag}` : ''}: ${block.summary.replace(/\s+/g, ' ').slice(0, 220)}`;
+  });
 
   const openedSections = openedSources.map((src, idx) => {
     const maxCharsForSource = src.lineCount > 450 ? 34_000 : idx === 0 ? 34_000 : 22_000;
@@ -947,9 +933,7 @@ function buildWorkbenchSystemPrompt(params: {
     '  === READ: pfad/zur/datei.tsx:8700-8920 ===',
     '  === SEARCH: pfad/zur/datei.tsx:exakterSuchbegriffImCode ===',
     '  Die Werkbank schlägt dir diese Original-Zeilen sofort live nach und legt sie dir im selben Lauf vor!',
-    isInquiryMode
-      ? '- REINER AUSKUNFTS-/DIAGNOSE-AUFTRAG: Der Nutzer möchte eine Prüfung/Antwort ohne Datei-Änderung. Beginne deine finale Antwort mit der Zeile === AUSKUNFT === und beantworte die Frage klar und präzise auf Deutsch (ohne PATCH/FILE-Blöcke).'
-      : '- FALLS DER AUFTRAG EINE REINE FRAGE OHNE GEWÜNSCHTE CODE-ÄNDERUNG IST: Beginne deine Antwort mit === AUSKUNFT === und gib eine klare, ehrliche Antwort ohne Datei-Änderung.',
+    '- AUSKUNFTS-/DIAGNOSE-AUFTRÄGE OHNE DATEI-ÄNDERUNG: Wenn der Auftrag eine reine Frage/Prüfung/Diagnose ohne gewünschte Datei-Änderung ist (oder als Modus AUSKUNFT markiert ist), beginne deine finale Antwort mit der Zeile === AUSKUNFT === und antworte klar auf Deutsch ohne PATCH/FILE-Blöcke.',
     '',
     'REGELN FÜR CODE-ÄNDERUNGEN:',
     '1. PRIMÄRES FORMAT FÜR BESTEHENDE DATEIEN – CHIRURGISCHER PATCH (bevorzugt, besonders bei Dateien > 120 Zeilen):',
@@ -974,14 +958,8 @@ function buildWorkbenchSystemPrompt(params: {
     '4. Falls eine reine Analyse, Architektur-Prüfung oder Fehlerdiagnose gewünscht ist, liefere eine präzise Diagnose mit exakten Dateipfaden und Zeilennummern [Z.xxx] ohne unnötige PATCH-/FILE-Blöcke.',
     '5. Ändere keine unbeteiligten Dateien und erfinde keine nicht existierenden Imports.',
     '',
-    `=== WERKBANK-INHALTSVERZEICHNIS (${orderedBlocks.length} Stenoblöcke, NEU → ALT, * = isLatest) ===`,
-    tocLines.length > 0
-      ? tocLines.join('\n')
-      : '(Werkbank-Datenbank ist noch leer – bitte Projekt im Gedächtnis-Inspektor einlesen.)',
-    '',
-    openedSections.length > 0
-      ? `=== AUTOMATISCH AUFGESCHLAGENE QUELLDATEIEN (${openedSections.length} aktuelle Dateien mit Zeilennummern) ===\n\n${openedSections.join('\n\n')}`
-      : '=== KEINE QUELLDATEIEN AUTOMATISCH AUFGESCHLAGEN ===',
+    '=== WERKBANK-INHALTSVERZEICHNIS (ALT → NEU, * = isLatest) ===',
+    tocLines.length > 0 ? tocLines.join('\n') : '(Werkbank-Datenbank ist noch leer – bitte Projekt im Gedächtnis-Inspektor einlesen.)',
   ].join('\n');
 }
 
@@ -1754,27 +1732,23 @@ export async function executeWorkbenchTask(params: {
    - Jeder erfolgreich erledigte Punkt startet auf einer eigenen Zeile mit "- ✅ " (ohne Dateipfade/Variablennamen, z. B.: "- ✅ Bilder landen beim Tippen auf Speichern jetzt direkt in der Android-Galerie.").
    - Jeder Punkt, der NICHT geklappt hat oder ausgelassen werden musste, startet ehrlich mit "- ❌ " plus kurzem verständlichem Grund!`;
 
+    notifyLocalModelSlotClaimed(profile.provider, model, '__workbench__');
     const isInquiryIntent = compass?.mode === 'inquiry';
-    const systemPrompt =
-      buildWorkbenchSystemPrompt({
-        db,
-        orderedBlocks: orderedLatestBlocks,
-        openedSources,
-        requirementText: trimmedReq,
-        compassPlanMap,
-        globalSearchTerms: compass?.globalSearchTerms || [],
-        isInquiryMode: isInquiryIntent,
-      }) + languageAndTimeRule + (isInquiryIntent ? '' : styleInstruction);
-
-    const conversationTurns: ChatMessage[] = [
-      {
-        id: `wb-prompt-${now}`,
-        role: 'user',
-        type: 'chat',
-        content: trimmedReq,
-        createdAt: now,
-      },
-    ];
+    const systemPrompt = buildWorkbenchSystemPrompt({ db, orderedBlocks: orderedLatestBlocks, openedSources, requirementText: trimmedReq, compassPlanMap, globalSearchTerms: compass?.globalSearchTerms || [], isInquiryMode: isInquiryIntent }) + languageAndTimeRule + styleInstruction;
+    const openedFilesPayload = openedSources.map((src, idx) => {
+      const maxCharsForSource = src.lineCount > 450 ? 34_000 : idx === 0 ? 34_000 : 22_000;
+      const fullNumbered = src.rawCode.split(/\r?\n/).map((line, lineIdx) => `${lineIdx + 1}: ${line}`).join('\n');
+      const fitsFull = fullNumbered.length <= maxCharsForSource;
+      const header = `### ${src.sourceId}: ${src.filePath} (v${src.version}, ${src.lineCount} Zeilen, ${fitsFull ? 'Vollständig' : 'Gezieltes Zeilen-Fenster'}, isLatest=true)`;
+      const codeView = fitsFull ? fullNumbered : buildtargetedWindowForSource(src, trimmedReq, compassPlanMap?.get(src.filePath), compass?.globalSearchTerms || []).slice(0, maxCharsForSource);
+      return `${header}\n\`\`\`\n${codeView}\n\`\`\``;
+    }).join('\n\n');
+    const initialUserPayload = [
+      openedFilesPayload ? `=== AUTOMATISCH AUFGESCHLAGENE QUELLDATEIEN (${openedSources.length} aktuelle Dateien mit Zeilennummern) ===\n\n${openedFilesPayload}` : '=== KEINE QUELLDATEIEN AUTOMATISCH AUFGESCHLAGEN ===',
+      isInquiryIntent ? '\n=== MODUS: REINE AUSKUNFT / DIAGNOSE (KEINE DATEI-ÄNDERUNG) ===' : '',
+      `\n=== AKTUELLER AUFTRAG ===\n${trimmedReq}`,
+    ].filter(Boolean).join('\n');
+    const conversationTurns: ChatMessage[] = [{ id: `wb-prompt-${now}`, role: 'user', type: 'chat', content: initialUserPayload, createdAt: now }];
 
     const effectiveThinking: ThinkingDepth =
       (agentSettings.thinkingLevel as ThinkingDepth) || thinkingLevel;
@@ -1897,7 +1871,7 @@ export async function executeWorkbenchTask(params: {
         wrapUpTriggered = true;
         notice += `⏰ ETAPPEN-SCHLUSS NAHT (${formatWorkbenchDuration(elapsedMs)} / ${maxRunMinutes}:00 min): Öffne keine neuen Baustellen mehr! Stelle das Begonnene jetzt mit === PATCH: ... === fertig, hake Erledigtes mit "- ✅ " ab und schreibe den Rest unter "### Offen für Anlauf 2:" auf!\n\n`;
       }
-      if (conversationTurns.length > 13) conversationTurns.splice(1, conversationTurns.length - 9);
+      if (conversationTurns.length > 31) conversationTurns.splice(1, conversationTurns.length - 25);
       conversationTurns.push(
         { id: `wb-assistant-read-${Date.now()}-${readRound}`, role: 'assistant', type: 'chat', content: stripWorkbenchThinking(finalAgentText), createdAt: Date.now() },
         { id: `wb-user-read-res-${Date.now()}-${readRound}`, role: 'user', type: 'chat', content: notice + followUp.content, createdAt: Date.now() + 1 }
@@ -2141,22 +2115,27 @@ export async function executeWorkbenchTask(params: {
         status: 'running',
       });
       try {
-        const bRes = await fetch('/api/workbench/verify-build', {
+        const bRes = await fetch('/api/workbench/test-build', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Matrixel' },
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'matrixel' },
           body: JSON.stringify({}),
         });
         const bData = await bRes.json();
-        buildPassed = Boolean(bData.ok);
+        buildPassed = Boolean(bRes.ok && bData.ok);
         onProgress?.({
           id: 'build',
           label: buildPassed
-            ? 'Fehlerfrei gebaut & geprüft'
-            : `Prüf-Hinweis: ${String(bData.stderr || bData.error || '').slice(0, 140)}`,
+            ? 'Fehlerfrei gebaut & aktiviert (vite build)'
+            : `Prüf-Hinweis: ${String(bData.stderr || bData.error || 'Build fehlgeschlagen').slice(0, 140)}`,
           status: buildPassed ? 'done' : 'error',
         });
-      } catch {
-        onProgress?.({ id: 'build', label: 'Prüfung abgeschlossen', status: 'done' });
+      } catch (bErr) {
+        buildPassed = false;
+        onProgress?.({
+          id: 'build',
+          label: `Build-Aufruf fehlgeschlagen: ${bErr instanceof Error ? bErr.message : String(bErr)}`,
+          status: 'error',
+        });
       }
 
       if (buildPassed !== false && agentSettings.autoZipIntermediate) {
@@ -2258,9 +2237,9 @@ export async function executeWorkbenchTask(params: {
       : buildPassed === false
         ? '❌ **Werkbank-Ergebnis (Prüfung fehlgeschlagen):**'
         : hasCheck && !hasCross
-          ? '🛠️ **Werkbank-Ergebnis (Alles umgesetzt · Build ✅):**'
+          ? `🛠️ **Werkbank-Ergebnis (Alles umgesetzt · ${buildPassed === true ? 'Build ✅' : 'Vorschau'}):**`
           : hasCheck && hasCross
-            ? '🛠️ **Werkbank-Ergebnis (Teilweise umgesetzt · Build ✅):**'
+            ? `🛠️ **Werkbank-Ergebnis (Teilweise umgesetzt · ${buildPassed === true ? 'Build ✅' : 'Vorschau'}):**`
             : '⚠️ **Werkbank-Ergebnis (Keine Änderung geschrieben):**';
 
     const totalSec = Math.max(1, Math.round((Date.now() - now) / 1000));

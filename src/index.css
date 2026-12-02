@@ -402,3 +402,10 @@
   }
 }
 
+
+/* Saubere Text-Markierung auf Android & Touch-Displays */
+.markdown-body,
+.matrixel-selectable-text {
+  -webkit-user-select: text;
+  user-select: text;
+}

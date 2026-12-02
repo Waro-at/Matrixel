@@ -1,3 +1,4 @@
+import { nativeGenerateGeminiTts } from './nativeCloudClient';
 export interface TtsPlaybackController {
   stop: () => void;
 }
@@ -163,10 +164,7 @@ export function startHybridSpeech(params: {
 
       let data: { audioBase64?: string; mimeType?: string; error?: string } | null = null;
       try {
-        const [{ hasApiKey, isNativeApp }, { nativeGenerateGeminiTts }] = await Promise.all([
-          import('./secureKeyStore'),
-          import('./nativeCloudClient'),
-        ]);
+        const { hasApiKey, isNativeApp } = await import('./secureKeyStore');
         if (isNativeApp() && (await hasApiKey('gemini'))) {
           data = await nativeGenerateGeminiTts(chunk, 'Kore', fetchAbort.signal);
         } else {

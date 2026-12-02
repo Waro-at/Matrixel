@@ -78,6 +78,7 @@ export type ChatAttachment = Attachment;
 
 export interface MessageMetrics {
   inputTokens?: number;
+  cachedInputTokens?: number;
   outputTokens?: number;
   thinkingTokens?: number;
   tokensPerSec?: number;
@@ -217,6 +218,7 @@ export interface AppSettings {
   theme: ThemePreference;
   palette?: ColorPaletteId;
   uiMode?: UiMode;
+  uiZoom?: number;
   thinkingLevel: ThinkingDepth;
   thinkingMode?: ThinkingMode;
   utilityModel?: string;

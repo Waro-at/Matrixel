@@ -1,4 +1,6 @@
+import { nativeTranscribeAudio } from '../services/nativeCloudClient';
 import { loadComposerWarnerPrefs, subscribeComposerWarnerPrefs, type ComposerWarnerPrefs } from '../utils/composerWarners';
+import { getPearlThermalStatus, loadCacheCompressionPrefs, subscribeCacheStateChange, type CacheCompressionPrefs, type PearlThermalStatus } from '../utils/cacheManager';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
@@ -25,7 +27,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { Attachment, EngineProfile, ThinkingMode } from '../types/chat';
+import type { Attachment, CustomCloudModelEntry, EngineProfile, ThinkingMode } from '../types/chat';
 import {
   getActiveLocalRouteInfo,
   getCloudModelCatalogItem,
@@ -80,6 +82,7 @@ interface ChatComposerProps {
   isGenerating: boolean;
   activeProfile: EngineProfile;
   activeModel: string;
+  customCloudModels?: CustomCloudModelEntry[];
   thinkingMode: ThinkingMode;
   onChangeThinkingMode: (mode: ThinkingMode) => void;
   thinkingSelection?: ComposerThinkingSelection;
@@ -104,6 +107,7 @@ interface ChatComposerProps {
   showWorkbenchToggle?: boolean;
   onSendToWorkbench?: (text: string) => void;
   isWorkbenchRunning?: boolean;
+  onOpenMemoryInspector?: () => void;
 }
 
 // Thinking mode options are built dynamically inside ChatComposer via t()
@@ -726,6 +730,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   showWorkbenchToggle = false,
   onSendToWorkbench,
   isWorkbenchRunning = false,
+  customCloudModels,
+  onOpenMemoryInspector,
 }) => {
   const { language, locale, t } = useTranslation();
   const offWord = t('composer.archiveOffBtn').split(/[:：]/).pop()?.trim() || 'AUS';
@@ -867,6 +873,22 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       window.removeEventListener('storage', syncWorkbenchContext);
     };
   }, []);
+
+  const [cachePrefs, setCachePrefs] = useState<CacheCompressionPrefs>(() => loadCacheCompressionPrefs());
+  const [pearlStatus, setPearlStatus] = useState<PearlThermalStatus>(() => getPearlThermalStatus(conversationId, loadCacheCompressionPrefs(), Date.now(), { provider: activeProfile.provider, model: activeProfile.selectedModel }));
+  useEffect(() => {
+    const modelCtx = { provider: activeProfile.provider, model: activeProfile.selectedModel };
+    const refresh = () => { const p = loadCacheCompressionPrefs(); setCachePrefs(p); setPearlStatus(getPearlThermalStatus(conversationId, p, Date.now(), modelCtx)); };
+    refresh();
+    const unsub = subscribeCacheStateChange(refresh);
+    const tick = window.setInterval(() => {
+      setPearlStatus((prev) => {
+        const next = getPearlThermalStatus(conversationId, loadCacheCompressionPrefs(), Date.now(), modelCtx);
+        return prev.litPearls === next.litPearls && prev.cachedPct === next.cachedPct && prev.hasEverWarmed === next.hasEverWarmed && Math.floor(prev.remainingSec / 10) === Math.floor(next.remainingSec / 10) ? prev : next;
+      });
+    }, 5000);
+    return () => { unsub(); window.clearInterval(tick); };
+  }, [conversationId, activeProfile.provider, activeProfile.selectedModel]);
 
   useEffect(() => {
     setActiveLocalRoute(getActiveLocalRouteInfo(activeProfile.id));
@@ -1668,10 +1690,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         reader.readAsDataURL(blob);
       });
 
-      const [{ hasApiKey, isNativeApp }, { nativeTranscribeAudio }] = await Promise.all([
-        import('../services/secureKeyStore'),
-        import('../services/nativeCloudClient'),
-      ]);
+      const { hasApiKey, isNativeApp } = await import('../services/secureKeyStore');
 
       let transcript = '';
       if (isNativeApp() && (await hasApiKey('gemini'))) {
@@ -1937,7 +1956,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     activeProfile.provider === 'none' || activeProfile.id === 'none' || activeModel === 'none';
   const activeCloudMeta =
     !isNoAiMode && activeProfile.provider === 'gemini'
-      ? getCloudModelCatalogItem(activeModel)
+      ? getCloudModelCatalogItem(activeModel, customCloudModels)
       : null;
   const isGeminiDirectModel =
     !isNoAiMode &&
@@ -2172,6 +2191,26 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 </button>
               )}
             </div>
+          );
+        })()}
+        {!simpleMode && !isNoAiMode && cachePrefs.showComposerPearls && (pearlStatus.hasEverWarmed || isCompressingMemory) && (() => {
+          const timeStr = `${Math.floor(pearlStatus.remainingSec / 60)}:${String(pearlStatus.remainingSec % 60).padStart(2, '0')} min`;
+          const hitStr = pearlStatus.cachedPct && pearlStatus.cachedPct > 0 ? ` · ⚡ ${pearlStatus.cachedPct}% Cache` : '';
+          const tip = isCompressingMemory ? t('composer.cachePearlsCompressing') : pearlStatus.isWarm ? t('composer.cachePearlsWarm', { time: timeStr, lit: pearlStatus.litPearls, hit: hitStr }) : t('composer.cachePearlsCold', { hit: hitStr });
+          return (
+            <button type="button" onClick={() => onOpenMemoryInspector?.()} title={tip} aria-label={tip} className="absolute top-0 -translate-y-1/2 right-5 sm:right-6 z-20 inline-flex items-center gap-1 rounded-full bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-2 py-0.5 shadow-2xs transition-all hover:border-[var(--lumina-accent)]/50 active:scale-95">
+              <span className="inline-flex items-center gap-[3px]" aria-hidden="true">
+                {Array.from({ length: pearlStatus.totalPearls }).map((_, idx) => {
+                  const isLit = idx < pearlStatus.litPearls;
+                  return (
+                    <span key={idx} style={isLit || isCompressingMemory ? { backgroundColor: 'var(--lumina-accent)' } : undefined} className={`w-1.5 h-1.5 rounded-full transition-all duration-500 ${isCompressingMemory ? 'animate-pulse opacity-85' : isLit ? (pearlStatus.isCoolingSoon ? 'opacity-65 animate-pulse' : 'opacity-95 shadow-[0_0_4px_var(--lumina-accent)]') : 'bg-black/15 dark:bg-white/18 opacity-65'}`} />
+                  );
+                })}
+              </span>
+              {pearlStatus.cachedPct !== undefined && pearlStatus.cachedPct > 0 && (
+                <span className="ml-0.5 text-[9.5px] font-mono font-semibold tabular-nums leading-none text-[var(--lumina-accent-text)]">⚡{pearlStatus.cachedPct}%</span>
+              )}
+            </button>
           );
         })()}
         {attachments.length > 0 && (
@@ -2413,6 +2452,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     aria-expanded={webMenuOpen}
                   >
                     <Globe className="w-4 h-4 shrink-0" />
+                    <span className="text-[11px] font-medium whitespace-nowrap">
+                      {(webSearchOptions.find((o) => (!webEnabled ? o.id === 'off' : o.enabled && o.depth === webSearchDepth)) ?? webSearchOptions[0]).shortLabel}
+                    </span>
                     <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
                   </button>
 
@@ -2480,6 +2522,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     aria-expanded={thinkingMenuOpen}
                   >
                     <Brain className="w-4 h-4 shrink-0" />
+                    <span className="text-[11px] font-medium whitespace-nowrap">
+                      {thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.shortLabel ?? t('composer.thinkingShortAuto')}
+                    </span>
                     <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
                   </button>
 

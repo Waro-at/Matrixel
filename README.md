@@ -1,9 +1,9 @@
 <div align="center">
   <img src="docs/screenshots/matrixel-logo.png" alt="Matrixel Logo" width="150" />
-  <h1>🦉 Matrixel OS v2.7.53 • Workbench & World Edition 🦊</h1>
+  <h1>🦉 Matrixel OS v2.8.1 • Workbench & World Edition 🦊</h1>
   <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-97.0% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/Version-2.7.53%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.7.53" />
+    <img src="https://img.shields.io/badge/Version-2.8.1%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.8.1" />
     <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-0ea5e9?style=for-the-badge" alt="Platforms" />
     <img src="https://img.shields.io/badge/Token--Savings--97.0%25%20Chat%20%7C%20--98.3%25%20Code-f59e0b?style=for-the-badge" alt="Token Savings" />
     <img src="https://img.shields.io/badge/License-GNU%20AGPLv3-8b5cf6?style=for-the-badge" alt="License AGPLv3" />
@@ -21,9 +21,12 @@
 
 # 🇬🇧 Full English Documentation
 
-### 🆕 What's New in v2.7.53
+### 🆕 What's New in v2.8.1
+- **⚡ Live Thermal Cache Gauge (10-Pearl Composer Rail) & Up to -95% Prefix-Cache Savings:** Ten glowing pearls right on the top border of the chat input visualize your **real provider RAM/VRAM cache pulse** in real time. Coupled directly to live provider telemetry (`cached_tokens` across Gemini, Claude, OpenAI, OpenRouter & DeepSeek) and your local **Ollama GPU slot (`keep_alive`)**: compression pauses automatically while the cache is hot (*Thermal Compression*) so your prefix stays frozen at up to **90–95% token discount**, and condenses cleanly once cooled down!
+- **🖼️ Multimodal Rolling Cache & Zero-Warning Modular Engine (`315ms` Build):** Automatic `cache_control: ephemeral` rolling breakpoints for image-heavy Claude/OpenRouter threads, **-85% smaller i18n startup bundle** via on-demand language chunks (1,482 verified keys across 13 languages), and a modularized architecture with zero TypeScript or bundler warnings.
+- **📱 Smooth UI Zoom (85%–160%), Two-Finger Pinch & Android Daily Driver Pack:** Crisp root-level scaling slider (`A− / A+`) in both Simple and Full views, natural two-finger pinch-to-zoom on touchscreens, native Android microphone & `ClipboardManager` bridges, plus automatic mobile layout protection (`≥ 640 px`) for the Code Workbench.
 - **🔭 Telescope Memory (~75% Compaction) & Cross-Chat Workbench Sync (PC ↔ Tablet):** Clone massive 1,000+ message chats in 1 click, condense hundreds of memory blocks by **~75%** into crisp chapter summaries inside the `🧠` Inspector, and continue effortlessly in a fresh chat with zero amnesia. Dock **the exact same Workbench memory (`🔧`) across multiple independent chats** and seamlessly continue developing between **Tablet and PC** via compressed E2EE Cloud Sync!
-- **🌍 13-Language Native JSON Architecture & Clean Watchmaker UI:** 1,439 build-verified translation keys across 13 languages, sleek icon-first composer with riding smoked-glass tool pills, live cent cost display, and 1-tap E2EE image fetch across devices.
+- **🌍 13-Language Native JSON Architecture & Clean Watchmaker UI:** 1,482 build-verified translation keys across 13 languages, sleek icon-first composer with riding smoked-glass tool pills, live cent cost display, and 1-tap E2EE image fetch across devices.
 - **📄 Native Document Forge (`create_document`):** On-device generation of formatted DIN-A4 **PDFs** (headings, lists, pagination & full umlaut typography), Excel-ready **CSV** tables, Markdown, JSON & HTML across Gemini, OpenRouter, OpenAI & Mistral.
 - **🎨 Universal Image Stream & 1-Tap Android Bridge:** Native rendering for OpenRouter & Gemini image models (`Flux`, `Imagen`, `Seedream`) plus 1-tap direct saving into `Pictures/Matrixel` & `Downloads/Matrixel` without share-sheet friction.
 - **🛠️ Dockable Multi-Project Workbench & Safety Boat:** Per-chat project workspaces, semantic AI Compass + Marathon multi-round code reader, surgical patch guard, live reasoning view & 1-click Emergency Instance (`Port 3001`).
@@ -98,6 +101,17 @@ Traditional AI coding tools fail when planning, brainstorming, and 80,000 lines 
 ---
 
   * **🔭 Telescope Memory & Chat Relay Baton (~75% Smaller, Zero Amnesia):** When a project chat grows past 1,000+ messages, duplicate or branch it as a **100% full clone**, merge e.g. 120 granular memory blocks into ~30 chapter blocks (**~75% memory reduction!**), and carry your full project history into a lightweight new chat.
+
+### ⚡ Thermal Cache Gauge (10-Pearl Rail) & Provider-Coupled Prefix Caching
+Most AI apps accidentally destroy provider prompt caches every few turns by rewriting dynamic status headers or sliding the message window on every single message. Matrixel turns prompt caching into a **visible, controllable precision instrument**:
+* **🟢 10-Pearl Live Indicator on the Input Border:** Lights up only when a real provider cache hit occurs above the model's minimum token threshold (`Ollama: 1`, `DeepSeek: 64`, `OpenAI/Claude/Gemini: 1,024–2,048 tokens`) and steps down smoothly over your configured warmth window (`3–30 min`, default `5 min`).
+* **🛡️ Instant Cache-Miss & Home-GPU Slot Guard:** If a cloud provider reports `cached_tokens === 0` (expired TTL) or a second process claims your local Ollama VRAM slot, the pearls immediately drop to `0/10`—never showing fake timers.
+* **❄️ Thermal Compression ("Wait Until Cold"):** While pearls are lit, Matrixel keeps the prompt prefix byte-identical to preserve **up to 90–95% input token discounts** (displayed live as `⚡ 94% Cache` below replies). New summary blocks are distilled automatically once the cache cools down—configurable with 1 click by tapping the pearls!
+* **🦙 Ollama VRAM Sync (`keep_alive`):** Your chosen pearl warmth timer directly controls Ollama's `keep_alive` duration in GPU memory, including local web-search turns without double model reloads.
+
+![Matrixel Thermal Cache Gauge & Compression Control](docs/screenshots/08-thermal-cache-gauge.png)
+
+---
 
 ## 👥 3. Two-Face UI Architecture: Inclusion from Seniors to System Architects
 
@@ -175,9 +189,12 @@ npm run electron:build:win   # Build Windows Portable .exe
 
 # 🇩🇪 Vollständige Deutsche Dokumentation
 
-### 🆕 Neu in Version v2.7.53
+### 🆕 Neu in Version v2.8.1
+- **⚡ Thermischer Live-Cache-Anzeiger (10-Perlen-Taktspur) & bis zu -95 % Cache-Rabatt:** Zehn leuchtende Perlen direkt auf der oberen Rahmenlinie des Eingabefelds zeigen deinen **echten Anbieter-Cache-Puls** (Cloud-RAM & lokaler Heim-GPU-VRAM) in Echtzeit. Direkt gekoppelt an echte Anbieter-Rückmeldungen (`cached_tokens` bei Gemini, Claude, OpenAI, OpenRouter & DeepSeek) und deinen **Ollama-Grafikkarten-Slot (`keep_alive`)**: Solange die Perlen leuchten, bleibt das Prompt-Präfix für **bis zu 90–95 % Token-Rabatt** eingefroren – komprimiert wird erst nach dem Abkühlen (*Thermische Komprimierung*)!
+- **🖼️ Multimodaler Rolling-Cache & Warnungsfreier Leichtbau-Motor (`315 ms` Build):** Wandernder `cache_control: ephemeral`-Anker auch für bilderreiche Claude-/OpenRouter-Chats, **-85 % kleineres Sprach-Startpaket** durch dynamisches Nachladen der 13 Sprachen (1.482 geprüfte Keys) und komplett modularisierte Architektur mit 0 Build-Warnungen.
+- **📱 Stufenloser Ansichts-Zoom (85 %–160 %), Zwei-Finger-Geste & Android-Alltagspaket:** Eigener Schrift- & Oberflächen-Regler (`A− / A+`) im Einfach- & Voll-Modus, butterweicher Zwei-Finger-Zoom am Touchscreen, native Android-Mikrofon- & `ClipboardManager`-Brücke sowie automatischer Handy-Schutz (`≥ 640 px`) für die Code-Werkbank.
 - **🔭 Teleskop-Gedächtnis (~75 % kleiner) & Chat-übergreifender Werkbank-Sync (Tablet ↔ PC):** Klone riesige 1.000+-Nachrichten-Chats mit 1 Klick, schrumpfe hunderte Gedächtnis-Blöcke im `🧠`-Inspektor um **rund 75 %** zu kompakten Kapitel-Blöcken und nimm das komplette Wissen federleicht in einen neuen Chat mit. Nutze **ein und dasselbe Werkbank-Gedächtnis (`🔧`) in beliebig vielen verschiedenen Chats** – und entwickle dank komprimiertem **E2EE-Cloud-Sync nahtlos am Tablet oder PC** weiter!
-- **🌍 Echte 13-Sprachen-JSON-Architektur & Uhrmacher-Eingabeleiste:** 1.439 TÜV-geprüfte Sprachschlüssel in 13 Sprachen, ruhige Symbol-Schalterleiste mit reitenden Rauchglas-Warnern, echte Cent-Anzeige pro KI-Antwort & 1-Tipp-Bild-Nachladen auf Zweitgeräten.
+- **🌍 Echte 13-Sprachen-JSON-Architektur & Uhrmacher-Eingabeleiste:** 1.482 TÜV-geprüfte Sprachschlüssel in 13 Sprachen, ruhige Symbol-Schalterleiste mit reitenden Rauchglas-Warnern, echte Cent-Anzeige pro KI-Antwort & 1-Tipp-Bild-Nachladen auf Zweitgeräten.
 - **📄 Natives Dokument-Studio (`create_document`):** Erzeugt direkt auf PC & Smartphone sauber gesetzte DIN-A4-**PDFs** (Überschriften, Listen, Seitenumbruch & volle Umlaut-Typografie), Excel-fertige **CSV**-Tabellen, Markdown, JSON & HTML über Gemini, OpenRouter, OpenAI & Mistral.
 - **🎨 Universelle Bild-Pipeline & 1-Tipp-Android-Brücke:** Nahtlose Bildanzeige für OpenRouter- & Gemini-Bildmodelle (`Flux`, `Imagen`, `Seedream`) sowie direkte 1-Tipp-Speicherung in `Pictures/Matrixel` und `Downloads/Matrixel` ohne Teilen-Umweg.
 - **🛠️ Andockbare Projekt-Werkstätten & Rettungsboot:** Eigene Werkbank pro Projekt-Chat, sinngemäßer KI-Kompass + Marathon-Nachblättern, chirurgischer Patch-Schutz, Live-Denkanzeige & 1-Klick-Notfall-Instanz (`Port 3001`).
@@ -252,6 +269,17 @@ Klassische KI-Entwicklungsumgebungen kranken an einem fundamentalen Konstruktion
 ---
 
   * **🔭 Teleskop-Gedächtnis & Chat-Staffelstab (~75 % schrumpfen, 0 % vergessen):** Wächst ein Projekt-Chat über tausend Nachrichten hinaus, klonst du ihn als **100%-Vollkopie**, verschmilzt z. B. 120 Einzelblöcke auf ~30 Kapitel-Blöcke (**rund 75 % kleiner!**) und arbeitest federleicht in einem neuen Chat mit vollem Vorwissen weiter.
+
+### ⚡ Thermischer Live-Cache-Anzeiger (10-Perlen-Kette) & Anbieter-gekoppeltes Präfix-Caching
+Klassische KI-Oberflächen zerstören den Anbieter-Cache unbemerkt bei fast jeder Nachricht, weil sich dynamische Kopfzeilen oder das Nachrichtenfenster ständig verschieben. Matrixel macht den Prompt-Cache zu einem **sichtbaren, steuerbaren Präzisions-Messgerät**:
+* **🟢 10-Perlen-Taktspur auf der Eingabe-Rahmenlinie:** Leuchtet erst auf, wenn ein echter Cache-Treffer oberhalb der Modell-Mindestgrenze (`Ollama: 1`, `DeepSeek: 64`, `OpenAI/Claude/Gemini: 1.024–2.048 Tokens`) vorliegt, und zählt deine eingestellte Wärmezeit (`3–30 Min.`, Standard `5 Min.`) Perle für Perle herunter.
+* **🛡️ Ehrlicher Cache-Bruch- & Heim-GPU-Wächter:** Meldet der Cloud-Anbieter `cached_tokens === 0` oder übernimmt ein zweites Modell deinen lokalen Ollama-VRAM-Slot, erlöschen die Perlen sofort auf `0/10` – keine blinden Schätz-Timer.
+* **❄️ Thermische Komprimierung („Erst bei Kälte“):** Solange Perlen leuchten, hält Matrixel das Prompt-Präfix Byte für Byte stabil, um **bis zu 90–95 % Eingabe-Rabatt** voll auszuschöpfen (live sichtbar als `⚡ 94% Cache` unter der Antwort). Verdichtet wird automatisch erst nach dem Abkühlen – ein Klick direkt auf die Perlenkette öffnet jederzeit die Cache-Steuerung im `🧠`-Inspektor!
+* **🦙 Ollama-VRAM-Synchronlauf (`keep_alive`):** Dein eingestellter Perlen-Timer steuert direkt Ollamas echte Haltezeit im Grafikkarten-Speicher – inklusive lokaler Websuche ohne doppeltes Nachladen des Modells.
+
+![Matrixel Thermischer Live-Cache-Anzeiger & Steuerung](docs/screenshots/08-thermal-cache-gauge.png)
+
+---
 
 ## 👥 3. Zwei-Gesichter-Architektur: Inklusion vom Einsteiger bis zum System-Architekten
 
@@ -332,5 +360,5 @@ Für Unternehmen, die Matrixel ohne AGPLv3-Offenlegungspflicht in proprietäre S
 
 ---
 <div align="center">
-  <sub>Mit Herz, Hirn und Architektur-Leidenschaft geschmiedet von <strong>Walter (🦊) & Romana (🦉)</strong> • Matrixel OS v2.7.53 Werkbank- & Welt-Edition</sub>
+  <sub>Mit Herz, Hirn und Architektur-Leidenschaft geschmiedet von <strong>Walter (🦊) & Romana (🦉)</strong> • Matrixel OS v2.8.1 Werkbank- & Welt-Edition</sub>
 </div>

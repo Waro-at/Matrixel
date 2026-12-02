@@ -128,7 +128,7 @@ async function mapSupabaseConversationRowAsync(
     workbenchLinked: typeof data.workbenchLinked === 'boolean' ? data.workbenchLinked : undefined,
     workbenchId: typeof data.workbenchId === 'string' ? data.workbenchId : undefined,
     workbenchBlockCount: typeof data.workbenchBlockCount === 'number' ? data.workbenchBlockCount : undefined,
-    workbenchSettings: data.workbenchSettings && typeof data.workbenchSettings === 'object' ? (data.workbenchSettings as any) : undefined,
+    workbenchSettings: data.workbenchSettings && typeof data.workbenchSettings === 'object' ? data.workbenchSettings as import('../types/chat').ConversationWorkbenchSettings | undefined : undefined,
     memory: memRes.memory,
     lastMessagePreview: previewRes.text,
     messageCount: typeof data.messageCount === 'number' ? data.messageCount : 0,
@@ -840,10 +840,11 @@ export async function saveTurnMessageToCloudSupabase(params: {
   if (conversation.modelOverride) {
     mergedData.modelOverride = truncateUtf8(conversation.modelOverride, 128);
   }
-  if (typeof conversation.workbenchLinked === 'boolean') mergedData.workbenchLinked = conversation.workbenchLinked;
-  if (conversation.workbenchId) mergedData.workbenchId = truncateUtf8(conversation.workbenchId, 128);
-  if (typeof conversation.workbenchBlockCount === 'number') mergedData.workbenchBlockCount = conversation.workbenchBlockCount;
-  if (conversation.workbenchSettings) mergedData.workbenchSettings = conversation.workbenchSettings;
+  const wbMeta = conversation as { workbenchLinked?: boolean; workbenchId?: string; workbenchBlockCount?: number; workbenchSettings?: unknown };
+  if (typeof wbMeta.workbenchLinked === 'boolean') mergedData.workbenchLinked = wbMeta.workbenchLinked;
+  if (wbMeta.workbenchId) mergedData.workbenchId = truncateUtf8(wbMeta.workbenchId, 128);
+  if (typeof wbMeta.workbenchBlockCount === 'number') mergedData.workbenchBlockCount = wbMeta.workbenchBlockCount;
+  if (wbMeta.workbenchSettings) mergedData.workbenchSettings = wbMeta.workbenchSettings;
   if (
     typeof conversation.temperatureOverride === 'number' &&
     Number.isFinite(conversation.temperatureOverride)

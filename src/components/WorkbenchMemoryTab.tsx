@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
+  Trash2,
   Check,
   Clock,
   Code2,
@@ -22,6 +24,7 @@ import {
   getVersionsForPath,
   getWorkbenchDbStats,
   loadWorkbenchDb,
+  saveWorkbenchDb,
   restoreSourceVersionToProject,
   subscribeWorkbenchDbChange,
   type WorkbenchDatabase,
@@ -275,6 +278,93 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
     }
   };
 
+  const sortedBlocksAsc = useMemo(
+    () => [...(db?.stenoBlocks ?? [])].sort((a, b) => a.blockId - b.blockId),
+    [db]
+  );
+  const minWbBlockId = sortedBlocksAsc[0]?.blockId ?? 1;
+  const maxWbBlockId = sortedBlocksAsc[sortedBlocksAsc.length - 1]?.blockId ?? 1;
+  const [wbRangeFromDraft, setWbRangeFromDraft] = useState<string>('1');
+  const [wbRangeToDraft, setWbRangeToDraft] = useState<string>('1');
+  const [showWbDeleteModal, setShowWbDeleteModal] = useState(false);
+  const [wbDeleteConfirmInput, setWbDeleteConfirmInput] = useState('');
+  const [wbDeleteBackupBusy, setWbDeleteBackupBusy] = useState(false);
+  const [wbDeleteBackupFeedback, setWbDeleteBackupFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [wbDeletingBusy, setWbDeletingBusy] = useState(false);
+
+  useEffect(() => {
+    if (sortedBlocksAsc.length > 0) {
+      setWbRangeFromDraft(String(minWbBlockId));
+      setWbRangeToDraft(String(maxWbBlockId));
+    }
+  }, [minWbBlockId, maxWbBlockId, sortedBlocksAsc.length]);
+
+  const parsedWbFrom = Number.parseInt(wbRangeFromDraft, 10);
+  const parsedWbTo = Number.parseInt(wbRangeToDraft, 10);
+  const clampedWbFrom = sortedBlocksAsc.length > 0
+    ? Math.max(minWbBlockId, Math.min(maxWbBlockId, Number.isNaN(parsedWbFrom) ? minWbBlockId : parsedWbFrom))
+    : 1;
+  const clampedWbTo = sortedBlocksAsc.length > 0
+    ? Math.max(clampedWbFrom, Math.min(maxWbBlockId, Number.isNaN(parsedWbTo) ? maxWbBlockId : parsedWbTo))
+    : 1;
+  const selectedWbBlocks = useMemo(
+    () => sortedBlocksAsc.filter((b) => b.blockId >= clampedWbFrom && b.blockId <= clampedWbTo),
+    [sortedBlocksAsc, clampedWbFrom, clampedWbTo]
+  );
+  const untouchedWbBlocksCount = Math.max(0, sortedBlocksAsc.length - selectedWbBlocks.length);
+  const wbDeleteConfirmWord = t('memoryInspector.deleteConfirmWord');
+  const isWbDeleteConfirmed = wbDeleteConfirmInput.trim().toUpperCase() === wbDeleteConfirmWord;
+
+  const openWbDeleteModalForRange = (fromId: number, toId: number) => {
+    setWbRangeFromDraft(String(fromId));
+    setWbRangeToDraft(String(toId));
+    setWbDeleteConfirmInput('');
+    setWbDeleteBackupFeedback(null);
+    setShowWbDeleteModal(true);
+  };
+
+  const handleBackupWbBeforeDelete = async () => {
+    if (!db || wbDeleteBackupBusy) return;
+    setWbDeleteBackupBusy(true);
+    setWbDeleteBackupFeedback(null);
+    try {
+      const filename = `matrixel-workbench-db-${new Date().toISOString().slice(0, 10)}.json`;
+      const res = await exportFileCrossPlatform(filename, JSON.stringify(db, null, 2), 'application/json');
+      if (res.cancelled) return;
+      setWbDeleteBackupFeedback({ ok: true, message: t('memoryInspector.ui.backupHasBeenCreated', { v1: filename }) });
+    } catch {
+      setWbDeleteBackupFeedback({ ok: false, message: t('memoryInspector.ui.failedToExportMemory') });
+    } finally {
+      setWbDeleteBackupBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteWbRange = async () => {
+    if (!db || selectedWbBlocks.length === 0 || !isWbDeleteConfirmed || wbDeletingBusy) return;
+    setWbDeletingBusy(true);
+    try {
+      const delIds = new Set(selectedWbBlocks.map((b) => b.blockId));
+      const remainingBlocks = db.stenoBlocks.filter((b) => !delIds.has(b.blockId));
+      const usedSourceIds = new Set(remainingBlocks.flatMap((b) => b.linkedSourceIds));
+      const remainingSources = remainingBlocks.length === 0 ? [] : db.sources.filter((s) => s.isLatest || usedSourceIds.has(s.sourceId));
+      const nextDb: WorkbenchDatabase = {
+        ...db,
+        updatedAt: Date.now(),
+        stenoBlocks: remainingBlocks,
+        sources: remainingSources,
+        nextBlockId: remainingBlocks.length === 0 ? 1 : db.nextBlockId,
+        workLogMessages: remainingBlocks.length === 0 ? [] : db.workLogMessages,
+      };
+      await saveWorkbenchDb(nextDb, { allowClear: true });
+      setDb(nextDb);
+      setShowWbDeleteModal(false);
+      setWbDeleteConfirmInput('');
+      setWbDeleteBackupFeedback(null);
+    } finally {
+      setWbDeletingBusy(false);
+    }
+  };
+
   const filteredAndSortedBlocks = useMemo(() => {
     if (!db) return [];
     const q = searchQuery.trim().toLowerCase();
@@ -297,9 +387,15 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
     try {
       const result = await scanProjectFromServer((p) => setProgress(p));
       setDb(result.db);
+      const alreadyExistsUnchanged =
+        result.addedFiles === 0 && result.updatedFiles === 0 && result.unchangedFiles > 0 && result.newBlocksCreated === 0;
       setStatusMessage({
         ok: true,
-        text: t('wbTab.ui.projectScannedNewUpdated', { v1: result.addedFiles, v2: result.updatedFiles, v3: result.unchangedFiles }),
+        text: alreadyExistsUnchanged
+          ? (language === 'de'
+              ? `Hinweis: Projekt „${result.db.projectName || 'Matrixel'}“ ist bereits aktiv und vollständig eingelesen (${result.unchangedFiles} Dateien unverändert).`
+              : `Note: Project "${result.db.projectName || 'Matrixel'}" is already active and up to date (${result.unchangedFiles} files unchanged).`)
+          : t('wbTab.ui.projectScannedNewUpdated', { v1: result.addedFiles, v2: result.updatedFiles, v3: result.unchangedFiles }),
       });
     } catch (err) {
       setStatusMessage({
@@ -322,7 +418,7 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
     try {
       const result = await ingestUploadedFileList(files, (p) => setProgress(p));
       setDb(result.db);
-      if (result.totalScanned === 0) {
+      if (result.scannedCount === 0) {
         setStatusMessage({
           ok: false,
           text: t('wbTab.ui.noMatchingSourceFiles'),
@@ -919,6 +1015,65 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
         </div>
       </div>
 
+      {sortedBlocksAsc.length > 0 && (
+        <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              {t('wbTab.deleteRangeBoxTitle')}
+            </div>
+            <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+              {t('wbTab.deleteRangeTotalBadge', { count: sortedBlocksAsc.length, min: minWbBlockId, max: maxWbBlockId })}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="space-y-1">
+              <span className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                {t('wbTab.deleteRangeFromLabel')}
+              </span>
+              <input
+                type="number"
+                min={minWbBlockId}
+                max={maxWbBlockId}
+                value={wbRangeFromDraft}
+                onChange={(e) => setWbRangeFromDraft(e.target.value)}
+                className="w-full min-h-[36px] rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                {t('wbTab.deleteRangeToLabel')}
+              </span>
+              <input
+                type="number"
+                min={minWbBlockId}
+                max={maxWbBlockId}
+                value={wbRangeToDraft}
+                onChange={(e) => setWbRangeToDraft(e.target.value)}
+                className="w-full min-h-[36px] rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+              {t('wbTab.deleteRangeSummary', {
+                count: selectedWbBlocks.length,
+                from: clampedWbFrom,
+                to: clampedWbTo,
+                untouched: untouchedWbBlocksCount,
+              })}
+            </span>
+            <button
+              type="button"
+              disabled={selectedWbBlocks.length === 0 || wbDeletingBusy}
+              onClick={() => openWbDeleteModalForRange(clampedWbFrom, clampedWbTo)}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/18 px-3.5 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 transition-colors disabled:opacity-45"
+            >
+              <span>{t('memoryInspector.ui.deleteRange')}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Full-Width Search Input (Always Sorted Newest First) */}
       <div className="relative w-full">
         <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#5F6368] dark:text-[#9AA0A6]" />
@@ -1016,7 +1171,8 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
                       timeStyle: 'short',
                     })}
                   </span>
-                </div>
+                
+                    <button type="button" onClick={() => openWbDeleteModalForRange(block.blockId, block.blockId)} className="ml-1 p-1 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors" title={t('memoryInspector.ui.deleteRange')}><Trash2 className="w-3.5 h-3.5" /></button></div>
 
                 {/* Stenogram Summary */}
                 <div className="rounded-xl bg-white dark:bg-[#1E1F20] border border-black/8 dark:border-white/8 px-3.5 py-2.5 text-xs text-[#2E3136] dark:text-[#D5D7DA] space-y-1">
@@ -1096,6 +1252,100 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
               </div>
             );
           })}
+        </div>
+      )}
+      {showWbDeleteModal && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+          onClick={() => setShowWbDeleteModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="max-w-md w-full rounded-3xl bg-white dark:bg-[#1E1F20] p-6 shadow-2xl border border-black/10 dark:border-white/10 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <h3 className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] leading-snug pt-0.5">
+                  {selectedWbBlocks.length === 1
+                    ? t('wbTab.confirmDeleteTitleOne')
+                    : t('wbTab.confirmDeleteTitleMany', { count: selectedWbBlocks.length })}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWbDeleteModal(false)}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8 text-[#444746] dark:text-[#C4C7C5] shrink-0"
+                aria-label={t('common.close')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
+              {t('wbTab.confirmDeleteBody', {
+                from: clampedWbFrom,
+                to: clampedWbTo,
+                count: selectedWbBlocks.length,
+                untouched: untouchedWbBlocksCount,
+              })}
+            </p>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
+                {t('memoryInspector.ui.pleaseTypeDeleteTo')}
+              </label>
+              <input
+                type="text"
+                autoFocus
+                value={wbDeleteConfirmInput}
+                onChange={(e) => setWbDeleteConfirmInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && isWbDeleteConfirmed) void handleConfirmDeleteWbRange();
+                  else if (e.key === 'Escape') setShowWbDeleteModal(false);
+                }}
+                placeholder={wbDeleteConfirmWord}
+                className="w-full min-h-[42px] rounded-xl border-2 border-rose-500/45 bg-white dark:bg-[#131314] px-3 py-2 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368]/60 dark:placeholder:text-[#9AA0A6]/60 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={wbDeleteBackupBusy}
+                onClick={() => void handleBackupWbBeforeDelete()}
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#282A2C] hover:bg-black/5 dark:hover:bg-white/8 px-3.5 py-2 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors disabled:opacity-50"
+              >
+                {wbDeleteBackupBusy ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Download className="w-4 h-4 shrink-0" />}
+                <span>{t('wbTab.backupDbBeforeDelete')}</span>
+              </button>
+              {wbDeleteBackupFeedback && (
+                <div className={`rounded-xl px-3 py-2 text-[11px] leading-relaxed ${wbDeleteBackupFeedback.ok ? 'bg-emerald-500/12 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/12 border border-rose-500/20 text-rose-700 dark:text-rose-300'}`}>
+                  {wbDeleteBackupFeedback.message}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowWbDeleteModal(false)}
+                className="min-h-[40px] rounded-xl px-4 py-2 text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={!isWbDeleteConfirmed || wbDeletingBusy}
+                onClick={() => void handleConfirmDeleteWbRange()}
+                className="min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:bg-rose-300 dark:disabled:bg-rose-900/50 disabled:text-white/85 disabled:cursor-not-allowed"
+              >
+                {selectedWbBlocks.length === 1
+                  ? t('memoryInspector.confirmDeleteRangeBtnOne')
+                  : t('memoryInspector.confirmDeleteRangeBtnMany', { count: selectedWbBlocks.length })}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

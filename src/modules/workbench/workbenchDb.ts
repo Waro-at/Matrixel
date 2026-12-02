@@ -4,6 +4,7 @@ import {
   fetchCloudWorkbenchMeta,
   getWorkbenchCloudSyncUid,
   listCloudWorkbenchProjects,
+  deleteWorkbenchFromCloud,
   pullWorkbenchFromCloud,
   pushWorkbenchToCloud,
 } from './workbenchCloudSync';
@@ -491,7 +492,7 @@ export function notifyWorkbenchChange(db: WorkbenchDatabase): void {
 }
 
 export function getCachedWorkbenchDb(): WorkbenchDatabase | null {
-  return ensureValidSources(cachedDb);
+  return cachedDb ? ensureValidSources(cachedDb) : null;
 }
 
 export function subscribeWorkbenchDbChange(
@@ -569,7 +570,7 @@ export async function loadWorkbenchDb(explicitProjectId?: string | null): Promis
           if (!isNativeApp() && pulled.meta.mobileModifiedPaths.length > 0) {
             await exportProjectSourceZip(chosen.projectName || targetProjectId).catch(() => null);
             for (const relPath of pulled.meta.mobileModifiedPaths) {
-              const latestRec = (cloudNorm.sources || []).find((s) => s.isLatest && s.path === relPath);
+              const latestRec = (cloudNorm.sources || []).find((s) => s.isLatest && s.filePath === relPath);
               if (latestRec && typeof latestRec.rawCode === 'string') {
                 await writeWorkbenchFileToProject(relPath, latestRec.rawCode);
               }
@@ -1138,7 +1139,7 @@ export async function exportAllWorkbenchProjects(): Promise<Record<string, Workb
       const chosen = diskDb && idbDb
         ? (diskDb.stenoBlocks.length >= idbDb.stenoBlocks.length ? diskDb : idbDb)
         : (diskDb || idbDb);
-      if (chosen && (chosen.stenoBlocks.length > 0 || chosen.sources.length > 0 || chosen.workLogMessages.length > 0)) {
+      if (chosen && (pid !== MATRIXEL_CORE_WORKBENCH_ID || chosen.stenoBlocks.length > 0 || chosen.sources.length > 0 || chosen.workLogMessages.length > 0)) {
         result[pid] = chosen;
       }
     }
@@ -1164,9 +1165,11 @@ export async function importAllWorkbenchProjects(projectsMap: Record<string, unk
   }
 }
 
+export type StudioChamberType = 'code' | 'image' | 'gui';
 export interface WorkbenchProjectMeta {
   id: string;
   title: string;
+  chamberType?: StudioChamberType;
   updatedAt?: number;
   fileCount?: number;
   blockCount?: number;
@@ -1212,4 +1215,32 @@ export async function syncWorkbenchWithCloudNow(explicitProjectId?: string): Pro
   const pushRes = await pushWorkbenchToCloud(pid, localDb, { mobileModifiedPaths: mods });
   if (!pushRes.ok) return { ok: false, error: pushRes.error || 'Sync fehlgeschlagen.' };
   return { ok: true, direction: 'pushed', fileCount: localFiles, blockCount: localBlocks };
+}
+
+export async function deleteWorkbenchProject(projectId: string): Promise<boolean> {
+  const cleanId = (projectId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!cleanId || cleanId === 'matrixel-core' || cleanId === '__unlinked__') return false;
+  cachedDbByProject.delete(cleanId);
+  try {
+    const db = await openWorkbenchIdb();
+    if (db) {
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(WORKBENCH_IDB_STORE, 'readwrite');
+        tx.objectStore(WORKBENCH_IDB_STORE).delete(getIdbKeyForProject(cleanId));
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); resolve(); };
+      });
+    }
+  } catch {}
+  try {
+    if (typeof window !== 'undefined' && !isNativeApp()) {
+      const authHeaders = await getFirebaseAuthHeaders();
+      await fetch(`/api/workbench/projects/${encodeURIComponent(cleanId)}`, {
+        method: 'DELETE',
+        headers: { ...authHeaders, 'X-Requested-With': 'matrixel' },
+      });
+    }
+  } catch {}
+  void deleteWorkbenchFromCloud(cleanId);
+  return true;
 }
