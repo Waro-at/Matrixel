@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -95,6 +95,27 @@ function createWindow() {
   try {
     mainWindow.webContents.session.setSpellCheckerLanguages(['de', 'en-US']);
   } catch (e) {}
+
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    const menuTemplate = [];
+    if (params.isEditable) {
+      menuTemplate.push(
+        { label: 'Ausschneiden', role: 'cut', enabled: params.editFlags.canCut },
+        { label: 'Kopieren', role: 'copy', enabled: params.editFlags.canCopy },
+        { label: 'Einfügen', role: 'paste', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { label: 'Alles auswählen', role: 'selectAll' }
+      );
+    } else if (params.selectionText && params.selectionText.trim().length > 0) {
+      menuTemplate.push(
+        { label: 'Kopieren', role: 'copy' },
+        { label: 'Alles auswählen', role: 'selectAll' }
+      );
+    }
+    if (menuTemplate.length > 0 && mainWindow) {
+      Menu.buildFromTemplate(menuTemplate).popup({ window: mainWindow });
+    }
+  });
 
   waitForServer(
     'http://localhost:3000',

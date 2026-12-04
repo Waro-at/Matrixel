@@ -1,4 +1,17 @@
+import { saveEnabledModules } from './modules/moduleRegistry';
+import { HebammeSpotlightBanner } from './modules/hebamme/HebammeSpotlightBanner';
+import { HebammeGuideOverlay } from './modules/hebamme/HebammeGuideOverlay';
+import { HebammeWelcomeCard } from './modules/hebamme/HebammeWelcomeCard';
+import { dispatchHebammeGuideCommand } from './modules/hebamme/hebammeTourCatalog';
+import {
+  HEBAMME_SPEECH_PART_1,
+  getHebammeIntroStrings,
+  HEBAMME_SPEECH_PART_2,
+  HEBAMME_WELCOMED_KEY,
+  type HebammeOpenEventDetail,
+} from './modules/hebamme/hebammeService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { installGlobalFlightRecorder, logFlightEvent } from './utils/flightRecorder';
 import { fetchAttachmentFromCloudVaultSupabase } from './services/supabaseChatSync';
 import {
   Ban,
@@ -230,7 +243,7 @@ import {
   saveDefaultAi,
   type DefaultAiConfig,
 } from './constants/defaultAi';
-import { startHybridSpeech, type TtsPlaybackController } from './services/ttsService';
+import { startHybridSpeech, startTwoStageIntroSpeech, type TtsPlaybackController } from './services/ttsService';
 import { translateGlobal, useTranslation } from './i18n/LanguageContext';
 import {
   getLocalizedDefaultSystemPrompt,
@@ -532,9 +545,6 @@ export default function App() {
   const [quotaGuardEnabled, setQuotaGuardEnabledState] = useState<boolean>(() =>
     isQuotaGuardEnabled()
   );
-  const [loadLimit30Enabled, setLoadLimit30EnabledState] = useState<boolean>(() =>
-    isLoadLimit30Enabled()
-  );
   const [quotaMutedUntil, setQuotaMutedUntil] = useState<number | null>(() =>
     isQuotaGuardEnabled() ? getFirestoreQuotaMutedUntil() : null
   );
@@ -570,6 +580,65 @@ export default function App() {
   } | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false);
+  const desktopSidebarCollapsedLiveRef = useRef(desktopSidebarCollapsed);
+  desktopSidebarCollapsedLiveRef.current = desktopSidebarCollapsed;
+  const hebammeGuideModeRef = useRef<'idle' | 'tour' | 'inspect'>('idle');
+  const tourWasDesktopCollapsedRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    const onGuideState = (ev: Event) => {
+      const d = (ev as CustomEvent<{ windowId: string | null; mode: 'idle' | 'tour' | 'inspect' }>).detail;
+      const nextMode = d?.mode || 'idle';
+      const prevMode = hebammeGuideModeRef.current;
+      hebammeGuideModeRef.current = nextMode;
+
+      if (prevMode !== 'tour' && nextMode === 'tour') {
+        tourWasDesktopCollapsedRef.current = desktopSidebarCollapsedLiveRef.current;
+      } else if (prevMode === 'tour' && nextMode !== 'tour') {
+        if (window.innerWidth < 1024) {
+          setMobileMenuOpen(false);
+        } else if (tourWasDesktopCollapsedRef.current !== null) {
+          setDesktopSidebarCollapsed(tourWasDesktopCollapsedRef.current);
+        }
+        tourWasDesktopCollapsedRef.current = null;
+      }
+    };
+
+    const onActiveSpot = (ev: Event) => {
+      const spotId = (ev as CustomEvent<string | null>).detail;
+      if (hebammeGuideModeRef.current !== 'tour') return;
+      if (!spotId) return;
+
+      const isSidebarSpot = spotId.startsWith('main-sb-');
+      const isDrawerViewport = window.innerWidth < 1024;
+
+      if (isDrawerViewport) {
+        // Handy & Tablet (< 1024px): Seitenleiste ist eine überlagernde Schublade ->
+        // bei Seitenleisten-Feldern öffnen, bei Hauptteil-Feldern sofort schließen!
+        setMobileMenuOpen(isSidebarSpot);
+      } else {
+        // Großes Tablet / PC (>= 1024px): Wenn Seitenleiste geschlossen war, für Seitenleisten-Felder öffnen
+        // und beim Wechsel zurück in den Hauptteil automatisch wieder schließen!
+        if (isSidebarSpot) {
+          if (desktopSidebarCollapsedLiveRef.current) {
+            if (tourWasDesktopCollapsedRef.current === null) {
+              tourWasDesktopCollapsedRef.current = true;
+            }
+            setDesktopSidebarCollapsed(false);
+          }
+        } else if (tourWasDesktopCollapsedRef.current === true) {
+          setDesktopSidebarCollapsed(true);
+        }
+      }
+    };
+
+    window.addEventListener('matrixel:hebamme-guide-state', onGuideState);
+    window.addEventListener('matrixel:hebamme-active-spot', onActiveSpot);
+    return () => {
+      window.removeEventListener('matrixel:hebamme-guide-state', onGuideState);
+      window.removeEventListener('matrixel:hebamme-active-spot', onActiveSpot);
+    };
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<
     'engines' | 'behavior' | 'data' | 'conference'
@@ -608,6 +677,29 @@ export default function App() {
   const [chatParamsHighlighted, setChatParamsHighlighted] = useState(false);
   const [palettePickerOpen, setPalettePickerOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  useEffect(() => {
+    installGlobalFlightRecorder();
+  }, []);
+  useEffect(() => {
+    if (!isGenerating || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let cancelled = false;
+    void (navigator as unknown as { wakeLock: { request: (tp: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock
+      .request('screen')
+      .then((s) => {
+        if (cancelled) { void s.release().catch(() => {}); return; }
+        sentinel = s;
+        logFlightEvent('WAKE', 'screen WakeLock acquired');
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      if (sentinel) {
+        void sentinel.release().catch(() => {});
+        logFlightEvent('WAKE', 'screen WakeLock released');
+      }
+    };
+  }, [isGenerating]);
   const [localWebEnabled, setLocalWebEnabled] = useState(false);
   const [webSearchDepth, setWebSearchDepth] = useState<WebSearchDepth>('fast');
   const [lowThinkingByConv, setLowThinkingByConv] = useState<Record<string, boolean>>({});
@@ -788,6 +880,7 @@ export default function App() {
   const userProfileRef = useRef<LocalUserProfile>(userProfile);
   userProfileRef.current = userProfile;
   const deviceChatConfigsRef = useRef<Record<string, DeviceChatConfig>>(loadDeviceChatConfigs());
+  const [deviceCfgTick, setDeviceCfgTick] = useState(0);
   const persistDeviceChatConfig = (convId: string, patch: Partial<DeviceChatConfig>) => {
     const nextMap = {
       ...deviceChatConfigsRef.current,
@@ -798,6 +891,7 @@ export default function App() {
     };
     deviceChatConfigsRef.current = nextMap;
     saveDeviceChatConfigs(nextMap);
+    setDeviceCfgTick((n) => n + 1);
   };
   const abortControllerRef = useRef<AbortController | null>(null);
   const mainScrollRef = useRef<HTMLElement>(null);
@@ -1126,7 +1220,6 @@ export default function App() {
     handleLoadOlderMessages,
     handleLoadAllOlderMessages,
     handleToggleQuotaGuard,
-    handleToggleLoadLimit30,
     loadMissingArchiveForRecall,
     handleChangeSyncProvider,
     handleToggleCloudSyncEnabled,
@@ -1153,7 +1246,6 @@ export default function App() {
     hasUnloadedCloudHistory,
     knownCloudIdsByTargetRef,
     lastExplicitDeleteAtRef,
-    loadLimit30Enabled,
     loadingOlderConvIdRef,
     migratedUidsRef,
     pendingLocalIdsRef,
@@ -1167,7 +1259,6 @@ export default function App() {
     setCloudTransferProgress,
     setConversations,
     setHasMoreOlderByConv,
-    setLoadLimit30EnabledState,
     setLoadingOlderConvId,
     setQuotaGuardEnabledState,
     setQuotaMutedUntil,
@@ -1192,26 +1283,26 @@ export default function App() {
   // Pure read-only resolution: switching chats never mutates global model defaults or other chats.
   const activeProfile: EngineProfile = useMemo(() => {
     if (activeConversation) {
-      if (isNoAiConfig(activeConversation.profileId, activeConversation.modelOverride)) {
+      const devCfg = deviceChatConfigsRef.current[activeConversation.id];
+      const effProfileId = devCfg?.profileId ?? activeConversation.profileId;
+      const effModelOverride =
+        devCfg?.profileId !== undefined ? devCfg.modelOverride : activeConversation.modelOverride;
+      if (isNoAiConfig(effProfileId, effModelOverride)) {
         return { ...NO_AI_PROFILE };
       }
       const base =
-        (activeConversation.profileId
-          ? profiles.find((p) => p.id === activeConversation.profileId)
+        (effProfileId
+          ? profiles.find((p) => p.id === effProfileId)
           : undefined) ?? baseDefaultProfile;
-      const effectiveModel = activeConversation.modelOverride ?? base.selectedModel;
+      const effectiveModel = effModelOverride ?? base.selectedModel;
       const defs = getModelDefaults(base, effectiveModel);
+      const effTemp = devCfg?.temperatureOverride ?? activeConversation.temperatureOverride;
+      const effCtx = devCfg?.numCtxOverride ?? activeConversation.numCtxOverride;
       return {
         ...base,
         selectedModel: effectiveModel,
-        temperature:
-          typeof activeConversation.temperatureOverride === 'number'
-            ? activeConversation.temperatureOverride
-            : defs.temperature,
-        numCtx:
-          typeof activeConversation.numCtxOverride === 'number'
-            ? activeConversation.numCtxOverride
-            : defs.numCtx,
+        temperature: typeof effTemp === 'number' ? effTemp : defs.temperature,
+        numCtx: typeof effCtx === 'number' ? effCtx : defs.numCtx,
       };
     }
 
@@ -1234,7 +1325,7 @@ export default function App() {
           ? draftChatConfig.numCtxOverride
           : defs.numCtx,
     };
-  }, [activeConversation, baseDefaultProfile, draftChatConfig, profiles, settings.activeProfileId]);
+  }, [activeConversation, baseDefaultProfile, draftChatConfig, profiles, settings.activeProfileId, deviceCfgTick]);
 
   const isNoAiMode =
     activeProfile.provider === 'none' ||
@@ -1333,7 +1424,14 @@ export default function App() {
     setLoadingSpeechMessageId(null);
   };
 
+  const skipConvChangeStopSpeechRef = useRef(false);
+  const hebammeIntroSeqRef = useRef(0);
   useEffect(() => {
+    if (skipConvChangeStopSpeechRef.current) {
+      skipConvChangeStopSpeechRef.current = false;
+      return;
+    }
+    hebammeIntroSeqRef.current++;
     stopSpeech();
     setSpeechError(null);
   }, [activeConversationId]);
@@ -1831,6 +1929,205 @@ export default function App() {
     workbenchAutoWrite,
   });
 
+  // 🤱 MATRIXEL-HEBAMME: Türöffner, Themen-Wahl & einmalige gesprochene Begrüßung nach KI-Einrichtung
+  const runHebammeSpokenIntro = React.useCallback(() => {
+    const seq = ++hebammeIntroSeqRef.current;
+    try {
+      window.localStorage.setItem(HEBAMME_WELCOMED_KEY, '1');
+    } catch {
+      // ignore
+    }
+    if (ttsControllerRef.current) {
+      ttsControllerRef.current.stop();
+      ttsControllerRef.current = null;
+    }
+    setSettingsOpen(false);
+    setSettings((prev) => ({ ...prev, autoSpeak: true }));
+
+    wasSettingsOpenForIntroRef.current = false;
+    setSettingsOpen(false);
+    const introSpeechId = `hebamme-welcome-${Date.now()}`;
+
+    if (activeConversation && activeConversation.messages.length > 0) {
+      skipConvChangeStopSpeechRef.current = true;
+      resetNewChatCleanState();
+    }
+
+    const revealVoiceMenu = () => {
+      if (hebammeIntroSeqRef.current !== seq) return;
+      window.setTimeout(() => {
+        document.querySelector('[data-hebamme-welcome-card="1"]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 120);
+    };
+
+    ttsControllerRef.current = startTwoStageIntroSpeech({
+      part1: getHebammeIntroStrings(language).part1, part2: getHebammeIntroStrings(language).part2,
+      geminiConfigured: geminiConfiguredRef.current,
+      onLoading: () => setLoadingSpeechMessageId(introSpeechId),
+      onPart1Playing: () => {
+        setLoadingSpeechMessageId(null);
+        setSpeakingMessageId(introSpeechId);
+      },
+      onTransitionToPart2: () => {
+        revealVoiceMenu();
+      },
+      onFinished: () => {
+        ttsControllerRef.current = null;
+        setLoadingSpeechMessageId(null);
+        setSpeakingMessageId(null);
+      },
+      onError: (errMsg) => {
+        console.warn('[Hebamme Intro TTS]', errMsg);
+        ttsControllerRef.current = null;
+        setLoadingSpeechMessageId(null);
+        setSpeakingMessageId(null);
+        setSpeechError(errMsg);
+        window.setTimeout(revealVoiceMenu, 4500);
+      },
+    });
+  }, [activeConversation, resetNewChatCleanState]);
+
+  const wasSettingsOpenForIntroRef = useRef(false);
+  useEffect(() => {
+    const anyAiReady = Boolean(
+      !isNoAiMode &&
+        ((activeProfile.provider === 'gemini' &&
+          (cloudHealth.geminiConfigured ||
+            cloudHealth.openaiConfigured ||
+            cloudHealth.anthropicConfigured ||
+            cloudHealth.openrouterConfigured ||
+            cloudHealth.mistralConfigured)) ||
+          (activeProfile.provider !== 'gemini' && activeProfile.selectedModel.trim().length > 0))
+    );
+
+    if (wasSettingsOpenForIntroRef.current && !settingsOpen && anyAiReady && settings.audioGreetingEnabled !== false) {
+      let alreadyWelcomed = false;
+      try {
+        alreadyWelcomed = window.localStorage.getItem(HEBAMME_WELCOMED_KEY) === '1';
+      } catch {
+        alreadyWelcomed = true;
+      }
+      if (!alreadyWelcomed && conversations.every((c) => c.messages.length === 0)) {
+        runHebammeSpokenIntro();
+      }
+    }
+    wasSettingsOpenForIntroRef.current = settingsOpen;
+  }, [
+    settingsOpen,
+    isNoAiMode,
+    activeProfile,
+    cloudHealth,
+    settings.audioGreetingEnabled,
+    conversations,
+    runHebammeSpokenIntro,
+  ]);
+
+  useEffect(() => {
+    const onManualStart = () => runHebammeSpokenIntro();
+    const onChoice = (ev: Event) => {
+      const text = (ev as CustomEvent<string>).detail;
+      if (text && text.trim()) {
+        void handleSend(text.trim(), []);
+      }
+    };
+    const onDoor = (ev: Event) => {
+      const d = (ev as CustomEvent<HebammeOpenEventDetail>).detail;
+      if (!d) return;
+      const openTab = (tab: 'engines' | 'behavior' | 'data' | 'conference', forceFull = true) => {
+        setSettingsTab(tab);
+        setSettingsOpen(true);
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('matrixel:hebamme-tab', { detail: { tab, forceFull } }));
+          window.dispatchEvent(
+            new CustomEvent('matrixel:hebamme-spotlight', {
+              detail: {
+                door: d.door,
+                bannerText: d.bannerText,
+                showBackToChatButton: d.showBackToChatButton,
+              },
+            })
+          );
+        }, 100);
+      };
+
+      switch (d.door) {
+        case 'lokale-ki': {
+          const localProf =
+            profiles.find((p) => p.provider === 'ollama') ??
+            profiles.find((p) => p.provider === 'openai-compatible');
+          if (localProf) {
+            if (d.ollamaUrlToApply) {
+              setProfiles((prev) =>
+                prev.map((p) => (p.id === localProf.id ? { ...p, baseUrl: d.ollamaUrlToApply! } : p))
+              );
+            }
+            setSettings((prev) => ({ ...prev, activeProfileId: localProf.id }));
+          }
+          openTab('engines', true);
+          break;
+        }
+        case 'modelle':
+          openTab('engines', true);
+          break;
+        case 'verhalten':
+        case 'vorlesen':
+        case 'audio-begruessung':
+        case 'zoom':
+        case 'ansicht':
+          openTab('behavior', d.door === 'ansicht');
+          break;
+        case 'daten':
+        case 'tresor':
+        case 'sync':
+          openTab('data', true);
+          break;
+        case 'konferenz': {
+          if (!enabledModules.conference) {
+            const nextMods = { ...enabledModules, conference: true };
+            saveEnabledModules(nextMods);
+            setEnabledModules(nextMods);
+          }
+          openTab('conference', true);
+          break;
+        }
+        case 'werkbank': {
+          if (window.innerWidth >= 640) {
+            if (!enabledModules.workbench) {
+              const nextMods = { ...enabledModules, workbench: true };
+              saveEnabledModules(nextMods);
+              setEnabledModules(nextMods);
+            }
+            setWorkbenchPanelOpen(true);
+          } else {
+            openTab('data', true);
+          }
+          break;
+        }
+        case 'gedächtnis':
+          setMemoryInspectorInitialTab('conversation');
+          setMemoryModalOpen(true);
+          if (d.startTour) {
+            window.setTimeout(() => {
+              dispatchHebammeGuideCommand({ windowId: 'memory-inspector', mode: 'tour' });
+            }, 180);
+          }
+          break;
+        case 'profil':
+          setProfileModalOpen(true);
+          break;
+      }
+    };
+
+    window.addEventListener('matrixel:start-hebamme-intro', onManualStart);
+    window.addEventListener('matrixel:hebamme-choice', onChoice);
+    window.addEventListener('matrixel:hebamme-open', onDoor);
+    return () => {
+      window.removeEventListener('matrixel:start-hebamme-intro', onManualStart);
+      window.removeEventListener('matrixel:hebamme-choice', onChoice);
+      window.removeEventListener('matrixel:hebamme-open', onDoor);
+    };
+  }, [profiles, enabledModules, setEnabledModules, handleSend, runHebammeSpokenIntro]);
+
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors duration-200">
       <OfflineIndicator />
@@ -1894,7 +2191,7 @@ export default function App() {
       />
 
       {/* Main Column */}
-      <div className="flex flex-1 flex-col min-w-0 h-full relative">
+      <div data-hebamme-spot="main-overview" className="flex flex-1 flex-col min-w-0 h-full relative">
         <AppTopHeaderBar
           activeConvProjectId={activeConvProjectId}
           activeConversation={activeConversation}
@@ -1977,6 +2274,7 @@ export default function App() {
           syncProvider={syncProvider}
           t={t}
           toggleTheme={toggleTheme}
+          setActiveConversationId={setActiveConversationId}
           userProfile={userProfile}
           wolButtonState={wolButtonState}
           wolConfig={wolConfig}
@@ -2069,7 +2367,7 @@ export default function App() {
                     'radial-gradient(circle at 22% 35%, var(--lumina-glow-a), transparent 55%), radial-gradient(circle at 78% 25%, var(--lumina-glow-b), transparent 55%)',
                 }}
               />
-              <div className="space-y-3 mb-8">
+              <div className="space-y-3 mb-5">
                 <div className="inline-flex flex-wrap items-center gap-3">
                   <img
                     src={MATRIXEL_LOGO_PATH}
@@ -2123,6 +2421,8 @@ export default function App() {
                   {simpleMode ? t('app.welcomeDescSimple') : t('app.welcomeDescFull')}
                 </p>
               </div>
+
+              <HebammeWelcomeCard onBeforeAction={stopSpeech} />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
                 {(simpleMode ? simpleStarterPrompts : starterPrompts).map((item) => (
@@ -2432,6 +2732,23 @@ export default function App() {
             }}
             allowArchiveAccess={allowArchiveAccess}
             onToggleArchive={() => setAllowArchiveAccess((prev) => !prev)}
+            autoSpeak={settings.autoSpeak}
+            isSpeakingAny={Boolean(speakingMessageId || loadingSpeechMessageId)}
+            onToggleAutoSpeak={() => {
+              setSettings((prev) => {
+                const next = !prev.autoSpeak;
+                if (!next) {
+                  hebammeIntroSeqRef.current++;
+                }
+                if (!next && ttsControllerRef.current) {
+                  ttsControllerRef.current.stop();
+                  ttsControllerRef.current = null;
+                  setLoadingSpeechMessageId(null);
+                  setSpeakingMessageId(null);
+                }
+                return { ...prev, autoSpeak: next };
+              });
+            }}
             isCompressingMemory={isCompressingMemory}
             simpleMode={simpleMode}
             onOpenSettings={() => openSettings('engines')}
@@ -2527,7 +2844,6 @@ export default function App() {
         handleStopConference={handleStopConference}
         handleToggleArchiveConversation={handleToggleArchiveConversation}
         handleToggleCloudSyncEnabled={handleToggleCloudSyncEnabled}
-        handleToggleLoadLimit30={handleToggleLoadLimit30}
         handleToggleQuotaGuard={handleToggleQuotaGuard}
         handleTransferAllChatsToCloud={handleTransferAllChatsToCloud}
         handleUpdateMemory={handleUpdateMemory}
@@ -2539,7 +2855,6 @@ export default function App() {
         isGenerating={isGenerating}
         lastExplicitDeleteAtRef={lastExplicitDeleteAtRef}
         lastUserActivityAtRef={lastUserActivityAtRef}
-        loadLimit30Enabled={loadLimit30Enabled}
         loadingOlderConvId={loadingOlderConvId}
         matrixelDeviceId={matrixelDeviceId}
         memoryError={memoryError}
@@ -2574,6 +2889,15 @@ export default function App() {
         userProfile={userProfile}
         visionTarget={visionTarget}
       />
+          <HebammeSpotlightBanner isSettingsOpen={settingsOpen} onCloseSettingsAndReturnToChat={() => setSettingsOpen(false)} />
+          <HebammeGuideOverlay
+            isMemoryModalOpen={memoryModalOpen}
+            isSettingsModalOpen={settingsOpen}
+            isWorkbenchOpen={workbenchPanelOpen}
+            workbenchModuleEnabled={Boolean(enabledModules.workbench)}
+            conferenceModuleEnabled={Boolean(enabledModules.conference)}
+            geminiConfigured={true}
+          />
     </div>
   );
 }

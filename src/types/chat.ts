@@ -67,9 +67,13 @@ export interface Attachment {
   name: string;
   mimeType: string;
   dataBase64: string; // raw base64 without data: prefix
+  mediaId?: string;
+  byteSize?: number;
   previewUrl?: string;
   blobUrl?: string;
   sizeBytes?: number;
+  compactSizeBytes?: number;
+  sendOriginalQuality?: boolean;
   textContent?: string;
   viewOnly?: boolean;
 }
@@ -127,6 +131,8 @@ export interface ChatMessage {
   metrics?: MessageMetrics;
   recalledRange?: RecalledRangeMetadata;
   isError?: boolean;
+  isPrivateWhisper?: boolean;
+  aiRoleBadge?: string;
   thinking?: string;
   _rawEncryptedContent?: string;
   _rawEncryptedThinking?: string;
@@ -184,6 +190,7 @@ export interface Conversation {
   thinkingMode?: ThinkingMode;
   memory?: ConversationMemory;
   lastMessagePreview?: string;
+  _messagesLoaded?: boolean;
   messageCount?: number;
   pinned?: boolean;
   category?: string;
@@ -227,6 +234,7 @@ export interface AppSettings {
   systemPrompt: string;
   activeProfileId: string;
   autoSpeak: boolean;
+  audioGreetingEnabled?: boolean;
   syncMode?: 'auto' | 'manual';
   customCategories?: string[];
   enabledCloudModels?: string[];

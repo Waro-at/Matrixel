@@ -191,7 +191,9 @@ import {
 } from '../services/memoryService';
 import {
   countMessagesInVaultConversations,
+  loadSingleChatFromVault,
   loadStateFromLocalVault,
+  offloadConversationMediaToVault,
   saveStateToLocalVault,
 } from '../services/localDiskVault';
 import {
@@ -374,28 +376,32 @@ export function useAppPersistenceAndAuth({
   }, [settings]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.conversations, JSON.stringify(conversations));
-    } catch {
-      // Fallback: strip large binary base64 blobs if storage quota is exceeded
+    // Anti-OOM Guard: Niemals riesige Chat-Arrays mit tausenden Nachrichten für das 5-MB-localStorage klonen!
+    // Nur eine winzige Notfall-Metadaten-Spur (< 150 KB) ablegen; der echte Bestand liegt im LocalVault.
+    const timer = window.setTimeout(() => {
       try {
-        const compact = (conversations ?? []).map((c) => ({
+        const activeId = activeConversationIdRef.current;
+        const ultraLight = (conversations ?? []).slice(0, 60).map((c) => ({
           ...c,
-          messages: (c?.messages ?? []).map((m) => ({
+          messages: (c.id === activeId ? (c?.messages ?? []).slice(-16) : []).map((m) => ({
             ...m,
             attachments: m?.attachments?.map((a) => ({
               ...a,
-              dataBase64: (a?.dataBase64 ?? '').length > 100000 ? '' : (a?.dataBase64 ?? ''),
+              dataBase64: '',
               previewUrl: undefined,
+              blobUrl: undefined,
             })),
           })),
         }));
-        localStorage.setItem(STORAGE_KEYS.conversations, JSON.stringify(compact));
+        localStorage.setItem(STORAGE_KEYS.conversations, JSON.stringify(ultraLight));
+        if (cloudUserRef.current?.uid) {
+          saveOfflineConversationsMirror(cloudUserRef.current.uid, ultraLight);
+        }
       } catch {
-        // Ignore if storage unavailable
+        // LocalVault hält die vollständigen Daten
       }
-    }
-    saveOfflineConversationsMirror(cloudUserRef.current?.uid ?? null, conversations);
+    }, 2500);
+    return () => window.clearTimeout(timer);
   }, [conversations]);
 
   // Unlimited Local Disk & IndexedDB Offline Vault (bypasses 5 MB localStorage quota)
@@ -459,8 +465,12 @@ export function useAppPersistenceAndAuth({
             const isPartial =
               (c.messageCount ?? 0) > sanitizedMsgs.length ||
               (typeof firstRealMsgIndex === 'number' && firstRealMsgIndex > 1);
+            if (c._messagesLoaded === false && sanitizedMsgs.length === 0) {
+              return { ...c, messages: [], _messagesLoaded: false };
+            }
             return {
               ...c,
+              _messagesLoaded: true,
               messages: ensureMessageIndices(sanitizedMsgs, {
                 preserveBaseOffset: isPartial,
               }),
@@ -514,14 +524,78 @@ export function useAppPersistenceAndAuth({
     };
   }, []);
 
+
+  // Vault v2: Schlafenden Chat bei Klick sofort in ~8ms nachladen + alte geschlossene Chats aus dem RAM schlafen legen (LRU max 3 warm)
+  const warmChatOrderRef = useRef<string[]>([]);
+  useEffect(() => {
+    if (!activeConversationId) return;
+    warmChatOrderRef.current = [
+      activeConversationId,
+      ...warmChatOrderRef.current.filter((id) => id !== activeConversationId),
+    ].slice(0, 3);
+
+    const target = conversationsRef.current.find((c) => c.id === activeConversationId);
+    let cancelled = false;
+
+    if (target && target._messagesLoaded === false) {
+      void loadSingleChatFromVault(activeConversationId).then((loaded) => {
+        if (cancelled || !loaded) return;
+        const rawMsgs = Array.isArray(loaded.messages) ? loaded.messages : [];
+        const cleanMsgs = ensureMessageIndices(rawMsgs, {
+          preserveBaseOffset: (loaded.messageCount ?? 0) > rawMsgs.length,
+        });
+        setConversations((prev) => {
+          const warmSet = new Set(warmChatOrderRef.current);
+          const next = prev.map((c) => {
+            if (c.id === activeConversationId) {
+              return { ...c, ...loaded, messages: cleanMsgs, _messagesLoaded: true, messageCount: Math.max(cleanMsgs.length, c.messageCount ?? 0) };
+            }
+            // Ältere geschlossene Chats sanft aus dem RAM falten (0 Datenverlust, liegen sicher in v2/chats/)
+            if (c._messagesLoaded !== false && !warmSet.has(c.id) && c.messages.length > 0) {
+              return { ...c, messageCount: Math.max(c.messages.length, c.messageCount ?? 0), messages: [], _messagesLoaded: false };
+            }
+            return c;
+          });
+          conversationsRef.current = next;
+          return next;
+        });
+      });
+    } else if (target && target.messages?.some((m) => m.attachments?.some((a) => (a.dataBase64?.length ?? 0) >= 2048))) {
+      // Frische Base64-Bilder im aktiven Chat in den Media-Vault auslagern -> 0 Byte Base64 im Live-RAM!
+      const offloadTimer = window.setTimeout(() => {
+        const cur = conversationsRef.current.find((c) => c.id === activeConversationId);
+        if (!cur) return;
+        void offloadConversationMediaToVault(cur).then(({ conv: slimmed, changed }) => {
+          if (cancelled || !changed) return;
+          setConversations((prev) => {
+            const next = prev.map((c) => (c.id === activeConversationId ? slimmed : c));
+            conversationsRef.current = next;
+            return next;
+          });
+        });
+      }, 1800);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(offloadTimer);
+      };
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeConversationId, conversations.find((c) => c.id === activeConversationId)?.messages.length]);
+
   useEffect(() => {
     if (!localVaultHydratedRef.current) return;
-    saveStateToLocalVault({
-      conversations,
-      activeConvId: activeConversationId,
-      globalMemory: loadGlobalMemory(),
-      settings,
-    });
+    const vaultTimer = window.setTimeout(() => {
+      saveStateToLocalVault({
+        conversations,
+        activeConvId: activeConversationId,
+        globalMemory: loadGlobalMemory(),
+        settings,
+      });
+    }, 1200);
+    return () => window.clearTimeout(vaultTimer);
   }, [conversations, activeConversationId, settings]);
 
   useEffect(() => {

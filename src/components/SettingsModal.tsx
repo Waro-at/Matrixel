@@ -6,6 +6,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { SettingsConferenceTab } from './settings/SettingsConferenceTab';
 import { SettingsSimpleModeView } from './settings/SettingsSimpleModeView';
 import { SettingsBehaviorTab } from './settings/SettingsBehaviorTab';
+import { HebammeWindowHelpButton } from '../modules/hebamme/HebammeWindowHelpButton';
 import { loadEnabledModules, subscribeModuleRegistryChange, type EnabledModulesState } from '../modules/moduleRegistry';
 import { type AppSettings, type CloudProvidersHealth, type CloudUser, type EngineProfile, type SyncProvider, type ThinkingMode } from '../types/chat';
 import { CONTEXT_WINDOW_OPTIONS, formatNumCtxShort, getCloudModelCatalogItem, getModelDefaults } from '../services/llmClient';
@@ -67,11 +68,6 @@ interface SettingsModalProps {
   onUpdateVisionTarget: (provider: string, model: string) => void;
   quotaGuardEnabled: boolean;
   onToggleQuotaGuard: (enabled: boolean) => void;
-  loadLimit30Enabled: boolean;
-  onToggleLoadLimit30: (enabled: boolean) => void;
-  onLoadAllMessages?: () => void;
-  activeConvHasMoreOlder?: boolean;
-  isLoadingAllMessages?: boolean;
   onLockAppNow?: () => void;
   userProfile: LocalUserProfile;
   matrixelDeviceId: string;
@@ -121,11 +117,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateVisionTarget,
   quotaGuardEnabled,
   onToggleQuotaGuard,
-  loadLimit30Enabled,
-  onToggleLoadLimit30,
-  onLoadAllMessages,
-  activeConvHasMoreOlder = false,
-  isLoadingAllMessages = false,
   onLockAppNow,
   userProfile,
   matrixelDeviceId,
@@ -141,6 +132,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<'engines' | 'behavior' | 'data' | 'conference'>(
     initialTab
   );
+
+  React.useEffect(() => {
+    const onSwitchTab = (ev: Event) => {
+      const next = (ev as CustomEvent<string>).detail;
+      if (next === 'engines' || next === 'behavior' || next === 'data' || next === 'conference') {
+        setActiveTab(next);
+      }
+    };
+    window.addEventListener('matrixel:hebamme-switch-settings-tab', onSwitchTab);
+    return () => window.removeEventListener('matrixel:hebamme-switch-settings-tab', onSwitchTab);
+  }, []);
+
   const [enabledModules, setEnabledModules] = useState<EnabledModulesState>(() =>
     loadEnabledModules()
   );
@@ -179,21 +182,70 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const modelDefaultsEditorRef = useRef<HTMLDivElement>(null);
   const savedDefaultsTimerRef = useRef<number | null>(null);
 
-  const activeProfile =
+  const [hebammeActiveSpot, setHebammeActiveSpot] = useState<string | null>(null);
+  React.useEffect(() => {
+    const onSpot = (ev: Event) => setHebammeActiveSpot((ev as CustomEvent<string | null>).detail ?? null);
+    window.addEventListener('matrixel:hebamme-active-spot', onSpot);
+    return () => window.removeEventListener('matrixel:hebamme-active-spot', onSpot);
+  }, []);
+
+  const realActiveProfile =
     profiles.find((p) => p.id === settings.activeProfileId) ?? profiles[0];
+
+  // Während der Hilfe-Tour decken wir nacheinander ALLE DREI KI-Engine-Buttons auf
+  // (Cloud KI -> Ollama Lokal -> LM Studio / llama.cpp), ohne die echte Einstellung zu überschreiben!
+  const activeProfile = React.useMemo(() => {
+    if (!hebammeActiveSpot) return realActiveProfile;
+    if (hebammeActiveSpot === 'set-engine-cloud' || hebammeActiveSpot.startsWith('set-cloud-')) {
+      return profiles.find((p) => p.provider === 'gemini') ?? realActiveProfile;
+    }
+    if (hebammeActiveSpot === 'set-engine-lmstudio' || hebammeActiveSpot === 'set-local-token') {
+      return (
+        profiles.find((p) => p.provider !== 'gemini' && p.provider !== 'ollama') ??
+        profiles.find((p) => p.provider !== 'gemini') ??
+        realActiveProfile
+      );
+    }
+    if (
+      hebammeActiveSpot === 'set-engine-ollama' ||
+      hebammeActiveSpot.startsWith('set-local-')
+    ) {
+      return profiles.find((p) => p.provider === 'ollama') ?? realActiveProfile;
+    }
+    return realActiveProfile;
+  }, [hebammeActiveSpot, profiles, realActiveProfile]);
+
   const currentModelId = activeProfile.selectedModel.trim();
   const targetEditModelId = (editingModelId ?? currentModelId).trim();
   const savedModelDefaults = getModelDefaults(activeProfile, targetEditModelId);
   const savedCustomEntry = targetEditModelId
     ? activeProfile.modelDefaults?.[targetEditModelId]
     : undefined;
-  const targetCloudMeta =
+  const rawCloudMeta =
     activeProfile.provider === 'gemini'
       ? getCloudModelCatalogItem(targetEditModelId, settings.customCloudModels)
       : undefined;
+  const targetCloudMeta =
+    hebammeActiveSpot === 'set-cloud-defaults' &&
+    (!rawCloudMeta || rawCloudMeta.category === 'image' || (!rawCloudMeta.supportsThinking && !rawCloudMeta.supportsTemperature))
+      ? getCloudModelCatalogItem('gemini-2.5-flash', settings.customCloudModels)
+      : rawCloudMeta;
   const baselineCloudThinking: ThinkingMode = targetCloudMeta?.defaultThinkingMode ?? 'auto';
   const effectiveCloudThinking: ThinkingMode =
     savedModelDefaults.thinkingMode ?? baselineCloudThinking;
+  const [hebammeForceFull, setHebammeForceFull] = useState(false);
+  React.useEffect(() => {
+    const onTab = (ev: Event) => {
+      const d = (ev as CustomEvent<{ tab?: 'engines' | 'behavior' | 'data' | 'conference'; forceFull?: boolean }>).detail;
+      if (d?.tab) setActiveTab(d.tab);
+      if (d?.forceFull) setHebammeForceFull(true);
+    };
+    window.addEventListener('matrixel:hebamme-tab', onTab);
+    return () => window.removeEventListener('matrixel:hebamme-tab', onTab);
+  }, []);
+  React.useEffect(() => {
+    if (!isOpen) setHebammeForceFull(false);
+  }, [isOpen]);
   React.useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
@@ -305,6 +357,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   ) => (
     <div
       ref={attachRef ? modelDefaultsEditorRef : undefined}
+      data-hebamme-spot={inputIdPrefix === 'behavior-default' ? 'set-beh-localdef' : 'set-local-defaults'}
       className={`mt-3 rounded-xl border p-3.5 space-y-3 transition-colors ${
         editingModelId && editingModelId !== currentModelId
           ? 'border-[var(--lumina-accent)]/60 bg-white dark:bg-[#1E1F20]'
@@ -533,20 +586,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-black/8 dark:border-white/8">
           <div className="min-w-0">
             <h2 className="font-display text-lg font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-              {settings.uiMode === 'simple' ? t('settings.titleSimple') : t('settings.title')}
+              {(settings.uiMode === 'simple' && !hebammeForceFull) ? t('settings.titleSimple') : t('settings.title')}
             </h2>
             <div className="text-[11px] font-mono text-[#5F6368] dark:text-[#9AA0A6] select-none">
               {APP_FULL_VERSION}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8 text-[#444746] dark:text-[#C4C7C5]"
-            aria-label={t('settings.closeAria')}
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0">
+            {settings.uiMode !== 'simple' && (
+              <HebammeWindowHelpButton windowId="settings" currentTab={activeTab} />
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8 text-[#444746] dark:text-[#C4C7C5]"
+              aria-label={t('settings.closeAria')}
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Segmented Tabs */}
@@ -685,9 +743,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ) : (
           <>
           {activeTab === 'engines' && (
-            <>
+            <div data-hebamme-spot="set-engines-overview" className="rounded-2xl p-1 -m-1 space-y-5">
               {/* Engine Selector */}
-              <div className="space-y-2.5">
+              <div data-hebamme-spot="set-engine-switch" className="space-y-2.5 rounded-2xl p-1 -m-1">
                 <label className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
                   {t('settings.engines.selectActive')}
                 </label>
@@ -708,6 +766,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         key={p.id}
                         type="button"
+                        data-hebamme-spot={
+                          p.provider === 'ollama'
+                            ? 'set-engine-ollama'
+                            : p.provider === 'gemini'
+                            ? 'set-engine-cloud'
+                            : 'set-engine-lmstudio'
+                        }
                         onClick={() => {
                           onUpdateSettings({ activeProfileId: p.id });
                           setTestStatus(null);
@@ -745,7 +810,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   activeProfile.selectedModel
                 );
                 return (
-                  <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div data-hebamme-spot="set-default-ai" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0 flex items-center gap-2.5">
                       <div
                         className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
@@ -855,7 +920,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
 
               {/* Setup Guide for Linux & Android */}
-              <details className="rounded-2xl border border-black/10 dark:border-white/10 p-4">
+              <details data-hebamme-spot="set-local-guide" open={hebammeActiveSpot === 'set-local-guide' ? true : undefined} className="rounded-2xl border border-black/10 dark:border-white/10 p-4">
                 <summary className="cursor-pointer flex items-center gap-2 text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
                   <Terminal className="w-4 h-4 text-[var(--lumina-accent-text)]" />
                   <span>{t('settings.engines.localGuideSummary')}</span>
@@ -896,10 +961,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
               </details>
-            </>
+            </div>
           )}
 
           {activeTab === 'behavior' && (
+            <div data-hebamme-spot="set-behavior-overview" className="rounded-2xl p-1 -m-1">
             <SettingsBehaviorTab
               settings={settings}
               onUpdateSettings={onUpdateSettings}
@@ -911,10 +977,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               activeProfile={activeProfile}
               renderModelDefaultsEditor={renderModelDefaultsEditor}
             />
+            </div>
           )}
 
           {activeTab === 'data' && (
-            <div className="space-y-5">
+            <div data-hebamme-spot="set-data-overview" className="space-y-5 rounded-2xl p-1 -m-1">
               <SettingsModulesAndLanguageCard
               enabledModules={enabledModules}
               isOpen={isOpen}
@@ -923,7 +990,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               settings={settings}
             />
               <SettingsCloudSyncSection
-              activeConvHasMoreOlder={activeConvHasMoreOlder}
               cloudSyncAvailable={cloudSyncAvailable}
               cloudSyncEnabled={cloudSyncEnabled}
               cloudSyncError={cloudSyncError}
@@ -932,16 +998,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               cloudUser={cloudUser}
               firebaseAvailable={firebaseAvailable}
               firebaseUserEmail={firebaseUserEmail}
-              isLoadingAllMessages={isLoadingAllMessages}
               isOpen={isOpen}
-              loadLimit30Enabled={loadLimit30Enabled}
               onChangeSyncProvider={onChangeSyncProvider}
-              onLoadAllMessages={onLoadAllMessages}
               onManualSync={onManualSync}
               onSignInGoogle={onSignInGoogle}
               onSignOutGoogle={onSignOutGoogle}
               onToggleCloudSyncEnabled={onToggleCloudSyncEnabled}
-              onToggleLoadLimit30={onToggleLoadLimit30}
               onToggleQuotaGuard={onToggleQuotaGuard}
               onTransferAllChatsToCloud={onTransferAllChatsToCloud}
               onUpdateSettings={onUpdateSettings}

@@ -19,6 +19,8 @@ import {
   ImagePlus,
   Loader2,
   Mic,
+  Volume2,
+  VolumeX,
   Paperclip,
   Scissors,
   Sparkles,
@@ -34,7 +36,7 @@ import {
   subscribeLocalRouteChange,
   type ResolvedLocalRouteInfo,
 } from '../services/llmClient';
-import { registerAttachmentBlob } from '../services/p2pSync';
+import { p2pSync, registerAttachmentBlob, registerCompactAttachmentBlob } from '../services/p2pSync';
 import { getFirebaseAuthHeaders } from '../firebase';
 import { ContextMenu, type ContextMenuState } from './ContextMenu';
 import { getContextMenuLabels } from '../constants/contextMenuLabels';
@@ -93,6 +95,9 @@ interface ChatComposerProps {
   onChangeWebSearch?: (enabled: boolean, depth: WebSearchDepth) => void;
   allowArchiveAccess?: boolean;
   onToggleArchive?: () => void;
+  autoSpeak?: boolean;
+  onToggleAutoSpeak?: () => void;
+  isSpeakingAny?: boolean;
   isCompressingMemory?: boolean;
   simpleMode?: boolean;
   onOpenSettings: () => void;
@@ -197,7 +202,14 @@ async function compressImageViaCanvas(
   }
 }
 
-const MAX_ATTACHMENT_BYTES = 250 * 1024 * 1024; // 250 MB
+const MAX_ATTACHMENT_BYTES = 1024 * 1024 * 1024; // 1 GB (lossless documents & original photos)
+
+function base64ToCompactBlob(b64: string, mime: string): Blob {
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr.buffer as ArrayBuffer], { type: mime });
+}
 
 const EXTENSION_MIME_MAP: Record<string, string> = {
   '.pdf': 'application/pdf',
@@ -365,6 +377,16 @@ function fileToAttachment(
     if (isCompressibleImage && file.size <= 35 * 1024 * 1024) {
       void compressImageViaCanvas(file).then((compressed) => {
         if (compressed) {
+          let compactBytes = 0;
+          if (file.size > 240 * 1024) {
+            try {
+              const cBlob = base64ToCompactBlob(compressed.dataBase64, compressed.mimeType);
+              if (cBlob.size > 0 && cBlob.size < file.size * 0.88) {
+                registerCompactAttachmentBlob(id, cBlob);
+                compactBytes = cBlob.size;
+              }
+            } catch { /* fallback to original */ }
+          }
           resolve({
             id,
             name: file.name,
@@ -373,6 +395,7 @@ function fileToAttachment(
             previewUrl: compressed.previewUrl,
             blobUrl,
             sizeBytes: file.size,
+            ...(compactBytes > 0 ? { compactSizeBytes: compactBytes, sendOriginalQuality: false } : {}),
             viewOnly: false,
           });
           return;
@@ -457,7 +480,7 @@ function fileToAttachment(
             dataBase64: '',
             blobUrl,
             sizeBytes: file.size,
-            textContent: rawText.slice(0, 60_000),
+            textContent: rawText.slice(0, 450_000),
             viewOnly: false,
           });
         })
@@ -720,6 +743,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onChangeWebSearch,
   allowArchiveAccess = false,
   onToggleArchive,
+  autoSpeak = false,
+  onToggleAutoSpeak,
+  isSpeakingAny = false,
   isCompressingMemory,
   simpleMode = false,
   onOpenSettings,
@@ -839,6 +865,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   useEffect(() => subscribeComposerWarnerPrefs(setWarnerPrefs), []);
   const [webMenuOpen, setWebMenuOpen] = useState(false);
   const [thinkingMenuOpen, setThinkingMenuOpen] = useState(false);
+  const [hebammeActiveSpot, setHebammeActiveSpot] = useState<string | null>(null);
+  useEffect(() => {
+    const onSpot = (e: Event) => setHebammeActiveSpot((e as CustomEvent<string | null>).detail ?? null);
+    window.addEventListener('matrixel:hebamme-active-spot', onSpot);
+    return () => window.removeEventListener('matrixel:hebamme-active-spot', onSpot);
+  }, []);
   const [isListening, setIsListening] = useState(false);
   const [listeningMode, setListeningMode] = useState<'webspeech' | 'recorder' | null>(null);
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -913,6 +945,19 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const forceRecorderRef = useRef(false);
+  const silenceTimerRef = useRef<number | null>(null);
+  const audioMonitorCleanupRef = useRef<(() => void) | null>(null);
+
+  const clearVoiceSilenceGuards = () => {
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (audioMonitorCleanupRef.current) {
+      try { audioMonitorCleanupRef.current(); } catch { /* noop */ }
+      audioMonitorCleanupRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (!webMenuOpen && !thinkingMenuOpen) return;
@@ -1789,7 +1834,52 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         }
       };
 
+      // Automatischer Mikrofon-Stopp: 5s Startfrist, danach 3,8s nach dem letzten Wort
+      clearVoiceSilenceGuards();
+      try {
+        const AudioCtxCtor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtxCtor) {
+          const audioCtx = new AudioCtxCtor();
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 512;
+          source.connect(analyser);
+          const dataArray = new Uint8Array(analyser.frequencyBinCount);
+          let lastVoiceTs = Date.now();
+          let hasDetectedSpeech = false;
+          const monitorInterval = window.setInterval(() => {
+            if (recorder.state !== 'recording') return;
+            analyser.getByteTimeDomainData(dataArray);
+            let sumSq = 0;
+            for (let i = 0; i < dataArray.length; i++) {
+              const norm = (dataArray[i] - 128) / 128;
+              sumSq += norm * norm;
+            }
+            const rms = Math.sqrt(sumSq / dataArray.length);
+            if (rms > 0.022) {
+              hasDetectedSpeech = true;
+              lastVoiceTs = Date.now();
+            } else {
+              const maxSilenceMs = hasDetectedSpeech ? 3800 : 5000;
+              if (Date.now() - lastVoiceTs >= maxSilenceMs && recorder.state === 'recording') {
+                recorder.stop();
+              }
+            }
+          }, 200);
+          audioMonitorCleanupRef.current = () => {
+            window.clearInterval(monitorInterval);
+            try { source.disconnect(); } catch { /* noop */ }
+            void audioCtx.close().catch(() => undefined);
+          };
+        }
+      } catch {
+        // Fallback falls AudioContext nicht verfügbar
+      }
+
       recorder.onstop = () => {
+        clearVoiceSilenceGuards();
         const finalMime = recorder.mimeType || chosenMime || 'audio/webm';
         const blob = new Blob(audioChunksRef.current, { type: finalMime });
         audioChunksRef.current = [];
@@ -1887,11 +1977,22 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       recognition.lang = locale || 'de-DE';
       recognition.interimResults = true;
       recognition.continuous = true;
+      const armSpeechSilenceTimer = (timeoutMs: number) => {
+        if (silenceTimerRef.current !== null) {
+          window.clearTimeout(silenceTimerRef.current);
+        }
+        silenceTimerRef.current = window.setTimeout(() => {
+          silenceTimerRef.current = null;
+          try { recognition.stop(); } catch { /* noop */ }
+        }, timeoutMs);
+      };
+      armSpeechSilenceTimer(5000);
 
       const baseText = input.trim();
       let receivedAnySpeech = false;
 
       recognition.onresult = (event) => {
+        armSpeechSilenceTimer(3800);
         receivedAnySpeech = true;
         let transcript = '';
         for (let i = 0; i < event.results.length; i++) {
@@ -1938,6 +2039,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       };
 
       recognition.onend = () => {
+        clearVoiceSilenceGuards();
         setIsListening(false);
         setListeningMode(null);
       };
@@ -2025,7 +2127,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     hasImageAttachment &&
     Boolean(visionTarget?.showButton && visionTarget.model && onSendWithVisionModel);
   const showWorkbenchSendButton =
-    !isNoAiMode && Boolean(showWorkbenchToggle && onSendToWorkbench);
+    (hebammeActiveSpot === 'main-cmp-wb' || hebammeActiveSpot === 'main-cmp-wbsend') || (!simpleMode && !isNoAiMode && Boolean(showWorkbenchToggle && onSendToWorkbench));
   const canSendWorkbench =
     !isGenerating && !isWorkbenchRunning && input.trim().length > 0;
   const canSend = isGenerating || input.trim().length > 0 || attachments.length > 0;
@@ -2099,6 +2201,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               )}
               <button
                 type="button"
+                onPointerDown={() => p2pSync.enterFilePickerOrBackgroundGrace(180_000, true)}
                 onClick={() => audioCaptureInputRef.current?.click()}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-white/60 dark:bg-black/25 px-3 py-1.5 text-[11px] font-medium text-rose-800 dark:text-rose-200 hover:bg-white/85 dark:hover:bg-black/40 transition-colors"
               >
@@ -2149,6 +2252,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       )}
 
       <div
+        data-hebamme-spot="main-cmp-box"
         onPaste={handlePaste}
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
@@ -2160,54 +2264,55 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             : 'border-black/8 dark:border-white/8 focus-within:border-[var(--lumina-accent)]'
         }`}
       >
-        {!simpleMode && !isNoAiMode && (() => {
-          const showArc = Boolean(warnerPrefs.archive && allowArchiveAccess && onToggleArchive);
-          const showWeb = Boolean(warnerPrefs.web && webEnabled && !imageMode && activeCloudMeta?.category !== 'image' && (onChangeWebSearch || onToggleWeb));
-          const showWb = Boolean(warnerPrefs.workbench && showWorkbenchSendButton && workbenchContextEnabled);
-          const showThink = Boolean(warnerPrefs.thinking && activeProfile.provider === 'gemini' && !imageMode && activeCloudMeta?.category !== 'image' && activeCloudMeta?.supportsThinking && (effectiveThinkingSelection === 'medium' || effectiveThinkingSelection === 'high'));
+        {((!simpleMode && !isNoAiMode) || hebammeActiveSpot === 'main-cmp-warners') && (() => {
+          const isDemoWarn = hebammeActiveSpot === 'main-cmp-warners';
+          const showArc = isDemoWarn || Boolean(warnerPrefs.archive && allowArchiveAccess && onToggleArchive);
+          const showWeb = isDemoWarn || Boolean(warnerPrefs.web && webEnabled && !imageMode && activeCloudMeta?.category !== 'image' && (onChangeWebSearch || onToggleWeb));
+          const showWb = isDemoWarn || Boolean(warnerPrefs.workbench && showWorkbenchSendButton && workbenchContextEnabled);
+          const showThink = isDemoWarn || Boolean(warnerPrefs.thinking && activeProfile.provider === 'gemini' && !imageMode && activeCloudMeta?.category !== 'image' && activeCloudMeta?.supportsThinking && (effectiveThinkingSelection === 'medium' || effectiveThinkingSelection === 'high'));
           if (!showArc && !showWeb && !showWb && !showThink) return null;
-          const base = 'pointer-events-auto h-6 inline-flex items-center gap-1 rounded-full px-2 backdrop-blur-md bg-[var(--lumina-surface)] shadow-xs transition-all hover:scale-[1.04] active:scale-95';
+          const base = 'pointer-events-auto h-6 inline-flex items-center gap-1 rounded-full px-2 backdrop-blur-md bg-[var(--lumina-surface)] border border-[var(--lumina-accent)]/55 text-[var(--lumina-accent-text)] shadow-xs transition-all hover:scale-[1.04] active:scale-95 matrixel-conf-breathe';
           const thinkLvl = thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.shortLabel ?? effectiveThinkingSelection;
           return (
-            <div className="absolute -top-3 left-6 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
+            <div data-hebamme-spot="main-cmp-warners" className="absolute -top-3 left-6 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none rounded-full px-1">
               {showArc && (
-                <button type="button" onClick={onToggleArchive} title={t('composer.pillTurnOffTitle', { name: t('composer.pillArchiveActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillArchiveActive') })} className={base + ' border border-amber-500/45 text-amber-700 dark:text-amber-300'}>
+                <button type="button" onClick={onToggleArchive} title={t('composer.pillTurnOffTitle', { name: t('composer.pillArchiveActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillArchiveActive') })} className={base}>
                   <BookOpen className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
                 </button>
               )}
               {showWeb && (
-                <button type="button" onClick={() => { if (onChangeWebSearch) onChangeWebSearch(false, webSearchDepth); else onToggleWeb?.(); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillWebActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWebActive') })} className={base + ' border border-emerald-500/45 text-emerald-700 dark:text-emerald-300'}>
+                <button type="button" onClick={() => { if (onChangeWebSearch) onChangeWebSearch(false, webSearchDepth); else onToggleWeb?.(); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillWebActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWebActive') })} className={base}>
                   <Globe className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
                 </button>
               )}
               {showWb && (
-                <button type="button" onClick={() => { setWorkbenchContextEnabled(false); try { localStorage.setItem('matrixel_workbench_context_enabled', 'false'); } catch {} window.dispatchEvent(new CustomEvent('matrixel-workbench-context-change')); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })} className={base + ' border border-violet-500/45 text-violet-700 dark:text-violet-300'}>
+                <button type="button" onClick={() => { setWorkbenchContextEnabled(false); try { localStorage.setItem('matrixel_workbench_context_enabled', 'false'); } catch {} window.dispatchEvent(new CustomEvent('matrixel-workbench-context-change')); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })} className={base}>
                   <Wrench className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
                 </button>
               )}
               {showThink && (
-                <button type="button" onClick={() => { if (onChangeThinkingSelection) onChangeThinkingSelection('auto'); else onChangeThinkingMode('auto'); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillThinkingActive', { level: thinkLvl }) })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillThinkingActive', { level: thinkLvl }) })} className={base + ' border border-sky-500/45 text-sky-700 dark:text-sky-300'}>
+                <button type="button" onClick={() => { if (onChangeThinkingSelection) onChangeThinkingSelection('auto'); else onChangeThinkingMode('auto'); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillThinkingActive', { level: thinkLvl }) })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillThinkingActive', { level: thinkLvl }) })} className={base}>
                   <Brain className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
                 </button>
               )}
             </div>
           );
         })()}
-        {!simpleMode && !isNoAiMode && cachePrefs.showComposerPearls && (pearlStatus.hasEverWarmed || isCompressingMemory) && (() => {
+        {!simpleMode && !isNoAiMode && cachePrefs.showComposerPearls && (() => {
           const timeStr = `${Math.floor(pearlStatus.remainingSec / 60)}:${String(pearlStatus.remainingSec % 60).padStart(2, '0')} min`;
           const hitStr = pearlStatus.cachedPct && pearlStatus.cachedPct > 0 ? ` · ⚡ ${pearlStatus.cachedPct}% Cache` : '';
           const tip = isCompressingMemory ? t('composer.cachePearlsCompressing') : pearlStatus.isWarm ? t('composer.cachePearlsWarm', { time: timeStr, lit: pearlStatus.litPearls, hit: hitStr }) : t('composer.cachePearlsCold', { hit: hitStr });
           return (
-            <button type="button" onClick={() => onOpenMemoryInspector?.()} title={tip} aria-label={tip} className="absolute top-0 -translate-y-1/2 right-5 sm:right-6 z-20 inline-flex items-center gap-1 rounded-full bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-2 py-0.5 shadow-2xs transition-all hover:border-[var(--lumina-accent)]/50 active:scale-95">
+            <button type="button" data-hebamme-spot="main-cmp-pearls" onClick={() => onOpenMemoryInspector?.()} title={tip} aria-label={tip} className="absolute top-0 -translate-y-1/2 right-5 sm:right-6 z-20 inline-flex items-center gap-1 rounded-full bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-2 py-0.5 shadow-2xs transition-all hover:border-[var(--lumina-accent)]/50 active:scale-95">
               <span className="inline-flex items-center gap-[3px]" aria-hidden="true">
                 {Array.from({ length: pearlStatus.totalPearls }).map((_, idx) => {
-                  const isLit = idx < pearlStatus.litPearls;
+                  const isLit = pearlStatus.isWarm && idx < pearlStatus.litPearls;
                   return (
-                    <span key={idx} style={isLit || isCompressingMemory ? { backgroundColor: 'var(--lumina-accent)' } : undefined} className={`w-1.5 h-1.5 rounded-full transition-all duration-500 ${isCompressingMemory ? 'animate-pulse opacity-85' : isLit ? (pearlStatus.isCoolingSoon ? 'opacity-65 animate-pulse' : 'opacity-95 shadow-[0_0_4px_var(--lumina-accent)]') : 'bg-black/15 dark:bg-white/18 opacity-65'}`} />
+                    <span key={idx} style={isLit || isCompressingMemory ? { backgroundColor: 'var(--lumina-accent)' } : undefined} className={`w-1.5 h-1.5 rounded-full transition-all duration-500 ${isCompressingMemory ? 'animate-pulse opacity-85' : isLit ? (pearlStatus.isCoolingSoon ? 'opacity-65 animate-pulse' : 'opacity-95 shadow-[0_0_4px_var(--lumina-accent)]') : 'bg-black/15 dark:bg-white/18 opacity-55'}`} />
                   );
                 })}
               </span>
-              {pearlStatus.cachedPct !== undefined && pearlStatus.cachedPct > 0 && (
+              {pearlStatus.isWarm && pearlStatus.cachedPct !== undefined && pearlStatus.cachedPct > 0 && (
                 <span className="ml-0.5 text-[9.5px] font-mono font-semibold tabular-nums leading-none text-[var(--lumina-accent-text)]">⚡{pearlStatus.cachedPct}%</span>
               )}
             </button>
@@ -2216,7 +2321,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 px-4 pt-3.5">
             {attachments.map((att) => {
-              const sizeStr = formatCompactFileSize(att.sizeBytes);
+              const effectiveBytes = !att.sendOriginalQuality && att.compactSizeBytes ? att.compactSizeBytes : att.sizeBytes;
+              const sizeStr = formatCompactFileSize(effectiveBytes);
               const isAudio = att.mimeType.startsWith('audio/');
               const isVideo = att.mimeType.startsWith('video/');
               const isArchive = isArchiveFile(att.name, att.mimeType);
@@ -2257,7 +2363,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center">
+                    <div className="flex flex-wrap items-center gap-1">
                       <button
                         type="button"
                         onClick={() =>
@@ -2286,6 +2392,30 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                             : t('composer.ui.free')}
                         </span>
                       </button>
+                      {typeof att.compactSizeBytes === 'number' && att.compactSizeBytes > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachments((prev) =>
+                              prev.map((item) =>
+                                item.id === att.id
+                                  ? { ...item, sendOriginalQuality: !item.sendOriginalQuality }
+                                  : item
+                              )
+                            )
+                          }
+                          className={`inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[11px] leading-tight font-medium transition-colors ${
+                            att.sendOriginalQuality
+                              ? 'border-amber-500/40 bg-amber-500/12 text-amber-800 dark:text-amber-200'
+                              : 'border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] hover:bg-[var(--lumina-surface-hover)] text-[#444746] dark:text-[#C4C7C5]'
+                          }`}
+                          title={t('composer.photoQualityHint')}
+                        >
+                          <span>
+                            {att.sendOriginalQuality ? `💎 ${t('composer.photoOriginal')}` : `⚡ ${t('composer.photoCompact')}`}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -2352,8 +2482,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 e.target.value = '';
               }}
             />
-            <button
+            <button data-hebamme-spot="main-cmp-attach"
               type="button"
+              onPointerDown={() => p2pSync.enterFilePickerOrBackgroundGrace(180_000, true)}
               onClick={() => fileInputRef.current?.click()}
               className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
               title={t('composer.attachFileTooltip')}
@@ -2362,8 +2493,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <Paperclip className="w-5 h-5" />
             </button>
 
-            {!simpleMode && !isNoAiMode && isGeminiDirectModel && (
-              <button
+            {((!simpleMode && !isNoAiMode && isGeminiDirectModel) || hebammeActiveSpot === 'main-cmp-imgmode') && (
+              <button data-hebamme-spot="main-cmp-imgmode"
                 type="button"
                 onClick={() => setImageMode((prev) => !prev)}
                 className={'min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full transition-colors ' + (imageMode ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]' : 'text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8')}
@@ -2375,7 +2506,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               </button>
             )}
 
-            <button
+            <button data-hebamme-spot="main-cmp-mic"
               type="button"
               onClick={toggleVoice}
               disabled={isTranscribing}
@@ -2407,9 +2538,36 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           </div>
 
           <div className="relative flex flex-wrap items-center justify-end gap-1 ml-auto">
-            {/* Schalter 1: 📖 Archiv (Ein-Klick-Toggle) */}
-            {!simpleMode && !isNoAiMode && onToggleArchive && (
+            {/* Schalter 0: 🔊 Antworten automatisch vorlesen (Ein-Klick-Toggle, auch in Einfach-Ansicht) */}
+            {((!isNoAiMode && onToggleAutoSpeak) || hebammeActiveSpot === 'main-cmp-speak') && (
               <button
+                type="button"
+                data-hebamme="composer-speaker" data-hebamme-spot="main-cmp-speak"
+                onClick={onToggleAutoSpeak}
+                className={
+                  getUnifiedSwitchClass(autoSpeak || isSpeakingAny) +
+                  ' justify-center min-w-[40px]' +
+                  (isSpeakingAny ? ' matrixel-conf-breathe' : '')
+                }
+                title={
+                  autoSpeak
+                    ? '🔊 Vorlesen ist EIN (Klicken zum Stummschalten)'
+                    : '🔇 Antworten automatisch vorlesen einschalten'
+                }
+                aria-label="Antworten automatisch vorlesen umschalten"
+                aria-pressed={autoSpeak}
+              >
+                {autoSpeak || isSpeakingAny ? (
+                  <Volume2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <VolumeX className="w-4 h-4 shrink-0 opacity-75" />
+                )}
+              </button>
+            )}
+
+            {/* Schalter 1: 📖 Archiv (Ein-Klick-Toggle) */}
+            {((!simpleMode && !isNoAiMode && onToggleArchive) || hebammeActiveSpot === 'main-cmp-archive') && (
+              <button data-hebamme-spot="main-cmp-archive"
                 type="button"
                 onClick={onToggleArchive}
                 className={getUnifiedSwitchClass(allowArchiveAccess) + ' justify-center min-w-[40px]'}
@@ -2426,12 +2584,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             )}
 
             {/* Schalter 2: 🌐 Web-Suche (Kombinierter Dropdown-Button mit Stufen) */}
-            {!simpleMode &&
+            {((!simpleMode &&
               !isNoAiMode &&
               !imageMode &&
               activeCloudMeta?.category !== 'image' &&
-              (onChangeWebSearch || onToggleWeb) && (
-                <div ref={webMenuRef}>
+              (onChangeWebSearch || onToggleWeb)) ||
+              hebammeActiveSpot === 'main-cmp-web') && (
+                <div ref={webMenuRef} data-hebamme-spot="main-cmp-web" className="rounded-full">
                   <button
                     type="button"
                     onClick={() => {
@@ -2503,13 +2662,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               )}
 
             {/* Schalter 3: 🧠 Thinking-Level */}
-            {!simpleMode &&
+            {((!simpleMode &&
               !isNoAiMode &&
               activeProfile.provider === 'gemini' &&
               !imageMode &&
               activeCloudMeta?.category !== 'image' &&
-              activeCloudMeta?.supportsThinking && (
-                <div ref={thinkingMenuRef}>
+              activeCloudMeta?.supportsThinking) ||
+              hebammeActiveSpot === 'main-cmp-thinking') && (
+                <div ref={thinkingMenuRef} data-hebamme-spot="main-cmp-thinking" className="rounded-full">
                   <button
                     type="button"
                     onClick={() => {
@@ -2572,8 +2732,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 </div>
               )}
 
-            {!simpleMode && !isNoAiMode && showWorkbenchSendButton && (
-              <button
+            {((!simpleMode && !isNoAiMode && showWorkbenchSendButton) || hebammeActiveSpot === 'main-cmp-wb') && (
+              <button data-hebamme-spot="main-cmp-wb"
                 type="button"
                 onClick={() => {
                   const next = !workbenchContextEnabled;
@@ -2600,17 +2760,18 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               </button>
             )}
 
-            {showVisionButton && visionTarget && (
+            {((showVisionButton && visionTarget) || hebammeActiveSpot === 'main-cmp-vision') && (
               <button
+                data-hebamme-spot="main-cmp-vision"
                 type="button"
-                onClick={handleVisionSubmit}
+                onClick={showVisionButton && visionTarget ? handleVisionSubmit : undefined}
                 className={`relative min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full shadow-sm active:scale-95 transition-all ${
                   visionWarning
                     ? 'bg-rose-500/18 text-rose-600 dark:text-rose-400 border-2 border-rose-500 ring-2 ring-rose-500/40 animate-pulse'
                     : 'bg-[var(--lumina-accent-soft)] hover:bg-[var(--lumina-accent-soft-hover)] text-[var(--lumina-accent-soft-fg)] border border-[var(--lumina-accent)]/45'
                 }`}
-                title={visionWarning || t('composer.visionButtonOnceTitle', { model: visionTarget.model })}
-                aria-label={t('composer.visionButtonOnceTitle', { model: visionTarget.model })}
+                title={visionWarning || t('composer.visionButtonOnceTitle', { model: visionTarget?.model || 'Vision-KI' })}
+                aria-label={t('composer.visionButtonOnceTitle', { model: visionTarget?.model || 'Vision-KI' })}
               >
                 <svg
                   viewBox="0 0 36 36"
@@ -2640,7 +2801,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             )}
 
             {showWorkbenchSendButton && (
-              <button
+              <button data-hebamme-spot="main-cmp-wbsend"
                 type="button"
                 onClick={handleWorkbenchSubmit}
                 disabled={!canSendWorkbench}
@@ -2671,7 +2832,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               </button>
             )}
 
-            <button
+            <button data-hebamme-spot="main-cmp-send"
               type="button"
               onClick={handleSubmit}
               disabled={!canSend}

@@ -389,43 +389,56 @@ export function registerWorkbenchRoutes(app: Express): void {
         }
       }
 
-      if (targets.linux && wbTarget.isCore) {
+      
+      const projPkgPath = path.join(wbTarget.projectRoot, 'package.json');
+      const projPkg = fs.existsSync(projPkgPath) ? JSON.parse(fs.readFileSync(projPkgPath, 'utf8')) : {};
+      const forgeCfgPath = path.join(wbTarget.projectRoot, 'matrixel-forge.json');
+      const forgeCfg = fs.existsSync(forgeCfgPath) ? JSON.parse(fs.readFileSync(forgeCfgPath, 'utf8')) : {};
+      const outPrefix = wbTarget.isCore ? 'Matrixel' : safeName;
+
+      if (targets.linux) {
+        if (!projPkg.scripts?.['electron:build'] && !forgeCfg.linuxCmd) { notes.push('ℹ️ Für Linux-AppImage bitte in der Werkbank ein Electron-Build-Skript im Projekt anlegen lassen.'); } else {
         const eRes = spawnSync(npmBin, ['run', 'electron:build'], { cwd: wbTarget.projectRoot, encoding: 'utf8', timeout: 600000 });
         const relDir = path.join(wbTarget.projectRoot, 'release-linux');
         const appImg = fs.existsSync(relDir) ? fs.readdirSync(relDir).find((f) => f.endsWith('.AppImage')) : undefined;
         if (eRes.status === 0 && appImg) {
-          const { fileName, fullPath } = nextUniqueFilePath(tresorRoot, `Matrixel-Linux-${ver}`, '.AppImage');
+          const { fileName, fullPath } = nextUniqueFilePath(tresorRoot, `${outPrefix}-Linux-${ver}`, '.AppImage');
           fs.copyFileSync(path.join(relDir, appImg), fullPath);
           fs.chmodSync(fullPath, 0o755);
           created.push(`🐧 Linux-AppImage: ${fileName}`);
         } else {
           notes.push('⚠️ Linux-AppImage konnte nicht gebaut werden.');
         }
+        }
       }
 
-      if (targets.android && wbTarget.isCore && fs.existsSync(path.join(wbTarget.projectRoot, 'android'))) {
+      if (targets.android) {
+        if (!fs.existsSync(path.join(wbTarget.projectRoot, 'android'))) { notes.push('ℹ️ Kein android/-Ordner in diesem Projekt vorhanden.'); } else {
         spawnSync('npx', ['cap', 'sync', 'android'], { cwd: wbTarget.projectRoot, encoding: 'utf8', timeout: 180000 });
         const gRes = spawnSync('./gradlew', ['assembleDebug'], { cwd: path.join(wbTarget.projectRoot, 'android'), encoding: 'utf8', timeout: 600000 });
         const apkSrc = path.join(wbTarget.projectRoot, 'android/app/build/outputs/apk/debug/app-debug.apk');
         if (gRes.status === 0 && fs.existsSync(apkSrc)) {
-          const { fileName, fullPath } = nextUniqueFilePath(tresorRoot, `Matrixel-Android-${ver}`, '.apk');
+          const { fileName, fullPath } = nextUniqueFilePath(tresorRoot, `${outPrefix}-Android-${ver}`, '.apk');
           fs.copyFileSync(apkSrc, fullPath);
           created.push(`🤖 Android-APK: ${fileName}`);
         } else {
           notes.push('⚠️ Android-APK Build übersprungen/fehlgeschlagen.');
         }
+        }
       }
 
-      if (targets.windows && wbTarget.isCore) {
+      if (targets.windows) {
+        if (!projPkg.scripts?.['electron:build:win'] && !forgeCfg.windowsCmd) { notes.push('ℹ️ Kein Windows-Build-Skript in diesem Projekt vorhanden.'); } else {
         const wRes = spawnSync(npmBin, ['run', 'electron:build:win'], { cwd: wbTarget.projectRoot, encoding: 'utf8', timeout: 600000 });
         const relDir = path.join(wbTarget.projectRoot, 'release-linux');
         const exeFile = fs.existsSync(relDir) ? fs.readdirSync(relDir).find((f) => f.endsWith('.exe')) : undefined;
         if (wRes.status === 0 && exeFile) {
-          const { fileName, fullPath } = nextUniqueFilePath(tresorRoot, `Matrixel-Windows-${ver}`, '.exe');
+          const { fileName, fullPath } = nextUniqueFilePath(tresorRoot, `${outPrefix}-Windows-${ver}`, '.exe');
           fs.copyFileSync(path.join(relDir, exeFile), fullPath);
           created.push(`🪟 Windows-EXE: ${fileName}`);
         } else {
           notes.push('ℹ️ Windows-EXE benötigt Wine/Windows-Builder auf diesem System.');
+        }
         }
       }
 

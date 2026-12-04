@@ -113,10 +113,12 @@ export const DEFAULT_MEMORY_WINDOW = 20;
 export const DEFAULT_MEMORY_CHUNK = 10;
 export const MAX_ARCHIVE_RECALL_MESSAGES = 80;
 export const IMAGE_RETENTION_STORAGE_KEY = 'imageRetentionCount';
+export const DOCUMENT_RETENTION_STORAGE_KEY = 'documentRetentionCount';
+export const DEFAULT_DOCUMENT_RETENTION_COUNT = 8;
 export const DEFAULT_IMAGE_RETENTION_COUNT = 3;
 export const GLOBAL_MEMORY_STORAGE_KEY = 'matrixel_global_memory_v1';
 
-export type ImageRetentionSetting = number | 'all';
+export type ImageRetentionSetting = 'auto' | number | 'all';
 
 export interface GlobalMemoryPin {
   id: string;
@@ -332,34 +334,54 @@ export function buildGlobalMemoryPromptSection(
   return lines.join('\n');
 }
 
+export interface AttachmentDietAutoContext {
+  isCacheWarm?: boolean;
+  isLocalEngine?: boolean;
+  contextTokens?: number;
+}
+
+const IMAGE_TOPIC_KEYWORDS = ['bild', 'bilder', 'screenshot', 'screenshots', 'foto', 'fotos', 'grafik', 'abbildung', 'skizze', 'image', 'picture', 'photo', 'diagram', 'screen'];
+const DOC_TOPIC_KEYWORDS = ['pdf', 'dokument', 'dokumente', 'datei', 'dateien', 'tabelle', 'seite', 'seiten', 'kapitel', 'dossier', 'bericht', 'protokoll', 'anhang', 'csv', 'markdown', 'json', 'document', 'file', 'page', 'table', 'section', 'report'];
+
+function isAttachmentReferencedRecently(recentLowerText: string, kind: 'image' | 'doc', names: string[]): boolean {
+  if (!recentLowerText) return false;
+  const kwList = kind === 'image' ? IMAGE_TOPIC_KEYWORDS : DOC_TOPIC_KEYWORDS;
+  if (kwList.some((kw) => recentLowerText.includes(kw))) return true;
+  for (const rawName of names) {
+    const base = (rawName || '').trim().toLowerCase().replace(/\.[a-z0-9]{1,6}$/i, '');
+    if (base.length >= 4 && recentLowerText.includes(base)) return true;
+  }
+  return false;
+}
+
+function buildRecentUserQueryLower(messages: ChatMessage[]): string {
+  return messages.filter((m) => m.role === 'user' && (m.content || '').trim().length > 0).slice(-2).map((m) => (m.content || '').toLowerCase()).join(' \n ');
+}
+
+export function resolveAutoAttachmentKeepCount(kind: 'image' | 'doc', ctx?: AttachmentDietAutoContext): number {
+  if (ctx?.isLocalEngine) {
+    return (ctx.contextTokens || 8192) <= 12_000 ? (kind === 'image' ? 2 : 4) : (kind === 'image' ? 3 : 6);
+  }
+  return kind === 'image' ? 4 : 8;
+}
+
 export function loadImageRetentionCount(): ImageRetentionSetting {
   if (typeof window === 'undefined') return DEFAULT_IMAGE_RETENTION_COUNT;
   try {
     const raw = window.localStorage.getItem(IMAGE_RETENTION_STORAGE_KEY)?.trim().toLowerCase();
     if (!raw) return DEFAULT_IMAGE_RETENTION_COUNT;
+    if (raw === 'auto') return 'auto';
     if (raw === 'all') return 'all';
     const parsed = Number.parseInt(raw, 10);
-    if (Number.isFinite(parsed) && parsed >= 1) {
-      return parsed;
-    }
-  } catch {
-    // Ignore storage read errors
-  }
+    if (Number.isFinite(parsed) && parsed >= 1) return parsed;
+  } catch {}
   return DEFAULT_IMAGE_RETENTION_COUNT;
 }
 
 export function saveImageRetentionCount(value: ImageRetentionSetting): ImageRetentionSetting {
-  const normalized: ImageRetentionSetting =
-    value === 'all' ? 'all' : Math.max(1, Math.floor(Number(value) || DEFAULT_IMAGE_RETENTION_COUNT));
+  const normalized: ImageRetentionSetting = value === 'auto' ? 'auto' : value === 'all' ? 'all' : Math.max(1, Math.floor(Number(value) || 3));
   if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(
-        IMAGE_RETENTION_STORAGE_KEY,
-        normalized === 'all' ? 'all' : String(normalized)
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
+    try { window.localStorage.setItem(IMAGE_RETENTION_STORAGE_KEY, typeof normalized === 'string' ? normalized : String(normalized)); } catch {}
   }
   return normalized;
 }
@@ -371,29 +393,135 @@ export function saveImageRetentionCount(value: ImageRetentionSetting): ImageRete
  */
 export function applyImageRetentionDiet(
   messages: ChatMessage[],
-  retentionCount?: ImageRetentionSetting
+  retentionCount?: ImageRetentionSetting,
+  autoCtx?: AttachmentDietAutoContext
 ): ChatMessage[] {
   const effectiveRetention = retentionCount ?? loadImageRetentionCount();
   if (effectiveRetention === 'all') return messages;
 
-  const keepCount = Math.max(1, Math.floor(effectiveRetention));
+  const isAuto = effectiveRetention === 'auto';
+  const baseKeep = isAuto ? resolveAutoAttachmentKeepCount('image', autoCtx) : Math.max(1, Math.floor(effectiveRetention));
+  const warmBonus = !autoCtx?.isLocalEngine && autoCtx?.isCacheWarm ? 8 : 0;
+  const keepCount = baseKeep + warmBonus;
   if (messages.length <= keepCount) return messages;
 
-  const cutoffIndex = messages.length - keepCount;
+  const lastMsg = messages[messages.length - 1];
+  const hasMsgIndices = Boolean(lastMsg?.msgIndex && messages[0]?.msgIndex);
+  const step = baseKeep <= 2 ? 1 : 4;
+  const quantizedCutoffMsgIndex = hasMsgIndices ? Math.floor(((lastMsg.msgIndex ?? messages.length) - keepCount) / step) * step : 0;
+  const fallbackCutoffIndex = messages.length - keepCount;
+  const recentQueryLower = isAuto ? buildRecentUserQueryLower(messages) : '';
   let anyChanged = false;
 
   const result = messages.map((msg, idx) => {
-    if (idx >= cutoffIndex) return msg;
+    const shouldStrip = hasMsgIndices && msg.msgIndex ? msg.msgIndex <= quantizedCutoffMsgIndex : idx < fallbackCutoffIndex;
+    if (!shouldStrip) return msg;
     const atts = msg.attachments;
     if (!atts || atts.length === 0) return msg;
+    if (isAuto && messages.length - idx <= 16) {
+      const imgNames = atts.filter((a) => a.mimeType.startsWith('image/')).map((a) => a.name || '');
+      if (imgNames.length > 0 && isAttachmentReferencedRecently(recentQueryLower, 'image', imgNames)) return msg;
+    }
 
     const strippedNotices: string[] = [];
     const remainingAttachments = atts.filter((att) => {
-      if (att.mimeType.startsWith('image/') && att.dataBase64) {
+      if (att.mimeType.startsWith('image/') && (att.dataBase64 || att.mediaId)) {
         const lang = getCurrentAppLanguage();
         const fileName = att.name?.trim() || translateKey(lang, 'memory.attachmentImage');
+        const msgNum = msg.msgIndex ?? idx + 1;
         strippedNotices.push(
-          translateKey(lang, 'memory.imageDietHint', { count: keepCount, name: fileName })
+          translateKey(lang, 'memory.imageDietHint', { count: msgNum, name: fileName })
+        );
+        return false;
+      }
+      return true;
+    });
+
+    if (strippedNotices.length === 0) return msg;
+    anyChanged = true;
+
+    const dedupedNotices = strippedNotices.filter((n) => !(msg.content || '').includes(n));
+    const trimmedContent = (msg.content || '').trimEnd();
+    const nextContent =
+      dedupedNotices.length === 0
+        ? msg.content
+        : trimmedContent
+        ? `${trimmedContent}\n\n${dedupedNotices.join('\n')}`
+        : dedupedNotices.join('\n');
+
+    return {
+      ...msg,
+      content: nextContent,
+      attachments: remainingAttachments.length > 0 ? remainingAttachments : undefined,
+    };
+  });
+
+  return anyChanged ? result : messages;
+}
+
+export type DocumentRetentionSetting = ImageRetentionSetting;
+
+export function loadDocumentRetentionCount(): DocumentRetentionSetting {
+  if (typeof window === 'undefined') return DEFAULT_DOCUMENT_RETENTION_COUNT;
+  try {
+    const raw = window.localStorage.getItem(DOCUMENT_RETENTION_STORAGE_KEY)?.trim().toLowerCase();
+    if (!raw) return DEFAULT_DOCUMENT_RETENTION_COUNT;
+    if (raw === 'auto') return 'auto';
+    if (raw === 'all') return 'all';
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isFinite(parsed) && parsed >= 1) return parsed;
+  } catch {}
+  return DEFAULT_DOCUMENT_RETENTION_COUNT;
+}
+
+export function saveDocumentRetentionCount(value: DocumentRetentionSetting): DocumentRetentionSetting {
+  const normalized: DocumentRetentionSetting = value === 'auto' ? 'auto' : value === 'all' ? 'all' : Math.max(1, Math.floor(Number(value) || 8));
+  if (typeof window !== 'undefined') {
+    try { window.localStorage.setItem(DOCUMENT_RETENTION_STORAGE_KEY, typeof normalized === 'string' ? normalized : String(normalized)); } catch {}
+  }
+  return normalized;
+}
+
+export function applyDocumentRetentionDiet(
+  messages: ChatMessage[],
+  retentionCount?: DocumentRetentionSetting,
+  autoCtx?: AttachmentDietAutoContext
+): ChatMessage[] {
+  const effectiveRetention = retentionCount ?? loadDocumentRetentionCount();
+  if (effectiveRetention === 'all') return messages;
+
+  const isAuto = effectiveRetention === 'auto';
+  const baseKeep = isAuto ? resolveAutoAttachmentKeepCount('doc', autoCtx) : Math.max(1, Math.floor(effectiveRetention));
+  const warmBonus = !autoCtx?.isLocalEngine && autoCtx?.isCacheWarm ? 8 : 0;
+  const keepCount = baseKeep + warmBonus;
+  if (messages.length <= keepCount) return messages;
+
+  const lastMsg = messages[messages.length - 1];
+  const hasMsgIndices = Boolean(lastMsg?.msgIndex && messages[0]?.msgIndex);
+  const step = baseKeep <= 2 ? 1 : 4;
+  const quantizedCutoffMsgIndex = hasMsgIndices ? Math.floor(((lastMsg.msgIndex ?? messages.length) - keepCount) / step) * step : 0;
+  const fallbackCutoffIndex = messages.length - keepCount;
+  const recentQueryLower = isAuto ? buildRecentUserQueryLower(messages) : '';
+  let anyChanged = false;
+
+  const result = messages.map((msg, idx) => {
+    const shouldStrip = hasMsgIndices && msg.msgIndex ? msg.msgIndex <= quantizedCutoffMsgIndex : idx < fallbackCutoffIndex;
+    if (!shouldStrip) return msg;
+    const atts = msg.attachments;
+    if (!atts || atts.length === 0) return msg;
+    if (isAuto && messages.length - idx <= 20) {
+      const docNames = atts.filter((a) => !a.mimeType.startsWith('image/')).map((a) => a.name || '');
+      if (docNames.length > 0 && isAttachmentReferencedRecently(recentQueryLower, 'doc', docNames)) return msg;
+    }
+
+    const strippedNotices: string[] = [];
+    const remainingAttachments = atts.filter((att) => {
+      if (!att.mimeType.startsWith('image/')) {
+        const lang = getCurrentAppLanguage();
+        const fileName = att.name?.trim() || translateKey(lang, 'memory.attachmentFile');
+        const msgNum = msg.msgIndex ?? idx + 1;
+        strippedNotices.push(
+          translateKey(lang, 'memory.docDietHint', { count: msgNum, name: fileName })
         );
         return false;
       }
@@ -765,12 +893,12 @@ function formatFramedRecallMessages(
   let keptBinaryCount = 0;
   const framed: ChatMessage[] = aligned.map((m) => {
     const keptAttachments = m.attachments?.map((a) => {
-      if ((a.mimeType.startsWith('image/') || a.mimeType === 'application/pdf') && a.dataBase64) {
+      if ((a.mimeType.startsWith('image/') || a.mimeType === 'application/pdf') && (a.dataBase64 || a.mediaId)) {
         if (keptBinaryCount < 2) {
           keptBinaryCount += 1;
           return a;
         }
-        return { ...a, dataBase64: '' };
+        return { ...a, dataBase64: '', mediaId: undefined };
       }
       return a;
     });
@@ -1520,6 +1648,8 @@ export function buildMemoryPayload(
     allowProactiveRecall?: boolean;
     allowArchiveAccess?: boolean;
     imageRetentionCount?: ImageRetentionSetting;
+    documentRetentionCount?: DocumentRetentionSetting;
+    attachmentDietContext?: AttachmentDietAutoContext;
     preserveBaseOffset?: boolean;
     hasRemoteArchivedMessages?: boolean;
     globalMemory?: GlobalCrossChatMemory | null;
@@ -1559,7 +1689,11 @@ export function buildMemoryPayload(
   if (!memory || !memory.enabled) {
     return {
       effectiveSystemPrompt: attachGlobalSection(baseSystemPrompt),
-      apiMessages: applyImageRetentionDiet(realMessages, options?.imageRetentionCount),
+      apiMessages: applyDocumentRetentionDiet(
+        applyImageRetentionDiet(realMessages, options?.imageRetentionCount, options?.attachmentDietContext),
+        options?.documentRetentionCount,
+        options?.attachmentDietContext
+      ),
       archivedMessages: [],
       memoryBlocksUsed: 0,
       memoryBlocks: [],
@@ -1628,7 +1762,11 @@ export function buildMemoryPayload(
   if (!trimmedStyle && sortedBlocks.length === 0 && !hasGlobalMemory && !workbenchLiveSection) {
     return {
       effectiveSystemPrompt: baseSystemPrompt,
-      apiMessages: applyImageRetentionDiet(uncoveredMessages, options?.imageRetentionCount),
+      apiMessages: applyDocumentRetentionDiet(
+        applyImageRetentionDiet(uncoveredMessages, options?.imageRetentionCount, options?.attachmentDietContext),
+        options?.documentRetentionCount,
+        options?.attachmentDietContext
+      ),
       archivedMessages: exposedArchivedMessages,
       memoryBlocksUsed: 0,
       memoryBlocks: sortedBlocks,
@@ -1720,7 +1858,11 @@ export function buildMemoryPayload(
 
   return {
     effectiveSystemPrompt: combinedPrompt,
-    apiMessages: applyImageRetentionDiet(finalApiMessages, options?.imageRetentionCount),
+    apiMessages: applyDocumentRetentionDiet(
+      applyImageRetentionDiet(finalApiMessages, options?.imageRetentionCount, options?.attachmentDietContext),
+      options?.documentRetentionCount,
+      options?.attachmentDietContext
+    ),
     archivedMessages: exposedArchivedMessages,
     recalledNotice,
     recalledRange,

@@ -59,7 +59,7 @@ export const SettingsE2EECard: React.FC<SettingsE2EECardProps> = ({
   }, []);
 
   return (
-                <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3">
+    <div data-hebamme-spot="set-data-e2ee" data-hebamme="tresor" className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                       {t('e2ee.title')}

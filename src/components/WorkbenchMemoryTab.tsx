@@ -25,6 +25,7 @@ import {
   getWorkbenchDbStats,
   loadWorkbenchDb,
   saveWorkbenchDb,
+  importWorkbenchDbFromJson,
   restoreSourceVersionToProject,
   subscribeWorkbenchDbChange,
   type WorkbenchDatabase,
@@ -120,6 +121,7 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const dbImportInputRef = useRef<HTMLInputElement | null>(null);
   const codeContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -443,6 +445,56 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
     }
   };
 
+  const handleImportWorkbenchDbFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const rawText = await file.text();
+      const imported = await importWorkbenchDbFromJson(rawText);
+      setDb(imported);
+      const importedStats = getWorkbenchDbStats(imported);
+      setStatusMessage({
+        ok: true,
+        text: t('wbTab.ui.workbenchDatabaseImported', {
+          v1: importedStats.fileCount,
+          v2: importedStats.blockCount,
+        }),
+      });
+    } catch {
+      setStatusMessage({
+        ok: false,
+        text: t('wbTab.ui.failedToImportWorkbench'),
+      });
+    }
+  };
+
+  useEffect(() => {
+    const onDemoOpenBlock = () => {
+      if (!db || !db.stenoBlocks?.length) return;
+      const sorted = [...db.stenoBlocks].sort((a, b) => b.blockId - a.blockId);
+      const allSources = db.sources || [];
+      let chosenBlockId: number | null = null;
+      let chosenSourceId: string | null = null;
+      for (const blk of sorted) {
+        const linked = (blk.linkedSourceIds || [])
+          .map((id: string) => allSources.find((s) => s.sourceId === id))
+          .filter((s): s is (typeof allSources)[number] => Boolean(s));
+        if (!linked.length) continue;
+        const firstSrc = linked[0]!;
+        if (chosenBlockId === null) { chosenBlockId = blk.blockId; chosenSourceId = firstSrc.sourceId; }
+        if (allSources.some((s) => s.filePath === firstSrc.filePath && s.sourceId !== firstSrc.sourceId)) {
+          chosenBlockId = blk.blockId; chosenSourceId = firstSrc.sourceId; break;
+        }
+      }
+      if (chosenBlockId !== null && chosenSourceId !== null) {
+        setConfirmRestoreSourceId(null);
+        setOpenViewer((prev) => (prev && prev.blockId === chosenBlockId ? prev : { blockId: chosenBlockId, sourceId: chosenSourceId }));
+      }
+    };
+    window.addEventListener('matrixel:hebamme-open-wb-block', onDemoOpenBlock);
+    return () => window.removeEventListener('matrixel:hebamme-open-wb-block', onDemoOpenBlock);
+  }, [db]);
+
   const handleExportWorkbenchDb = async () => {
     if (!db) return;
     try {
@@ -720,6 +772,16 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
           e.target.value = '';
         }}
       />
+      <input
+        ref={dbImportInputRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={(e) => {
+          void handleImportWorkbenchDbFile(e.target.files);
+          e.target.value = '';
+        }}
+      />
 
       {/* Action Bar & Symmetric Workbench Overview Card */}
       <div className="rounded-2xl border border-[var(--lumina-accent)]/30 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
@@ -745,7 +807,7 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-hebamme-spot="wb-ingest" className="flex flex-wrap items-center gap-2 rounded-xl p-1 -m-1">
           <button
             type="button"
             disabled={isScanning}
@@ -782,15 +844,28 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
             <span>{t('wbTab.pickFolderBtn')}</span>
           </button>
 
-          <button
-            type="button"
-            disabled={!db || !stats.isPopulated}
-            onClick={() => void handleExportWorkbenchDb()}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-2 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] transition-colors disabled:opacity-40 ml-auto"
-          >
-            <Database className="w-3.5 h-3.5 shrink-0" />
-            <span>{t('wbTab.exportDbBtn')}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            <button
+              type="button"
+              disabled={isScanning}
+              onClick={() => dbImportInputRef.current?.click()}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-2 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] transition-colors disabled:opacity-40"
+              title={t('wbTab.importDbBtn')}
+            >
+              <Upload className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('wbTab.importDbBtn')}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!db || !stats.isPopulated}
+              onClick={() => void handleExportWorkbenchDb()}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-2 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] transition-colors disabled:opacity-40"
+            >
+              <Database className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('wbTab.exportDbBtn')}</span>
+            </button>
+          </div>
         </div>
 
         {/* Live Progress Indicator */}
@@ -836,7 +911,7 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
         )}
 
         {/* 1. Symmetric Top 2-Column Input Controls (Sliding-Window & Chunk Size) */}
-        <div className="space-y-2 pt-1">
+        <div data-hebamme-spot="wb-sizing" className="space-y-2 pt-1 rounded-xl p-1 -m-1">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block space-y-1">
               <span className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
@@ -936,7 +1011,7 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
         </div>
 
         {/* 3. Symmetric Statistics & Efficiency Balance Box with Green Visual Progress Bar */}
-        <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3">
+        <div data-hebamme-spot="wb-stats" className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
               {t('wbTab.statsTitle')}
@@ -1016,7 +1091,7 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
       </div>
 
       {sortedBlocksAsc.length > 0 && (
-        <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
+        <div data-hebamme-spot="wb-delete" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
               {t('wbTab.deleteRangeBoxTitle')}
@@ -1075,7 +1150,7 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
       )}
 
       {/* Full-Width Search Input (Always Sorted Newest First) */}
-      <div className="relative w-full">
+      <div data-hebamme-spot="wb-search" className="relative w-full rounded-xl">
         <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#5F6368] dark:text-[#9AA0A6]" />
         <input
           type="text"
@@ -1143,6 +1218,7 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
             return (
               <div
                 key={block.blockId}
+                data-hebamme-spot={openViewer?.blockId === block.blockId ? 'wb-open-block' : undefined}
                 className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-2.5"
               >
                 {/* Block Header */}
@@ -1248,7 +1324,11 @@ export const WorkbenchMemoryTab: React.FC<WorkbenchMemoryTabProps> = ({ isActive
                 )}
 
                 {/* Expanded Inline Code Viewer */}
-                {activeViewerSource && renderSourceViewer(block, activeViewerSource)}
+                {activeViewerSource && (
+                  <div data-hebamme-spot="wb-timemachine" className="rounded-2xl">
+                    {renderSourceViewer(block, activeViewerSource)}
+                  </div>
+                )}
               </div>
             );
           })}

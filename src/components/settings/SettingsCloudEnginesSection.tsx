@@ -74,6 +74,12 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
   targetEditModelId,
 }) => {
   const { t } = useTranslation();
+  const [hebammeActiveSpot, setHebammeActiveSpot] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const onSpot = (ev: Event) => setHebammeActiveSpot((ev as CustomEvent<string | null>).detail ?? null);
+    window.addEventListener('matrixel:hebamme-active-spot', onSpot);
+    return () => window.removeEventListener('matrixel:hebamme-active-spot', onSpot);
+  }, []);
   const [liveModelFilter, setLiveModelFilter] = useState('');
   const [liveModelTagFilter, setLiveModelTagFilter] = useState<'all' | 'budget' | 'pro' | 'image' | 'free'>('all');
   const [cloudCategoryFilter, setCloudCategoryFilter] = useState<
@@ -97,6 +103,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
   });
   const [nativeKeyInput, setNativeKeyInput] = useState('');
   const [showNativeKey, setShowNativeKey] = useState(false);
+  const [expandServerKeyBox, setExpandServerKeyBox] = useState(false);
   const [nativeKeyBusy, setNativeKeyBusy] = useState<null | 'save' | 'test' | 'delete'>(null);
   const [nativeKeyFeedback, setNativeKeyFeedback] = useState<{
     ok: boolean;
@@ -128,6 +135,28 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
     setShowNativeKey(false);
     setNativeKeyFeedback(null);
   }, [isOpen, selectedCloudProvider]);
+  const handlePasteApiKeyFromClipboard = async () => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+        const clip = (await navigator.clipboard.readText()).trim();
+        if (clip) {
+          setNativeKeyInput(clip);
+          setNativeKeyFeedback(null);
+          return;
+        }
+      }
+      setNativeKeyFeedback({
+        ok: false,
+        message: t('settings.engines.nativeKeyInsertFirst'),
+      });
+    } catch {
+      setNativeKeyFeedback({
+        ok: false,
+        message: 'Zwischenablage nicht freigegeben – bitte ins Feld klicken und Strg+V drücken.',
+      });
+    }
+  };
+
   const handleSaveNativeKey = async (providerId: CloudProviderId) => {
     const trimmed = nativeKeyInput.trim();
     if (!trimmed) {
@@ -140,12 +169,28 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
     setNativeKeyBusy('save');
     setNativeKeyFeedback(null);
     try {
-      await setApiKey(providerId, trimmed);
+      if (isNativeApp()) {
+        await setApiKey(providerId, trimmed);
+        const nextStatuses = await getAllProviderKeyStatuses();
+        setNativeKeyStatuses(nextStatuses);
+      } else {
+        const res = await fetch('/api/config/import-keys', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'Matrixel',
+          },
+          body: JSON.stringify({ keys: { [providerId]: trimmed } }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          throw new Error(data.error || t('settings.engines.nativeKeySaveError'));
+        }
+        await onRefreshCloudHealth?.();
+      }
       setNativeKeyInput('');
       setShowNativeKey(false);
-      const nextStatuses = await getAllProviderKeyStatuses();
-      setNativeKeyStatuses(nextStatuses);
-      await onRefreshCloudHealth?.();
+      setExpandServerKeyBox(false);
       setNativeKeyFeedback({
         ok: true,
         message: t('settings.engines.nativeKeySavedMsg'),
@@ -167,11 +212,19 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
     setNativeKeyBusy('test');
     setNativeKeyFeedback(null);
     try {
-      const result = await testNativeCloudApiKey(
-        providerId,
-        nativeKeyInput.trim() || undefined
-      );
-      setNativeKeyFeedback({ ok: result.ok, message: result.message });
+      if (isNativeApp() || nativeKeyInput.trim()) {
+        const result = await testNativeCloudApiKey(
+          providerId,
+          nativeKeyInput.trim() || undefined
+        );
+        setNativeKeyFeedback({ ok: result.ok, message: result.message });
+      } else {
+        const models = await fetchCloudProviderModels(providerId);
+        setNativeKeyFeedback({
+          ok: true,
+          message: '✅ ' + String(models.length) + ' Modelos / Modelle erreichbar.',
+        });
+      }
     } catch (err: unknown) {
       setNativeKeyFeedback({
         ok: false,
@@ -186,24 +239,39 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
     setNativeKeyBusy('delete');
     setNativeKeyFeedback(null);
     try {
-      await removeApiKey(providerId);
+      if (isNativeApp()) {
+        await removeApiKey(providerId);
+        const nextStatuses = await getAllProviderKeyStatuses();
+        setNativeKeyStatuses(nextStatuses);
+      } else {
+        const res = await fetch('/api/config/import-keys', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'Matrixel',
+          },
+          body: JSON.stringify({ keys: { [providerId]: '' } }),
+        });
+        if (!res.ok) {
+          throw new Error(t('settings.engines.nativeKeyDeleteError'));
+        }
+        await onRefreshCloudHealth?.();
+      }
       setNativeKeyInput('');
-      const nextStatuses = await getAllProviderKeyStatuses();
-      setNativeKeyStatuses(nextStatuses);
-      await onRefreshCloudHealth?.();
       setNativeKeyFeedback({
         ok: true,
         message: t('settings.engines.nativeKeyDeletedMsg'),
       });
-    } catch {
+    } catch (err: unknown) {
       setNativeKeyFeedback({
         ok: false,
-        message: t('settings.engines.nativeKeyDeleteError'),
+        message: err instanceof Error ? err.message : t('settings.engines.nativeKeyDeleteError'),
       });
     } finally {
       setNativeKeyBusy(null);
     }
   };
+
   const toggleCloudModelEnabled = (qualifiedKey: string, displayName?: string) => {
     const parsed = parseCloudModelKey(qualifiedKey);
     const normalized = parsed.qualifiedKey;
@@ -429,7 +497,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                 const envLineSample = `${activeProviderMeta.envVar}="${t('modal.set.envPlaceholderValue')}"`;
 
                 return (
-                  <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
+    <div data-hebamme="api-keys" data-hebamme-spot="set-cloud-apikey" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
                     {/* Beginner Guide + Purpose */}
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0 space-y-0.5">
@@ -579,159 +647,158 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                         </div>
                       </div>
 
-                      {/* Stage 2.0 Native Device Keystore Management (strictly native app + Full Mode) */}
-                      {nativePlatform && isFullMode ? (
-                        <div className="rounded-xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-3 space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                              <KeyRound className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
-                              <span>
-                                {t('settings.engines.nativeKeyTitle', {
-                                  provider: activeProviderMeta.shortName,
-                                })}
-                              </span>
-                            </div>
-                            <span
-                              className={`inline-flex items-center gap-1 text-[11px] font-medium ${
-                                nativeKeyStatuses[activeProviderMeta.id]
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-[#5F6368] dark:text-[#9AA0A6]'
-                              }`}
-                            >
-                              {nativeKeyStatuses[activeProviderMeta.id] && (
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                              )}
-                              {nativeKeyStatuses[activeProviderMeta.id]
-                                ? t('settings.engines.nativeKeyStored')
-                                : t('settings.engines.nativeKeyNotStored')}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <div className="relative flex-1 min-w-0">
-                              <input
-                                type={showNativeKey ? 'text' : 'password'}
-                                value={nativeKeyInput}
-                                onChange={(e) => setNativeKeyInput(e.target.value)}
-                                placeholder={
-                                  nativeKeyStatuses[activeProviderMeta.id]
-                                    ? t('settings.engines.nativeKeyOverwritePlaceholder')
-                                    : t('settings.engines.nativeKeyInsertPlaceholder', {
-                                        provider: activeProviderMeta.shortName,
-                                      })
-                                }
-                                autoComplete="off"
-                                spellCheck={false}
-                                className="w-full min-h-[40px] rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] pl-3 pr-9 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setShowNativeKey((prev) => !prev)}
-                                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/10"
-                                title={
-                                  showNativeKey
-                                    ? t('settings.engines.nativeKeyHide')
-                                    : t('settings.engines.nativeKeyShow')
-                                }
-                                aria-label={
-                                  showNativeKey
-                                    ? t('settings.engines.nativeKeyHide')
-                                    : t('settings.engines.nativeKeyShow')
-                                }
-                              >
-                                {showNativeKey ? (
-                                  <EyeOff className="w-3.5 h-3.5" />
-                                ) : (
-                                  <Eye className="w-3.5 h-3.5" />
+                      {/* Universal Interactive API Key Management (Android Keystore + Desktop/Linux/Server .env) */}
+                      {(() => {
+                        const keyIsActive = Boolean(
+                          providerConfigured || (nativePlatform && nativeKeyStatuses[activeProviderMeta.id])
+                        );
+                        const showInputArea = !keyIsActive || expandServerKeyBox || nativePlatform;
+                        return (
+                          <div className="rounded-xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                                <KeyRound className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
+                                <span>
+                                  {t('settings.engines.nativeKeyTitle', {
+                                    provider: activeProviderMeta.shortName,
+                                  })}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={
+                                    'inline-flex items-center gap-1 text-[11px] font-medium ' +
+                                    (keyIsActive
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-[#5F6368] dark:text-[#9AA0A6]')
+                                  }
+                                >
+                                  {keyIsActive && <ShieldCheck className="w-3.5 h-3.5" />}
+                                  {keyIsActive
+                                    ? nativePlatform
+                                      ? t('settings.engines.nativeKeyStored')
+                                      : t('settings.engines.serverKeyActive')
+                                    : t('settings.engines.nativeKeyNotStored')}
+                                </span>
+                                {keyIsActive && !nativePlatform && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandServerKeyBox((prev) => !prev)}
+                                    className="rounded-lg border border-black/10 dark:border-white/12 px-2 py-0.5 text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/8 transition-colors"
+                                  >
+                                    {expandServerKeyBox ? '✕' : '🔑 ' + t('common.edit')}
+                                  </button>
                                 )}
-                              </button>
+                              </div>
                             </div>
-                          </div>
 
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={nativeKeyBusy !== null || !nativeKeyInput.trim()}
-                              onClick={() => void handleSaveNativeKey(activeProviderMeta.id)}
-                              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-3 py-1.5 text-xs font-medium hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none transition-opacity"
-                            >
-                              {nativeKeyBusy === 'save' ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Check className="w-3.5 h-3.5" />
-                              )}
-                              <span>{t('common.save')}</span>
-                            </button>
+                            {showInputArea && (
+                              <>
+                                <div className="flex items-center gap-1.5">
+                                  <div className="relative flex-1 min-w-0">
+                                    <input
+                                      type={showNativeKey ? 'text' : 'password'}
+                                      value={nativeKeyInput}
+                                      onChange={(e) => setNativeKeyInput(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && nativeKeyInput.trim()) {
+                                          void handleSaveNativeKey(activeProviderMeta.id);
+                                        }
+                                      }}
+                                      placeholder={
+                                        keyIsActive
+                                          ? t('settings.engines.nativeKeyOverwritePlaceholder')
+                                          : t('settings.engines.nativeKeyInsertPlaceholder', {
+                                              provider: activeProviderMeta.shortName,
+                                            })
+                                      }
+                                      autoComplete="off"
+                                      spellCheck={false}
+                                      className="w-full min-h-[40px] rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] pl-3 pr-20 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                                    />
+                                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => void handlePasteApiKeyFromClipboard()}
+                                        title="Clipboard / Einfügen"
+                                        className="px-1.5 py-1 rounded-md text-[11px] font-semibold text-[var(--lumina-accent-text)] hover:bg-black/6 dark:hover:bg-white/10 transition-colors"
+                                      >
+                                        📋
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setShowNativeKey((prev) => !prev)}
+                                        className="p-1 rounded-md text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/6 dark:hover:bg-white/10"
+                                        title={
+                                          showNativeKey
+                                            ? t('settings.engines.nativeKeyHide')
+                                            : t('settings.engines.nativeKeyShow')
+                                        }
+                                      >
+                                        {showNativeKey ? (
+                                          <EyeOff className="w-3.5 h-3.5" />
+                                        ) : (
+                                          <Eye className="w-3.5 h-3.5" />
+                                        )}
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
 
-                            <button
-                              type="button"
-                              disabled={
-                                nativeKeyBusy !== null ||
-                                (!nativeKeyInput.trim() && !nativeKeyStatuses[activeProviderMeta.id])
-                              }
-                              onClick={() => void handleTestNativeKey(activeProviderMeta.id)}
-                              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/4 dark:hover:bg-white/6 disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                            >
-                              <RefreshCw
-                                className={`w-3.5 h-3.5 ${nativeKeyBusy === 'test' ? 'animate-spin' : ''}`}
-                              />
-                              <span>{t('common.test')}</span>
-                            </button>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={nativeKeyBusy !== null || !nativeKeyInput.trim()}
+                                    onClick={() => void handleSaveNativeKey(activeProviderMeta.id)}
+                                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-3 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-40 disabled:pointer-events-none transition-opacity"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>{t('common.save')}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      nativeKeyBusy !== null ||
+                                      (!nativeKeyInput.trim() && !keyIsActive)
+                                    }
+                                    onClick={() => void handleTestNativeKey(activeProviderMeta.id)}
+                                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/8 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                                  >
+                                    <RefreshCw
+                                      className={'w-3.5 h-3.5 ' + (nativeKeyBusy === 'test' ? 'animate-spin' : '')}
+                                    />
+                                    <span>{t('settings.engines.nativeKeyTestBtn')}</span>
+                                  </button>
+                                  {keyIsActive && (
+                                    <button
+                                      type="button"
+                                      disabled={nativeKeyBusy !== null}
+                                      onClick={() => void handleDeleteNativeKey(activeProviderMeta.id)}
+                                      className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/8 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/15 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>{t('common.delete')}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            )}
 
-                            {nativeKeyStatuses[activeProviderMeta.id] && (
-                              <button
-                                type="button"
-                                disabled={nativeKeyBusy !== null}
-                                onClick={() => void handleDeleteNativeKey(activeProviderMeta.id)}
-                                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/8 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/15 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                            {nativeKeyFeedback && (
+                              <div
+                                className={
+                                  'rounded-lg px-3 py-2 text-[11px] leading-relaxed ' +
+                                  (nativeKeyFeedback.ok
+                                    ? 'bg-emerald-500/12 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-rose-500/12 border border-rose-500/20 text-rose-700 dark:text-rose-300')
+                                }
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>{t('common.delete')}</span>
-                              </button>
+                                {nativeKeyFeedback.message}
+                              </div>
                             )}
                           </div>
-
-                          {nativeKeyFeedback && (
-                            <div
-                              className={`rounded-lg px-3 py-2 text-[11px] leading-relaxed ${
-                                nativeKeyFeedback.ok
-                                  ? 'bg-emerald-500/12 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-rose-500/12 border border-rose-500/20 text-rose-700 dark:text-rose-300'
-                              }`}
-                            >
-                              {nativeKeyFeedback.message}
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        !providerConfigured && (
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F8F9FA] dark:bg-[#131314] border border-black/8 dark:border-white/8 px-3 py-2 text-[11px]">
-                              <code className="font-mono text-[#1F1F1F] dark:text-[#E3E3E3] overflow-x-auto">
-                                {envLineSample}
-                              </code>
-                              <button
-                                type="button"
-                                onClick={() => void copyCommand(envLineSample)}
-                                className="shrink-0 p-1 rounded-md hover:bg-black/8 dark:hover:bg-white/10"
-                                title={t('settings.engines.envCopyTitle')}
-                                aria-label={t('settings.engines.envCopyTitle')}
-                              >
-                                {copiedCmd === envLineSample ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-500" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5 text-[#5F6368] dark:text-[#9AA0A6]" />
-                                )}
-                              </button>
-                            </div>
-                            <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
-                              {t('settings.engines.envHint', {
-                                envVar: activeProviderMeta.envVar,
-                              })}
-                            </p>
-                          </div>
-                        )
-                      )}
+                        );
+                      })()}
 
                       {cloudCatalogError && (
                         <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300">
@@ -741,8 +808,8 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                     </div>
 
                     {/* Category Filter (Gemini) */}
-                    {activeProviderMeta.id === 'gemini' && (
-                      <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/6">
+                    {(activeProviderMeta.id === 'gemini' || hebammeActiveSpot === 'set-cloud-catalog') && (
+                      <div data-hebamme-spot="set-cloud-catalog" className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/6">
                         {(
                           [
                             { id: 'all', label: t('settings.engines.catAll') },
@@ -952,7 +1019,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                     )}
 
                     {/* Manual Model ID Adder + Live Model Picker (all Cloud Providers including Gemini) */}
-                    <div className="space-y-2.5 pt-1">
+                    <div data-hebamme-spot="set-cloud-custom" className="space-y-2.5 pt-1">
                       <div className="flex gap-2">
                         <input
                           type="text"

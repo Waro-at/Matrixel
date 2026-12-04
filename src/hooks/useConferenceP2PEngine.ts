@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { onIdTokenChanged, type User as FirebaseUser } from 'firebase/auth';
 import { ct } from '../i18n/translations';
 import type {
@@ -53,10 +53,13 @@ import {
   subscribeSupabaseConfigChange,
 } from '../supabase';
 import {
+  clearP2PSessionActivity,
   getStoredP2PBoundConvId,
   getStoredP2PRoomCode,
   isP2PAutoConnectEnabled,
+  isP2PSessionFreshForAutoReconnect,
   p2pSync,
+  touchP2PSessionActivity,
   type P2PPeerLifecycleEvent,
   type P2PStatusSnapshot,
 } from '../services/p2pSync';
@@ -176,50 +179,85 @@ export function useConferenceP2PEngine({
   }, [userProfile.userName, userProfile.userAvatar, matrixelDeviceId]);
 
   useEffect(() => {
+    const keepAliveTimer = window.setInterval(() => {
+      const st = p2pSync.getStatus();
+      if (st.roomCode || st.connectedPeers.length > 0 || st.connectionState === 'connecting' || st.connectionState === 'signaling') {
+        touchP2PSessionActivity();
+      }
+    }, 30_000);
+    return () => window.clearInterval(keepAliveTimer);
+  }, []);
+
+  useEffect(() => {
     return p2pSync.subscribeStatus((snapshot) => {
       setP2pStatus(snapshot);
-      if (snapshot.connectedPeers.length > 0) {
-        setP2pDisconnectedAlert(false);
-      }
+      if (snapshot.roomCode || snapshot.connectedPeers.length > 0) touchP2PSessionActivity();
+      if (snapshot.connectedPeers.length > 0) setP2pDisconnectedAlert(false);
     });
   }, []);
 
-  // Auto-reconnect saved single-chat conference if still bound to an existing local conversation
-  useEffect(() => {
-    const savedRoom = getStoredP2PRoomCode();
-    const savedBoundConvId = getStoredP2PBoundConvId();
-    if (
-      savedRoom &&
-      savedBoundConvId &&
-      isP2PAutoConnectEnabled() &&
-      p2pSync.getStatus().connectionState === 'disconnected' &&
-      conversationsRef.current.some((c) => c.id === savedBoundConvId)
-    ) {
-      void p2pSync
-        .joinRoom(
-          savedRoom,
-          {
-            displayName: userProfileRef.current.userName,
-            senderName: userProfileRef.current.userName,
-            senderDeviceId: matrixelDeviceId,
-            avatar: userProfileRef.current.userAvatar,
-            senderAvatar: userProfileRef.current.userAvatar,
-          },
-          { boundConversationId: savedBoundConvId }
-        )
-        .catch(() => {
-          // User can manually reconnect via Conference tab
-        });
-    }
-  }, [matrixelDeviceId]);
+  const autoReconnectAttemptedRef = useRef<string | null>(null);
 
-  const handleStartConferenceForActiveChat = async (rawRoomCode: string): Promise<void> => {
+  useEffect(() => {
+    const storedRoom = (getStoredP2PRoomCode() || '').trim();
+    const storedBoundId = getStoredP2PBoundConvId();
+    if (!storedRoom || !storedBoundId) return;
+    if (!isP2PAutoConnectEnabled()) return;
+    if (p2pSync.getStatus().connectionState !== 'disconnected') return;
+    if (!isP2PSessionFreshForAutoReconnect()) {
+      clearP2PSessionActivity();
+      p2pSync.disconnect();
+      return;
+    }
+    const savedRoom = storedRoom;
+    const savedBoundConvId = storedBoundId;
+    if (!conversationsRef.current.some((c) => c.id === savedBoundConvId)) return;
+
+    const attemptKey = `${savedRoom}::${savedBoundConvId}`;
+    if (autoReconnectAttemptedRef.current === attemptKey) return;
+    autoReconnectAttemptedRef.current = attemptKey;
+
+    void p2pSync
+      .joinRoom(
+        savedRoom,
+        {
+          displayName: userProfileRef.current.userName,
+          senderName: userProfileRef.current.userName,
+          senderDeviceId: matrixelDeviceId,
+          avatar: userProfileRef.current.userAvatar,
+          senderAvatar: userProfileRef.current.userAvatar,
+        },
+        { boundConversationId: savedBoundConvId }
+      )
+      .catch(() => {
+        autoReconnectAttemptedRef.current = null;
+      });
+  }, [matrixelDeviceId, activeConversation?.id, activeConversation?.conferenceRoomCode]);
+
+  const handleStartConferenceForActiveChat = async (rawRoomCode: string, asHost = true): Promise<void> => {
+    touchP2PSessionActivity();
     const cleanRoom = rawRoomCode.trim();
     const now = Date.now();
     let targetConvId = activeConversationIdRef.current;
     const existingActive = targetConvId
       ? conversationsRef.current.find((c) => c.id === targetConvId)
       : undefined;
+
+    if (!asHost) {
+      setP2pDisconnectedAlert(false);
+      await p2pSync.joinRoom(
+        cleanRoom,
+        {
+          displayName: userProfileRef.current.userName,
+          senderName: userProfileRef.current.userName,
+          senderDeviceId: matrixelDeviceId,
+          avatar: userProfileRef.current.userAvatar,
+          senderAvatar: userProfileRef.current.userAvatar,
+        },
+        { boundConversationId: null, asHost: false }
+      );
+      return;
+    }
 
     if (!existingActive) {
       const newConvId = `chat-${now}`;
@@ -267,7 +305,7 @@ export function useConferenceP2PEngine({
         avatar: userProfileRef.current.userAvatar,
         senderAvatar: userProfileRef.current.userAvatar,
       },
-      { boundConversationId: targetConvId }
+      { boundConversationId: targetConvId, asHost: true }
     );
   };
 
@@ -379,13 +417,22 @@ export function useConferenceP2PEngine({
         list.map((c) => {
           if (c.id !== targetConvId) return c;
           const prevMsgs = c.messages ?? [];
-          const lastMsg = prevMsgs[prevMsgs.length - 1];
-          if (
-            lastMsg &&
-            lastMsg.type === 'system_notice' &&
-            lastMsg.content === noticeText &&
-            nowTs - lastMsg.createdAt < 1500
-          ) {
+          const recentNotices = prevMsgs.slice(-8);
+          let alreadyNotified = false;
+          for (let i = recentNotices.length - 1; i >= 0; i--) {
+            const m = recentNotices[i];
+            if (m.type !== 'system_notice') continue;
+            if (m.senderDeviceId && ev.peer?.senderDeviceId && m.senderDeviceId === ev.peer.senderDeviceId) {
+              if (m.content === noticeText && nowTs - m.createdAt < 90_000) {
+                alreadyNotified = true;
+              }
+              break;
+            } else if (m.content === noticeText && nowTs - m.createdAt < 90_000) {
+              alreadyNotified = true;
+              break;
+            }
+          }
+          if (alreadyNotified) {
             return c;
           }
           return {
@@ -397,6 +444,23 @@ export function useConferenceP2PEngine({
 
       conversationsRef.current = appendNotice(conversationsRef.current);
       setConversations((prev) => appendNotice(prev));
+
+      // Automatische Konferenz-Spiegelung vom Gastgeber an neu verbundene Geräte!
+      if (ev.kind === 'connected' && p2pSync.getStatus().isRoomHost) {
+        window.setTimeout(() => {
+          const hostConvId = p2pSync.getBoundConversationId() || activeConversationIdRef.current;
+          const hostConv = hostConvId
+            ? conversationsRef.current.find((c) => c.id === hostConvId)
+            : undefined;
+          if (hostConv) {
+            void p2pSync.broadcastRoomSync({
+              conversationId: hostConv.id,
+              conversationTitle: hostConv.title,
+              messages: (hostConv.messages ?? []).filter((m) => !m.isPrivateWhisper),
+            });
+          }
+        }, 220);
+      }
     });
 
     const unsubMsg = p2pSync.onMessage(
@@ -409,10 +473,18 @@ export function useConferenceP2PEngine({
         const peerDeviceId = peer?.senderDeviceId;
 
         const isAssistant = message.role === 'assistant';
-        const sanitizedContent =
-          isAssistant && !isE2EELockedPlaceholder(message.content ?? '')
-            ? stripLeadingAssistantPrefixes(message.content ?? '')
-            : (message.content ?? '');
+        let rawIncomingBody = message.content ?? '';
+        if (isAssistant && !isE2EELockedPlaceholder(rawIncomingBody)) {
+          rawIncomingBody = stripLeadingAssistantPrefixes(rawIncomingBody);
+          if (rawIncomingBody.includes('<think>')) {
+            const opens = (rawIncomingBody.match(/<think>/gi) ?? []).length;
+            const closes = (rawIncomingBody.match(/<\/think>/gi) ?? []).length;
+            if (opens > closes) {
+              rawIncomingBody = `${rawIncomingBody}\n</think>`;
+            }
+          }
+        }
+        const sanitizedContent = rawIncomingBody;
 
         const assistantProviderMeta = isAssistant
           ? getProviderDisplayMeta(
@@ -428,9 +500,7 @@ export function useConferenceP2PEngine({
             ? message.senderName ||
               (assistantProviderMeta ? `Matrixel • ${assistantProviderMeta.label}` : 'Matrixel')
             : message.senderName || peerName,
-          senderDeviceId: isAssistant
-            ? undefined
-            : message.senderDeviceId || peerDeviceId,
+          senderDeviceId: message.senderDeviceId || peerDeviceId,
           senderAvatar: isAssistant
             ? message.senderAvatar || MATRIXEL_LOGO_PATH
             : message.senderAvatar || peerAvatar,
@@ -473,6 +543,13 @@ export function useConferenceP2PEngine({
         const existsInRef = conversationsRef.current.some((c) => c.id === targetConvId);
 
         if (existsInRef) {
+          if (
+            activeConversationIdRef.current !== targetConvId &&
+            p2pSync.getBoundConversationId() === targetConvId
+          ) {
+            activeConversationIdRef.current = targetConvId;
+            setActiveConversationId(targetConvId);
+          }
           const applyUpdate = (list: Conversation[]): Conversation[] =>
             list.map((c) => {
               if (c.id !== targetConvId) return c;
@@ -541,12 +618,121 @@ export function useConferenceP2PEngine({
             newConv,
             ...prev.filter((c) => c.id !== targetConvId),
           ]);
-          if (!activeConversationIdRef.current) {
-            setActiveConversationId(targetConvId);
+          activeConversationIdRef.current = targetConvId;
+          setActiveConversationId(targetConvId);
+        }
+
+        // KI-Regisseur: Gastgeber-KI antwortet NIEMALS auf fremde KI-Nachrichten (role !== 'user'), sondern nur auf echte Teilnehmer!
+        const snap = p2pSync.getStatus();
+        if (
+          snap.isRoomHost &&
+          !isAssistant &&
+          normalizedMsg.role === 'user' &&
+          normalizedMsg.type !== 'system_notice'
+        ) {
+          const mentionsAi = /(?:^|\s)@[a-zA-Z0-9äöüÄÖÜß_-]{2,32}\b/i.test(normalizedMsg.content || '');
+          if (snap.aiMode === 'everyone' || mentionsAi) {
+            window.setTimeout(() => {
+              window.dispatchEvent(
+                new CustomEvent('matrixel:host-ai-reply', {
+                  detail: { conversationId: targetConvId, triggerMessageId: normalizedMsg.id },
+                })
+              );
+            }, 160);
           }
         }
       }
     );
+
+    const unsubRoomSync = p2pSync.onRoomSync((syncEv) => {
+      const nowTs = Date.now();
+      const targetId = syncEv.conversationId;
+      const exists = conversationsRef.current.some((c) => c.id === targetId);
+      if (exists) {
+        const mergeSynced = (list: Conversation[]): Conversation[] =>
+          list.map((c) => {
+            if (c.id !== targetId) return c;
+            const byId = new Map<string, ChatMessage>();
+            for (const m of c.messages ?? []) byId.set(m.id, m);
+            for (const inc of syncEv.messages ?? []) {
+              const prevM = byId.get(inc.id);
+              if (!prevM) {
+                byId.set(inc.id, inc);
+              } else if (!isE2EELockedPlaceholder(inc.content)) {
+                byId.set(inc.id, {
+                  ...prevM,
+                  ...inc,
+                  attachments: (prevM.attachments && prevM.attachments.some((a) => (a.dataBase64 || '').length > 0))
+                    ? prevM.attachments
+                    : (inc.attachments ?? prevM.attachments),
+                });
+              }
+            }
+            const sorted = Array.from(byId.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+            return {
+              ...c,
+              title: syncEv.conversationTitle || c.title,
+              updatedAt: Math.max(c.updatedAt, nowTs),
+              messageCount: Math.max(c.messageCount ?? 0, sorted.length),
+              conferenceRoomCode: p2pSync.getStatus().roomCode || c.conferenceRoomCode,
+              messages: sorted,
+            };
+          });
+        conversationsRef.current = mergeSynced(conversationsRef.current);
+        setConversations((prev) => mergeSynced(prev));
+      } else {
+        const syncedConv: Conversation = {
+          id: targetId,
+          title: syncEv.conversationTitle || 'Konferenz-Chat',
+          updatedAt: nowTs,
+          messages: syncEv.messages ?? [],
+          profileId: 'none',
+          modelOverride: 'none',
+          temperatureOverride: 0.7,
+          numCtxOverride: 0,
+          messageCount: (syncEv.messages ?? []).length,
+          conferenceRoomCode: p2pSync.getStatus().roomCode || undefined,
+        };
+        conversationsRef.current = [syncedConv, ...conversationsRef.current];
+        setConversations((prev) => [syncedConv, ...prev.filter((c) => c.id !== targetId)]);
+      }
+      activeConversationIdRef.current = targetId;
+      setActiveConversationId(targetId);
+    });
+
+    const handleManualBroadcastSync = (ev: Event) => {
+      const custom = ev as CustomEvent<{ forceActiveChat?: boolean }>;
+      const forceActive = Boolean(custom.detail?.forceActiveChat);
+      const convId = forceActive
+        ? activeConversationIdRef.current || p2pSync.getBoundConversationId()
+        : p2pSync.getBoundConversationId() || activeConversationIdRef.current;
+      if (!convId) return;
+      const conv = conversationsRef.current.find((c) => c.id === convId);
+      if (!conv) return;
+      if (forceActive) {
+        p2pSync.setRoomRole(true);
+        p2pSync.setBoundConversationId(conv.id);
+      }
+      if (!p2pSync.getStatus().isRoomHost && !forceActive) return;
+      void p2pSync.broadcastRoomSync({
+        conversationId: conv.id,
+        conversationTitle: conv.title,
+        messages: conv.messages ?? [],
+        forceTakeover: forceActive,
+      });
+    };
+    window.addEventListener('matrixel:broadcast-room-sync', handleManualBroadcastSync);
+    const handleKickedFromConf = (ev: Event) => {
+      const hostName = (ev as CustomEvent<{ hostName?: string }>).detail?.hostName || 'Gastgeber';
+      setP2pDisconnectedAlert(false);
+      setIsReconnectingP2P(false);
+      setLatestP2PNotice({
+        id: `kicked-${Date.now()}`,
+        text: `🚪 Du wurdest von ${hostName} aus der Konferenz entfernt.`,
+        kind: 'disconnected',
+      });
+    };
+    window.addEventListener('matrixel:kicked-from-conference', handleKickedFromConf);
 
     const unsubAtt = p2pSync.onAttachmentReceived(({ attachment, messageId }) => {
       if (!attachment || !attachment.id) return;
@@ -596,7 +782,10 @@ export function useConferenceP2PEngine({
     return () => {
       unsubLifecycle();
       unsubMsg();
+      unsubRoomSync();
       unsubAtt();
+      window.removeEventListener('matrixel:broadcast-room-sync', handleManualBroadcastSync);
+      window.removeEventListener('matrixel:kicked-from-conference', handleKickedFromConf);
     };
   }, []);
 

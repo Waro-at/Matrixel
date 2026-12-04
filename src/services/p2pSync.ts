@@ -1,4 +1,5 @@
 import type { Attachment, ChatMessage } from '../types/chat';
+import { installGlobalFlightRecorder, logFlightEvent } from '../utils/flightRecorder';
 import { getOrCreateMatrixelDeviceId } from '../constants/avatars';
 import {
   E2EE_LOCKED_PLACEHOLDER,
@@ -73,10 +74,12 @@ export interface P2PPeerInfo {
   displayName: string;
   senderName?: string;
   senderDeviceId?: string;
+  joinedRoomAt?: number;
   avatar?: string;
   senderAvatar?: string;
   transport: 'webrtc' | 'encrypted-relay';
   connectedAt: number;
+  isPickingMedia?: boolean;
 }
 
 export interface P2PPeerLifecycleEvent {
@@ -99,6 +102,17 @@ export interface P2PTransferProgress {
   status: 'streaming' | 'completed' | 'error';
 }
 
+export type ConferenceAiMode = 'host_only' | 'everyone' | 'paused';
+
+export interface P2PRoomSyncEvent {
+  conversationId: string;
+  conversationTitle: string;
+  aiMode: ConferenceAiMode;
+  hostDeviceId: string;
+  hostPriority: number;
+  messages: ChatMessage[];
+}
+
 export interface P2PStatusSnapshot {
   connectionState: P2PConnectionState;
   roomCode: string | null;
@@ -108,6 +122,11 @@ export interface P2PStatusSnapshot {
   connectedPeers: P2PPeerInfo[];
   activeTransfers: P2PTransferProgress[];
   lastError: string | null;
+  isRoomHost: boolean;
+  aiMode: ConferenceAiMode;
+  hostDeviceId: string | null;
+  mutedPeerDeviceIds: string[];
+  localAiMutedByHost: boolean;
 }
 
 export interface P2PIncomingMessageEvent {
@@ -129,6 +148,7 @@ export interface P2PLocalProfile {
   displayName?: string;
   senderName?: string;
   senderDeviceId?: string;
+  joinedRoomAt?: number;
   avatar?: string;
   senderAvatar?: string;
 }
@@ -211,6 +231,7 @@ export function setStoredP2PBoundConvId(convId: string): void {
 
 interface StoredBlobEntry {
   blob: Blob;
+  compactBlob?: Blob;
   objectUrl: string;
   createdAt: number;
 }
@@ -260,8 +281,16 @@ export function registerAttachmentBlob(attachmentId: string, blob: Blob): string
   return objectUrl;
 }
 
-export function getAttachmentBlob(attachmentId: string): Blob | undefined {
-  return attachmentBlobMap.get(attachmentId)?.blob;
+export function registerCompactAttachmentBlob(attachmentId: string, compactBlob: Blob): void {
+  const existing = attachmentBlobMap.get(attachmentId);
+  if (existing && compactBlob.size > 0) existing.compactBlob = compactBlob;
+}
+
+export function getAttachmentBlob(attachmentId: string, preferCompact = false): Blob | undefined {
+  const entry = attachmentBlobMap.get(attachmentId);
+  if (!entry) return undefined;
+  if (preferCompact && entry.compactBlob && entry.compactBlob.size > 0) return entry.compactBlob;
+  return entry.blob;
 }
 
 export function getAttachmentObjectUrl(attachmentId: string): string | undefined {
@@ -299,7 +328,7 @@ async function blobToBase64(blob: Blob): Promise<string> {
 }
 
 async function resolveAttachmentBinaryBlob(att: Attachment): Promise<Blob | null> {
-  const cached = getAttachmentBlob(att.id);
+  const cached = getAttachmentBlob(att.id, !att.sendOriginalQuality);
   if (cached) return cached;
 
   if (att.blobUrl && typeof fetch === 'function') {
@@ -779,6 +808,7 @@ interface ManualHandshakeBundle {
   displayName: string;
   senderName?: string;
   senderDeviceId?: string;
+  joinedRoomAt?: number;
   avatar?: string;
   senderAvatar?: string;
   sdp: RTCSessionDescriptionInit;
@@ -788,6 +818,7 @@ interface SignalInnerPayload {
   displayName: string;
   senderName?: string;
   senderDeviceId?: string;
+  joinedRoomAt?: number;
   avatar?: string;
   senderAvatar?: string;
   kind: 'hello' | 'offer' | 'answer' | 'ice' | 'bye' | 'relay-frame';
@@ -801,6 +832,7 @@ interface SignalOuterEnvelope {
   msgId: string;
   roomHash: string;
   fromPeerId: string;
+  joinedRoomAt?: number;
   toPeerId?: string;
   enc?: string; // AES-256-GCM encrypted SignalInnerPayload
   plain?: SignalInnerPayload; // Only used if WebCrypto is unavailable in insecure HTTP LAN
@@ -840,6 +872,7 @@ type WireControlPacket =
       displayName: string;
       senderName?: string;
       senderDeviceId?: string;
+  joinedRoomAt?: number;
       avatar?: string;
       senderAvatar?: string;
     }
@@ -847,6 +880,7 @@ type WireControlPacket =
       type: 'ping';
       ts: number;
       holdGraceMs?: number;
+      pickingMedia?: boolean;
     }
   | {
       type: 'pong';
@@ -878,6 +912,23 @@ type WireControlPacket =
       attachmentId: string;
       messageId?: string;
       conversationId?: string;
+    }
+  | {
+      type: 'room-sync';
+      conversationId: string;
+      conversationTitle: string;
+      aiMode: ConferenceAiMode;
+      hostDeviceId: string;
+      hostPriority: number;
+      forceTakeover?: boolean;
+      messages: ChatMessage[];
+    }
+  | {
+      type: 'peer-moderation';
+      action: 'kick' | 'mute_ai' | 'unmute_ai';
+      targetPeerId?: string;
+      targetDeviceId?: string;
+      hostName?: string;
     };
 
 interface IncomingFileAssembly {
@@ -907,6 +958,7 @@ interface PeerSession {
   connectedAt: number;
   lastSeenAt: number;
   graceUntil?: number;
+  pickingMediaUntil?: number;
   everOpenedWebRtc?: boolean;
   notifiedConnected?: boolean;
   helloAnnounceTimer?: ReturnType<typeof setTimeout> | null;
@@ -974,6 +1026,19 @@ export class P2PSyncEngine {
   private roomCode: string | null = null;
   private lastKnownRoomCode: string | null = getStoredP2PRoomCode() || null;
   private boundConversationId: string | null = getStoredP2PBoundConvId() || null;
+  private isRoomHost: boolean = (() => {
+    try { return typeof window !== 'undefined' ? window.localStorage.getItem('matrixel_p2p_is_host_v1') !== 'false' : true; } catch { return true; }
+  })();
+  private aiMode: ConferenceAiMode = (() => {
+    try {
+      const v = typeof window !== 'undefined' ? window.localStorage.getItem('matrixel_p2p_ai_mode_v1') : null;
+      return v === 'everyone' || v === 'paused' || v === 'host_only' ? v : 'host_only';
+    } catch { return 'host_only'; }
+  })();
+  private hostDeviceId: string | null = null;
+  private hostPriority: number = Date.now();
+  private joinedRoomAt = Date.now();
+  private roomSyncListeners = new Set<(ev: P2PRoomSyncEvent) => void>();
   private lastKnownBoundConvId: string | null = getStoredP2PBoundConvId() || null;
   private roomHash: string | null = null;
   private roomAesKey: CryptoKey | null = null;
@@ -992,6 +1057,8 @@ export class P2PSyncEngine {
     { received: number; total: number; updatedAt: number }
   >();
   private activeTransfers = new Map<string, P2PTransferProgress>();
+  private mutedPeerDeviceIds = new Set<string>();
+  private localAiMutedByHost = false;
   private seenSignalIds = new Set<string>();
 
   private broadcastChannel: BroadcastChannel | null = null;
@@ -1013,6 +1080,8 @@ export class P2PSyncEngine {
   private attachmentListeners = new Set<(event: P2PIncomingAttachmentEvent) => void>();
   private transferListeners = new Set<(progress: P2PTransferProgress) => void>();
   private peerLifecycleListeners = new Set<(event: P2PPeerLifecycleEvent) => void>();
+  private pendingOutboundMessages: Array<{ message: ChatMessage; meta?: { conversationId?: string; conversationTitle?: string }; queuedAt: number }> = [];
+  private flushingOutbound = false;
 
   constructor() {
     this.installLifecycleAndFilePickerGuards();
@@ -1020,6 +1089,7 @@ export class P2PSyncEngine {
 
   private installLifecycleAndFilePickerGuards(): void {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    installGlobalFlightRecorder();
 
     const isFileInputTarget = (target: EventTarget | null): boolean => {
       if (!target || !(target instanceof Element)) return false;
@@ -1037,11 +1107,22 @@ export class P2PSyncEngine {
     };
 
     // Prevent P2P drops when Android opens the native <input type="file"> chooser
+    const proto = typeof HTMLInputElement !== 'undefined' ? HTMLInputElement.prototype : null;
+    if (proto && !(proto as unknown as { __mxFileHooked?: boolean }).__mxFileHooked) {
+      const origClick = proto.click;
+      Object.defineProperty(proto, '__mxFileHooked', { value: true, configurable: true });
+      proto.click = function (this: HTMLInputElement) {
+        if (this && this.type === 'file') {
+          try { p2pSync.enterFilePickerOrBackgroundGrace(180_000, true); } catch { /* noop */ }
+        }
+        return origClick.apply(this);
+      };
+    }
     document.addEventListener(
       'click',
       (ev) => {
         if (isFileInputTarget(ev.target)) {
-          this.enterFilePickerOrBackgroundGrace(180_000);
+          this.enterFilePickerOrBackgroundGrace(180_000, true);
         }
       },
       true
@@ -1070,7 +1151,8 @@ export class P2PSyncEngine {
     });
   }
 
-  public enterFilePickerOrBackgroundGrace(durationMs = 180_000): void {
+  public enterFilePickerOrBackgroundGrace(durationMs = 180_000, pickingMedia = false): void {
+    logFlightEvent('P2P', `graceStart dur=${Math.round(durationMs / 1000)}s pickingMedia=${pickingMedia}`);
     const until = Date.now() + Math.max(15_000, durationMs);
     this.localSuspendGraceUntil = Math.max(this.localSuspendGraceUntil, until);
     for (const session of this.peers.values()) {
@@ -1082,6 +1164,7 @@ export class P2PSyncEngine {
         type: 'ping',
         ts: Date.now(),
         holdGraceMs: durationMs,
+        ...(pickingMedia ? { pickingMedia: true } : {}),
       });
     }
   }
@@ -1126,9 +1209,10 @@ export class P2PSyncEngine {
         if (ready.length > 0) {
           for (const session of ready) {
             void this.enqueueSessionSend(session, () =>
-              this.sendControlPacketToSession(session, { type: 'ping', ts: Date.now() })
+              this.sendControlPacketToSession(session, { type: 'ping', ts: Date.now(), pickingMedia: false })
             );
           }
+          void this.flushPendingOutboundMessages();
         }
 
         await this.sendSignal({
@@ -1163,6 +1247,52 @@ export class P2PSyncEngine {
 
   public getLastRoomCode(): string | null {
     return this.roomCode || this.lastKnownRoomCode || getStoredP2PRoomCode() || null;
+  }
+
+  public setPeerAiMuted(peerId: string, deviceId: string | undefined, muted: boolean): void {
+    if (!this.isRoomHost) return;
+    const key = (deviceId || peerId || '').trim();
+    if (!key) return;
+    if (muted) {
+      this.mutedPeerDeviceIds.add(key);
+    } else {
+      this.mutedPeerDeviceIds.delete(key);
+    }
+    const packet: WireControlPacket = {
+      type: 'peer-moderation',
+      action: muted ? 'mute_ai' : 'unmute_ai',
+      targetPeerId: peerId,
+      targetDeviceId: deviceId,
+      hostName: this.getLocalSenderName(),
+    };
+    for (const session of this.getReadySessions()) {
+      void this.sendControlPacketToSession(session, packet);
+    }
+    this.emitStatus();
+  }
+
+  public kickPeer(peerId: string, deviceId?: string): void {
+    if (!this.isRoomHost) return;
+    const packet: WireControlPacket = {
+      type: 'peer-moderation',
+      action: 'kick',
+      targetPeerId: peerId,
+      targetDeviceId: deviceId,
+      hostName: this.getLocalSenderName(),
+    };
+    const targetSessions = Array.from(this.peers.values()).filter(
+      (s) => s.peerId === peerId || (deviceId && s.deviceId === deviceId)
+    );
+    for (const s of targetSessions) {
+      void this.sendControlPacketToSession(s, packet);
+    }
+    setTimeout(() => {
+      for (const s of targetSessions) {
+        this.handlePeerDisconnected(s, 'disconnect', true);
+      }
+      this.recomputeConnectionState();
+      this.emitStatus();
+    }, 180);
   }
 
   public getBoundConversationId(): string | null {
@@ -1205,6 +1335,7 @@ export class P2PSyncEngine {
       senderAvatar: session.avatar,
       transport: session.transport,
       connectedAt: session.connectedAt,
+      isPickingMedia: Boolean(session.pickingMediaUntil && session.pickingMediaUntil > Date.now()),
     };
   }
 
@@ -1259,6 +1390,11 @@ export class P2PSyncEngine {
       connectedPeers,
       activeTransfers: Array.from(this.activeTransfers.values()),
       lastError: this.lastError,
+      isRoomHost: this.isRoomHost,
+      aiMode: this.aiMode,
+      hostDeviceId: this.isRoomHost ? this.getLocalDeviceId() : this.hostDeviceId,
+      mutedPeerDeviceIds: Array.from(this.mutedPeerDeviceIds),
+      localAiMutedByHost: this.localAiMutedByHost,
     };
   }
 
@@ -1298,6 +1434,100 @@ export class P2PSyncEngine {
     };
   }
 
+  public onRoomSync(listener: (event: P2PRoomSyncEvent) => void): () => void {
+    this.roomSyncListeners.add(listener);
+    return () => {
+      this.roomSyncListeners.delete(listener);
+    };
+  }
+
+  public setRoomRole(asHost: boolean): void {
+    this.isRoomHost = asHost;
+    if (asHost) {
+      this.hostDeviceId = this.getLocalDeviceId();
+      this.hostPriority = Date.now();
+    }
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('matrixel_p2p_is_host_v1', String(asHost));
+      }
+    } catch { /* ignore */ }
+    this.emitStatus();
+  }
+
+  public setAiMode(mode: ConferenceAiMode): void {
+    this.aiMode = mode;
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('matrixel_p2p_ai_mode_v1', mode);
+      }
+    } catch { /* ignore */ }
+    this.emitStatus();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('matrixel:broadcast-room-sync', { detail: { silentMetaOnly: false } }));
+    }
+  }
+
+  public cycleAiMode(): ConferenceAiMode {
+    const order: ConferenceAiMode[] = ['host_only', 'everyone', 'paused'];
+    const next = order[(order.indexOf(this.aiMode) + 1) % order.length];
+    this.setAiMode(next);
+    return next;
+  }
+
+  public async broadcastRoomSync(payload: {
+    conversationId: string;
+    conversationTitle: string;
+    messages: ChatMessage[];
+    forceTakeover?: boolean;
+  }): Promise<void> {
+    const readySessions = this.getReadySessions();
+    if (readySessions.length === 0) return;
+    const e2eeOn = isE2EEActive();
+    const rawTitle = (payload.conversationTitle || 'Konferenz-Chat').trim();
+    const wireTitle = !isE2EELockedPlaceholder(rawTitle) && !(!e2eeOn && hasEncryptedOrLockedPrefix(rawTitle))
+      ? await encryptText(rawTitle)
+      : rawTitle;
+
+    const recentSlice = (payload.messages || []).filter((m) => m && m.type !== 'system_notice').slice(-35);
+    const wireMessages: ChatMessage[] = [];
+    for (const m of recentSlice) {
+    payload = { ...payload, messages: (payload.messages ?? []).filter((m) => !m?.isPrivateWhisper) };
+      if (!e2eeOn && messageHasEncryptedOrLockedContent(m)) continue;
+      const rawC = m.content || '';
+      const wireC = isE2EELockedPlaceholder(rawC) && isE2EEEncryptedValue(m._rawEncryptedContent)
+        ? m._rawEncryptedContent!
+        : await encryptText(rawC);
+      const slimAtts = (m.attachments || []).map((a) => ({
+        id: a.id,
+        name: a.name,
+        mimeType: a.mimeType,
+        sizeBytes: a.sizeBytes,
+        viewOnly: a.viewOnly,
+        dataBase64: (a.dataBase64 || '').length <= 160000 ? (a.dataBase64 || '') : '',
+      }));
+      wireMessages.push({
+        ...m,
+        content: wireC,
+        attachments: slimAtts.length > 0 ? slimAtts : undefined,
+      });
+    }
+
+    const pkt: WireControlPacket = {
+      type: 'room-sync',
+      conversationId: payload.conversationId,
+      conversationTitle: wireTitle,
+      aiMode: this.aiMode,
+      hostDeviceId: this.getLocalDeviceId(),
+      hostPriority: this.hostPriority,
+      forceTakeover: payload.forceTakeover,
+      messages: wireMessages,
+    };
+    await Promise.allSettled(
+      readySessions.map((session) => this.sendControlPacketToSession(session, pkt))
+    );
+  }
+
   // --------------------------------------------------------------------------
   // Worldwide 1-Click Room Coupling (MQTT-over-WSS + /api/p2p-signal + STUN)
   // --------------------------------------------------------------------------
@@ -1305,7 +1535,7 @@ export class P2PSyncEngine {
   public async joinRoom(
     rawRoomCode: string,
     profile?: P2PLocalProfile,
-    options?: { lanSignalUrl?: string; boundConversationId?: string | null }
+    options?: { lanSignalUrl?: string; boundConversationId?: string | null; asHost?: boolean }
   ): Promise<void> {
     const cleanDisplayCode = rawRoomCode.trim();
     const normalized = normalizeRoomCode(cleanDisplayCode);
@@ -1315,6 +1545,9 @@ export class P2PSyncEngine {
 
     this.disconnect({ keepStoredAutoConnect: true, silentTeardown: true });
 
+    if (typeof options?.asHost === 'boolean') {
+      this.setRoomRole(options.asHost);
+    }
     if (options?.boundConversationId !== undefined) {
       const cleanConvId = options.boundConversationId ? options.boundConversationId.trim() : '';
       this.boundConversationId = cleanConvId || null;
@@ -1352,6 +1585,18 @@ export class P2PSyncEngine {
 
     this.roomCode = cleanDisplayCode;
     this.lastKnownRoomCode = cleanDisplayCode;
+    try {
+      const tabKey = `matrixel.p2p.joinedAt.${normalized}`;
+      const prevTs = Number(window.sessionStorage.getItem(tabKey) || '0');
+      if (prevTs > 0) {
+        this.joinedRoomAt = prevTs;
+      } else {
+        this.joinedRoomAt = Date.now();
+        window.sessionStorage.setItem(tabKey, String(this.joinedRoomAt));
+      }
+    } catch {
+      this.joinedRoomAt = Date.now();
+    }
     this.roomHash = fullRoomHash;
     this.roomAesKey = aesKey;
     this.ramPollCursor = 0;
@@ -1373,6 +1618,7 @@ export class P2PSyncEngine {
         displayName: this.getLocalSenderName(),
         senderName: this.getLocalSenderName(),
         senderDeviceId: this.getLocalDeviceId(),
+        joinedRoomAt: this.joinedRoomAt,
         avatar: this.getLocalSenderAvatar(),
         senderAvatar: this.getLocalSenderAvatar(),
         kind: 'hello',
@@ -1551,6 +1797,8 @@ export class P2PSyncEngine {
     this.incomingJsonChunks.clear();
     this.incomingJsonChunkMeta.clear();
     this.activeTransfers.clear();
+    this.mutedPeerDeviceIds.clear();
+    this.localAiMutedByHost = false;
     this.seenSignalIds.clear();
 
     this.roomCode = null;
@@ -1749,6 +1997,10 @@ export class P2PSyncEngine {
     message: ChatMessage,
     meta?: { conversationId?: string; conversationTitle?: string }
   ): Promise<void> {
+    if ((message as { isPrivateWhisper?: boolean })?.isPrivateWhisper) return;
+    if (message?.isPrivateWhisper) {
+      return;
+    }
     // BESUCHSZIMMER-PRINZIP: Strikte Einzel-Chat-Isolation!
     // Sende NIEMALS Nachrichten aus anderen privaten Konversationen über P2P.
     if (
@@ -1761,6 +2013,14 @@ export class P2PSyncEngine {
 
     const readySessions = this.getReadySessions();
     if (readySessions.length === 0) {
+      if (this.roomCode || this.roomHash) {
+        logFlightEvent('P2P', `outboundQueued msg=${message.id.slice(-6)} (waking channel)`);
+        const nowQ = Date.now();
+        this.pendingOutboundMessages = this.pendingOutboundMessages
+          .filter((item) => nowQ - item.queuedAt < 45_000 && item.message.id !== message.id)
+          .concat([{ message, meta, queuedAt: nowQ }]);
+        void this.handleVisibilityResumed();
+      }
       return;
     }
 
@@ -1796,14 +2056,21 @@ export class P2PSyncEngine {
         id: att.id,
         name: wireName,
         mimeType: att.mimeType || 'application/octet-stream',
-        sizeBytes: att.sizeBytes ?? blob?.size,
+        sizeBytes: blob?.size ?? att.sizeBytes,
         viewOnly: Boolean(att.viewOnly),
         textContent: wireTextContent,
         hasBinaryStream: Boolean(blob && blob.size > 0),
       });
     }
 
-    const rawContent = message.content || '';
+    let rawContent = message.content || '';
+    if (message.role === 'assistant' && rawContent.includes('<think>')) {
+      const opens = (rawContent.match(/<think>/gi) ?? []).length;
+      const closes = (rawContent.match(/<\/think>/gi) ?? []).length;
+      if (opens > closes) {
+        rawContent = `${rawContent}\n</think>`;
+      }
+    }
     const wireContent =
       isE2EELockedPlaceholder(rawContent) && isE2EEEncryptedValue(message._rawEncryptedContent)
         ? message._rawEncryptedContent
@@ -1830,11 +2097,11 @@ export class P2PSyncEngine {
         type: message.type,
         msgIndex: message.msgIndex,
         content: wireContent,
+        aiRoleBadge: message.aiRoleBadge,
         senderName: message.senderName || this.localProfile.displayName,
         senderAvatar: message.senderAvatar || this.localProfile.avatar,
         senderDeviceId:
-          message.senderDeviceId ||
-          (message.role === 'user' ? this.getLocalDeviceId() : undefined),
+          message.senderDeviceId || this.getLocalDeviceId(),
         modelLabel: message.modelLabel,
         modelProvider: message.modelProvider,
         modelName: message.modelName,
@@ -1844,29 +2111,50 @@ export class P2PSyncEngine {
       },
     };
 
-    for (const session of readySessions) {
-      await this.enqueueSessionSend(session, async () => {
-        await this.sendControlPacketToSession(session, packet);
-      });
-    }
+    // ÜBERHOLSPUR: Text-Nachrichten direkt senden, niemals hinter großen 4K-Bild-Uploads einreihen!
+    await Promise.all(
+      readySessions.map((session) =>
+        this.sendControlPacketToSession(session, packet).catch(() => undefined)
+      )
+    );
 
     // Stream binary attachments directly in 64 KB chunks over WebRTC DataChannel
     // (or 24 KB AES-GCM encrypted chunks when using carrier firewall relay fallback)
     for (const att of message.attachments ?? []) {
       const blob = attachmentBlobs.get(att.id);
       if (!blob) continue;
+      const cleanDisplayName =
+        att.name && !hasEncryptedOrLockedPrefix(att.name)
+          ? att.name
+          : (att.mimeType || '').startsWith('image/')
+          ? 'Bild'
+          : 'Datei';
       const wireFileName =
         att.name && !isE2EELockedPlaceholder(att.name)
           ? await encryptText(att.name)
-          : att.name || 'Anhang';
+          : cleanDisplayName;
       await this.streamBlobToPeers(readySessions, blob, {
         attachmentId: att.id,
         messageId: message.id,
         conversationId: meta?.conversationId,
         fileName: wireFileName,
+        displayFileName: cleanDisplayName,
         mimeType: att.mimeType || blob.type || 'application/octet-stream',
         viewOnly: Boolean(att.viewOnly),
       });
+    }
+  }
+
+  private async flushPendingOutboundMessages(): Promise<void> {
+    if (this.flushingOutbound || this.pendingOutboundMessages.length === 0) return;
+    if (this.getReadySessions().length === 0) return;
+    this.flushingOutbound = true;
+    try {
+      const now = Date.now();
+      const batch = this.pendingOutboundMessages.splice(0).filter((it) => now - it.queuedAt < 45_000);
+      for (const item of batch) await this.sendChatMessage(item.message, item.meta);
+    } finally {
+      this.flushingOutbound = false;
     }
   }
 
@@ -1930,6 +2218,7 @@ export class P2PSyncEngine {
       messageId?: string;
       conversationId?: string;
       fileName: string;
+      displayFileName?: string;
       mimeType: string;
       viewOnly: boolean;
     }
@@ -1948,7 +2237,7 @@ export class P2PSyncEngine {
         attachmentId: meta.attachmentId,
         messageId: meta.messageId,
         conversationId: meta.conversationId,
-        fileName: meta.fileName,
+        fileName: meta.displayFileName || (hasEncryptedOrLockedPrefix(meta.fileName) ? (meta.mimeType.startsWith('image/') ? 'Bild' : 'Datei') : meta.fileName),
         mimeType: meta.mimeType,
         direction: 'send',
         bytesTransferred: bytesSent,
@@ -1989,16 +2278,25 @@ export class P2PSyncEngine {
 
       let bytesSent = 0;
       for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+        const aliveSessions = sessions.filter((s) => this.isSessionReady(s));
+        if (aliveSessions.length === 0) {
+          throw new Error('Empfänger nicht mehr verbunden.');
+        }
         const start = chunkIndex * effectiveChunkSize;
         const end = Math.min(totalBytes, start + effectiveChunkSize);
         const sliceBuffer = await blob.slice(start, end).arrayBuffer();
         const frame = packBinaryChunkFrame(transferId, chunkIndex, totalChunks, sliceBuffer);
 
-        for (const session of sessions) {
-          await this.enqueueSessionSend(session, () =>
-            this.sendBinaryFrameToSession(session, frame)
-          );
-        }
+        await Promise.all(
+          aliveSessions.map((session) =>
+            Promise.race([
+              this.enqueueSessionSend(session, () =>
+                this.sendBinaryFrameToSession(session, frame)
+              ),
+              new Promise<void>((resolve) => setTimeout(resolve, 6000)),
+            ])
+          )
+        );
 
         bytesSent = end;
         if ((chunkIndex + 1) % 4 === 0 && chunkIndex + 1 < totalChunks) {
@@ -2611,9 +2909,18 @@ export class P2PSyncEngine {
 
     const existing = this.peers.get(msg.fromPeerId);
     if (existing) {
-      if (existing.dc?.readyState === 'open') return;
+      // Ein frisches 'offer' bedeutet: Das andere Gerät (z. B. Tablet nach Galerie/Reload) baut aktiv neu auf!
+      // Alte (evtl. halbseitig tote) Verbindung sofort wegräumen statt das Offer abzuweisen.
       this.cleanupSession(existing);
       this.peers.delete(msg.fromPeerId);
+    }
+    if (msg.senderDeviceId) {
+      for (const [oldId, oldSess] of this.peers.entries()) {
+        if (oldId !== msg.fromPeerId && oldSess.deviceId === msg.senderDeviceId) {
+          this.cleanupSession(oldSess);
+          this.peers.delete(oldId);
+        }
+      }
     }
 
     const pc = new RTCPeerConnection({ iceServers: DEFAULT_ICE_SERVERS });
@@ -2720,6 +3027,7 @@ export class P2PSyncEngine {
       this.ensureHeartbeatRunning();
       this.recomputeConnectionState();
       this.schedulePeerConnectedNotice(existing);
+      void this.flushPendingOutboundMessages();
       return existing;
     }
 
@@ -2741,6 +3049,7 @@ export class P2PSyncEngine {
     this.ensureHeartbeatRunning();
     this.recomputeConnectionState();
     this.schedulePeerConnectedNotice(session);
+    void this.flushPendingOutboundMessages();
     return session;
   }
 
@@ -2825,13 +3134,12 @@ export class P2PSyncEngine {
       const inLocalGrace = now < this.localSuspendGraceUntil;
       for (const session of ready) {
         const inSessionGrace = now < (session.graceUntil ?? 0);
-        if (!inLocalGrace && !inSessionGrace && now - session.lastSeenAt > 45_000) {
+        if (!inLocalGrace && !inSessionGrace && now - session.lastSeenAt > 20_000) {
           this.handlePeerDisconnected(session, 'timeout', true);
           continue;
         }
-        void this.enqueueSessionSend(session, () =>
-          this.sendControlPacketToSession(session, { type: 'ping', ts: now })
-        );
+        // Herzschlag immer auf der Überholspur senden (nie hinter Datei-Chunks stauen!)
+        void this.sendControlPacketToSession(session, { type: 'ping', ts: now }).catch(() => undefined);
       }
     }, 6000);
   }
@@ -2964,6 +3272,7 @@ export class P2PSyncEngine {
       this.ensureHeartbeatRunning();
       this.recomputeConnectionState();
       this.schedulePeerConnectedNotice(session);
+      void this.flushPendingOutboundMessages();
 
       void this.sendControlPacketToSession(session, {
         type: 'peer-hello',
@@ -2989,6 +3298,14 @@ export class P2PSyncEngine {
     };
 
     dc.onerror = () => {
+      const inGrace = Date.now() < this.localSuspendGraceUntil || Date.now() < (session.graceUntil ?? 0);
+      if (inGrace && this.roomHash) {
+        logFlightEvent('P2P', `dc.onerror during grace peer=${session.displayName} -> kept alive via relay`);
+        session.transport = 'encrypted-relay';
+        session.lastSeenAt = Date.now();
+        this.recomputeConnectionState();
+        return;
+      }
       if (session.everOpenedWebRtc || session.notifiedConnected) {
         this.handlePeerDisconnected(session, 'error', true);
       } else {
@@ -3116,10 +3433,20 @@ export class P2PSyncEngine {
     }
 
     if (packet.type === 'ping') {
+      let statusChanged = false;
       if (typeof packet.holdGraceMs === 'number' && packet.holdGraceMs > 0) {
         const clampedGrace = Math.min(240_000, Math.floor(packet.holdGraceMs));
         session.graceUntil = Math.max(session.graceUntil ?? 0, Date.now() + clampedGrace);
+        if (packet.pickingMedia) {
+          session.pickingMediaUntil = Date.now() + clampedGrace;
+          statusChanged = true;
+        }
       }
+      if (packet.pickingMedia === false && session.pickingMediaUntil) {
+        session.pickingMediaUntil = 0;
+        statusChanged = true;
+      }
+      if (statusChanged) this.emitStatus();
       void this.sendControlPacketToSession(session, { type: 'pong', ts: packet.ts });
       return;
     }
@@ -3128,8 +3455,93 @@ export class P2PSyncEngine {
       return;
     }
 
+    if (packet.type === 'peer-moderation') {
+      const myPeerId = this.localPeerId;
+      const myDevId = this.getLocalDeviceId();
+      const targetsMe =
+        (packet.targetPeerId && packet.targetPeerId === myPeerId) ||
+        (packet.targetDeviceId && packet.targetDeviceId === myDevId);
+      if (packet.action === 'kick') {
+        if (targetsMe) {
+          try {
+            window.sessionStorage.removeItem('matrixel_p2p_active_session_ts_v1');
+            window.localStorage.removeItem('matrixel_p2p_room_code_v1');
+          } catch { /* ignore */ }
+          this.leaveRoom();
+          window.dispatchEvent(
+            new CustomEvent('matrixel:kicked-from-conference', {
+              detail: { hostName: packet.hostName || 'Gastgeber' },
+            })
+          );
+        }
+        return;
+      }
+      if (packet.action === 'mute_ai' || packet.action === 'unmute_ai') {
+        const key = (packet.targetDeviceId || packet.targetPeerId || '').trim();
+        if (key) {
+          if (packet.action === 'mute_ai') this.mutedPeerDeviceIds.add(key);
+          else this.mutedPeerDeviceIds.delete(key);
+        }
+        if (targetsMe) {
+          this.localAiMutedByHost = packet.action === 'mute_ai';
+        }
+        this.emitStatus();
+        return;
+      }
+    }
+
+    if (packet.type === 'room-sync') {
+      if (!packet.conversationId) return;
+      if (this.isRoomHost && !packet.forceTakeover) {
+        const remoteHasMoreContext = (packet.messages?.length || 0) > 0 && !this.boundConversationId;
+        const remoteOlderHost = typeof packet.hostPriority === 'number' && packet.hostPriority < this.hostPriority;
+        if (!remoteHasMoreContext && !remoteOlderHost) {
+          return;
+        }
+      }
+      this.isRoomHost = false;
+      try {
+        if (typeof window !== 'undefined') window.localStorage.setItem('matrixel_p2p_is_host_v1', 'false');
+      } catch { /* ignore */ }
+      this.hostDeviceId = packet.hostDeviceId || session.deviceId || null;
+      if (packet.aiMode === 'host_only' || packet.aiMode === 'everyone' || packet.aiMode === 'paused') {
+        this.aiMode = packet.aiMode;
+      }
+      this.setBoundConversationId(packet.conversationId);
+      this.emitStatus();
+
+      void (async () => {
+        try {
+          const titleRes = await decryptTextWithStatusAsync(packet.conversationTitle || 'Konferenz-Chat');
+          const decMsgs: ChatMessage[] = [];
+          for (const rawM of packet.messages || []) {
+            if (!rawM || typeof rawM !== 'object') continue;
+            const cRes = await decryptTextWithStatusAsync(rawM.content || '');
+            decMsgs.push({
+              ...rawM,
+              content: cRes.locked ? E2EE_LOCKED_PLACEHOLDER : cRes.text,
+              _rawEncryptedContent: cRes.locked ? cRes.rawEncrypted : undefined,
+            });
+          }
+          const ev: P2PRoomSyncEvent = {
+            conversationId: packet.conversationId,
+            conversationTitle: titleRes.locked ? E2EE_LOCKED_PLACEHOLDER : titleRes.text,
+            aiMode: this.aiMode,
+            hostDeviceId: this.hostDeviceId || '',
+            hostPriority: packet.hostPriority || 0,
+            messages: decMsgs,
+          };
+          for (const listener of this.roomSyncListeners) {
+            try { listener(ev); } catch { /* ignore */ }
+          }
+        } catch { /* ignore malformed room-sync */ }
+      })();
+      return;
+    }
+
     if (packet.type === 'chat-message') {
       if (!packet.message || typeof packet.message !== 'object') return;
+      if (session.pickingMediaUntil) { session.pickingMediaUntil = 0; this.emitStatus(); }
       if (packet.message.senderDeviceId && !session.deviceId) {
         session.deviceId = packet.message.senderDeviceId;
         this.emitStatus();
@@ -3302,7 +3714,11 @@ export class P2PSyncEngine {
       attachmentId: assembly.attachmentId,
       messageId: assembly.messageId,
       conversationId: assembly.conversationId,
-      fileName: assembly.name,
+      fileName: hasEncryptedOrLockedPrefix(assembly.name)
+        ? (assembly.mimeType || '').startsWith('image/')
+          ? 'Bild'
+          : 'Datei'
+        : assembly.name,
       mimeType: assembly.mimeType,
       direction: 'receive',
       bytesTransferred: assembly.receivedBytes,
@@ -3415,10 +3831,19 @@ export class P2PSyncEngine {
       return;
     }
     await new Promise<void>((resolve) => {
+      const poll = setInterval(() => {
+        if (dc.bufferedAmount <= MAX_BUFFERED_AMOUNT || dc.readyState !== 'open') {
+          clearInterval(poll);
+          clearTimeout(timeout);
+          dc.removeEventListener('bufferedamountlow', onLow);
+          resolve();
+        }
+      }, 60);
       const timeout = setTimeout(() => {
+        clearInterval(poll);
         dc.removeEventListener('bufferedamountlow', onLow);
         resolve();
-      }, 2500);
+      }, 900);
       const onLow = () => {
         clearTimeout(timeout);
         dc.removeEventListener('bufferedamountlow', onLow);
@@ -3598,3 +4023,24 @@ export class P2PSyncEngine {
 }
 
 export const p2pSync = new P2PSyncEngine();
+
+export const P2P_LAST_ACTIVE_TS_KEY = 'matrixel_p2p_last_active_ts_v1';
+export const P2P_MAX_RECONNECT_IDLE_MS = 30 * 60 * 1000;
+
+export function touchP2PSessionActivity(): void {
+  if (typeof window === 'undefined') return;
+  try { window.localStorage.setItem(P2P_LAST_ACTIVE_TS_KEY, String(Date.now())); } catch {}
+}
+
+export function clearP2PSessionActivity(): void {
+  if (typeof window === 'undefined') return;
+  try { window.localStorage.removeItem(P2P_LAST_ACTIVE_TS_KEY); } catch {}
+}
+
+export function isP2PSessionFreshForAutoReconnect(maxIdleMs = P2P_MAX_RECONNECT_IDLE_MS): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const ts = Number.parseInt(window.localStorage.getItem(P2P_LAST_ACTIVE_TS_KEY) || '', 10);
+    return Number.isFinite(ts) && ts > 0 && Date.now() - ts <= maxIdleMs;
+  } catch { return false; }
+}

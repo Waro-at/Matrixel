@@ -1,3 +1,6 @@
+import { getVaultMediaSyncUrl } from '../services/localDiskVault';
+import { HebammeMessageActions } from '../modules/hebamme/HebammeMessageActions';
+import { stripHebammeTags } from '../modules/hebamme/hebammeService';
 import { copyTextReliable } from '../utils/clipboardBridge';
 import { estimateMessageCost, formatCostBadgeText } from '../utils/costEstimator';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -93,7 +96,7 @@ interface ChatMessageListProps {
   onEscalateThinking?: (messageId: string) => void;
   onOpenEngines: () => void;
   onSwitchToFastGemini: () => void;
-  onQuoteMessage: (message: ChatMessage) => void;
+  onQuoteMessage: (message: ChatMessage, selectedSnippet?: string) => void;
   onDeleteMessage: (messageId: string) => void;
   onDeleteMessages?: (messageIds: string[]) => void;
   onBranchFromMessage: (messageId: string) => void;
@@ -150,6 +153,10 @@ function getAttachmentImageUrl(att: Attachment): string | undefined {
   }
   const objUrl = att.blobUrl || getAttachmentObjectUrl(att.id);
   if (att.mimeType.startsWith('image/') && objUrl) return objUrl;
+  if (att.mimeType.startsWith('image/') && att.mediaId) {
+    const vaultUrl = getVaultMediaSyncUrl(att.mediaId);
+    if (vaultUrl) return vaultUrl;
+  }
   if (att.mimeType.startsWith('image/') && att.dataBase64) {
     return `data:${att.mimeType};base64,${att.dataBase64}`;
   }
@@ -166,6 +173,10 @@ function getAttachmentMediaOrBlobUrl(att: Attachment): string | undefined {
   }
   const legacyUrl = getLegacyDataUrl(att);
   if (legacyUrl) return legacyUrl;
+  if (att.mediaId) {
+    const vaultUrl = getVaultMediaSyncUrl(att.mediaId);
+    if (vaultUrl) return vaultUrl;
+  }
   if (att.dataBase64) {
     return `data:${att.mimeType || 'application/octet-stream'};base64,${att.dataBase64}`;
   }
@@ -281,6 +292,15 @@ async function resolveAttachmentToBlob(att: ChatAttachment): Promise<Blob | null
     }
   }
 
+  if (att.mediaId) {
+    const vUrl = getVaultMediaSyncUrl(att.mediaId);
+    if (vUrl) {
+      try {
+        const fromVault = await sourceUrlToBlob(vUrl, desiredMime);
+        if (fromVault) return fromVault;
+      } catch {}
+    }
+  }
   if (att.dataBase64) {
     try {
       return decodeDataUrlOrBase64ToBlob(att.dataBase64, desiredMime);
@@ -739,6 +759,12 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     [messages]
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [, setVaultMediaTick] = useState(0);
+  useEffect(() => {
+    const onReady = () => setVaultMediaTick((n) => n + 1);
+    window.addEventListener('matrixel:vault-media-ready', onReady);
+    return () => window.removeEventListener('matrixel:vault-media-ready', onReady);
+  }, []);
   const [fetchingAttIds, setFetchingAttIds] = useState<Record<string, boolean>>({});
   const [missingAttUnavailable, setMissingAttUnavailable] = useState<Record<string, boolean>>({});
   const [lightboxImage, setLightboxImage] = useState<{
@@ -780,17 +806,76 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [showScrollToMessageTop, setShowScrollToMessageTop] = useState(false);
   const longPressMessageRef = useRef<ChatMessage | null>(null);
+  const recentSelectionRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
+  useEffect(() => {
+    const onSelChange = () => {
+      const s = window.getSelection()?.toString().trim() ?? '';
+      if (s) {
+        recentSelectionRef.current = { text: s, at: Date.now() };
+      }
+    };
+    document.addEventListener('selectionchange', onSelChange);
+    return () => document.removeEventListener('selectionchange', onSelChange);
+  }, []);
+  const resolveQuoteSnippetForMsg = (m: ChatMessage, explicitSel?: string): string | undefined => {
+    const live = (explicitSel ?? window.getSelection()?.toString() ?? '').trim();
+    const candidate =
+      live ||
+      (Date.now() - recentSelectionRef.current.at < 1800 ? recentSelectionRef.current.text : '');
+    if (!candidate) return undefined;
+    // Prüfe grob, ob die Markierung zu dieser Nachricht gehört (oder aus ihr stammt):
+    const plainMsg = m.content.replace(/[*_`#>~\[\]()]/g, '');
+    const probe = candidate.slice(0, Math.min(28, candidate.length)).replace(/[*_`#>~\[\]()]/g, '').trim();
+    if (!probe || m.content.includes(probe) || plainMsg.includes(probe) || live) {
+      return candidate;
+    }
+    return undefined;
+  };
   const listRootRef = useRef<HTMLDivElement>(null);
   const prevFirstMsgIdRef = useRef<string | undefined>(messages[0]?.id);
-  const prevMsgCountRef = useRef<number>(messages.length);
+  const DOM_WINDOW_STEP = 60;
+  const [domVisibleCount, setDomVisibleCount] = useState<number>(DOM_WINDOW_STEP);
+  const lastConvAnchorRef = useRef<string | undefined>(messages[0]?.id);
+  const lastTotalLenRef = useRef<number>(messages.length);
+
+  useEffect(() => {
+    const firstId = messages[0]?.id;
+    const prevTotal = lastTotalLenRef.current;
+    lastTotalLenRef.current = messages.length;
+    if (messages.length <= DOM_WINDOW_STEP) {
+      lastConvAnchorRef.current = firstId;
+      if (domVisibleCount !== DOM_WINDOW_STEP) setDomVisibleCount(DOM_WINDOW_STEP);
+      return;
+    }
+    if (firstId !== lastConvAnchorRef.current && Math.abs(messages.length - prevTotal) > 4) {
+      lastConvAnchorRef.current = firstId;
+      setDomVisibleCount(DOM_WINDOW_STEP);
+      return;
+    }
+    lastConvAnchorRef.current = firstId;
+    if (messages.length > prevTotal && messages.length - prevTotal <= 4) {
+      const diff = messages.length - prevTotal;
+      setDomVisibleCount((prev) => Math.min(messages.length, prev + diff));
+    }
+  }, [messages]);
+
+  const hiddenOlderDomCount = Math.max(0, messages.length - domVisibleCount);
+  const visibleMessages = React.useMemo(
+    () => (hiddenOlderDomCount > 0 ? messages.slice(hiddenOlderDomCount) : messages),
+    [messages, hiddenOlderDomCount]
+  );
+
+  const prevMsgCountRef = useRef<number>(visibleMessages.length);
   const prevScrollHeightRef = useRef<number>(0);
+  const lastDomExpandAtRef = useRef<number>(0);
+  const userScrollingFlagRef = useRef<boolean>(false);
   const prevScrollTopRef = useRef<number>(0);
 
   useLayoutEffect(() => {
     const container =
       scrollContainerRef?.current ??
       (listRootRef.current?.closest('.overflow-y-auto') as HTMLElement | null);
-    const currentFirstId = messages[0]?.id;
+    const currentFirstId = visibleMessages[0]?.id;
     const prevFirstId = prevFirstMsgIdRef.current;
     const prevCount = prevMsgCountRef.current;
 
@@ -799,7 +884,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       prevFirstId &&
       currentFirstId &&
       currentFirstId !== prevFirstId &&
-      messages.length > prevCount &&
+      visibleMessages.length > prevCount &&
       prevScrollHeightRef.current > 0
     ) {
       const delta = container.scrollHeight - prevScrollHeightRef.current;
@@ -809,12 +894,12 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     }
 
     prevFirstMsgIdRef.current = currentFirstId;
-    prevMsgCountRef.current = messages.length;
+    prevMsgCountRef.current = visibleMessages.length;
     if (container) {
       prevScrollHeightRef.current = container.scrollHeight;
       prevScrollTopRef.current = container.scrollTop;
     }
-  }, [messages, scrollContainerRef]);
+  }, [visibleMessages, scrollContainerRef]);
 
   useEffect(() => {
     const container =
@@ -836,10 +921,25 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       prevScrollTopRef.current = container.scrollTop;
       prevScrollHeightRef.current = container.scrollHeight;
 
+      const nowMs = Date.now();
+      if (
+        userScrollingFlagRef.current &&
+        scrolledUp &&
+        nowMs - lastDomExpandAtRef.current > 450 &&
+        container.scrollTop <= 120 &&
+        container.scrollHeight > container.clientHeight + 160 &&
+        hiddenOlderDomCount > 0
+      ) {
+        lastDomExpandAtRef.current = nowMs;
+        setDomVisibleCount((prev) => Math.min(messages.length, prev + DOM_WINDOW_STEP));
+        return;
+      }
+
       if (
         scrolledUp &&
         container.scrollTop <= 24 &&
         container.scrollHeight > container.clientHeight + 120 &&
+        hiddenOlderDomCount === 0 &&
         hasMoreOlderMessages &&
         !isLoadingOlderMessages &&
         !isCloudQuotaPaused &&
@@ -850,7 +950,12 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     };
 
     updateVisibility();
-    container.addEventListener('scroll', updateVisibility, { passive: true });
+    const handleUserScroll = () => {
+      userScrollingFlagRef.current = true;
+      updateVisibility();
+      userScrollingFlagRef.current = false;
+    };
+    container.addEventListener('scroll', handleUserScroll, { passive: true });
     window.addEventListener('resize', updateVisibility, { passive: true });
 
     let ro: ResizeObserver | null = null;
@@ -861,13 +966,14 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     }
 
     return () => {
-      container.removeEventListener('scroll', updateVisibility);
+      container.removeEventListener('scroll', handleUserScroll);
       window.removeEventListener('resize', updateVisibility);
       ro?.disconnect();
     };
   }, [
     scrollContainerRef,
     messages.length,
+    hiddenOlderDomCount,
     hasMoreOlderMessages,
     isLoadingOlderMessages,
     isCloudQuotaPaused,
@@ -1461,8 +1567,11 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     mode: 'auto' | 'cursor' | 'sheet' = 'auto',
     target?: EventTarget | null
   ) => {
-    const selectedText =
+    const liveSel =
       typeof window !== 'undefined' ? window.getSelection()?.toString().trim() ?? '' : '';
+    const selectedText =
+      liveSel ||
+      (Date.now() - recentSelectionRef.current.at < 1800 ? recentSelectionRef.current.text : '');
 
     let targetedImage: {
       src: string;
@@ -1515,9 +1624,13 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       if (!msg.isError && !simpleMode) {
         items.push({
           id: 'quote-message',
-          label: cm.quote,
+          label: selectedText ? `${cm.quote} (Auswahl)` : cm.quote,
           icon: <Quote className="w-4 h-4" />,
-          onSelect: () => onQuoteMessage(msg),
+          onSelect: () => {
+            const snippet = resolveQuoteSnippetForMsg(msg, selectedText);
+            recentSelectionRef.current = { text: '', at: 0 };
+            onQuoteMessage(msg, snippet);
+          },
         });
       }
     }
@@ -1684,6 +1797,55 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         <span>{ct(language, 'attDownloadBtn')}</span>
       </button>
     );
+  };
+
+  const triggerAttachmentSave = async (att: Attachment, msgId?: string) => {
+    if (att.viewOnly === true) return;
+    let rawUrl = getAttachmentMediaOrBlobUrl(att) || '';
+    if (!rawUrl && onFetchMissingAttachment && msgId) {
+      setFetchingAttIds((p) => ({ ...p, [att.id]: true }));
+      try {
+        await onFetchMissingAttachment(msgId, att.id);
+      } finally {
+        setFetchingAttIds((p) => ({ ...p, [att.id]: false }));
+      }
+      return;
+    }
+    try {
+      let downloadHref = '';
+      let revokeLater = false;
+      if (rawUrl.startsWith('data:')) {
+        const commaIdx = rawUrl.indexOf(',');
+        const meta = commaIdx >= 0 ? rawUrl.slice(0, commaIdx) : '';
+        const payload = commaIdx >= 0 ? rawUrl.slice(commaIdx + 1) : '';
+        const isBase64 = meta.includes(';base64');
+        const bytes = isBase64
+          ? Uint8Array.from(atob(payload), (c) => c.charCodeAt(0))
+          : new TextEncoder().encode(decodeURIComponent(payload));
+        const blob = new Blob([bytes], { type: att.mimeType || 'application/octet-stream' });
+        downloadHref = URL.createObjectURL(blob);
+        revokeLater = true;
+      } else if (rawUrl) {
+        downloadHref = rawUrl;
+      } else if (typeof att.textContent === 'string' && att.textContent.length > 0) {
+        const blob = new Blob([att.textContent], { type: att.mimeType || 'text/plain;charset=utf-8' });
+        downloadHref = URL.createObjectURL(blob);
+        revokeLater = true;
+      }
+      if (!downloadHref) return;
+      const a = document.createElement('a');
+      a.href = downloadHref;
+      a.download = att.name || 'dokument';
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      if (revokeLater) {
+        window.setTimeout(() => URL.revokeObjectURL(downloadHref), 30000);
+      }
+    } catch (err) {
+      console.error('[Matrixel] Attachment save failed:', err);
+    }
   };
 
   const renderMessageAttachment = (att: Attachment, role: 'user' | 'assistant', msgId?: string) => {
@@ -1864,6 +2026,9 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       );
     }
 
+    const fileBusy = Boolean(fetchingAttIds[att.id]);
+    const hasDirectPayload = Boolean(mediaUrl || (typeof att.textContent === 'string' && att.textContent.length > 0));
+    const canSaveOrFetchFile = !isViewOnly && (hasDirectPayload || Boolean(onFetchMissingAttachment && msgId));
     return (
       <div
         key={att.id}
@@ -1872,21 +2037,39 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           isViewOnly ? 'select-none' : ''
         }`}
       >
-        {isArchive ? (
-          <FileArchive className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
-        ) : isAudio ? (
-          <FileAudio className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
-        ) : isVideo ? (
-          <FileVideo className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
-        ) : (
-          <FileText className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
-        )}
-        <span className="truncate max-w-[170px] font-medium">{att.name}</span>
-        {sizeLabel && (
-          <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums shrink-0">
-            {sizeLabel}
-          </span>
-        )}
+        <button
+          type="button"
+          disabled={!canSaveOrFetchFile || fileBusy}
+          onClick={(e) => {
+            e.stopPropagation();
+            void triggerAttachmentSave(att, msgId);
+          }}
+          title={isViewOnly ? att.name : `${att.name} speichern`}
+          className={`inline-flex items-center gap-2 min-w-0 text-left ${
+            canSaveOrFetchFile ? 'hover:text-[var(--lumina-accent-text)] cursor-pointer' : 'cursor-default'
+          }`}
+        >
+          {isArchive ? (
+            <FileArchive className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+          ) : isAudio ? (
+            <FileAudio className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+          ) : isVideo ? (
+            <FileVideo className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+          ) : (
+            <FileText className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+          )}
+          <span className="truncate max-w-[170px] font-medium underline-offset-2 hover:underline">{att.name}</span>
+          {sizeLabel && (
+            <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums shrink-0">
+              {sizeLabel}
+            </span>
+          )}
+          {canSaveOrFetchFile && (
+            <span className="inline-flex items-center justify-center rounded-lg bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)] p-1 shrink-0">
+              {fileBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            </span>
+          )}
+        </button>
         {renderAttachmentRightsControl(att)}
       </div>
     );
@@ -1937,7 +2120,31 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             )}
           </div>
         )}
-        {messages.map((msg, index) => {
+        {hiddenOlderDomCount > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 pb-2">
+            <button
+              type="button"
+              onClick={() =>
+                setDomVisibleCount((prev) => Math.min(messages.length, prev + DOM_WINDOW_STEP))
+              }
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] hover:bg-[var(--lumina-surface-hover)] px-3.5 py-1 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs transition-colors"
+            >
+              <ChevronUp className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
+              <span>+{Math.min(DOM_WINDOW_STEP, hiddenOlderDomCount)} ({hiddenOlderDomCount})</span>
+            </button>
+            {hiddenOlderDomCount > DOM_WINDOW_STEP && (
+              <button
+                type="button"
+                onClick={() => setDomVisibleCount(messages.length)}
+                className="min-h-[36px] inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/12 px-3 py-1 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
+              >
+                <span>⇊ {messages.length}</span>
+              </button>
+            )}
+          </div>
+        )}
+        {visibleMessages.map((msg, visIdx) => {
+          const index = hiddenOlderDomCount + visIdx;
           if (msg.type === 'system_notice') {
             const isP2PNotice =
               msg.id.startsWith('n-p2p-') ||
@@ -2082,6 +2289,11 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                   }`}
                 >
                   <div className="px-1.5 flex items-center justify-end gap-1.5 flex-wrap text-xs sm:text-[13px] font-bold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                    {msg.isPrivateWhisper && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-purple-500/40 bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800 dark:text-purple-200">
+                        🔒 Nur für dich sichtbar
+                      </span>
+                    )}
                     <span>{displayUserName}</span>
                     {msg.senderDeviceId && (
                       <span className="inline-flex items-center rounded-md border border-black/10 dark:border-white/12 bg-black/4 dark:bg-white/6 px-1.5 py-0.5 text-[10px] font-mono font-medium text-[#5F6368] dark:text-[#9AA0A6]">
@@ -2166,6 +2378,16 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                   <span className="text-xs sm:text-[13px] font-bold text-[#1F1F1F] dark:text-[#E3E3E3]">
                     {assistantHeaderLabel}
                   </span>
+                  {msg.aiRoleBadge && (
+                    <span className="inline-flex items-center rounded-md border border-black/10 dark:border-white/12 bg-black/4 dark:bg-white/6 px-1.5 py-0.5 text-[10px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                      {msg.aiRoleBadge}
+                    </span>
+                  )}
+                  {msg.isPrivateWhisper && (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-purple-500/40 bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800 dark:text-purple-200">
+                      🔒 Privat · Nur auf diesem Gerät sichtbar
+                    </span>
+                  )}
                   {!showAvatars && isStreamingThis && (
                     <span
                       className="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse"
@@ -2272,13 +2494,21 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                       </div>
                     )}
                     {msg.content && (
-                      <MarkdownRenderer
-                        content={stripLeadingAssistantPrefixes(msg.content)}
-                        isStreaming={isStreamingThis}
-                        hideThinking={simpleMode}
-                        modelLabel={msg.modelLabel}
-                        onImageClick={(src, alt) => setLightboxImage({ src, alt })}
-                      />
+                      <>
+                        <MarkdownRenderer
+                          content={stripHebammeTags(stripLeadingAssistantPrefixes(msg.content))}
+                          isStreaming={isStreamingThis}
+                          hideThinking={simpleMode}
+                          modelLabel={msg.modelLabel}
+                          onImageClick={(src, alt) => setLightboxImage({ src, alt })}
+                        />
+                        {msg.role === 'assistant' && (
+                          <HebammeMessageActions
+                            rawContent={msg.content}
+                            isStreaming={isStreamingThis}
+                          />
+                        )}
+                      </>
                     )}
                     {simpleMode &&
                       isStreamingThis &&
@@ -2642,7 +2872,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       {(showScrollToMessageTop || showScrollToBottom) && (
         <div className="sticky bottom-4 z-20 -mt-24 max-w-3xl mx-auto px-4 sm:px-6 flex flex-col items-end gap-2 pointer-events-none">
           {showScrollToMessageTop && (
-            <button
+            <button data-hebamme-spot="main-msg-scrolltop"
               type="button"
               onClick={handleScrollToMessageTopClick}
               className="pointer-events-auto min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-surface-hover)] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] shadow-md transition-colors"
@@ -2653,7 +2883,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             </button>
           )}
           {showScrollToBottom && (
-            <button
+            <button data-hebamme-spot="main-msg-scrollbottom"
               type="button"
               onClick={handleScrollToBottomClick}
               className="pointer-events-auto min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-surface-hover)] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] shadow-md transition-colors"

@@ -145,30 +145,20 @@ export function setCloudSyncEnabled(enabled: boolean): void {
 }
 
 export function isLoadLimit30Enabled(): boolean {
-  if (typeof window === 'undefined') return true;
-  try {
-    const raw = window.localStorage.getItem(LOAD_LIMIT_30_STORAGE_KEY);
-    if (raw === 'false') return false;
-    if (raw === 'true') return true;
-    const legacy = window.localStorage.getItem(LEGACY_LOAD_LIMIT_30_STORAGE_KEY);
-    if (legacy === 'false') return false;
-    return true;
-  } catch {
-    return true;
-  }
+  // Vault v2 isoliert schlafende Chats bereits auf Dateiebene – der alte 30-Nachrichten-Clipper
+  // ist dauerhaft deaktiviert, damit aktive Chats & Gedächtnis-Blöcke immer vollständig bleiben.
+  return false;
 }
 
-export function setLoadLimit30Enabled(enabled: boolean): void {
+export function setLoadLimit30Enabled(_enabled: boolean): void {
   if (typeof window !== 'undefined') {
     try {
-      const val = enabled ? 'true' : 'false';
-      window.localStorage.setItem(LOAD_LIMIT_30_STORAGE_KEY, val);
-      window.localStorage.setItem(LEGACY_LOAD_LIMIT_30_STORAGE_KEY, val);
+      window.localStorage.removeItem(LOAD_LIMIT_30_STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_LOAD_LIMIT_30_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
   }
-  notifySyncConfigChanged();
 }
 
 export function toSafeFirestoreId(raw: string, prefix = 'id'): string {

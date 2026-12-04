@@ -1093,7 +1093,7 @@ export function registerExternalCloudRoutes(app: Express): void {
       const result = await extractText(new Uint8Array(buffer), { mergePages: true });
       const text = result.text ?? '';
       res.json({
-        text: text.slice(0, 80000),
+        text: text.slice(0, 450000),
         totalPages: result.totalPages,
       });
     } catch (err: unknown) {

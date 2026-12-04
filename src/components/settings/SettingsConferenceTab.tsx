@@ -1,3 +1,4 @@
+import { ConferenceAiPersonaCard } from './ConferenceAiPersonaCard';
 import React, { useRef, useState } from 'react';
 import { Check, Copy, KeyRound, ShieldCheck, Upload, Users } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
@@ -26,7 +27,7 @@ export interface SettingsConferenceTabProps {
   onUpdateUserProfile: (next: LocalUserProfile) => void;
   activeConversationId: string | null;
   activeConversationTitle?: string;
-  onStartConferenceForActiveChat: (roomCode: string) => Promise<void>;
+  onStartConferenceForActiveChat: (roomCode: string, asHost?: boolean) => Promise<void>;
   onStopConference: () => void;
 }
 
@@ -123,7 +124,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
     }
   };
 
-  const handleConnectP2PRoom = async (e?: React.FormEvent) => {
+  const handleConnectP2PRoom = async (e?: React.FormEvent, asHost = true) => {
     if (e) e.preventDefault();
     commitConferenceProfileName(confNameInput);
     const targetCode = p2pRoomInput.trim() || generateRoomCode();
@@ -132,7 +133,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
     setP2pConnectBusy(true);
     setP2pFeedback(null);
     try {
-      await onStartConferenceForActiveChat(targetCode);
+      await onStartConferenceForActiveChat(targetCode, asHost);
       setP2pFeedback({
         ok: true,
         message: ct(language, 'confRoomActiveToast', { room: targetCode }),
@@ -225,7 +226,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
   };
 
   return (
-            <div className="space-y-4">
+    <div data-hebamme="konferenz" data-hebamme-spot="set-conf-overview" className="space-y-4 rounded-2xl p-1 -m-1">
               {/* a) Kurze Erklärung Box oben */}
               <div className="rounded-2xl border border-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/30 p-4 text-xs leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3]">
                 <div className="flex items-start gap-2.5">
@@ -237,7 +238,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
               </div>
 
               {/* b) Meine Konferenz-Identität (Visitenkarte) */}
-              <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
+              <div data-hebamme-spot="set-conf-identity" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
@@ -364,7 +365,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
               </div>
 
               {/* c) Konferenz-Raum Steuerung (🫏 P2P Direkt-Tunnel) */}
-              <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
+              <div data-hebamme-spot="set-conf-room" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
@@ -444,13 +445,21 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                     <button
                       type="submit"
                       disabled={p2pConnectBusy}
-                      className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
+                      className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
                     >
                       <span>
                         {p2pConnectBusy
                           ? ct(language, 'confConnectingBtn')
-                          : ct(language, 'confStartBtn')}
+                          : '👑 ' + ct(language, 'confHostShareBtn')}
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={p2pConnectBusy}
+                      onClick={() => void handleConnectP2PRoom(undefined, false)}
+                      className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-600/40 bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                      <span>🚪 {ct(language, 'confGuestJoinBtn')}</span>
                     </button>
 
                     {(p2pStatus.connectionState !== 'disconnected' || Boolean(p2pStatus.roomCode)) && (
@@ -466,7 +475,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                 </form>
 
                 {/* Live-Liste der aktuell anwesenden Teilnehmer im Raum */}
-                <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3.5 space-y-2.5">
+                <div data-hebamme-spot="set-conf-peers" className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                       {ct(language, 'confParticipants')}
@@ -609,7 +618,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                 )}
 
                 {/* Optionaler manueller Serverless-Handshake (100% ohne Broker) */}
-                <details className="group rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3">
+                <details data-hebamme-spot="set-conf-manual" className="group rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3">
                   <summary className="cursor-pointer flex items-center justify-between gap-2 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] select-none list-none">
                     <span className="inline-flex items-center gap-2">
                       <KeyRound className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
@@ -701,6 +710,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                     )}
                   </div>
                 </details>
+                <ConferenceAiPersonaCard p2pStatus={p2pStatus} localUserName={userProfile?.userName} />
               </div>
             </div>
   );

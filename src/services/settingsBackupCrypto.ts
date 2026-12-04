@@ -1,4 +1,15 @@
+import { STORAGE_KEYS } from '../app/appConfigHelpers';
 import { getFirebaseAuthHeaders } from '../firebase';
+import {
+  getSupabaseConfigInfo,
+  loadSupabaseServerConfig,
+  SUPABASE_ANON_KEY_STORAGE_KEY,
+  SUPABASE_URL_STORAGE_KEY,
+} from '../supabase';
+import {
+  loadStateFromLocalVault,
+  syncRestoredSettingsToVaultV2,
+} from './localDiskVault';
 import {
   GLOBAL_MEMORY_STORAGE_KEY,
   loadGlobalMemory,
@@ -28,8 +39,8 @@ const ALLOWED_PROVIDER_SET = new Set<string>(BACKUP_PROVIDER_IDS);
 const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
- * Keys that contain full chat histories, offline chat mirrors, or temporary drafts
- * and must be excluded from the lightweight settings backup.
+ * Keys that contain full chat histories, device-unique identifiers, ephemeral session locks,
+ * or temporary build caches and must be excluded so devices never clone each other's identity.
  */
 const EXCLUDED_LOCAL_STORAGE_PATTERNS: RegExp[] = [
   /^matrixel_conversations/i,
@@ -39,6 +50,27 @@ const EXCLUDED_LOCAL_STORAGE_PATTERNS: RegExp[] = [
   /^matrixel\.offlineMirror/i,
   /^matrixel\.draft\./i,
   /chat_history/i,
+  // Device-unique ID (prevents twin-device collisions in P2P / conference rooms!)
+  /^matrixel[_.]device[_.]id/i,
+  // Local chat-ID pointers & per-chat model overrides tied to local chat IDs
+  /^matrixel_last_active_chat_id/i,
+  /^matrixel\.deviceChatConfigs/i,
+  // Ephemeral P2P session state (room code & AI persona mode ARE kept!)
+  /^matrixel_p2p_is_host/i,
+  /p2p[_.]bound[_.]conv/i,
+  /p2p[_.]last[_.]active/i,
+  // Temporary Workbench build logs, live bridge & per-project card caches
+  /^matrixel_wb_forge_results/i,
+  /^matrixel\.wb\.cards\./i,
+  /^matrixel\.wb\.mobileModified\./i,
+  /^matrixel[_.]workbench[_.]bridge/i,
+  /^matrixel[_.]workbench[_.]context/i,
+  // Ephemeral prompt-cache timestamps, quota mute timers & browser OAuth tokens
+  /warm[_.]map/i,
+  /quota[_.]mute/i,
+  /^sb-.*-auth-token/i,
+  /^firebase:authUser:/i,
+  /^firebase:host:/i,
 ];
 
 export interface EncryptedSettingsEnvelope {
@@ -56,6 +88,7 @@ export interface SettingsBackupPayload {
   apiKeys: Partial<Record<BackupProviderId, string>>;
   secureApiKeys?: Partial<Record<BackupProviderId, string>>;
   globalMemory?: GlobalCrossChatMemory;
+  vaultSettings?: Record<string, unknown>;
 }
 
 export interface RestoreSettingsResult {
@@ -68,6 +101,22 @@ export interface RestoreSettingsResult {
 export function isExcludedSettingsStorageKey(key: string): boolean {
   if (!key || DANGEROUS_OBJECT_KEYS.has(key)) return true;
   return EXCLUDED_LOCAL_STORAGE_PATTERNS.some((pattern) => pattern.test(key));
+}
+
+function getLocalAccessHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'X-Requested-With': 'Matrixel' };
+  try {
+    const accessKey =
+      window.localStorage.getItem('matrixel.localAccessKey') ||
+      window.localStorage.getItem('lumina.localAccessKey') ||
+      '';
+    if (accessKey.trim()) {
+      headers['X-Matrixel-Access-Key'] = accessKey.trim();
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return headers;
 }
 
 function assertWebCryptoAvailable(): SubtleCrypto {
@@ -137,7 +186,7 @@ async function fetchServerExportedApiKeys(): Promise<Partial<Record<BackupProvid
       method: 'GET',
       headers: {
         ...authHeaders,
-        'X-Requested-With': 'Matrixel',
+        ...getLocalAccessHeaders(),
       },
       cache: 'no-store',
     });
@@ -162,13 +211,16 @@ async function fetchServerExportedApiKeys(): Promise<Partial<Record<BackupProvid
 }
 
 async function pushImportedApiKeysToServer(
-  keys: Partial<Record<BackupProviderId, string>>
+  keys: Partial<Record<BackupProviderId, string>>,
+  supabaseConfig?: { url?: string; anonKey?: string }
 ): Promise<number> {
+  if (isNativeApp()) return 0;
   const nonEmptyEntries = Object.entries(keys).filter(
     ([provider, val]) =>
       ALLOWED_PROVIDER_SET.has(provider) && typeof val === 'string' && val.trim().length > 0
   );
-  if (nonEmptyEntries.length === 0) return 0;
+  const hasSupabase = Boolean(supabaseConfig?.url && supabaseConfig?.anonKey);
+  if (nonEmptyEntries.length === 0 && !hasSupabase) return 0;
 
   try {
     const authHeaders = await getFirebaseAuthHeaders();
@@ -177,10 +229,11 @@ async function pushImportedApiKeysToServer(
       headers: {
         'Content-Type': 'application/json',
         ...authHeaders,
-        'X-Requested-With': 'Matrixel',
+        ...getLocalAccessHeaders(),
       },
       body: JSON.stringify({
         keys: Object.fromEntries(nonEmptyEntries),
+        ...(hasSupabase ? { supabaseConfig } : {}),
       }),
     });
     if (!res.ok) return 0;
@@ -209,8 +262,47 @@ export async function collectSettingsBackupPayload(): Promise<SettingsBackupPayl
     }
   }
 
-  // Ensure Level 3 Global Cross-Chat Memory is always included cleanly
-  const globalMemory = loadGlobalMemory();
+  // Optional: falls Supabase in PC-.env hinterlegt ist, sauber mitnehmen (im reinen Lokal-Modus bleibt es leer!)
+  if (!isNativeApp()) {
+    try {
+      await loadSupabaseServerConfig();
+      const sbCfg = getSupabaseConfigInfo();
+      if (sbCfg.url && sbCfg.anonKey) {
+        if (!collectedStorage[SUPABASE_URL_STORAGE_KEY]) {
+          collectedStorage[SUPABASE_URL_STORAGE_KEY] = sbCfg.url;
+        }
+        if (!collectedStorage[SUPABASE_ANON_KEY_STORAGE_KEY]) {
+          collectedStorage[SUPABASE_ANON_KEY_STORAGE_KEY] = sbCfg.anonKey;
+        }
+      }
+    } catch {
+      // Offline / Lokal-Modus -> völlig okay!
+    }
+  }
+
+  // Lokalen Vault v2 abgleichen (besonders wichtig im 100 % lokalen Offline-Modus!)
+  let vaultSettings: Record<string, unknown> | undefined;
+  let globalMemory = loadGlobalMemory();
+  try {
+    const vaultSnap = await loadStateFromLocalVault();
+    if (vaultSnap?.settings && typeof vaultSnap.settings === 'object' && !Array.isArray(vaultSnap.settings)) {
+      vaultSettings = vaultSnap.settings as Record<string, unknown>;
+      if (!collectedStorage[STORAGE_KEYS.settings]) {
+        collectedStorage[STORAGE_KEYS.settings] = JSON.stringify(vaultSettings);
+      }
+    }
+    const hasLocalMemContent = Boolean(
+      globalMemory.coreEssence?.trim() ||
+      globalMemory.projectStenogram?.trim() ||
+      (globalMemory.pinnedBlocks && globalMemory.pinnedBlocks.length > 0)
+    );
+    if (!hasLocalMemContent && vaultSnap?.globalMemory && typeof vaultSnap.globalMemory === 'object') {
+      globalMemory = vaultSnap.globalMemory as GlobalCrossChatMemory;
+    }
+  } catch {
+    // Ignore vault read errors
+  }
+
   if (!collectedStorage[GLOBAL_MEMORY_STORAGE_KEY]) {
     collectedStorage[GLOBAL_MEMORY_STORAGE_KEY] = JSON.stringify(globalMemory);
   }
@@ -242,6 +334,7 @@ export async function collectSettingsBackupPayload(): Promise<SettingsBackupPayl
     apiKeys: normalizedKeys,
     secureApiKeys: normalizedKeys,
     globalMemory,
+    ...(vaultSettings ? { vaultSettings } : {}),
   };
 }
 
@@ -369,6 +462,8 @@ export async function decryptAndRestoreSettingsBackup(
 
   let restoredStorageCount = 0;
   let restoredGlobalMemory = false;
+  let parsedRestoredSettings: unknown = payload.vaultSettings;
+  let parsedRestoredGlobalMemory: GlobalCrossChatMemory | undefined = undefined;
 
   if (typeof window !== 'undefined' && window.localStorage) {
     for (const [key, value] of Object.entries(payload.localStorage)) {
@@ -377,8 +472,20 @@ export async function decryptAndRestoreSettingsBackup(
       try {
         window.localStorage.setItem(key, value);
         restoredStorageCount += 1;
+        if (key === STORAGE_KEYS.settings) {
+          try {
+            parsedRestoredSettings = JSON.parse(value);
+          } catch {
+            // Keep raw if unparseable
+          }
+        }
         if (key === GLOBAL_MEMORY_STORAGE_KEY) {
           restoredGlobalMemory = true;
+          try {
+            parsedRestoredGlobalMemory = JSON.parse(value) as GlobalCrossChatMemory;
+          } catch {
+            // Handled below via payload.globalMemory
+          }
         }
       } catch {
         // Skip entries if browser storage quota rejects a single key
@@ -392,8 +499,16 @@ export async function decryptAndRestoreSettingsBackup(
     !Array.isArray(payload.globalMemory)
   ) {
     saveGlobalMemory(payload.globalMemory);
+    parsedRestoredGlobalMemory = payload.globalMemory;
     restoredGlobalMemory = true;
   }
+
+  // WICHTIG FÜR DEN 100 % LOKALEN MODUS (VAULT V2):
+  // Vor dem App-Reload direkt in Vault v2 schreiben, damit Vault v2 nichts mit alten Werten überschreibt!
+  await syncRestoredSettingsToVaultV2({
+    settings: parsedRestoredSettings,
+    globalMemory: parsedRestoredGlobalMemory,
+  });
 
   // Merge apiKeys (v2) and secureApiKeys (v1 backwards compatibility)
   const mergedKeysToRestore: Partial<Record<BackupProviderId, string>> = {};
@@ -421,8 +536,13 @@ export async function decryptAndRestoreSettingsBackup(
     }
   }
 
-  // b) Push keys to local server (/api/config/import-keys) so PCs/Laptops update process.env & .env
-  const serverSyncedKeyCount = await pushImportedApiKeysToServer(mergedKeysToRestore);
+  // b) Push keys (+ optional Supabase config if present) to local server (/api/config/import-keys)
+  const restoredSbUrl = payload.localStorage[SUPABASE_URL_STORAGE_KEY];
+  const restoredSbKey = payload.localStorage[SUPABASE_ANON_KEY_STORAGE_KEY];
+  const serverSyncedKeyCount = await pushImportedApiKeysToServer(
+    mergedKeysToRestore,
+    restoredSbUrl && restoredSbKey ? { url: restoredSbUrl, anonKey: restoredSbKey } : undefined
+  );
 
   return {
     restoredStorageCount,

@@ -144,6 +144,7 @@ import {
   localizePaletteSubtitle,
 } from '../../i18n/translations';
 import { HeaderModelPickerPopover } from './HeaderModelPickerPopover';
+import { HebammeWindowHelpButton } from '../../modules/hebamme/HebammeWindowHelpButton';
 
 export interface AppTopHeaderBarProps {
   activeConvProjectId: any;
@@ -199,6 +200,7 @@ export interface AppTopHeaderBarProps {
   modelPickerOpen: any;
   modelPickerRef: any;
   openSettings: any;
+  setActiveConversationId?: (id: string | null) => void;
   p2pDisconnectedAlert: any;
   p2pStatus: P2PStatusSnapshot;
   palettePickerOpen: any;
@@ -234,7 +236,14 @@ export interface AppTopHeaderBarProps {
   workbenchPanelOpen: any;
 }
 
-export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activeMemory, activePaletteId, activeProfile, activeThinkingMode, appLockActive, baseDefaultProfile, chatParamSnapshot, chatParamsHighlightTimerRef, chatParamsHighlighted, chatParamsSectionRef, cloudCategoryFilter, cloudHealth, cloudUser, defaultAi, defaultAiToast, desktopSidebarCollapsed, e2eeActive, enabledModules, fetchingGeminiLive, formatCtxShortLocalized, formatProfileDisplayName, geminiConfigured, geminiLiveError, handleActivateLiveOrManualGeminiModel, handleChangeChatNumCtx, handleChangeChatTemperature, handleChangeThinkingMode, handleClearDefaultAi, handleExportMarkdown, handleLoadLiveGeminiModels, handleNewChat, handleResetChatParamsToDefault, handleSaveCurrentAsModelDefault, handleSelectEngineProfile, handleSelectModel, handleSelectNoAiMode, handleSetDefaultAi, handleToggleNoAiMode, handleWakeHomePc, isNoAiMode, isWorkbenchRunning, language, lastActiveAi, liveGeminiModels, localRouteVersion, locale, manualGeminiId, memoryError, modelPickerOpen, modelPickerRef, openSettings, p2pDisconnectedAlert, p2pStatus, palettePickerOpen, palettePickerRef, profiles, savedDefaultToast, setChatParamSnapshot, setChatParamsHighlighted, setCloudCategoryFilter, setDesktopSidebarCollapsed, setIsAppLocked, setLiveGeminiModels, setManualGeminiId, setMemoryInspectorInitialTab, setMemoryModalOpen, setMobileMenuOpen, setModelPickerOpen, setPalettePickerOpen, setProfileModalOpen, setSettings, setShowManualGeminiInput, setWorkbenchPanelOpen, settings, showManualGeminiInput, simpleMode, syncProvider, t, toggleTheme, userProfile, wolButtonState, wolConfig, workbenchDbStats, workbenchPanelOpen }: AppTopHeaderBarProps) {
+export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activeMemory, activePaletteId, activeProfile, activeThinkingMode, appLockActive, baseDefaultProfile, chatParamSnapshot, chatParamsHighlightTimerRef, chatParamsHighlighted, chatParamsSectionRef, cloudCategoryFilter, cloudHealth, cloudUser, defaultAi, defaultAiToast, desktopSidebarCollapsed, e2eeActive, enabledModules, fetchingGeminiLive, formatCtxShortLocalized, formatProfileDisplayName, geminiConfigured, geminiLiveError, handleActivateLiveOrManualGeminiModel, handleChangeChatNumCtx, handleChangeChatTemperature, handleChangeThinkingMode, handleClearDefaultAi, handleExportMarkdown, handleLoadLiveGeminiModels, handleNewChat, handleResetChatParamsToDefault, handleSaveCurrentAsModelDefault, handleSelectEngineProfile, handleSelectModel, handleSelectNoAiMode, handleSetDefaultAi, handleToggleNoAiMode, handleWakeHomePc, isNoAiMode, isWorkbenchRunning, language, lastActiveAi, liveGeminiModels, localRouteVersion, locale, manualGeminiId, memoryError, modelPickerOpen, modelPickerRef, openSettings, setActiveConversationId, p2pDisconnectedAlert, p2pStatus, palettePickerOpen, palettePickerRef, profiles, savedDefaultToast, setChatParamSnapshot, setChatParamsHighlighted, setCloudCategoryFilter, setDesktopSidebarCollapsed, setIsAppLocked, setLiveGeminiModels, setManualGeminiId, setMemoryInspectorInitialTab, setMemoryModalOpen, setMobileMenuOpen, setModelPickerOpen, setPalettePickerOpen, setProfileModalOpen, setSettings, setShowManualGeminiInput, setWorkbenchPanelOpen, settings, showManualGeminiInput, simpleMode, syncProvider, t, toggleTheme, userProfile, wolButtonState, wolConfig, workbenchDbStats, workbenchPanelOpen }: AppTopHeaderBarProps) {
+  const [hebammeActiveSpot, setHebammeActiveSpot] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const onSpot = (e: Event) => setHebammeActiveSpot((e as CustomEvent<string | null>).detail ?? null);
+    window.addEventListener('matrixel:hebamme-active-spot', onSpot);
+    return () => window.removeEventListener('matrixel:hebamme-active-spot', onSpot);
+  }, []);
+
   return (
     <>
         {/* Compact Top Bar (extra top padding clears Android status bar on phones AND tablets; KI-Auswahl protected against horizontal squeeze) */}
@@ -288,7 +297,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               </div>
             ) : (
             <div className="sm:relative flex flex-1 sm:flex-initial shrink-0 items-center gap-1 min-w-0" ref={modelPickerRef}>
-              <button
+              <button data-hebamme-spot="main-hdr-model"
                 type="button"
                 onClick={() =>
                   setModelPickerOpen((prev) => {
@@ -370,7 +379,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               </button>
 
               {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) */}
-              <button
+              <button data-hebamme-spot="main-hdr-pause"
                 type="button"
                 onClick={handleToggleNoAiMode}
                 aria-pressed={isNoAiMode}
@@ -400,7 +409,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   activeProfile.selectedModel
                 );
                 return (
-                  <button
+                  <button data-hebamme-spot="main-hdr-star"
                     type="button"
                     onClick={() => {
                       if (isHeaderModelDefault) {
@@ -489,8 +498,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
           </div>
 
           <div className="flex items-center justify-end gap-0.5 sm:gap-1 w-full sm:w-auto shrink-0 border-t border-black/5 dark:border-white/5 pt-1 sm:border-t-0 sm:pt-0">
-            {wolConfig.enabled && (
-              <button
+            {(wolConfig.enabled || hebammeActiveSpot === 'main-hdr-wol') && (
+              <button data-hebamme-spot="main-hdr-wol"
                 type="button"
                 onClick={() => void handleWakeHomePc()}
                 disabled={wolButtonState === 'waking'}
@@ -523,7 +532,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 )}
               </button>
             )}
-            {enabledModules.conference && (() => {
+            {(enabledModules.conference || hebammeActiveSpot === 'main-hdr-conf') && (() => {
               const rememberedRoom =
                 p2pStatus.roomCode ||
                 p2pSync.getLastRoomCode() ||
@@ -537,13 +546,9 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   p2pStatus.connectionState === 'error' ||
                   (p2pDisconnectedAlert && rememberedRoom)
               );
-
-              if (showConferenceBarBelow) {
-                return null;
-              }
-
+              if (showConferenceBarBelow && hebammeActiveSpot !== 'main-hdr-conf') return null;
               return (
-                <button
+                <button data-hebamme-spot="main-hdr-conf"
                   type="button"
                   onClick={() => openSettings('conference')}
                   className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors shrink-0"
@@ -568,8 +573,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 <span>{t('modal.app.e2eeBadgeShort')}</span>
               </button>
             )}
-            {!simpleMode && enabledModules.workbench && (
-              <button
+            {((!simpleMode && enabledModules.workbench) || hebammeActiveSpot === 'main-hdr-wb') && (
+              <button data-hebamme-spot="main-hdr-wb"
                 type="button"
                 onClick={() => setWorkbenchPanelOpen((prev) => !prev)}
                 className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 transition-colors ${
@@ -591,8 +596,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 )}
               </button>
             )}
-            {!simpleMode && (
-              <button
+            {(!simpleMode || hebammeActiveSpot === 'main-hdr-memory') && (
+              <button data-hebamme-spot="main-hdr-memory"
                 type="button"
                 onClick={() => {
                   setMemoryInspectorInitialTab('conversation');
@@ -635,8 +640,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               </button>
             )}
 
-            {!simpleMode && activeConversation && activeConversation.messages.length > 0 && (
-              <button
+            {((!simpleMode && activeConversation && activeConversation.messages.length > 0) || hebammeActiveSpot === 'main-hdr-export') && (
+              <button data-hebamme-spot="main-hdr-export"
                 type="button"
                 onClick={handleExportMarkdown}
                 className="hidden sm:flex min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
@@ -659,7 +664,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
 
             {/* Quick Color Palette Picker */}
             <div className="relative" ref={palettePickerRef}>
-              <button
+              <button data-hebamme-spot="main-hdr-palette"
                 type="button"
                 onClick={() => setPalettePickerOpen((prev) => !prev)}
                 className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
@@ -671,20 +676,40 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
 
               {palettePickerOpen && (
                 <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-1rem)] rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-2 z-50">
-                  <div className="flex items-center justify-between gap-2 pl-2.5 pr-1 py-1 mb-0.5">
-                    <span className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                  <div className="px-1.5 pt-1 pb-2 mb-1.5 border-b border-black/8 dark:border-white/10 space-y-1.5">
+                    <span className="block px-1 text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
+                      {t('settings.designModeLabel')}
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-black/5 dark:bg-white/6 p-0.5">
+                      {(
+                        [
+                          { id: 'system' as const, label: t('settings.themeSystemShort') },
+                          { id: 'light' as const, label: t('settings.themeLight') },
+                          { id: 'dark' as const, label: t('settings.themeDark') },
+                        ]
+                      ).map((opt) => {
+                        const active = (settings.theme ?? 'system') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setSettings((prev) => ({ ...prev, theme: opt.id }))}
+                            className={`min-h-[30px] rounded-lg px-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-white dark:bg-[#282A2C] text-[var(--lumina-accent-text)] shadow-xs'
+                                : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="px-2.5 pb-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
                       {t('app.choosePaletteTitle')}
                     </span>
-                    <button
-                      type="button"
-                      onClick={toggleTheme}
-                      className="h-8 w-8 flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/50 transition-colors shrink-0"
-                      title={t('app.toggleThemeTitle')}
-                      aria-label={t('app.toggleThemeTitle')}
-                    >
-                      <Sun className="w-4 h-4 hidden dark:block" />
-                      <Moon className="w-4 h-4 block dark:hidden" />
-                    </button>
                   </div>
                   <div className="space-y-1">
                     {COLOR_PALETTES.map((pal) => {
@@ -728,7 +753,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               )}
             </div>
 
-            <button
+            <button data-hebamme-spot="main-hdr-settings"
               type="button"
               onClick={() => openSettings('engines')}
               className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
@@ -737,6 +762,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             >
               <Settings className="w-5 h-5" />
             </button>
+
+            <HebammeWindowHelpButton windowId="main" />
 
             {appLockActive && (
               <button
@@ -757,7 +784,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   : userProfile.userName;
               const profileLabel = t('app.myProfileTitle', { name: displayUserName });
               return (
-                <button
+                <button data-hebamme-spot="main-hdr-profile"
                   type="button"
                   onClick={() => setProfileModalOpen(true)}
                   className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full hover:bg-[var(--lumina-accent-soft)]/45 transition-colors p-0.5 sm:p-1"

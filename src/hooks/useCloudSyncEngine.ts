@@ -1,3 +1,5 @@
+import { loadSingleChatFromVault, hydrateMessagesMediaForLlm } from '../services/localDiskVault';
+import { p2pSync } from '../services/p2pSync';
 import React, { useEffect } from 'react';
 import { onIdTokenChanged, type User as FirebaseUser } from 'firebase/auth';
 import type {
@@ -133,7 +135,6 @@ export interface UseCloudSyncEngineParams {
   hasUnloadedCloudHistory: (conv?: Conversation | null) => boolean;
   knownCloudIdsByTargetRef: React.RefObject<Map<string, Set<string>>>;
   lastExplicitDeleteAtRef: React.RefObject<number>;
-  loadLimit30Enabled: boolean;
   loadingOlderConvIdRef: React.RefObject<string | null>;
   migratedUidsRef: React.RefObject<Set<string>>;
   pendingLocalIdsRef: React.RefObject<Set<string>>;
@@ -161,7 +162,6 @@ export interface UseCloudSyncEngineParams {
   } | null>>;
   setConversations: React.Dispatch<React.SetStateAction<Conversation[]>>;
   setHasMoreOlderByConv: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
-  setLoadLimit30EnabledState: React.Dispatch<React.SetStateAction<boolean>>;
   setLoadingOlderConvId: React.Dispatch<React.SetStateAction<string | null>>;
   setQuotaGuardEnabledState: React.Dispatch<React.SetStateAction<boolean>>;
   setQuotaMutedUntil: React.Dispatch<React.SetStateAction<number | null>>;
@@ -194,7 +194,6 @@ export function useCloudSyncEngine({
   hasUnloadedCloudHistory,
   knownCloudIdsByTargetRef,
   lastExplicitDeleteAtRef,
-  loadLimit30Enabled,
   loadingOlderConvIdRef,
   migratedUidsRef,
   pendingLocalIdsRef,
@@ -208,7 +207,6 @@ export function useCloudSyncEngine({
   setCloudTransferProgress,
   setConversations,
   setHasMoreOlderByConv,
-  setLoadLimit30EnabledState,
   setLoadingOlderConvId,
   setQuotaGuardEnabledState,
   setQuotaMutedUntil,
@@ -340,8 +338,16 @@ export function useCloudSyncEngine({
   };
 
   const hydrateMessagesForTransfer = async (conv: Conversation): Promise<ChatMessage[]> => {
-    const localMsgs = conv.messages ?? [];
+    let localMsgs = conv.messages ?? [];
     const expectedCount = conv.messageCount ?? 0;
+    if ((conv._messagesLoaded === false || localMsgs.length === 0) && expectedCount > 0) {
+      const fromVault = await loadSingleChatFromVault(conv.id).catch(() => null);
+      if (fromVault?.messages?.length) {
+        localMsgs = await hydrateMessagesMediaForLlm(fromVault.messages);
+      }
+    } else if (localMsgs.length > 0) {
+      localMsgs = await hydrateMessagesMediaForLlm(localMsgs);
+    }
     const hasLockedLocal = localMsgs.some((m) => isE2EELockedPlaceholder(m.content));
     if (localMsgs.length > 0 && localMsgs.length >= expectedCount && !hasLockedLocal) {
       return localMsgs;
@@ -556,9 +562,14 @@ export function useCloudSyncEngine({
         const localEffectiveProfileId = deviceCfg?.profileId ?? existing?.profileId;
         const localEffectiveModel = deviceCfg?.modelOverride ?? existing?.modelOverride;
         const localIsNoAi = isNoAiConfig(localEffectiveProfileId, localEffectiveModel);
+        const isConferenceBoundChat = Boolean(
+          existing?.conferenceRoomCode ||
+            (p2pSync.getBoundConversationId() && p2pSync.getBoundConversationId() === metaItem.id)
+        );
         const shouldSyncRemoteNoAiState =
-          (!existing && remoteIsNoAi) ||
-          (metaItem.updatedAt > localUpdatedAt && remoteIsNoAi !== localIsNoAi);
+          !isConferenceBoundChat &&
+          ((!existing && remoteIsNoAi) ||
+            (metaItem.updatedAt > localUpdatedAt && remoteIsNoAi !== localIsNoAi));
 
         const resolvedProfileId = shouldSyncRemoteNoAiState
           ? metaItem.profileId
@@ -1011,17 +1022,6 @@ export function useCloudSyncEngine({
     }
   };
 
-  const handleToggleLoadLimit30 = (enabled: boolean) => {
-    setLoadLimit30Enabled(enabled);
-    setLoadLimit30EnabledState(enabled);
-    if (!enabled && activeConversationId && cloudUser) {
-      const activeConv = conversationsRef.current.find((c) => c.id === activeConversationId);
-      if (hasUnloadedCloudHistory(activeConv)) {
-        void handleLoadAllOlderMessages(activeConversationId);
-      }
-    }
-  };
-
   const loadMissingArchiveForRecall = async (
     convId: string,
     opts?: {
@@ -1234,7 +1234,7 @@ export function useCloudSyncEngine({
         const currentConv = conversationsRef.current.find((c) => c.id === activeConversationId);
         const delta = await fetchConversationMessagesDeltaOnce(uid, activeConversationId, {
           hasLocalMessages: Boolean(currentConv && currentConv.messages.length > 0),
-          loadAll: !loadLimit30Enabled,
+          loadAll: !false,
         });
         applyCloudMessageDelta(activeConversationId, delta);
       }
@@ -1329,7 +1329,7 @@ export function useCloudSyncEngine({
       )
     );
     const hasLocalMessages = Boolean(existing && existing.messages.length > 0 && !hasLockedLocalMessages);
-    const loadAll = !loadLimit30Enabled;
+    const loadAll = !false;
 
     if (mode === 'manual') {
       if (
@@ -1375,7 +1375,6 @@ export function useCloudSyncEngine({
     settings.syncMode,
     quotaMutedUntil,
     quotaGuardEnabled,
-    loadLimit30Enabled,
     syncProvider,
     cloudSyncEnabled,
     supabaseConfigVersion,
@@ -1388,7 +1387,6 @@ export function useCloudSyncEngine({
     handleLoadOlderMessages,
     handleLoadAllOlderMessages,
     handleToggleQuotaGuard,
-    handleToggleLoadLimit30,
     loadMissingArchiveForRecall,
     handleChangeSyncProvider,
     handleToggleCloudSyncEnabled,

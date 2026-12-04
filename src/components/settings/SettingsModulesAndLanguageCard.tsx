@@ -60,7 +60,7 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
   return (
     <>
               {/* Language Switcher (exclusively inside App & Daten) */}
-              <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div data-hebamme-spot="set-data-lang" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                 <div className="flex items-start gap-2.5 min-w-0">
                   <Globe className="w-4 h-4 shrink-0 text-[var(--lumina-accent-text)] mt-0.5" />
                   <div className="min-w-0">
@@ -95,7 +95,7 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
               </div>
 
               {/* 🧩 Erweiterungs-Module (Matrixel Modules Add-ons) */}
-              <div className="rounded-2xl border border-[var(--lumina-accent)]/30 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
+              <div data-hebamme-spot="set-data-modules" className="rounded-2xl border border-[var(--lumina-accent)]/30 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
                 <div className="space-y-0.5">
                   <h3 className="text-xs sm:text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                     {t('settings.ui.extensionModulesAddOns')}

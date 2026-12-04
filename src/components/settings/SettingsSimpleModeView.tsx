@@ -66,7 +66,7 @@ export const SettingsSimpleModeView: React.FC<SettingsSimpleModeViewProps> = ({
               <label className="flex items-center justify-between gap-4 rounded-2xl border border-black/10 dark:border-white/10 p-4 cursor-pointer">
                 <div>
                   <div className="text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
-                    {t('settings.simple.autoSpeakTitle')}
+                    🔊 {t('settings.simple.autoSpeakTitle')}
                   </div>
                   <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
                     {t('settings.simple.autoSpeakDesc')}
@@ -147,7 +147,28 @@ export const SettingsSimpleModeView: React.FC<SettingsSimpleModeViewProps> = ({
                 </div>
               </div>
 
-              <SettingsZoomCard settings={settings} onUpdateSettings={onUpdateSettings} />
+              <div data-hebamme="zoom"><SettingsZoomCard settings={settings} onUpdateSettings={onUpdateSettings} /></div>
+              <div data-hebamme="vorlesen" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">🎧 Gesprochene Matrixel-Einführung</div>
+                  <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">Stimme & interaktive Vorstellung starten oder umschalten</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('matrixel:start-hebamme-intro'))}
+                    className="min-h-[38px] rounded-xl bg-[var(--lumina-accent-soft)]/50 px-3 py-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]"
+                  >
+                    🎧 Starten
+                  </button>
+                  <input
+                    type="checkbox"
+                    checked={settings.audioGreetingEnabled !== false}
+                    onChange={(e) => onUpdateSettings({ audioGreetingEnabled: e.target.checked })}
+                    className="h-5 w-5 rounded accent-[var(--lumina-accent)]"
+                  />
+                </div>
+              </div>
 
               {/* App-Sperre (in Einfach-Ansicht & Voll-Modus erreichbar) */}
               {renderAppLockSection()}

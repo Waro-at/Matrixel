@@ -1,10 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { AlertTriangle, Check, Download, Eye, EyeOff, Lock, Settings, Trash2, Upload } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
-import { localizePaletteName, localizePaletteSubtitle } from '../../i18n/translations';
 import { exportFileCrossPlatform } from '../../utils/exportFile';
-import { type AppSettings, type CloudUser, type ColorPaletteId, type ThemePreference } from '../../types/chat';
-import { COLOR_PALETTES } from '../../constants/palettes';
+import { type AppSettings, type CloudUser } from '../../types/chat';
 import { decryptAndRestoreSettingsBackup, encryptSettingsBackup, SETTINGS_BACKUP_FILENAME } from '../../services/settingsBackupCrypto';
 
 export interface SettingsDataVaultSectionProps {
@@ -144,77 +142,7 @@ export const SettingsDataVaultSection: React.FC<SettingsDataVaultSectionProps> =
               {/* Geräte-Schutz (App-Sperre per PIN / Passwort) */}
               {renderAppLockSection()}
 
-              <div className="space-y-2">
-                <span className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-                  {t('settings.paletteLabelFull')}
-                </span>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {COLOR_PALETTES.map((pal) => {
-                    const activePalette: ColorPaletteId = settings.palette ?? 'ocean';
-                    const isChosen = activePalette === pal.id;
-                    return (
-                      <button
-                        key={pal.id}
-                        type="button"
-                        onClick={() => onUpdateSettings({ palette: pal.id })}
-                        className={`min-h-[68px] flex flex-col items-start justify-between rounded-xl border p-2.5 text-left transition-colors ${
-                          isChosen
-                            ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)]/50 text-[#1F1F1F] dark:text-[#E3E3E3]'
-                            : 'border-black/10 dark:border-white/10 hover:bg-black/4 dark:hover:bg-white/4 text-[#5F6368] dark:text-[#9AA0A6]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5">
-                          {pal.swatches.map((hex, idx) => (
-                            <span
-                              key={idx}
-                              className="w-3.5 h-3.5 rounded-full border border-black/10 dark:border-white/15"
-                              style={{ backgroundColor: hex }}
-                            />
-                          ))}
-                        </div>
-                        <div className="min-w-0 w-full">
-                          <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
-                            {localizePaletteName(pal.id, t)}
-                          </div>
-                          <div className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] truncate">
-                            {localizePaletteSubtitle(pal.id, t)}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <span className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-                  {t('settings.designModeLabel')}
-                </span>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: 'system', label: t('settings.themeSystemShort') },
-                      { id: 'light', label: t('settings.themeLight') },
-                      { id: 'dark', label: t('settings.themeDark') },
-                    ] as Array<{ id: ThemePreference; label: string }>
-                  ).map((themeOpt) => (
-                    <button
-                      key={themeOpt.id}
-                      type="button"
-                      onClick={() => onUpdateSettings({ theme: themeOpt.id })}
-                      className={`min-h-[44px] rounded-xl border text-xs sm:text-sm font-medium transition-colors ${
-                        settings.theme === themeOpt.id
-                          ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)]/50 text-[#1F1F1F] dark:text-[#E3E3E3]'
-                          : 'border-black/10 dark:border-white/10 text-[#5F6368] dark:text-[#9AA0A6]'
-                      }`}
-                    >
-                      {themeOpt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
+              <div data-hebamme-spot="set-data-chatbackup" className="space-y-2">
                 <span className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
                   {t('settings.data.backupTitle')}
                 </span>
@@ -251,7 +179,7 @@ export const SettingsDataVaultSection: React.FC<SettingsDataVaultSectionProps> =
               </div>
 
               {/* AES-256-GCM Encrypted Settings Backup & Restore */}
-              <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#1A1C20] p-4 space-y-3">
+              <div data-hebamme-spot="set-data-aesbackup" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#1A1C20] p-4 space-y-3">
                 <div className="flex items-start gap-2.5">
                   <div className="w-8 h-8 rounded-xl bg-[var(--lumina-accent-soft)]/70 flex items-center justify-center shrink-0 mt-0.5">
                     <Lock className="w-4 h-4 text-[var(--lumina-accent)]" />
@@ -373,7 +301,7 @@ export const SettingsDataVaultSection: React.FC<SettingsDataVaultSectionProps> =
                 )}
               </div>
 
-              <div className="rounded-2xl border border-black/10 dark:border-white/10 p-4 text-xs leading-relaxed text-[#444746] dark:text-[#C4C7C5]">
+              <div data-hebamme-spot="set-data-pwa" className="rounded-2xl border border-black/10 dark:border-white/10 p-4 text-xs leading-relaxed text-[#444746] dark:text-[#C4C7C5]">
                 <div className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] mb-1">
                   {t('settings.data.pwaTitle')}
                 </div>
@@ -381,7 +309,7 @@ export const SettingsDataVaultSection: React.FC<SettingsDataVaultSectionProps> =
               </div>
 
               <div className="pt-2 border-t border-black/8 dark:border-white/8">
-                <details className="group rounded-2xl border border-rose-500/25 bg-rose-500/[0.04] p-3.5">
+                <details data-hebamme-spot="set-data-danger" className="group rounded-2xl border border-rose-500/25 bg-rose-500/[0.04] p-3.5">
                   <summary className="cursor-pointer flex items-center justify-between gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300 select-none list-none">
                     <span className="inline-flex items-center gap-2">
                       <AlertTriangle className="w-4 h-4 shrink-0" />

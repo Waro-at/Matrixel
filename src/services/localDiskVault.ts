@@ -1,17 +1,59 @@
-import { getFirebaseAuthHeaders } from '../firebase';
-import { isNativeApp } from './secureKeyStore';
-
-const IDB_DB_NAME = 'matrixel_offline_vault_v1';
-const IDB_STORE_NAME = 'vault';
-const IDB_STATE_KEY = 'offline_state';
-const SAVE_DEBOUNCE_MS = 1500;
+import type { Attachment, ChatMessage, Conversation } from '../types/chat';
+function getLocalServerAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { "X-Requested-With": "Matrixel" };
+  try {
+    const k = window.localStorage.getItem("matrixel.localAccessKey") || window.localStorage.getItem("lumina.localAccessKey");
+    if (k && k.trim()) headers["X-Matrixel-Access-Key"] = k.trim();
+  } catch {}
+  return headers;
+}
 
 export interface LocalVaultState {
-  conversations?: unknown[];
-  activeConvId?: string | null;
+  savedAt: number;
+  conversations: unknown[];
+  activeConvId: string | null;
   globalMemory?: unknown;
   settings?: unknown;
-  savedAt?: number;
+}
+
+const IDB_V2_NAME = 'matrixel_vault_v2';
+const IDB_V2_VERSION = 1;
+const LEGACY_IDB_NAME = 'matrixel_offline_vault_v1';
+const LEGACY_IDB_STORE = 'vault_snapshots';
+const LEGACY_IDB_KEY = 'offline_state';
+
+let serverVaultV2Available: boolean | null = null;
+const savedChatSignatures = new Map<string, string>();
+const knownVaultChatIds = new Set<string>();
+let lastMetaSignature = '';
+const nativeMediaBlobUrlCache = new Map<string, string>();
+
+function computeChatSig(c: Record<string, unknown>): string {
+  const msgs = Array.isArray(c.messages) ? (c.messages as Array<Record<string, unknown>>) : [];
+  const last = msgs[msgs.length - 1];
+  const mem = c.memory as { summaryBlocks?: unknown[]; lastCompressedIndex?: number } | undefined;
+  return [
+    msgs.length,
+    c.updatedAt ?? 0,
+    last?.id ?? '',
+    typeof last?.content === 'string' ? last.content.length : 0,
+    Boolean(last?.isError),
+    Array.isArray(mem?.summaryBlocks) ? mem!.summaryBlocks.length : 0,
+    mem?.lastCompressedIndex ?? 0,
+  ].join(':');
+}
+
+function computeCatalogMetaSig(state: LocalVaultState): string {
+  const cats = (state.conversations as Array<Record<string, unknown>>).map((c) =>
+    [c.id, c.title, c.pinned ? 1 : 0, c.archived ? 1 : 0, c.category ?? '', c.workbenchProjectId ?? ''].join('|')
+  );
+  const gm = state.globalMemory as { updatedAt?: number } | undefined;
+  return JSON.stringify({
+    a: state.activeConvId,
+    g: gm?.updatedAt ?? 0,
+    s: state.settings,
+    c: cats,
+  });
 }
 
 export function countMessagesInVaultConversations(conversations: unknown): number {
@@ -19,227 +61,784 @@ export function countMessagesInVaultConversations(conversations: unknown): numbe
   let total = 0;
   for (const conv of conversations) {
     if (!conv || typeof conv !== 'object') continue;
-    const msgs = (conv as { messages?: unknown }).messages;
-    if (Array.isArray(msgs)) {
-      total += msgs.length;
-    }
+    const c = conv as { messages?: unknown; messageCount?: unknown };
+    const loadedLen = Array.isArray(c.messages) ? c.messages.length : 0;
+    const metaCount = typeof c.messageCount === 'number' ? c.messageCount : 0;
+    total += Math.max(loadedLen, metaCount);
   }
   return total;
 }
 
-function hasSubstantiveState(state: LocalVaultState | null | undefined): boolean {
-  if (!state || !Array.isArray(state.conversations)) return false;
-  if (state.conversations.length === 0) return false;
-  const totalMsgs = countMessagesInVaultConversations(state.conversations);
-  // Never overwrite a full vault with an empty starter state (0 or 1 message in a single chat)
-  if (state.conversations.length <= 1 && totalMsgs <= 1) {
-    return false;
-  }
-  return totalMsgs > 1 || state.conversations.length > 1;
-}
-
-function openVaultDatabase(): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined' || !('indexedDB' in window)) {
-      resolve(null);
+// --- Relationale IndexedDB v2 für Android-Tablet / Browser-Fallback (4 getrennte Stores!) ---
+function openIdbV2(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
       return;
     }
-    try {
-      const request = window.indexedDB.open(IDB_DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
-          db.createObjectStore(IDB_STORE_NAME);
-        }
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
+    const req = indexedDB.open(IDB_V2_NAME, IDB_V2_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+      if (!db.objectStoreNames.contains('catalog')) db.createObjectStore('catalog', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('chats')) db.createObjectStore('chats', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('media')) db.createObjectStore('media', { keyPath: 'mediaId' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('IDB v2 open failed'));
   });
 }
 
-async function writeStateToIndexedDb(payload: LocalVaultState): Promise<boolean> {
-  const db = await openVaultDatabase();
-  if (!db) return false;
-  return new Promise((resolve) => {
+async function sha256HexBrowser(bytes: Uint8Array): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', bytes as unknown as BufferSource);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 2166136261;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= bytes[i];
+    h = Math.imul(h, 16777619);
+  }
+  return `fnv_${(h >>> 0).toString(16)}_${bytes.length}`;
+}
+
+function base64ToBytes(rawB64: string): Uint8Array | null {
+  try {
+    const clean = rawB64.includes(',') ? rawB64.slice(rawB64.indexOf(',') + 1) : rawB64;
+    const bin = atob(clean.trim());
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+export async function storeMediaInIdbV2(dataBase64: string, mimeType: string, fileName?: string): Promise<{ mediaId: string; byteSize: number } | null> {
+  const bytes = base64ToBytes(dataBase64);
+  if (!bytes || bytes.length === 0) return null;
+  const hash = await sha256HexBrowser(bytes);
+  const mediaId = `m_${hash}`;
+  const blob = new Blob([bytes as unknown as BlobPart], { type: mimeType || 'application/octet-stream' });
+  if (!nativeMediaBlobUrlCache.has(mediaId)) {
+    nativeMediaBlobUrlCache.set(mediaId, URL.createObjectURL(blob));
+  }
+  const db = await openIdbV2();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('media', 'readwrite');
+    tx.objectStore('media').put({ mediaId, blob, mimeType, fileName: fileName || mediaId, byteSize: bytes.length, createdAt: Date.now() });
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+  return { mediaId, byteSize: bytes.length };
+}
+
+export async function getMediaBase64FromVault(mediaId: string): Promise<{ dataBase64: string; mimeType: string } | null> {
+  if (!mediaId) return null;
+  // 1) PC Server Vault v2
+  if (serverVaultV2Available !== false) {
     try {
-      const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
-      const store = tx.objectStore(IDB_STORE_NAME);
-      store.put(payload, IDB_STATE_KEY);
+      const res = await fetch(`/api/local-vault/v2/media/${encodeURIComponent(mediaId)}?format=base64`, {
+        method: 'GET',
+        headers: { ...getLocalServerAuthHeaders() },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; dataBase64?: string; mimeType?: string };
+        if (data?.ok && data.dataBase64) {
+          return { dataBase64: data.dataBase64, mimeType: data.mimeType || 'application/octet-stream' };
+        }
+      }
+    } catch {}
+  }
+  // 2) Tablet / Browser IndexedDB v2
+  try {
+    const db = await openIdbV2();
+    const rec = await new Promise<{ blob?: Blob; mimeType?: string } | undefined>((resolve) => {
+      const tx = db.transaction('media', 'readonly');
+      const r = tx.objectStore('media').get(mediaId);
+      r.onsuccess = () => { db.close(); resolve(r.result); };
+      r.onerror = () => { db.close(); resolve(undefined); };
+    });
+    if (rec?.blob) {
+      const buf = new Uint8Array(await rec.blob.arrayBuffer());
+      return { dataBase64: bytesToBase64(buf), mimeType: rec.mimeType || rec.blob.type || 'application/octet-stream' };
+    }
+  } catch {}
+  return null;
+}
+
+export function getVaultMediaSyncUrl(mediaId?: string): string | undefined {
+  if (!mediaId) return undefined;
+  const cachedBlobUrl = nativeMediaBlobUrlCache.get(mediaId);
+  if (cachedBlobUrl) return cachedBlobUrl;
+  if (serverVaultV2Available !== false) {
+    return `/api/local-vault/v2/media/${encodeURIComponent(mediaId)}`;
+  }
+  // Trigger async warmup from IndexedDB on Android/Tablet
+  void warmIdbMediaBlobUrl(mediaId);
+  return undefined;
+}
+
+async function warmIdbMediaBlobUrl(mediaId: string): Promise<string | undefined> {
+  if (nativeMediaBlobUrlCache.has(mediaId)) return nativeMediaBlobUrlCache.get(mediaId);
+  try {
+    const db = await openIdbV2();
+    const rec = await new Promise<{ blob?: Blob } | undefined>((resolve) => {
+      const tx = db.transaction('media', 'readonly');
+      const r = tx.objectStore('media').get(mediaId);
+      r.onsuccess = () => { db.close(); resolve(r.result); };
+      r.onerror = () => { db.close(); resolve(undefined); };
+    });
+    if (rec?.blob) {
+      const url = URL.createObjectURL(rec.blob);
+      nativeMediaBlobUrlCache.set(mediaId, url);
+      window.dispatchEvent(new CustomEvent('matrixel:vault-media-ready', { detail: mediaId }));
+      return url;
+    }
+  } catch {}
+  return undefined;
+}
+
+/**
+ * Hydriert NUR für den kurzen Moment eines KI-API-Aufrufs die 1-4 Anhänge im aktiven Gedächtnisfenster!
+ * Verändert NIEMALS den React-State -> 0 Byte Dauer-Base64 im RAM!
+ */
+export async function hydrateMessagesMediaForLlm(messages: ChatMessage[]): Promise<ChatMessage[]> {
+  let needsHydration = false;
+  for (const m of messages) {
+    if (m.attachments?.some((a) => a.mediaId && !a.dataBase64)) {
+      needsHydration = true;
+      break;
+    }
+  }
+  if (!needsHydration) return messages;
+
+  const out: ChatMessage[] = [];
+  for (const m of messages) {
+    if (!m.attachments || !m.attachments.some((a) => a.mediaId && !a.dataBase64)) {
+      out.push(m);
+      continue;
+    }
+    const nextAtts: Attachment[] = [];
+    for (const a of m.attachments) {
+      if (a.mediaId && !a.dataBase64) {
+        const fetched = await getMediaBase64FromVault(a.mediaId);
+        if (fetched?.dataBase64) {
+          nextAtts.push({ ...a, dataBase64: fetched.dataBase64, mimeType: a.mimeType || fetched.mimeType });
+          continue;
+        }
+      }
+      nextAtts.push(a);
+    }
+    out.push({ ...m, attachments: nextAtts });
+  }
+  return out;
+}
+
+/**
+ * Lagert neue Base64-Anhänge (> 2 KB) sofort in den Media-Vault aus und gibt die verschlankte Konversation zurück.
+ */
+export async function offloadConversationMediaToVault(conv: Conversation): Promise<{ conv: Conversation; changed: boolean }> {
+  let changed = false;
+  const nextMsgs: ChatMessage[] = [];
+  for (const m of conv.messages ?? []) {
+    if (!m.attachments || m.attachments.length === 0) {
+      nextMsgs.push(m);
+      continue;
+    }
+    let msgChanged = false;
+    const nextAtts: Attachment[] = [];
+    for (const a of m.attachments) {
+      if (a.dataBase64 && a.dataBase64.length >= 2048) {
+        let mediaId = a.mediaId;
+        let byteSize = a.byteSize;
+        if (serverVaultV2Available !== false) {
+          try {
+            const res = await fetch('/api/local-vault/v2/media', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...getLocalServerAuthHeaders() },
+              body: JSON.stringify({ dataBase64: a.dataBase64, mimeType: a.mimeType, fileName: a.name }),
+            });
+            if (res.ok) {
+              const d = (await res.json()) as { ok?: boolean; mediaId?: string; byteSize?: number };
+              if (d.ok && d.mediaId) {
+                serverVaultV2Available = true;
+                mediaId = d.mediaId;
+                byteSize = d.byteSize;
+              }
+            }
+          } catch {}
+        }
+        if (!mediaId) {
+          const idbStored = await storeMediaInIdbV2(a.dataBase64, a.mimeType, a.name).catch(() => null);
+          if (idbStored) {
+            mediaId = idbStored.mediaId;
+            byteSize = idbStored.byteSize;
+          }
+        }
+        if (mediaId) {
+          msgChanged = true;
+          changed = true;
+          nextAtts.push({
+            ...a,
+            mediaId,
+            byteSize,
+            dataBase64: '',
+            previewUrl: undefined,
+          });
+          continue;
+        }
+      }
+      nextAtts.push(a);
+    }
+    nextMsgs.push(msgChanged ? { ...m, attachments: nextAtts } : m);
+  }
+  return changed ? { conv: { ...conv, messages: nextMsgs }, changed: true } : { conv, changed: false };
+}
+
+async function migrateLegacyIdbIfNeeded(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const db2 = await openIdbV2();
+    const existingMeta = await new Promise<unknown>((resolve) => {
+      const tx = db2.transaction('meta', 'readonly');
+      const r = tx.objectStore('meta').get('root');
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => resolve(undefined);
+    });
+    db2.close();
+    if (existingMeta) return;
+
+    const legacyState = await new Promise<LocalVaultState | null>((resolve) => {
+      const req = indexedDB.open(LEGACY_IDB_NAME, 1);
+      req.onsuccess = () => {
+        const ldb = req.result;
+        if (!ldb.objectStoreNames.contains(LEGACY_IDB_STORE)) { ldb.close(); resolve(null); return; }
+        const tx = ldb.transaction(LEGACY_IDB_STORE, 'readonly');
+        const g = tx.objectStore(LEGACY_IDB_STORE).get(LEGACY_IDB_KEY);
+        g.onsuccess = () => { ldb.close(); resolve((g.result as LocalVaultState) || null); };
+        g.onerror = () => { ldb.close(); resolve(null); };
+      };
+      req.onerror = () => resolve(null);
+    });
+    if (!legacyState || !Array.isArray(legacyState.conversations) || legacyState.conversations.length === 0) return;
+
+    const catalogEntries: Array<Record<string, unknown>> = [];
+    const cleanedChats: Conversation[] = [];
+    for (const rawC of legacyState.conversations as Conversation[]) {
+      if (!rawC?.id) continue;
+      const { conv: cleanC } = await offloadConversationMediaToVault(rawC);
+      cleanedChats.push(cleanC);
+      const { messages: msgs, ...meta } = cleanC;
+      catalogEntries.push({
+        ...meta,
+        messageCount: Math.max(msgs?.length ?? 0, cleanC.messageCount ?? 0),
+      });
+    }
+    const writeDb = await openIdbV2();
+    await new Promise<void>((resolve) => {
+      const tx = writeDb.transaction(['meta', 'catalog', 'chats'], 'readwrite');
+      tx.objectStore('meta').put({
+        savedAt: legacyState.savedAt ?? Date.now(),
+        activeConvId: legacyState.activeConvId ?? null,
+        globalMemory: legacyState.globalMemory ?? null,
+        settings: legacyState.settings ?? null,
+      }, 'root');
+      for (const ce of catalogEntries) tx.objectStore('catalog').put(ce);
+      for (const ch of cleanedChats) tx.objectStore('chats').put(ch);
+      tx.oncomplete = () => { writeDb.close(); resolve(); };
+      tx.onerror = () => { writeDb.close(); resolve(); };
+    });
+  } catch {}
+}
+
+/**
+ * Lädt beim App-Start NUR den Katalog-Index + die Nachrichten des 1 aktiven Chats!
+ */
+export async function loadStateFromLocalVault(): Promise<LocalVaultState | null> {
+  let preferredActive = '';
+  try {
+    preferredActive = window.localStorage.getItem('matrixel_last_active_chat_id_v1') || '';
+  } catch {}
+
+  // 1) PC Server Vault v2
+  try {
+    const q = preferredActive ? `?activeId=${encodeURIComponent(preferredActive)}` : '';
+    const res = await fetch(`/api/local-vault/v2/index${q}`, {
+      method: 'GET',
+      headers: { ...getLocalServerAuthHeaders() },
+    });
+    if (res.ok) {
+      serverVaultV2Available = true;
+      const data = (await res.json()) as {
+        exists?: boolean;
+        savedAt?: number;
+        activeConvId?: string | null;
+        globalMemory?: unknown;
+        settings?: unknown;
+        catalog?: Array<Record<string, unknown>>;
+        activeConversation?: Record<string, unknown> | null;
+      };
+      if (data.exists && Array.isArray(data.catalog) && data.catalog.length > 0) {
+        const activeFull = data.activeConversation;
+        const activeId = typeof activeFull?.id === 'string' ? activeFull.id : null;
+        const conversations = data.catalog.map((cat) => {
+          const cid = String(cat.id || '');
+          knownVaultChatIds.add(cid);
+          if (activeId && cid === activeId && activeFull) {
+            const fullConv = { ...cat, ...activeFull, _messagesLoaded: true };
+            savedChatSignatures.set(cid, computeChatSig(fullConv));
+            return fullConv;
+          }
+          return {
+            ...cat,
+            messages: [],
+            _messagesLoaded: false,
+          };
+        });
+        return {
+          savedAt: data.savedAt ?? Date.now(),
+          activeConvId: data.activeConvId ?? activeId,
+          globalMemory: data.globalMemory,
+          settings: data.settings,
+          conversations,
+        };
+      }
+    }
+  } catch {
+    serverVaultV2Available = false;
+  }
+
+  // 2) Android-Tablet / Browser IndexedDB v2
+  await migrateLegacyIdbIfNeeded();
+  try {
+    const db = await openIdbV2();
+    const result = await new Promise<LocalVaultState | null>((resolve) => {
+      const tx = db.transaction(['meta', 'catalog', 'chats'], 'readonly');
+      const metaReq = tx.objectStore('meta').get('root');
+      const catReq = tx.objectStore('catalog').getAll();
+      metaReq.onsuccess = () => {
+        catReq.onsuccess = () => {
+          const meta = (metaReq.result || {}) as { savedAt?: number; activeConvId?: string | null; globalMemory?: unknown; settings?: unknown };
+          const catalog = Array.isArray(catReq.result) ? (catReq.result as Array<Record<string, unknown>>) : [];
+          if (catalog.length === 0) { db.close(); resolve(null); return; }
+          const targetId = preferredActive && preferredActive !== '__new__'
+            ? preferredActive
+            : (meta.activeConvId || String(catalog[0]?.id || ''));
+          const chatReq = targetId ? tx.objectStore('chats').get(targetId) : null;
+          const finish = (activeChat: Record<string, unknown> | undefined) => {
+            db.close();
+            const convs = catalog.map((cat) => {
+              const cid = String(cat.id || '');
+              knownVaultChatIds.add(cid);
+              if (activeChat && cid === String(activeChat.id)) {
+                const full = { ...cat, ...activeChat, _messagesLoaded: true };
+                savedChatSignatures.set(cid, computeChatSig(full));
+                return full;
+              }
+              return { ...cat, messages: [], _messagesLoaded: false };
+            });
+            for (const m of ((activeChat?.messages as ChatMessage[] | undefined) ?? [])) {
+              for (const a of m.attachments ?? []) {
+                if (a.mediaId) void warmIdbMediaBlobUrl(a.mediaId);
+              }
+            }
+            resolve({
+              savedAt: meta.savedAt ?? Date.now(),
+              activeConvId: meta.activeConvId ?? null,
+              globalMemory: meta.globalMemory,
+              settings: meta.settings,
+              conversations: convs,
+            });
+          };
+          if (chatReq) {
+            chatReq.onsuccess = () => finish(chatReq.result as Record<string, unknown> | undefined);
+            chatReq.onerror = () => finish(undefined);
+          } else {
+            finish(undefined);
+          }
+        };
+      };
+      tx.onerror = () => { db.close(); resolve(null); };
+    });
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lädt einen geschlossenen Chat beim Anklicken in ~5-15 ms nach!
+ */
+export async function loadSingleChatFromVault(convId: string): Promise<Conversation | null> {
+  if (!convId || convId === '__new__') return null;
+  if (serverVaultV2Available !== false) {
+    try {
+      const res = await fetch(`/api/local-vault/v2/chat/${encodeURIComponent(convId)}`, {
+        method: 'GET',
+        headers: { ...getLocalServerAuthHeaders() },
+      });
+      if (res.ok) {
+        const d = (await res.json()) as { exists?: boolean; conversation?: Conversation };
+        if (d.exists && d.conversation) {
+          const full = { ...d.conversation, _messagesLoaded: true };
+          savedChatSignatures.set(convId, computeChatSig(full as unknown as Record<string, unknown>));
+          knownVaultChatIds.add(convId);
+          return full;
+        }
+      }
+    } catch {}
+  }
+  try {
+    const db = await openIdbV2();
+    const conv = await new Promise<Conversation | null>((resolve) => {
+      const tx = db.transaction('chats', 'readonly');
+      const r = tx.objectStore('chats').get(convId);
+      r.onsuccess = () => { db.close(); resolve((r.result as Conversation) || null); };
+      r.onerror = () => { db.close(); resolve(null); };
+    });
+    if (conv) {
+      for (const m of conv.messages ?? []) {
+        for (const a of m.attachments ?? []) {
+          if (a.mediaId) void warmIdbMediaBlobUrl(a.mediaId);
+        }
+      }
+      const full = { ...conv, _messagesLoaded: true };
+      savedChatSignatures.set(convId, computeChatSig(full as unknown as Record<string, unknown>));
+      return full;
+    }
+  } catch {}
+  return null;
+}
+
+/**
+ * Volltextsuche auch über geschlossene/schlafende Chats!
+ */
+export async function searchVaultOfflineChats(query: string): Promise<string[]> {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2) return [];
+  if (serverVaultV2Available !== false) {
+    try {
+      const res = await fetch(`/api/local-vault/v2/search?q=${encodeURIComponent(q)}`, {
+        method: 'GET',
+        headers: { ...getLocalServerAuthHeaders() },
+      });
+      if (res.ok) {
+        const d = (await res.json()) as { matchingIds?: string[] };
+        return Array.isArray(d.matchingIds) ? d.matchingIds : [];
+      }
+    } catch {}
+  }
+  try {
+    const db = await openIdbV2();
+    return await new Promise<string[]>((resolve) => {
+      const hits: string[] = [];
+      const tx = db.transaction('chats', 'readonly');
+      const req = tx.objectStore('chats').openCursor();
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) { db.close(); resolve(hits); return; }
+        const c = cur.value as Conversation;
+        if (
+          (c.title || '').toLowerCase().includes(q) ||
+          (c.messages || []).some((m) => (m.content || '').toLowerCase().includes(q))
+        ) {
+          hits.push(c.id);
+        }
+        cur.continue();
+      };
+      req.onerror = () => { db.close(); resolve(hits); };
+    });
+  } catch {
+    return [];
+  }
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSnapshot: LocalVaultState | null = null;
+
+async function flushDiffToVault(state: LocalVaultState): Promise<void> {
+  const convs = Array.isArray(state.conversations) ? (state.conversations as Conversation[]) : [];
+  const currentIds = new Set(convs.map((c) => c.id));
+
+  // 1) Gelöschte Chats entfernen
+  for (const oldId of Array.from(knownVaultChatIds)) {
+    if (!currentIds.has(oldId) && convs.length > 0) {
+      knownVaultChatIds.delete(oldId);
+      savedChatSignatures.delete(oldId);
+      if (serverVaultV2Available !== false) {
+        await fetch(`/api/local-vault/v2/chat/${encodeURIComponent(oldId)}`, {
+          method: 'DELETE',
+          headers: { ...getLocalServerAuthHeaders() },
+        }).catch(() => {});
+      } else {
+        try {
+          const db = await openIdbV2();
+          const tx = db.transaction(['catalog', 'chats'], 'readwrite');
+          tx.objectStore('catalog').delete(oldId);
+          tx.objectStore('chats').delete(oldId);
+          tx.oncomplete = () => db.close();
+        } catch {}
+      }
+    }
+  }
+
+  // 2) NUR geänderte geladene Chats speichern (statt alle 44!)
+  for (const rawConv of convs) {
+    if (!rawConv?.id) continue;
+    if (rawConv._messagesLoaded === false) continue; // Schlafender Chat -> 0 Arbeit!
+    const sig = computeChatSig(rawConv as unknown as Record<string, unknown>);
+    if (savedChatSignatures.get(rawConv.id) === sig) continue;
+
+    const { conv: cleanConv } = await offloadConversationMediaToVault(rawConv);
+    savedChatSignatures.set(cleanConv.id, computeChatSig(cleanConv as unknown as Record<string, unknown>));
+    knownVaultChatIds.add(cleanConv.id);
+
+    if (serverVaultV2Available !== false) {
+      try {
+        const res = await fetch(`/api/local-vault/v2/chat/${encodeURIComponent(cleanConv.id)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getLocalServerAuthHeaders() },
+          body: JSON.stringify({ conversation: cleanConv, activeConvId: state.activeConvId }),
+        });
+        if (res.ok) {
+          serverVaultV2Available = true;
+          continue;
+        }
+      } catch {
+        serverVaultV2Available = false;
+      }
+    }
+
+    // IndexedDB v2 Fallback (Tablet / Mobile)
+    try {
+      const db = await openIdbV2();
+      const { messages: msgs, _messagesLoaded: _ml, ...catMeta } = cleanConv;
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(['catalog', 'chats'], 'readwrite');
+        tx.objectStore('catalog').put({
+          ...catMeta,
+          messageCount: Math.max(msgs?.length ?? 0, cleanConv.messageCount ?? 0),
+        });
+        tx.objectStore('chats').put(cleanConv);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); resolve(); };
+      });
+    } catch {}
+  }
+
+  // 3) Leichte Metadaten (Reihenfolge, Ordner, Pin, Settings, GlobalMemory) aktualisieren
+  const metaSig = computeCatalogMetaSig(state);
+  if (metaSig !== lastMetaSignature) {
+    lastMetaSignature = metaSig;
+    const catalogPatches = convs.map((c) => {
+      const { messages: _m, _messagesLoaded: _ml, ...meta } = c;
+      return {
+        ...meta,
+        messageCount: Math.max(Array.isArray(c.messages) ? c.messages.length : 0, c.messageCount ?? 0),
+      };
+    });
+    const catalogOrder = convs.map((c) => c.id);
+
+    if (serverVaultV2Available !== false) {
+      try {
+        await fetch('/api/local-vault/v2/meta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getLocalServerAuthHeaders() },
+          body: JSON.stringify({
+            activeConvId: state.activeConvId,
+            globalMemory: state.globalMemory,
+            settings: state.settings,
+            catalogPatches,
+            catalogOrder,
+          }),
+        });
+      } catch {}
+    } else {
+      try {
+        const db = await openIdbV2();
+        const tx = db.transaction(['meta', 'catalog'], 'readwrite');
+        tx.objectStore('meta').put({
+          savedAt: Date.now(),
+          activeConvId: state.activeConvId,
+          globalMemory: state.globalMemory,
+          settings: state.settings,
+        }, 'root');
+        for (const p of catalogPatches) tx.objectStore('catalog').put(p);
+        tx.oncomplete = () => db.close();
+      } catch {}
+    }
+  }
+}
+
+export function saveStateToLocalVault(state: Omit<LocalVaultState, 'savedAt'>): void {
+  const totalMsgs = countMessagesInVaultConversations(state.conversations);
+  if (state.conversations.length <= 1 && totalMsgs <= 1) return;
+
+  pendingSnapshot = {
+    savedAt: Date.now(),
+    conversations: state.conversations,
+    activeConvId: state.activeConvId,
+    ...(state.globalMemory !== undefined ? { globalMemory: state.globalMemory } : {}),
+    ...(state.settings !== undefined ? { settings: state.settings } : {}),
+  };
+
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    const snap = pendingSnapshot;
+    pendingSnapshot = null;
+    if (!snap) return;
+    void flushDiffToVault(snap);
+  }, 1200);
+}
+
+
+/**
+ * Weckt für ein Komplett-Backup alle schlafenden Chats (und optional deren ausgelagerte Bilder)
+ * der Reihe nach aus Vault v2 auf, OHNE den Live-React-State aufzublähen!
+ */
+export async function hydrateAllConversationsFromVaultForBackup(
+  conversations: Conversation[],
+  options?: { includeMediaBase64?: boolean }
+): Promise<Conversation[]> {
+  const includeMedia = options?.includeMediaBase64 !== false;
+  const result: Conversation[] = [];
+  for (const c of conversations) {
+    let fullConv = c;
+    if (c._messagesLoaded === false || ((c.messages?.length ?? 0) === 0 && (c.messageCount ?? 0) > 0)) {
+      const loaded = await loadSingleChatFromVault(c.id);
+      if (loaded && Array.isArray(loaded.messages)) {
+        fullConv = { ...c, ...loaded };
+      }
+    }
+    const { _messagesLoaded: _ml, ...cleanConv } = fullConv;
+    if (includeMedia && Array.isArray(cleanConv.messages) && cleanConv.messages.length > 0) {
+      const hydratedMsgs = await hydrateMessagesMediaForLlm(cleanConv.messages);
+      result.push({ ...cleanConv, messages: hydratedMsgs });
+    } else {
+      result.push(cleanConv);
+    }
+  }
+  return result;
+}
+
+/**
+ * Speichert frisch importierte Backup-Chats direkt einzeln in Vault v2 (inkl. Media-Auslagerung)
+ * und gibt eine RAM-schonende Liste zurück, in der nur der aktive Chat wach im Speicher bleibt.
+ */
+export async function persistImportedConversationsToVault(
+  imported: Conversation[],
+  activeConvId: string | null,
+  globalMemory?: unknown,
+  settings?: unknown
+): Promise<Conversation[]> {
+  const slimmedAll: Conversation[] = [];
+  for (const raw of imported) {
+    if (!raw?.id) continue;
+    const { conv: clean } = await offloadConversationMediaToVault({ ...raw, _messagesLoaded: true });
+    slimmedAll.push({
+      ...clean,
+      _messagesLoaded: true,
+      messageCount: Math.max(clean.messages?.length ?? 0, clean.messageCount ?? 0),
+    });
+  }
+  await flushDiffToVault({
+    savedAt: Date.now(),
+    conversations: slimmedAll,
+    activeConvId,
+    globalMemory,
+    settings,
+  });
+  return slimmedAll.map((c) => {
+    if (activeConvId && c.id === activeConvId) {
+      return { ...c, _messagesLoaded: true };
+    }
+    return {
+      ...c,
+      messageCount: Math.max(c.messages?.length ?? 0, c.messageCount ?? 0),
+      messages: [],
+      _messagesLoaded: false,
+    };
+  });
+}
+
+
+/**
+ * Schreibt wiederhergestellte App-Einstellungen & Ebene-3-Über-Gedächtnis direkt in Vault v2
+ * (Server /api/local-vault/v2/meta UND IndexedDB 'meta'), damit ein anschließender Reload
+ * auch im 100 % lokalen Offline-Modus garantiert die frisch importierten Einstellungen übernimmt!
+ */
+export async function syncRestoredSettingsToVaultV2(options: {
+  settings?: unknown;
+  globalMemory?: unknown;
+}): Promise<void> {
+  const payload: Record<string, unknown> = {};
+  if (options.settings !== undefined) payload.settings = options.settings;
+  if (options.globalMemory !== undefined) payload.globalMemory = options.globalMemory;
+  if (Object.keys(payload).length === 0) return;
+
+  const isNative =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+
+  // 1. Lokaler Node/Express-Server (Desktop / Heimserver)
+  if (!isNative) {
+    try {
+      await fetch('/api/local-vault/v2/meta', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getLocalServerAuthHeaders(),
+        },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      // Ignorieren falls reiner Offline-PWA-Betrieb ohne lokalen Server
+    }
+  }
+
+  // 2. IndexedDB Vault v2 ('meta' -> 'root') für Android / Tablet / Offline-PWA
+  try {
+    const db = await openIdbV2();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(['meta'], 'readwrite');
+      const store = tx.objectStore('meta');
+      const getReq = store.get('root');
+      getReq.onsuccess = () => {
+        const existing =
+          getReq.result && typeof getReq.result === 'object'
+            ? getReq.result
+            : { savedAt: Date.now() };
+        store.put(
+          {
+            ...existing,
+            savedAt: Date.now(),
+            ...(options.settings !== undefined ? { settings: options.settings } : {}),
+            ...(options.globalMemory !== undefined ? { globalMemory: options.globalMemory } : {}),
+          },
+          'root'
+        );
+      };
       tx.oncomplete = () => {
         db.close();
-        resolve(true);
+        resolve();
       };
       tx.onerror = () => {
         db.close();
-        resolve(false);
+        resolve();
       };
-      tx.onabort = () => {
-        db.close();
-        resolve(false);
-      };
-    } catch {
-      try {
-        db.close();
-      } catch {
-        // ignore
-      }
-      resolve(false);
-    }
-  });
-}
-
-async function readStateFromIndexedDb(): Promise<LocalVaultState | null> {
-  const db = await openVaultDatabase();
-  if (!db) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE_NAME, 'readonly');
-      const store = tx.objectStore(IDB_STORE_NAME);
-      const req = store.get(IDB_STATE_KEY);
-      req.onsuccess = () => {
-        db.close();
-        const val = req.result;
-        if (val && typeof val === 'object' && !Array.isArray(val)) {
-          resolve(val as LocalVaultState);
-        } else {
-          resolve(null);
-        }
-      };
-      req.onerror = () => {
-        db.close();
-        resolve(null);
-      };
-    } catch {
-      try {
-        db.close();
-      } catch {
-        // ignore
-      }
-      resolve(null);
-    }
-  });
-}
-
-async function writeStateToDiskEndpoint(payload: LocalVaultState): Promise<boolean> {
-  if (typeof window === 'undefined' || isNativeApp()) return false;
-  try {
-    const authHeaders = await getFirebaseAuthHeaders();
-    const res = await fetch('/api/local-vault/save', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders,
-        'X-Requested-With': 'Matrixel',
-      },
-      body: JSON.stringify(payload),
     });
-    return res.ok;
   } catch {
-    return false;
+    // IDB evtl. im Private-Mode nicht verfügbar
   }
-}
-
-async function readStateFromDiskEndpoint(): Promise<LocalVaultState | null> {
-  if (typeof window === 'undefined' || isNativeApp()) return null;
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 4500);
-  try {
-    const authHeaders = await getFirebaseAuthHeaders();
-    const res = await fetch('/api/local-vault/load', {
-      method: 'GET',
-      headers: {
-        ...authHeaders,
-        'X-Requested-With': 'Matrixel',
-      },
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const data = (await res.json().catch(() => null)) as
-      | (LocalVaultState & { exists?: boolean })
-      | null;
-    if (!data || data.exists === false) return null;
-    return {
-      conversations: Array.isArray(data.conversations) ? data.conversations : undefined,
-      activeConvId:
-        typeof data.activeConvId === 'string' || data.activeConvId === null
-          ? data.activeConvId
-          : undefined,
-      globalMemory: data.globalMemory,
-      settings: data.settings,
-      savedAt: typeof data.savedAt === 'number' ? data.savedAt : undefined,
-    };
-  } catch {
-    return null;
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
-let pendingDebounceTimer: number | null = null;
-let latestPendingPayload: LocalVaultState | null = null;
-
-/**
- * Debounced (1.5s) dual-persistence into IndexedDB (unlimited on Browser/Android)
- * AND local hard disk (/api/local-vault/save on Linux/Windows/Desktop server).
- * Refuses to overwrite a full vault with an empty starter state.
- */
-export function saveStateToLocalVault(state: {
-  conversations: unknown[];
-  activeConvId?: string | null;
-  globalMemory?: unknown;
-  settings?: unknown;
-}): void {
-  if (typeof window === 'undefined') return;
-  if (!hasSubstantiveState(state)) return;
-
-  latestPendingPayload = {
-    conversations: state.conversations,
-    activeConvId: state.activeConvId ?? null,
-    globalMemory: state.globalMemory,
-    settings: state.settings,
-    savedAt: Date.now(),
-  };
-
-  if (pendingDebounceTimer !== null) {
-    window.clearTimeout(pendingDebounceTimer);
-  }
-
-  pendingDebounceTimer = window.setTimeout(() => {
-    pendingDebounceTimer = null;
-    const snapshot = latestPendingPayload;
-    latestPendingPayload = null;
-    if (!snapshot || !hasSubstantiveState(snapshot)) return;
-
-    void Promise.allSettled([
-      writeStateToIndexedDb(snapshot),
-      writeStateToDiskEndpoint(snapshot),
-    ]);
-  }, SAVE_DEBOUNCE_MS);
-}
-
-/**
- * Loads the richest available offline vault snapshot:
- * 1. Tries local hard disk (/api/local-vault/load) first
- * 2. Falls back to IndexedDB (matrixel_offline_vault_v1) — or prefers whichever holds more messages
- */
-export async function loadStateFromLocalVault(): Promise<LocalVaultState | null> {
-  const [diskState, idbState] = await Promise.all([
-    readStateFromDiskEndpoint(),
-    readStateFromIndexedDb(),
-  ]);
-
-  const diskMsgs = countMessagesInVaultConversations(diskState?.conversations);
-  const idbMsgs = countMessagesInVaultConversations(idbState?.conversations);
-
-  if (diskState && diskMsgs > 0 && diskMsgs >= idbMsgs) {
-    return diskState;
-  }
-  if (idbState && idbMsgs > 0) {
-    return idbState;
-  }
-  return diskState ?? idbState ?? null;
 }

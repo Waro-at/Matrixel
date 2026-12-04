@@ -22,12 +22,16 @@ import type { ChatMessage, ConversationMemory,
   EngineProfile, MemorySummaryBlock } from '../types/chat';
 import {
   DEFAULT_MEMORY_WINDOW,
+  resolveAutoAttachmentKeepCount,
   distillChatToGlobalMemory,
   ensureMessageIndices,
   getUncompressedMessages,
   hasGlobalMemoryContent,
   loadGlobalMemory,
   loadImageRetentionCount,
+  loadDocumentRetentionCount,
+  saveDocumentRetentionCount,
+  type DocumentRetentionSetting,
   mergeMemoryBlockGroup,
   pinBlockToGlobalMemory,
   recalcLastCompressedIndex,
@@ -49,6 +53,7 @@ import {
   subscribeWorkbenchDbChange,
 } from '../modules/workbench/workbenchDb';
 import { WorkbenchMemoryTab } from './WorkbenchMemoryTab';
+import { HebammeWindowHelpButton } from '../modules/hebamme/HebammeWindowHelpButton';
 import { exportFileCrossPlatform } from '../utils/exportFile';
 import { useTranslation } from '../i18n/LanguageContext';
 import { loadCacheCompressionPrefs, resolveAdaptiveMemorySizing, saveCacheCompressionPrefs, subscribeCacheStateChange, type CacheCompressionPrefs } from '../utils/cacheManager';
@@ -130,12 +135,40 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   const { t, language, locale } = useTranslation();
   const fmtBlocks = (n: number) => (n === 1 ? t('memoryInspector.unitBlockOne') : t('memoryInspector.unitBlocksMany', { count: n }));
   const [styleDraft, setStyleDraft] = useState(memory.styleAndFacts);
+  useEffect(() => {
+    const onSwitchTab = (ev: Event) => {
+      const targetTab = (ev as CustomEvent<'conversation' | 'workbench'>).detail;
+      if (targetTab === 'conversation' || targetTab === 'workbench') {
+        setInspectorTab(targetTab);
+      }
+    };
+    const onOpenConvBlocks = () => {
+      const wrap = document.querySelector('[data-hebamme-spot="mem-blocks"]');
+      if (!wrap) return;
+      wrap.querySelectorAll('details').forEach((d) => { d.open = true; });
+      const cards = wrap.querySelectorAll('details > div > div, .space-y-2\.5 > div');
+      const first = cards[0];
+      if (first instanceof HTMLElement) {
+        wrap.querySelectorAll('[data-hebamme-spot="mem-first-block"]').forEach((n) => n.removeAttribute('data-hebamme-spot'));
+        first.setAttribute('data-hebamme-spot', 'mem-first-block');
+      }
+    };
+    window.addEventListener('matrixel:hebamme-switch-inspector-tab', onSwitchTab);
+    window.addEventListener('matrixel:hebamme-open-conv-blocks', onOpenConvBlocks);
+    return () => {
+      window.removeEventListener('matrixel:hebamme-switch-inspector-tab', onSwitchTab);
+      window.removeEventListener('matrixel:hebamme-open-conv-blocks', onOpenConvBlocks);
+    };
+  }, []);
   const [cachePrefs, setCachePrefs] = useState<CacheCompressionPrefs>(() => loadCacheCompressionPrefs());
   useEffect(() => subscribeCacheStateChange(() => setCachePrefs(loadCacheCompressionPrefs())), []);
   const [windowDraft, setWindowDraft] = useState(String(memory.windowSize));
   const [chunkDraft, setChunkDraft] = useState(String(memory.chunkSize));
   const [imageRetention, setImageRetention] = useState<ImageRetentionSetting>(() =>
     loadImageRetentionCount()
+  );
+  const [docRetention, setDocRetention] = useState<DocumentRetentionSetting>(() =>
+    loadDocumentRetentionCount()
   );
   const [statsOpen, setStatsOpen] = useState(true);
   const [blockDrafts, setBlockDrafts] = useState<Record<string, string>>({});
@@ -445,7 +478,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     if (imageRetention === 'all') {
       activeVisionImages = windowTotalImages;
     } else {
-      const keepCount = Math.max(1, Math.floor(imageRetention));
+      const keepCount = imageRetention === 'auto' ? resolveAutoAttachmentKeepCount('image', { isLocalEngine: activeProfile?.provider === 'ollama' || activeProfile?.provider === 'openai-compatible', contextTokens: activeProfile?.numCtx }) : Math.max(1, Math.floor(imageRetention));
       const keptSlice = activeWindowMsgs.slice(-keepCount);
       for (const m of keptSlice) {
         for (const att of m.attachments ?? []) {
@@ -920,14 +953,17 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8 text-[#444746] dark:text-[#C4C7C5]"
-            aria-label={t('modal.mem.closeAria')}
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0">
+            <HebammeWindowHelpButton windowId="memory-inspector" currentTab={inspectorTab} />
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8 text-[#444746] dark:text-[#C4C7C5]"
+              aria-label={t('modal.mem.closeAria')}
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Prominent Tab Switcher when Workbench Module is active */}
@@ -968,9 +1004,9 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5 pb-safe">
           {workbenchModuleEnabled && inspectorTab === 'workbench' ? (
-            <WorkbenchMemoryTab isActive={isOpen && inspectorTab === 'workbench'} />
+            <div data-hebamme-spot="mem-workbench" className="rounded-2xl"><WorkbenchMemoryTab isActive={isOpen && inspectorTab === 'workbench'} /></div>
           ) : (
-            <>
+            <div data-hebamme-spot="mem-conv-overview" className="rounded-2xl p-1 -m-1 space-y-5">
           {/* Ebene 3: Chat-übergreifendes Über-Gedächtnis (ausgeblendet) */}
           <div className="hidden">
             <div className="flex items-start justify-between gap-3">
@@ -1296,7 +1332,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
 
           {/* Toggle & Parameters */}
           <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
-            <div className="flex items-start justify-between gap-4">
+            <div data-hebamme-spot="mem-master" className="flex items-start justify-between gap-4 rounded-xl p-1 -m-1">
               <label
                 htmlFor="memory-enabled-switch"
                 className="space-y-1 cursor-pointer flex-1 min-w-0"
@@ -1355,49 +1391,62 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-black/8 dark:border-white/8">
-              <div className="space-y-1">
-                <label
-                  htmlFor="mem-window-size"
-                  className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]"
-                >
-                  {t('modal.mem.slidingWindowLabel')}
-                </label>
-                <input
-                  id="mem-window-size"
-                  type="number"
-                  min={4}
-                  max={200}
-                  value={windowDraft}
-                  onChange={(e) => handleWindowChange(e.target.value)}
-                  onBlur={handleWindowBlur}
-                  className="w-full min-h-[44px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-3 text-sm font-mono tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
-                />
-              </div>
-              <div className="space-y-1">
-                <label
-                  htmlFor="mem-chunk-size"
-                  className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]"
-                >
-                  {t('modal.mem.chunkSizeLabel')}
-                </label>
-                <input
-                  id="mem-chunk-size"
-                  type="number"
-                  min={4}
-                  max={100}
-                  value={chunkDraft}
-                  onChange={(e) => handleChunkChange(e.target.value)}
-                  onBlur={handleChunkBlur}
-                  className="w-full min-h-[44px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-3 text-sm font-mono tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
-                />
-              </div>
-            </div>
+            {(() => {
+              const autoSizing = resolveAdaptiveMemorySizing(memory, activeProfile, activeProfile?.selectedModel, cachePrefs);
+              const lockedByAuto = Boolean(cachePrefs.autoAdaptToModel);
+              const lockedCls = lockedByAuto
+                ? 'opacity-55 cursor-not-allowed bg-black/[0.04] dark:bg-white/[0.04]'
+                : 'bg-white dark:bg-[#1E1F20]';
+              return (
+                <div data-hebamme-spot="mem-window" className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-black/8 dark:border-white/8 rounded-xl p-1 -m-1">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mem-window-size"
+                      className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]"
+                    >
+                      {t('modal.mem.slidingWindowLabel')}
+                    </label>
+                    <input
+                      id="mem-window-size"
+                      type="number"
+                      min={4}
+                      max={200}
+                      disabled={lockedByAuto}
+                      readOnly={lockedByAuto}
+                      value={lockedByAuto ? String(autoSizing.windowSize) : windowDraft}
+                      onChange={(e) => handleWindowChange(e.target.value)}
+                      onBlur={handleWindowBlur}
+                      className={`w-full min-h-[44px] rounded-xl border border-black/12 dark:border-white/12 px-3 text-sm font-mono tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)] ${lockedCls}`}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="mem-chunk-size"
+                      className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]"
+                    >
+                      {t('modal.mem.chunkSizeLabel')}
+                    </label>
+                    <input
+                      id="mem-chunk-size"
+                      type="number"
+                      min={4}
+                      max={100}
+                      disabled={lockedByAuto}
+                      readOnly={lockedByAuto}
+                      value={lockedByAuto ? String(autoSizing.chunkSize) : chunkDraft}
+                      onChange={(e) => handleChunkChange(e.target.value)}
+                      onBlur={handleChunkBlur}
+                      className={`w-full min-h-[44px] rounded-xl border border-black/12 dark:border-white/12 px-3 text-sm font-mono tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)] ${lockedCls}`}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
 
             {(() => {
               const sizing = resolveAdaptiveMemorySizing(memory, activeProfile, activeProfile?.selectedModel, cachePrefs);
               return (
-                <div className="rounded-xl border border-[var(--lumina-accent)]/35 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3">
+                <div data-hebamme-spot="mem-cache" className="rounded-xl border border-[var(--lumina-accent)]/35 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">{t('modal.mem.cacheCardTitle')}</span>
                     <span className="inline-flex items-center gap-1">
@@ -1428,23 +1477,41 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     <span className="text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">{t('modal.mem.cacheShowPearlsLabel')}</span>
                     <input type="checkbox" checked={cachePrefs.showComposerPearls} onChange={(e) => setCachePrefs(saveCacheCompressionPrefs({ showComposerPearls: e.target.checked }))} className="w-4 h-4 rounded accent-[var(--lumina-accent)] shrink-0" />
                   </label>
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const fn = (window as unknown as { __matrixelFlightLog?: () => string }).__matrixelFlightLog;
+                        const logTxt = fn ? fn() : '';
+                        void navigator.clipboard?.writeText(logTxt || '(empty)');
+                      }}
+                      className="rounded-lg border border-black/10 dark:border-white/12 px-2.5 py-1 text-[11px] font-mono text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/8 transition-colors"
+                    >
+                      📋 {t('modal.mem.copyDiagLog')}
+                    </button>
+                  </div>
                 </div>
               );
             })()}
 
             {(() => {
-              const maxRetentionWindow = Math.max(4, memory.windowSize || DEFAULT_MEMORY_WINDOW);
-              const isRetentionAll =
-                imageRetention === 'all' || imageRetention >= maxRetentionWindow;
-              const retentionSliderValue = isRetentionAll
-                ? maxRetentionWindow
-                : Math.max(1, imageRetention);
-              const retentionValueLabel = isRetentionAll
+              const curSizing = resolveAdaptiveMemorySizing(memory, activeProfile, activeProfile?.selectedModel, cachePrefs);
+              const isLocalProf = activeProfile?.provider === 'ollama' || activeProfile?.provider === 'openai-compatible';
+              const autoImgBase = resolveAutoAttachmentKeepCount('image', { isLocalEngine: isLocalProf, contextTokens: activeProfile?.numCtx });
+              const maxRetentionWindow = Math.max(4, curSizing.isAutoAdapted ? curSizing.windowSize : (memory.windowSize || DEFAULT_MEMORY_WINDOW));
+              const isRetentionAuto = imageRetention === 'auto';
+              const isRetentionAll = !isRetentionAuto && (imageRetention === 'all' || imageRetention >= maxRetentionWindow);
+              const retentionSliderValue = isRetentionAuto ? autoImgBase : isRetentionAll ? maxRetentionWindow : Math.max(1, imageRetention);
+              const retentionValueLabel = isRetentionAuto
+                ? `✨ Auto (~${autoImgBase})`
+                : isRetentionAll
                 ? t('settings.engines.catAll')
                 : retentionSliderValue === 1
                 ? t('archive.msgCountOne')
                 : t('archive.msgCountMany', { count: retentionSliderValue });
-              const retentionDescription = isRetentionAll
+              const retentionDescription = isRetentionAuto
+                ? t('modal.mem.imageRetentionDescAuto', { count: autoImgBase })
+                : isRetentionAll
                 ? t('modal.mem.retentionDescAll')
                 : retentionSliderValue === 1
                 ? t('modal.mem.retentionDescOne')
@@ -1453,24 +1520,33 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                 : t('modal.mem.retentionDescLong', { count: retentionSliderValue });
 
               return (
-                <div className="rounded-xl border border-[var(--lumina-accent)]/35 bg-white dark:bg-[#1E1F20] p-3.5 space-y-2.5">
+                <div data-hebamme-spot="mem-media" className="rounded-xl border border-[var(--lumina-accent)]/35 bg-white dark:bg-[#1E1F20] p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <label
-                        htmlFor="mem-image-retention-slider"
-                        className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]"
-                      >
+                      <label htmlFor="mem-image-retention-slider" className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                         {t('modal.mem.imageRetentionLabel')}
                       </label>
-                      <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                        {t('modal.mem.imageRetentionAlwaysBadge')}
+                      <span className="rounded-md border border-[var(--lumina-accent)]/35 bg-[var(--lumina-accent-soft)]/55 px-2 py-0.5 text-[10px] font-medium text-[var(--lumina-accent-soft-fg)]">
+                        {t('modal.mem.docRetentionBadge')}
                       </span>
                     </div>
-                    <span className="rounded-lg bg-[var(--lumina-accent-soft)] px-2.5 py-0.5 text-xs font-mono font-semibold tabular-nums text-[var(--lumina-accent-soft-fg)] shrink-0">
-                      {retentionValueLabel}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setImageRetention(saveImageRetentionCount(isRetentionAuto ? autoImgBase : 'auto'))}
+                        className={`rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                          isRetentionAuto
+                            ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] shadow-2xs'
+                            : 'border-black/12 dark:border-white/15 text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/8'
+                        }`}
+                      >
+                        ✨ Auto
+                      </button>
+                      <span className="rounded-lg bg-[var(--lumina-accent-soft)] px-2.5 py-0.5 text-xs font-mono font-semibold tabular-nums text-[var(--lumina-accent-soft-fg)] shrink-0">
+                        {retentionValueLabel}
+                      </span>
+                    </div>
                   </div>
-
                   <div className="space-y-1">
                     <input
                       id="mem-image-retention-slider"
@@ -1478,25 +1554,100 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                       min={1}
                       max={maxRetentionWindow}
                       step={1}
+                      disabled={isRetentionAuto}
                       value={retentionSliderValue}
                       onChange={(e) => {
                         const raw = Number.parseInt(e.target.value, 10);
                         if (Number.isNaN(raw)) return;
-                        const nextSetting: ImageRetentionSetting =
-                          raw >= maxRetentionWindow ? 'all' : Math.max(1, raw);
-                        setImageRetention(saveImageRetentionCount(nextSetting));
+                        setImageRetention(saveImageRetentionCount(raw >= maxRetentionWindow ? 'all' : Math.max(1, raw)));
                       }}
-                      className="w-full h-2 rounded-lg accent-[var(--lumina-accent)] cursor-pointer"
+                      className={`w-full h-2 rounded-lg accent-[var(--lumina-accent)] ${isRetentionAuto ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`}
                     />
                     <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
                       <span>1</span>
                       <span>{t('modal.mem.allWithCount', { count: maxRetentionWindow })}</span>
                     </div>
                   </div>
+                  <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">{retentionDescription}</p>
+                </div>
+              );
+            })()}
 
-                  <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
-                    {retentionDescription}
-                  </p>
+            {(() => {
+              const curSizing = resolveAdaptiveMemorySizing(memory, activeProfile, activeProfile?.selectedModel, cachePrefs);
+              const isLocalProf = activeProfile?.provider === 'ollama' || activeProfile?.provider === 'openai-compatible';
+              const autoDocBase = resolveAutoAttachmentKeepCount('doc', { isLocalEngine: isLocalProf, contextTokens: activeProfile?.numCtx });
+              const maxDocWindow = Math.max(4, curSizing.isAutoAdapted ? curSizing.windowSize : (memory.windowSize || DEFAULT_MEMORY_WINDOW));
+              const isDocAuto = docRetention === 'auto';
+              const isDocAll = !isDocAuto && (docRetention === 'all' || docRetention >= maxDocWindow);
+              const docSliderValue = isDocAuto ? autoDocBase : isDocAll ? maxDocWindow : Math.max(1, docRetention);
+              const docValueLabel = isDocAuto
+                ? `✨ Auto (~${autoDocBase})`
+                : isDocAll
+                ? t('settings.engines.catAll')
+                : docSliderValue === 1
+                ? t('archive.msgCountOne')
+                : t('archive.msgCountMany', { count: docSliderValue });
+              const docDescription = isDocAuto
+                ? t('modal.mem.docRetentionDescAuto', { count: autoDocBase })
+                : isDocAll
+                ? t('modal.mem.docRetentionDescAll')
+                : docSliderValue === 1
+                ? t('modal.mem.docRetentionDescOne')
+                : docSliderValue <= 4
+                ? t('modal.mem.docRetentionDescShort', { count: docSliderValue })
+                : t('modal.mem.docRetentionDescLong', { count: docSliderValue });
+
+              return (
+                <div data-hebamme-spot="mem-docs" className="rounded-xl border border-[var(--lumina-accent)]/35 bg-white dark:bg-[#1E1F20] p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <label htmlFor="mem-doc-retention-slider" className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                        {t('modal.mem.docRetentionLabel')}
+                      </label>
+                      <span className="rounded-md border border-[var(--lumina-accent)]/35 bg-[var(--lumina-accent-soft)]/55 px-2 py-0.5 text-[10px] font-medium text-[var(--lumina-accent-soft-fg)]">
+                        {t('modal.mem.docRetentionBadge')}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setDocRetention(saveDocumentRetentionCount(isDocAuto ? autoDocBase : 'auto'))}
+                        className={`rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                          isDocAuto
+                            ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] shadow-2xs'
+                            : 'border-black/12 dark:border-white/15 text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/8'
+                        }`}
+                      >
+                        ✨ Auto
+                      </button>
+                      <span className="rounded-lg bg-[var(--lumina-accent-soft)] px-2.5 py-0.5 text-xs font-mono font-semibold tabular-nums text-[var(--lumina-accent-soft-fg)] shrink-0">
+                        {docValueLabel}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <input
+                      id="mem-doc-retention-slider"
+                      type="range"
+                      min={1}
+                      max={maxDocWindow}
+                      step={1}
+                      disabled={isDocAuto}
+                      value={docSliderValue}
+                      onChange={(e) => {
+                        const raw = Number.parseInt(e.target.value, 10);
+                        if (Number.isNaN(raw)) return;
+                        setDocRetention(saveDocumentRetentionCount(raw >= maxDocWindow ? 'all' : Math.max(1, raw)));
+                      }}
+                      className={`w-full h-2 rounded-lg accent-[var(--lumina-accent)] ${isDocAuto ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`}
+                    />
+                    <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                      <span>1</span>
+                      <span>{t('modal.mem.allWithCount', { count: maxDocWindow })}</span>
+                    </div>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">{docDescription}</p>
                 </div>
               );
             })()}
@@ -1540,7 +1691,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
             </div>
 
             {/* Live Memory Statistics & Efficiency Balance */}
-            <div className="rounded-xl bg-white dark:bg-[#1E1F20] border border-black/8 dark:border-white/8 p-3.5 space-y-3">
+            <div data-hebamme-spot="mem-stats" className="rounded-xl bg-white dark:bg-[#1E1F20] border border-black/8 dark:border-white/8 p-3.5 space-y-3">
               <button
                 type="button"
                 onClick={() => setStatsOpen((prev) => !prev)}
@@ -1814,7 +1965,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
           </div>
 
           {/* Style & Facts */}
-          <div className="space-y-2">
+          <div data-hebamme-spot="mem-style" className="rounded-2xl p-2 -mx-2 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="mem-style-facts"
@@ -1854,7 +2005,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
           </div>
 
           {/* Summary Blocks */}
-          <div className="space-y-3">
+          <div data-hebamme-spot="mem-blocks" className="rounded-2xl p-2 -mx-2 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                 {t('modal.mem.logbookTitle', { count: sortedBlocks.length })}
@@ -2144,7 +2295,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
               </details>
             )}
           </div>
-            </>
+            </div>
           )}
         </div>
       </div>

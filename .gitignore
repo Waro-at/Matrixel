@@ -33,3 +33,10 @@ android/local.properties
 .DS_Store
 *.log
 notfall-*.sh
+backup-*.sh
+ARCHITEKTUR_DOSSIER_*.md
+/HANDBUCH_MATRIXEL.md
+vault/
+Browser/
+.../
+android/app/src/main/assets/public/

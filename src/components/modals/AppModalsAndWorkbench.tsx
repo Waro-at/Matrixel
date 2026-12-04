@@ -349,7 +349,6 @@ export interface AppModalsHostProps {
   handleStopConference: any;
   handleToggleArchiveConversation: any;
   handleToggleCloudSyncEnabled: any;
-  handleToggleLoadLimit30: any;
   handleToggleQuotaGuard: any;
   handleTransferAllChatsToCloud: any;
   handleUpdateMemory: any;
@@ -361,7 +360,6 @@ export interface AppModalsHostProps {
   isGenerating: any;
   lastExplicitDeleteAtRef: any;
   lastUserActivityAtRef: any;
-  loadLimit30Enabled: any;
   loadingOlderConvId: any;
   matrixelDeviceId: any;
   memoryError: any;
@@ -397,7 +395,7 @@ export interface AppModalsHostProps {
   visionTarget: any;
 }
 
-export function AppModalsHost({ activeConversation, activeConversationId, activeFirebaseMappedUser, activeMemory, activeProfile, activeSupabaseUser, archiveOpen, authModalOpen, cloudHealth, cloudSyncAvailable, cloudSyncEnabled, cloudSyncError, cloudSyncStatus, cloudTransferProgress, cloudUser, compressingBlockId, conversations, conversationsRef, defaultAi, enqueueCloudWrite, explicitlyDeletedIdsRef, handleBulkArchiveOlderThan, handleChangeSyncProvider, handleClearDefaultAi, handleCompressNow, handleDeleteConversation, handleDeleteMemoryBlocks, handleExportAllJSON, handleExportConversation, handleExportConversationPdf, handleImportJSON, handleLoadAllOlderMessages, handleManualSyncNow, handleRecompressBlock, handleRefreshEmailVerification, handleResendEmailVerification, handleSetDefaultAi, handleSignInGoogle, handleSignOutGoogle, handleStartConferenceForActiveChat, handleStop, handleStopConference, handleToggleArchiveConversation, handleToggleCloudSyncEnabled, handleToggleLoadLimit30, handleToggleQuotaGuard, handleTransferAllChatsToCloud, handleUpdateMemory, handleUpdateVisionTarget, hasUnloadedCloudHistory, hiddenSinceAtRef, isAppLocked, isCompressingMemory, isGenerating, lastExplicitDeleteAtRef, lastUserActivityAtRef, loadLimit30Enabled, loadingOlderConvId, matrixelDeviceId, memoryError, memoryInspectorInitialTab, memoryModalOpen, openSettings, pendingVerificationUser, profileModalOpen, profiles, quotaGuardEnabled, refreshCloudHealth, resetNewChatCleanState, setActiveConversationId, setArchiveOpen, setAuthModalOpen, setConversations, setDraftChatConfig, setIsAppLocked, setMemoryError, setMemoryModalOpen, setProfileModalOpen, setProfiles, setSettings, setSettingsOpen, setUserProfile, settings, settingsOpen, settingsTab, supabaseConfiguredState, syncProvider, t, userProfile, visionTarget }: AppModalsHostProps) {
+export function AppModalsHost({ activeConversation, activeConversationId, activeFirebaseMappedUser, activeMemory, activeProfile, activeSupabaseUser, archiveOpen, authModalOpen, cloudHealth, cloudSyncAvailable, cloudSyncEnabled, cloudSyncError, cloudSyncStatus, cloudTransferProgress, cloudUser, compressingBlockId, conversations, conversationsRef, defaultAi, enqueueCloudWrite, explicitlyDeletedIdsRef, handleBulkArchiveOlderThan, handleChangeSyncProvider, handleClearDefaultAi, handleCompressNow, handleDeleteConversation, handleDeleteMemoryBlocks, handleExportAllJSON, handleExportConversation, handleExportConversationPdf, handleImportJSON, handleLoadAllOlderMessages, handleManualSyncNow, handleRecompressBlock, handleRefreshEmailVerification, handleResendEmailVerification, handleSetDefaultAi, handleSignInGoogle, handleSignOutGoogle, handleStartConferenceForActiveChat, handleStop, handleStopConference, handleToggleArchiveConversation, handleToggleCloudSyncEnabled, handleToggleQuotaGuard, handleTransferAllChatsToCloud, handleUpdateMemory, handleUpdateVisionTarget, hasUnloadedCloudHistory, hiddenSinceAtRef, isAppLocked, isCompressingMemory, isGenerating, lastExplicitDeleteAtRef, lastUserActivityAtRef, loadingOlderConvId, matrixelDeviceId, memoryError, memoryInspectorInitialTab, memoryModalOpen, openSettings, pendingVerificationUser, profileModalOpen, profiles, quotaGuardEnabled, refreshCloudHealth, resetNewChatCleanState, setActiveConversationId, setArchiveOpen, setAuthModalOpen, setConversations, setDraftChatConfig, setIsAppLocked, setMemoryError, setMemoryModalOpen, setProfileModalOpen, setProfiles, setSettings, setSettingsOpen, setUserProfile, settings, settingsOpen, settingsTab, supabaseConfiguredState, syncProvider, t, userProfile, visionTarget }: AppModalsHostProps) {
   return (
     <>
       {settingsOpen && (
@@ -471,15 +469,6 @@ export function AppModalsHost({ activeConversation, activeConversationId, active
         onUpdateVisionTarget={handleUpdateVisionTarget}
         quotaGuardEnabled={quotaGuardEnabled}
         onToggleQuotaGuard={handleToggleQuotaGuard}
-        loadLimit30Enabled={loadLimit30Enabled}
-        onToggleLoadLimit30={handleToggleLoadLimit30}
-        onLoadAllMessages={() => void handleLoadAllOlderMessages(activeConversation?.id)}
-        activeConvHasMoreOlder={Boolean(
-          cloudUser && activeConversation && hasUnloadedCloudHistory(activeConversation)
-        )}
-        isLoadingAllMessages={Boolean(
-          activeConversation && loadingOlderConvId === activeConversation.id
-        )}
         onLockAppNow={() => setIsAppLocked(true)}
         userProfile={userProfile}
         matrixelDeviceId={matrixelDeviceId}

@@ -50,6 +50,7 @@ export const SettingsCloudModelDefaultsCard: React.FC<SettingsCloudModelDefaults
                       (targetCloudMeta.supportsThinking || targetCloudMeta.supportsTemperature) && (
                         <div
                           ref={modelDefaultsEditorRef}
+                          data-hebamme-spot="set-cloud-defaults"
                           className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">

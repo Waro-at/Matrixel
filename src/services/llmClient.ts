@@ -1,3 +1,4 @@
+import { hydrateMessagesMediaForLlm } from "./localDiskVault";
 import { loadCacheCompressionPrefs } from '../utils/cacheManager';
 import { ingestCloudModelPriceHints } from '../utils/costEstimator';
 import type {
@@ -35,6 +36,8 @@ import {
 } from './nativeCloudClient';
 import {
   applyImageRetentionDiet,
+  applyDocumentRetentionDiet,
+  type DocumentRetentionSetting,
   resolveArchiveRecallRequest,
   type ImageRetentionSetting,
 } from './memoryService';
@@ -2166,6 +2169,7 @@ export async function streamChatCompletion(params: {
     query?: string;
   }) => Promise<ChatMessage[]>;
   imageRetentionCount?: ImageRetentionSetting;
+  documentRetentionCount?: DocumentRetentionSetting;
   systemPrompt: string;
   thinkingLevel: ThinkingDepth;
   maxOutputTokens?: number;
@@ -2175,6 +2179,7 @@ export async function streamChatCompletion(params: {
   signal: AbortSignal;
   callbacks: StreamCallbacks;
 }): Promise<void> {
+  params = { ...params, messages: await hydrateMessagesMediaForLlm(params.messages) };
   const {
     profile,
     model,
@@ -2184,6 +2189,7 @@ export async function streamChatCompletion(params: {
     allowArchiveAccess = true,
     onLoadArchiveMessages,
     imageRetentionCount,
+    documentRetentionCount,
     systemPrompt,
     thinkingLevel,
     maxOutputTokens,
@@ -2195,7 +2201,10 @@ export async function streamChatCompletion(params: {
   } = params;
   let mutableArchivedMessages = archivedMessages ?? [];
   let remoteArchiveFetchedInTurn = false;
-  const messages = applyImageRetentionDiet(rawInputMessages, imageRetentionCount);
+  const messages = applyDocumentRetentionDiet(
+    applyImageRetentionDiet(rawInputMessages, imageRetentionCount),
+    documentRetentionCount
+  );
   const callbacks: StreamCallbacks = {
     ...rawCallbacks,
     onToken: (accumulatedText: string) => {

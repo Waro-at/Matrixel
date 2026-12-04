@@ -8,7 +8,6 @@ import { clearSupabaseCredentials, getStoredSupabaseEmail, getSupabaseConfigInfo
 import { SettingsE2EECard } from './SettingsE2EECard';
 
 export interface SettingsCloudSyncSectionProps {
-  activeConvHasMoreOlder: boolean;
   cloudSyncAvailable: boolean;
   cloudSyncEnabled: boolean;
   cloudSyncError: string | null;
@@ -24,16 +23,12 @@ export interface SettingsCloudSyncSectionProps {
   cloudUser: CloudUser | null;
   firebaseAvailable: boolean;
   firebaseUserEmail: string | null;
-  isLoadingAllMessages: boolean;
   isOpen: boolean;
-  loadLimit30Enabled: boolean;
   onChangeSyncProvider: (provider: SyncProvider) => void;
-  onLoadAllMessages?: () => void;
   onManualSync?: () => void;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
   onToggleCloudSyncEnabled: (enabled: boolean) => void;
-  onToggleLoadLimit30: (enabled: boolean) => void;
   onToggleQuotaGuard: (enabled: boolean) => void;
   onTransferAllChatsToCloud?: () => void;
   onUpdateSettings: (partial: Partial<AppSettings>) => void;
@@ -48,7 +43,6 @@ export interface SettingsCloudSyncSectionProps {
 }
 
 export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> = ({
-  activeConvHasMoreOlder,
   cloudSyncAvailable,
   cloudSyncEnabled,
   cloudSyncError,
@@ -57,16 +51,12 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
   cloudUser,
   firebaseAvailable,
   firebaseUserEmail,
-  isLoadingAllMessages,
   isOpen,
-  loadLimit30Enabled,
   onChangeSyncProvider,
-  onLoadAllMessages,
   onManualSync,
   onSignInGoogle,
   onSignOutGoogle,
   onToggleCloudSyncEnabled,
-  onToggleLoadLimit30,
   onToggleQuotaGuard,
   onTransferAllChatsToCloud,
   onUpdateSettings,
@@ -80,6 +70,12 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
   totalChatsCount,
 }) => {
   const { language, t } = useTranslation();
+  const [hebammeActiveSpot, setHebammeActiveSpot] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const onSpot = (ev: Event) => setHebammeActiveSpot((ev as CustomEvent<string | null>).detail ?? null);
+    window.addEventListener('matrixel:hebamme-active-spot', onSpot);
+    return () => window.removeEventListener('matrixel:hebamme-active-spot', onSpot);
+  }, []);
   const [linkPwdInput, setLinkPwdInput] = useState('');
   const [linkPwdBusy, setLinkPwdBusy] = useState(false);
   const [linkPwdFeedback, setLinkPwdFeedback] = useState<{
@@ -248,7 +244,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
   };
 
   return (
-              <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
+    <div data-hebamme="sync" data-hebamme-spot="set-data-sync" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Cloud
@@ -813,8 +809,8 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                   </button>
                 </div>
 
-                {cloudUser && (syncProvider === 'firebase' || syncProvider === 'supabase') && (
-                  <div className="space-y-2 pt-1 border-t border-black/8 dark:border-white/8">
+                {((cloudUser && (syncProvider === 'firebase' || syncProvider === 'supabase')) || hebammeActiveSpot === 'set-data-syncmode') && (
+                  <div data-hebamme-spot="set-data-syncmode" className="space-y-2 pt-1 border-t border-black/8 dark:border-white/8">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
                         {t('settings.data.syncModeLabel')}
@@ -946,10 +942,11 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
               syncProvider={syncProvider}
             />
 
-                {(syncProvider === 'firebase' || syncProvider === 'supabase') &&
-                  cloudSyncAvailable && (
-                  <div className="space-y-2.5 pt-2 border-t border-black/8 dark:border-white/8">
-                    {syncProvider === 'firebase' && (
+                {(((syncProvider === 'firebase' || syncProvider === 'supabase') &&
+                  cloudSyncAvailable) ||
+                  hebammeActiveSpot === 'set-data-quotaguard') && (
+                  <div data-hebamme-spot="set-data-quotaguard" className="space-y-2.5 pt-2 border-t border-black/8 dark:border-white/8">
+                    {(syncProvider === 'firebase' || hebammeActiveSpot === 'set-data-quotaguard') && (
                       <div className="flex items-start justify-between gap-3 rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] px-3 py-2.5">
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
@@ -979,50 +976,6 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                         </button>
                       </div>
                     )}
-
-                    <div className="flex items-start justify-between gap-3 rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] px-3 py-2.5">
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                          {t('settings.data.limit30Title')}
-                        </div>
-                        <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-snug mt-0.5">
-                          {t('settings.data.limit30Desc')}
-                        </p>
-                        {cloudUser && onLoadAllMessages && activeConvHasMoreOlder && (
-                          <button
-                            type="button"
-                            onClick={onLoadAllMessages}
-                            disabled={isLoadingAllMessages || !cloudSyncEnabled}
-                            className="mt-2 min-h-[32px] inline-flex items-center gap-1.5 rounded-lg border border-[var(--lumina-accent)]/35 bg-[var(--lumina-accent-soft)]/50 px-2.5 py-1 text-[11px] font-semibold text-[var(--lumina-accent-soft-fg)] hover:bg-[var(--lumina-accent-soft)] disabled:opacity-50 transition-colors"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>
-                              {isLoadingAllMessages
-                                ? t('settings.data.loadingFullHistory')
-                                : t('settings.data.loadFullHistory')}
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={loadLimit30Enabled}
-                        onClick={() => onToggleLoadLimit30(!loadLimit30Enabled)}
-                        className={`shrink-0 mt-0.5 relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                          loadLimit30Enabled
-                            ? 'bg-[var(--lumina-accent)]'
-                            : 'bg-black/20 dark:bg-white/20'
-                        }`}
-                        aria-label={t('settings.data.limit30Aria')}
-                      >
-                        <span
-                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
-                            loadLimit30Enabled ? 'translate-x-6' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
-                    </div>
                   </div>
                 )}
 

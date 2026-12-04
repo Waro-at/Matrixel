@@ -50,6 +50,12 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
   renderModelDefaultsEditor,
 }) => {
   const { t } = useTranslation();
+  const [hebammeActiveSpot, setHebammeActiveSpot] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const onSpot = (ev: Event) => setHebammeActiveSpot((ev as CustomEvent<string | null>).detail ?? null);
+    window.addEventListener('matrixel:hebamme-active-spot', onSpot);
+    return () => window.removeEventListener('matrixel:hebamme-active-spot', onSpot);
+  }, []);
   const [warnerPrefs, setWarnerPrefs] = useState<ComposerWarnerPrefs>(() =>
     loadComposerWarnerPrefs()
   );
@@ -58,7 +64,7 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
   return (
             <div className="space-y-5">
               {/* UI Complexity Switcher: Full vs Simple Mode */}
-              <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
+              <div data-hebamme="ansicht" data-hebamme-spot="set-beh-view" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
                 <div>
                   <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                     {t('settings.behavior.uiModeTitle')}
@@ -107,9 +113,9 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
                 </div>
               </div>
 
-              <SettingsZoomCard settings={settings} onUpdateSettings={onUpdateSettings} />
+              <div data-hebamme="zoom" data-hebamme-spot="set-beh-zoom" className="rounded-2xl"><SettingsZoomCard settings={settings} onUpdateSettings={onUpdateSettings} /></div>
 
-              <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
+              <div data-hebamme-spot="set-beh-warners" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
                 <div>
                   <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">{t('settings.behavior.warnersTitle')}</div>
                   <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5 leading-relaxed">{t('settings.behavior.warnersDesc')}</p>
@@ -141,7 +147,7 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
+              <div data-hebamme-spot="set-beh-prompt" className="space-y-1.5">
                 <label
                   htmlFor="system-prompt-input"
                   className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]"
@@ -159,7 +165,7 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
               </div>
 
               <div className="space-y-4">
-                <div className="space-y-1.5">
+                <div data-hebamme-spot="set-beh-thinking" className="space-y-1.5">
                   <span className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
                     {t('settings.behavior.thinkingDefaultLabel')}
                   </span>
@@ -194,7 +200,7 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
                   </p>
                 </div>
 
-                <div className="space-y-1.5">
+                <div data-hebamme-spot="set-beh-utility" className="space-y-1.5">
                   {(() => {
                     const allGroups = buildAllAssistantModelGroups({ profiles, settings, cloudHealth, currentValue: settings.utilityModel });
                     const isAuto = !settings.utilityModel || settings.utilityModel === 'auto';
@@ -257,7 +263,7 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
                   };
                   return (
                     <>
-                    <div className="space-y-1.5">
+                    <div data-hebamme-spot="set-beh-vision" className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <label htmlFor="vision-router-select" className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">{t('settings.behavior.visionRouterLabel')}</label>
                         <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
@@ -304,7 +310,7 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
                       const searchGroups = buildAllAssistantModelGroups({ profiles, settings, cloudHealth, includeEmbeddingsOnly: true, currentValue: settings.searchGuardModel });
                       const isSearchAuto = !settings.searchGuardModel || settings.searchGuardModel === 'auto';
                       return (
-                        <div className="space-y-1.5 pt-2">
+                        <div data-hebamme-spot="set-beh-searchguard" className="space-y-1.5 pt-2">
                           <div className="flex items-center justify-between gap-2">
                             <label htmlFor="search-guard-select" className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">🔍 Suchbegriff-Schutz & Lokale Index-KI (Web-Anonymisierung / Embeddings)</label>
                             <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none shrink-0">
@@ -343,12 +349,12 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
                       );
                     })()}
 
-                    {enabledModules.workbench && (() => {
+                    {(enabledModules.workbench || hebammeActiveSpot === 'set-beh-wbmaint') && (() => {
                       const maintGroups = buildAllAssistantModelGroups({ profiles, settings, cloudHealth, currentValue: settings.workbenchMaintenanceModel });
                       const currentMaint = settings.workbenchMaintenanceModel ?? 'auto';
                       const isMaintAuto = !currentMaint || currentMaint === 'auto';
                       return (
-                        <div className="space-y-1.5 pt-2">
+                        <div data-hebamme-spot="set-beh-wbmaint" className="space-y-1.5 pt-2">
                           <div className="flex items-center justify-between gap-2">
                             <label htmlFor="wb-maint-select" className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">🛠️ Werkbank-Wartung & Verdichter-Block-KI (Standard für neue Chats)</label>
                             <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none shrink-0">
@@ -395,22 +401,50 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
 
               {activeProfile.provider !== 'gemini' && renderModelDefaultsEditor('behavior-default', false)}
 
-              <label className="flex items-center justify-between gap-4 rounded-2xl border border-black/10 dark:border-white/10 p-4 cursor-pointer">
-                <div>
-                  <div className="text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
-                    {t('settings.simple.autoSpeakTitle')}
+              <div data-hebamme="vorlesen" data-hebamme-spot="set-beh-voice" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
+                <label className="flex items-center justify-between gap-4 cursor-pointer">
+                  <div>
+                    <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                      🔊 {t('settings.simple.autoSpeakTitle')}
+                    </div>
+                    <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                      {t('settings.behavior.autoSpeakDesc')}
+                    </div>
                   </div>
-                  <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-                    {t('settings.behavior.autoSpeakDesc')}
-                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.autoSpeak}
+                    onChange={(e) => onUpdateSettings({ autoSpeak: e.target.checked })}
+                    className="h-5 w-5 rounded accent-[var(--lumina-accent)] shrink-0"
+                  />
+                </label>
+
+                <div className="pt-2.5 border-t border-black/8 dark:border-white/8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <label className="flex items-center justify-between sm:justify-start gap-3 cursor-pointer flex-1">
+                    <div>
+                      <div className="text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
+                        🎧 Gesprochene Audio-Begrüßung (Matrixel-Einführung)
+                      </div>
+                      <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                        Stellt Matrixel nach dem Einrichten der ersten KI einmalig freundlich per Stimme vor.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.audioGreetingEnabled !== false}
+                      onChange={(e) => onUpdateSettings({ audioGreetingEnabled: e.target.checked })}
+                      className="h-5 w-5 rounded accent-[var(--lumina-accent)] shrink-0 ml-auto"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('matrixel:start-hebamme-intro'))}
+                    className="min-h-[38px] rounded-xl border border-[var(--lumina-accent)]/40 bg-[var(--lumina-accent-soft)]/35 hover:bg-[var(--lumina-accent-soft)]/65 px-3 py-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors shrink-0 cursor-pointer"
+                  >
+                    🎧 Jetzt vorführen
+                  </button>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={settings.autoSpeak}
-                  onChange={(e) => onUpdateSettings({ autoSpeak: e.target.checked })}
-                  className="h-5 w-5 rounded accent-[var(--lumina-accent)]"
-                />
-              </label>
+              </div>
             </div>
   );
 };

@@ -102,7 +102,7 @@ export const SettingsAppLockCard: React.FC<SettingsAppLockCardProps> = ({
   const isActive = appLockEnabledState && appLockHasHashState;
 
   return (
-      <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
+      <div data-hebamme-spot="set-data-applock" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Lock className="w-4 h-4 shrink-0 text-[var(--lumina-accent-text)]" />

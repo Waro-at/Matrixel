@@ -1,4 +1,5 @@
 import type { ConversationMemory, EngineProfile } from '../types/chat';
+import { logFlightEvent } from './flightRecorder';
 
 export type CacheCompressionMode = 'thermal' | 'immediate';
 export interface CacheCompressionPrefs {
@@ -220,6 +221,7 @@ export function invalidateConversationCache(conversationId: string | null | unde
   if (entry && entry.warmAtMs > 1) {
     map[conversationId] = { ...entry, warmAtMs: 1, cachedInputTokens: 0, warmTurns: 0 };
     saveWarmMap(map);
+    logFlightEvent('CACHE', `invalidate conv=${conversationId.slice(-6)} (memory block compressed/rebuilt)`);
     emitChange();
   }
 }
@@ -292,21 +294,20 @@ export function markConversationCacheWarm(
     !spec.isLocal &&
     spec.reportsCacheHits &&
     wasStillWarmOnSameModel &&
-    (prev?.warmTurns ?? 0) >= 1 &&
-    (prev?.inputTokens ?? 0) >= spec.minCacheTokens &&
     typeof inTok === 'number' &&
-    inTok >= spec.missCheckTokens &&
+    inTok >= spec.minCacheTokens &&
     (!cachedTok || cachedTok <= 0)
   ) {
     map[conversationId] = {
-      warmAtMs: 1,
+      warmAtMs: now,
       inputTokens: inTok,
       cachedInputTokens: 0,
       localModelSlotKey: slotKey,
       modelKey,
-      warmTurns: 0,
+      warmTurns: 1,
     };
     saveWarmMap(map);
+    logFlightEvent('CACHE', `rewarmed conv=${conversationId.slice(-6)} model=${modelKey} in=${inTok} cached=0 (fresh server cache write)`);
     emitChange();
     return;
   }
@@ -322,6 +323,7 @@ export function markConversationCacheWarm(
     warmTurns: wasStillWarmOnSameModel ? (prev?.warmTurns ?? 0) + 1 : 1,
   };
   saveWarmMap(map);
+  logFlightEvent('CACHE', `warm conv=${conversationId.slice(-6)} model=${modelKey} in=${inTok ?? '?'} cached=${cachedTok ?? '?'}`);
   emitChange();
 }
 
@@ -418,7 +420,7 @@ export function resolveAdaptiveMemorySizing(
   const effectivePrefs = prefs ?? loadCacheCompressionPrefs();
   const baseWin = Math.max(4, memory?.windowSize || 20);
   const baseChunk = Math.max(4, memory?.chunkSize || 10);
-  if (!effectivePrefs.autoAdaptToModel || baseWin !== 20 || baseChunk !== 10 || !profile) {
+  if (!effectivePrefs.autoAdaptToModel || !profile) {
     return {
       windowSize: baseWin,
       chunkSize: baseChunk,

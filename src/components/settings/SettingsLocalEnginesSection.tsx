@@ -208,7 +208,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
   };
 
   return (
-                <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
+                <div data-hebamme-spot="set-local-presets" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
                   {/* Quick Presets */}
                   <div className="space-y-1.5">
                     <span className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
@@ -237,7 +237,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                   </div>
 
                   {/* Dual Endpoint URLs (Heimnetz + Tailscale Fallback) */}
-                  <div className="space-y-3">
+                  <div data-hebamme-spot="set-local-dualip" className="space-y-3">
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label
@@ -390,7 +390,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                   </div>
 
                   {/* Transport Mode */}
-                  <div className="space-y-1.5">
+                  <div data-hebamme-spot="set-local-transport" className="space-y-1.5">
                     <span className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
                       {t('settings.engines.transportLabel')}
                     </span>
@@ -428,7 +428,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
 
                   {/* Optional API Key for OpenAI-compatible servers */}
                   {activeProfile.provider === 'openai-compatible' && (
-                    <div className="space-y-1.5">
+                    <div data-hebamme-spot="set-local-token" className="space-y-1.5 rounded-xl p-1 -m-1">
                       <label
                         htmlFor="local-bearer-token"
                         className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]"
@@ -452,7 +452,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                   )}
 
                   {/* Discover + Select Model */}
-                  <div className="space-y-2">
+                  <div data-hebamme-spot="set-local-models" className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label
                         htmlFor="local-model-name"
@@ -695,7 +695,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                   </div>
 
                   {/* Optionaler Wake-on-LAN ("Heim-PC aufwecken") Bereich */}
-                  <div className="pt-3 border-t border-black/8 dark:border-white/8 space-y-3">
+                  <div data-hebamme-spot="set-local-wol" className="pt-3 border-t border-black/8 dark:border-white/8 space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] flex items-center gap-1.5">

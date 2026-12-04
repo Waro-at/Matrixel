@@ -1,3 +1,4 @@
+import { p2pSync } from '../services/p2pSync';
 import React from 'react';
 import type {
   ActivityStep,
@@ -369,8 +370,11 @@ export function useMemoryAndModelActions({
 
     if (prefs.mode === 'thermal' && !options?.forceImmediate) {
       const thermal = getPearlThermalStatus(convId, prefs);
-      const uncompCount = getUncompressedMessages(workingConv.messages, baseMemCheck).length;
-      if (thermal.isWarm && uncompCount < sizing.windowSize + sizing.chunkSize + sizing.hotExtraCap) {
+      const uncompList = getUncompressedMessages(workingConv.messages, baseMemCheck);
+      const uncompCount = uncompList.length;
+      const overflowChars = uncompList.slice(0, Math.max(0, uncompCount - sizing.windowSize)).reduce((s, m) => s + (m.content?.length || 0), 0);
+      const costGuardTriggered = uncompCount >= Math.max(sizing.windowSize + sizing.chunkSize * 3, 48) || overflowChars > 105_000;
+      if (thermal.isWarm && !costGuardTriggered) {
         if (uncompCount >= sizing.windowSize + sizing.chunkSize) {
           const prev = thermalCooldownTimersRef.current.get(convId);
           if (prev) window.clearTimeout(prev);
@@ -382,7 +386,7 @@ export function useMemoryAndModelActions({
     const existing = thermalCooldownTimersRef.current.get(convId);
     if (existing) { window.clearTimeout(existing); thermalCooldownTimersRef.current.delete(convId); }
 
-    for (let iter = 0; iter < 20; iter++) {
+    for (let iter = 0; iter < 40; iter++) {
       const mem = workingConv.memory ?? createDefaultMemory();
       const chunk = getNextChunkToCompress(workingConv.messages, { ...mem, windowSize: sizing.windowSize, chunkSize: sizing.chunkSize });
       if (!chunk || chunk.length === 0) break;
@@ -391,6 +395,8 @@ export function useMemoryAndModelActions({
       workingConv = conversationsRef.current.find((c) => c.id === convId) ?? { ...workingConv, memory: updatedMem };
     }
   };
+
+  React.useEffect(() => { const cid = activeConversation?.id; if (!cid) return; const t = window.setTimeout(() => { if (!getPearlThermalStatus(cid).isWarm) void maybeCompressMemory(cid); }, 1200); return () => window.clearTimeout(t); }, [activeConversation?.id]);
 
   const handleUpdateMemory = (nextMemory: ConversationMemory) => {
     setMemoryError(null);
@@ -705,6 +711,10 @@ export function useMemoryAndModelActions({
     if (changedParts.length === 0) return;
 
     const now = Date.now();
+    const isConfBoundForNotice = Boolean(
+      conv.conferenceRoomCode ||
+        (p2pSync.getBoundConversationId() && p2pSync.getBoundConversationId() === conv.id)
+    );
     const hasRealMessages = conv.messages.some((m) => m.type !== 'system_notice');
     const lastMsg = conv.messages[conv.messages.length - 1];
     const hasTrailingNotice = Boolean(hasRealMessages && lastMsg?.type === 'system_notice');
@@ -751,6 +761,7 @@ export function useMemoryAndModelActions({
 
         noticeMsg = {
           ...lastMsg,
+          ...(isConfBoundForNotice ? { isPrivateWhisper: true } : {}),
           content: (mergedParts.length > 0 ? mergedParts : changedParts).join(' · '),
         };
         isUpdatingTrailingNotice = true;
@@ -760,6 +771,7 @@ export function useMemoryAndModelActions({
           id: `n-${now}`,
           role: 'assistant',
           type: 'system_notice',
+          ...(isConfBoundForNotice ? { isPrivateWhisper: true } : {}),
           content: changedParts.join(' · '),
           createdAt: now,
         };
@@ -809,7 +821,7 @@ export function useMemoryAndModelActions({
       )
     );
 
-    if (cloudUser) {
+    if (cloudUser && !isConfBoundForNotice) {
       const uid = cloudUser.uid;
       if (noticeMsg) {
         enqueueCloudWrite(() =>

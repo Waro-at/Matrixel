@@ -1147,6 +1147,31 @@ export async function exportAllWorkbenchProjects(): Promise<Record<string, Workb
   return result;
 }
 
+
+export async function importWorkbenchDbFromJson(rawJsonText: string): Promise<WorkbenchDatabase> {
+  const parsed: unknown = JSON.parse(rawJsonText);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid JSON root');
+  }
+  const rec = parsed as Record<string, unknown>;
+  // Fall A: Direktes WorkbenchDatabase-Backup (hat sources oder stenoBlocks Array)
+  if (Array.isArray(rec.sources) || Array.isArray(rec.stenoBlocks)) {
+    const normalized = normalizeWorkbenchDb(rec);
+    await saveWorkbenchDb(normalized, { allowClear: true });
+    return normalized;
+  }
+  // Fall B: Multi-Projekt-Map (z. B. aus Gesamt-Backup)
+  const entries = Object.entries(rec).filter(
+    ([, v]) => v && typeof v === 'object' && !Array.isArray(v) &&
+      (Array.isArray((v as Record<string, unknown>).sources) || Array.isArray((v as Record<string, unknown>).stenoBlocks))
+  );
+  if (entries.length > 0) {
+    await importAllWorkbenchProjects(rec);
+    return await loadWorkbenchDb(activeWorkbenchProjectId);
+  }
+  throw new Error('Unrecognized Workbench backup structure');
+}
+
 export async function importAllWorkbenchProjects(projectsMap: Record<string, unknown>): Promise<void> {
   if (!projectsMap || typeof projectsMap !== 'object') return;
   for (const [rawPid, rawDb] of Object.entries(projectsMap)) {

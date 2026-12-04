@@ -41,6 +41,7 @@ import {
   WorkbenchRunStats,
 } from './workbenchAgent';
 import { scanProjectFromServer } from './codeIngestor';
+import { HebammeWindowHelpButton } from '../hebamme/HebammeWindowHelpButton';
 
 export interface WorkbenchProgressStep {
   id: string;
@@ -155,6 +156,12 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   const [blockCount, setBlockCount] = useState<number>(0);
   const [fileCount, setFileCount] = useState<number>(0);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [hebammeActiveSpot, setHebammeActiveSpot] = useState<string | null>(null);
+  useEffect(() => {
+    const onSpot = (e: Event) => setHebammeActiveSpot((e as CustomEvent<string | null>).detail ?? null);
+    window.addEventListener('matrixel:hebamme-active-spot', onSpot);
+    return () => window.removeEventListener('matrixel:hebamme-active-spot', onSpot);
+  }, []);
   const [pickerTab, setPickerTab] = useState<'cloud' | 'ollama' | 'lmstudio'>('cloud');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [forgeOpen, setForgeOpen] = useState(false);
@@ -543,11 +550,11 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   const defaultShowTechDetails = effectiveDetailLevel === 'detailed' || effectiveDetailLevel === 'medium';
 
   return (
-    <aside className="w-full md:w-[400px] lg:w-[440px] xl:w-[470px] shrink-0 h-full border-l border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] flex flex-col overflow-hidden select-text h-full max-h-full min-h-0 overflow-hidden">
+    <aside data-hebamme-spot="wbp-overview" className="w-full md:w-[400px] lg:w-[440px] xl:w-[470px] shrink-0 h-full border-l border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] flex flex-col overflow-hidden select-text h-full max-h-full min-h-0 overflow-hidden">
       {/* Luftige 2-zeilige Kopfzeile */}
       <div className="px-3.5 py-2 border-b border-black/8 dark:border-white/8 shrink-0 bg-white dark:bg-[#18191B] space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+          <div data-hebamme-spot="wbp-project" className="flex items-center gap-2 min-w-0 rounded-lg px-1 -ml-1">
             <div className="w-7 h-7 rounded-lg bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] flex items-center justify-center shrink-0">
               <Wrench className="w-3.5 h-3.5" />
             </div>
@@ -568,7 +575,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             )}
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
-            <button
+            <button data-hebamme-spot="wbp-options"
               type="button"
               onClick={() => { setSettingsOpen((v) => !v); setModelPickerOpen(false); setForgeOpen(false); }}
               className={`p-1.5 rounded-lg transition-colors ${settingsOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]' : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'}`}
@@ -576,7 +583,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             >
               <Settings2 className="w-4 h-4" />
             </button>
-            <button
+            <button data-hebamme-spot="wbp-forge"
               type="button"
               onClick={() => { setForgeOpen((v) => !v); setSettingsOpen(false); }}
               className={`p-1.5 rounded-lg transition-colors ${forgeOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]' : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'}`}
@@ -584,7 +591,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             >
               <Package className="w-4 h-4" />
             </button>
-            <button
+            <button data-hebamme-spot="wbp-cloud"
               type="button"
               onClick={() => void handleCloudSyncNow()}
               disabled={cloudSyncing}
@@ -594,7 +601,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
               {cloudSyncing ? <Loader2 className="w-4 h-4 animate-spin text-[var(--lumina-accent-text)]" /> : <Cloud className="w-4 h-4" />}
             </button>
             {(onOpenDatabaseModal || onOpenWorkbenchInspector) && (
-              <button
+              <button data-hebamme-spot="wbp-db"
                 type="button"
                 onClick={onOpenDatabaseModal || onOpenWorkbenchInspector}
                 className="p-1.5 rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
@@ -603,6 +610,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 <Database className="w-4 h-4" />
               </button>
             )}
+            <HebammeWindowHelpButton windowId="workbench" />
             <button
               type="button"
               onClick={onClose}
@@ -620,7 +628,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
               : t('wbPanel.noProjectDocked')}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
+            <button data-hebamme-spot="wbp-detail"
               type="button"
               onClick={() => updateCfg({ detailLevel: effectiveDetailLevel === 'compact' ? 'detailed' : 'compact' })}
               className="px-2 py-0.5 rounded-md text-[10px] font-medium border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
@@ -628,7 +636,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             >
               {effectiveDetailLevel === 'compact' ? t('wbPanel.modeSimple') : t('wbPanel.modeDetailed')}
             </button>
-            <button
+            <button data-hebamme-spot="wbp-model"
               type="button"
               onClick={() => { setModelPickerOpen((v) => !v); setSettingsOpen(false); setForgeOpen(false); }}
               className={`px-2 py-0.5 rounded-md text-[10px] font-medium border border-black/10 dark:border-white/10 flex items-center gap-1 max-w-[185px] transition-colors ${modelPickerOpen ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border-transparent' : 'text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/5'}`}
@@ -738,7 +746,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             </div>
 
             {/* Werkbank-Parameter: Temperatur & Denktiefe */}
-            <div className="pt-2 border-t border-black/8 dark:border-white/8 space-y-2">
+            <div data-hebamme-spot="wbp-opt-limits" className="pt-2 border-t border-black/8 dark:border-white/8 space-y-2 rounded-lg px-1 -mx-1 pb-1">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-[#5F6368] dark:text-[#9AA0A6]">{t('wbPanel.temperatureLabel')}</span>
                 <span className="font-mono font-medium">{wbTemp.toFixed(1)}</span>
@@ -793,9 +801,9 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
       })()}
 
       {/* Einstellungen */}
-      {settingsOpen && (
+      {(settingsOpen || (hebammeActiveSpot !== null && hebammeActiveSpot.startsWith('wbp-opt-'))) && (
         <div className="p-3.5 border-b border-black/8 dark:border-white/8 bg-white dark:bg-[#1B1C1F] space-y-3 text-xs shrink-0">
-          <div>
+          <div data-hebamme-spot="wbp-opt-chatmodel" className="rounded-lg p-1 -mx-1">
             <div className="flex items-center justify-between gap-2 mb-1">
               <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.chatModelLabel')}</label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
@@ -811,7 +819,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
               {assistantModelGroups.map((g) => (<optgroup key={g.groupLabel} label={g.groupLabel}>{g.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}</optgroup>))}
             </select>
           </div>
-          <div>
+          <div data-hebamme-spot="wbp-opt-maintmodel" className="rounded-lg p-1 -mx-1">
             <div className="flex items-center justify-between gap-2 mb-1">
               <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.maintenanceLabel')}</label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
@@ -828,7 +836,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div data-hebamme-spot="wbp-opt-depth" className="grid grid-cols-2 gap-2 rounded-lg p-1 -mx-1">
             <div>
               <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] mb-1">{t('wbPanel.viewAndLangLabel')}</label>
               <select
@@ -879,7 +887,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5 pt-1">
+          <div data-hebamme-spot="wbp-opt-safety" className="flex flex-col gap-1.5 pt-1 rounded-lg p-1 -mx-1">
             {onToggleAutoWrite && (
               <label className="flex items-center justify-between cursor-pointer">
                 <span className="text-[11px] text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.autoWriteLabel')}</span>
@@ -1009,7 +1017,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
       )}
 
       {/* Verlauf */}
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-4 scroll-smooth">
+      <div ref={scrollRef} data-hebamme-spot="wbp-workspace" className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-4 scroll-smooth rounded-xl">
         {!isProjectLinked || cabinetOpen ? (
           <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1B1C1F] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -1400,8 +1408,8 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
       </div>
 
       {/* Eingabefeld */}
-      {isProjectLinked && (
-        <div className="p-3 border-t border-black/8 dark:border-white/8 bg-white dark:bg-[#18191B] shrink-0">
+      {(isProjectLinked || hebammeActiveSpot === 'wbp-composer') && (
+        <div data-hebamme-spot="wbp-composer" className="p-3 border-t border-black/8 dark:border-white/8 bg-white dark:bg-[#18191B] shrink-0">
           <div className="flex items-end gap-2">
             <textarea
               value={orderText}

@@ -114,6 +114,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     'Du bist Matrixel, ein präziser, hilfsbereiter KI-Assistent. Antworte klar, strukturiert und auf Deutsch, sofern der Nutzer keine andere Sprache verwendet.',
   activeProfileId: 'gemini-cloud',
   autoSpeak: false,
+  audioGreetingEnabled: true,
   syncMode: 'auto',
 };
 

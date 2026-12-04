@@ -1,3 +1,4 @@
+import { searchVaultOfflineChats } from '../services/localDiskVault';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
@@ -42,6 +43,10 @@ import { APP_FULL_VERSION } from '../version';
 import { useTranslation } from '../i18n/LanguageContext';
 
 const COLLAPSED_CATEGORIES_KEY = 'matrixel.collapsedCategories.v1';
+const SIDEBAR_WIDTH_KEY = 'matrixel.sidebarWidth.v1';
+const DEFAULT_SIDEBAR_WIDTH = 280;
+const MIN_SIDEBAR_WIDTH = 240;
+const MAX_SIDEBAR_WIDTH = 540;
 
 interface SidebarProps {
   isOpen: boolean;
@@ -166,8 +171,85 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenWorkbenchForConversation,
   onUnlinkWorkbenchForConversation,
 }) => {
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const raw = Number(window.localStorage.getItem(SIDEBAR_WIDTH_KEY));
+      return Number.isFinite(raw) && raw >= MIN_SIDEBAR_WIDTH && raw <= MAX_SIDEBAR_WIDTH
+        ? Math.round(raw)
+        : DEFAULT_SIDEBAR_WIDTH;
+    } catch {
+      return DEFAULT_SIDEBAR_WIDTH;
+    }
+  });
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const [hoverTooltip, setHoverTooltip] = useState<{
+    text: string;
+    subtext?: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const hoverTooltipTimerRef = React.useRef<number | null>(null);
+
+  const clearHoverTooltip = React.useCallback(() => {
+    if (hoverTooltipTimerRef.current !== null) {
+      window.clearTimeout(hoverTooltipTimerRef.current);
+      hoverTooltipTimerRef.current = null;
+    }
+    setHoverTooltip(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTooltipTimerRef.current !== null) {
+        window.clearTimeout(hoverTooltipTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleHoverTooltip = React.useCallback(
+    (e: React.PointerEvent<HTMLElement>, text: string, subtext?: string) => {
+      if (e.pointerType === 'touch' || !text.trim()) return;
+      const el = e.currentTarget;
+      const rect = el.getBoundingClientRect();
+      const parentAside = el.closest('aside');
+      const asideRight = parentAside ? parentAside.getBoundingClientRect().right : rect.right;
+      const left = Math.min(window.innerWidth - 260, Math.max(12, asideRight + 10));
+      const top = Math.max(10, Math.min(window.innerHeight - 64, rect.top + rect.height / 2 - 16));
+      if (hoverTooltipTimerRef.current !== null) {
+        window.clearTimeout(hoverTooltipTimerRef.current);
+      }
+      hoverTooltipTimerRef.current = window.setTimeout(() => {
+        setHoverTooltip({ text: text.trim(), subtext, top, left });
+      }, 210);
+    },
+    []
+  );
   const { locale, t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
+  const [vaultSearchHits, setVaultSearchHits] = useState<Set<string>>(() => new Set());
+  React.useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setVaultSearchHits((prev) => (prev.size === 0 ? prev : new Set()));
+      return;
+    }
+    let cancelled = false;
+    const tmr = window.setTimeout(() => {
+      void searchVaultOfflineChats(q).then((ids) => {
+        if (!cancelled) setVaultSearchHits(new Set(ids));
+      });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(tmr);
+    };
+  }, [searchQuery]);
+  const [hebammeActiveSpot, setHebammeActiveSpot] = useState<string | null>(null);
+  React.useEffect(() => {
+    const onSpot = (e: Event) => setHebammeActiveSpot((e as CustomEvent<string | null>).detail ?? null);
+    window.addEventListener('matrixel:hebamme-active-spot', onSpot);
+    return () => window.removeEventListener('matrixel:hebamme-active-spot', onSpot);
+  }, []);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [contextMenu, setContextMenu] = useState<{
@@ -247,9 +329,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         (c.title.toLowerCase().includes(q) ||
           Boolean(c.category?.toLowerCase().includes(q)) ||
           Boolean(c.lastMessagePreview?.toLowerCase().includes(q)) ||
-          c.messages.some((m) => m.content.toLowerCase().includes(q)))
+          vaultSearchHits.has(c.id) || c.messages.some((m) => m.content.toLowerCase().includes(q)))
     ).length;
-  }, [conversations, searchQuery]);
+  }, [conversations, searchQuery, vaultSearchHits]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -266,7 +348,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           m.attachments?.some((a) => a.name.toLowerCase().includes(q))
       );
 
-      if (titleMatch || categoryMatch || previewMatch || matchedMsg) {
+      const vaultHit = vaultSearchHits.has(c.id);
+      if (titleMatch || categoryMatch || previewMatch || matchedMsg || vaultHit) {
         let snippet: string | null = null;
         if (matchedMsg && matchedMsg.content) {
           const idx = matchedMsg.content.toLowerCase().indexOf(q);
@@ -283,7 +366,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
     }
     return results;
-  }, [activeConversations, searchQuery]);
+  }, [activeConversations, searchQuery, vaultSearchHits]);
 
   const groupedData = useMemo(() => {
     const snippetById = new Map(filtered.map((item) => [item.conv.id, item.snippet]));
@@ -629,7 +712,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <>
             <button
               type="button"
+              onPointerEnter={(e) =>
+                scheduleHoverTooltip(
+                  e,
+                  conv.title,
+                  conv.category ? t('sidebar.folderBadge', { folder: conv.category }) : undefined
+                )
+              }
+              onPointerLeave={clearHoverTooltip}
+              onPointerDown={clearHoverTooltip}
               onClick={() => {
+                clearHoverTooltip();
                 if (consumeLongPress()) return;
                 onSelectConversation(conv.id);
                 onCloseMobile();
@@ -657,9 +750,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </button>
 
-            {workbenchModuleEnabled &&
-              (Boolean(conv.workbenchLinked) && !/^(kopie von|copy of|rettung)\b/i.test(conv.title.trim())) && (
+            {((workbenchModuleEnabled && Boolean(conv.workbenchLinked) && !/^(kopie von|copy of|rettung)\b/i.test(conv.title.trim())) || (hebammeActiveSpot === 'main-sb-wbbadge' && conv.id === (activeConversationId || activeConversations[0]?.id) && !activeConversations.some((c) => workbenchModuleEnabled && Boolean(c.workbenchLinked) && !/^(kopie von|copy of|rettung)\b/i.test(c.title.trim())))) && (
                 <button
+                  data-hebamme-spot="main-sb-wbbadge"
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -758,7 +851,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </span>
         </div>
 
-        <button
+        <button data-hebamme-spot="main-sb-collapse"
           type="button"
           onClick={onToggleDesktopCollapse}
           className="hidden lg:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
@@ -781,7 +874,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* New Chat Button */}
       <div className="px-3 py-2 shrink-0">
-        <button
+        <button data-hebamme-spot="main-sb-newchat"
           type="button"
           onClick={() => {
             onNewChat();
@@ -796,7 +889,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Search */}
       <div className="px-3 pb-2 shrink-0">
-        <div className="relative flex items-center">
+        <div data-hebamme-spot="main-sb-search" className="relative flex items-center rounded-xl">
           <Search className="w-4 h-4 absolute left-3 text-[#5F6368] dark:text-[#9AA0A6] pointer-events-none" />
           <input
             type="search"
@@ -832,7 +925,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Scrollable Conversation List + Scrollable Bottom Actions */}
       <div className="flex-1 overflow-y-auto flex flex-col px-2 py-2">
-        <div className="flex-1">
+        <div className="flex-1 rounded-xl" data-hebamme-spot="main-sb-folders">
           {/* Pinned Conversations */}
           {!simpleMode && renderGroup(t('sidebar.pinnedSection'), groupedData.pinned, true)}
 
@@ -1016,7 +1109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 ) : (
                                   <FolderOpen className="w-4 h-4 shrink-0 text-[var(--lumina-accent-text)]" />
                                 )}
-                                <span className="truncate text-xs font-semibold flex-1">
+                                <span onPointerEnter={(e) => scheduleHoverTooltip(e, catName)} onPointerLeave={clearHoverTooltip} className="truncate text-xs font-semibold flex-1">
                                   {catName}
                                 </span>
                                 <span className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6] shrink-0">
@@ -1174,8 +1267,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Scrollable Footer Menu Items (scroll down past chats to reach them) */}
         <div className="mt-4 pt-3 px-1 border-t border-black/8 dark:border-white/8 space-y-1 pb-safe">
-          {!simpleMode && (
-            <button
+          {(!simpleMode || hebammeActiveSpot === 'main-sb-archive') && (
+            <button data-hebamme-spot="main-sb-archive"
               type="button"
               onClick={() => {
                 onOpenArchive();
@@ -1197,6 +1290,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {!simpleMode && <PWAInstallButton />}
 
+          <div data-hebamme-spot="main-sb-sync" className="rounded-xl">
           {cloudUser ? (
             <div className="space-y-1.5">
               <div className="flex items-center gap-1 rounded-xl px-2 py-1 hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
@@ -1356,9 +1450,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </button>
           )}
+          </div>
 
-          {!simpleMode && (
-            <button
+          {(!simpleMode || hebammeActiveSpot === 'main-sb-status') && (
+            <button data-hebamme-spot="main-sb-status"
               type="button"
               onClick={() => {
                 onOpenSettings('engines');
@@ -1392,7 +1487,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
 
-          <button
+          <button data-hebamme-spot="main-sb-settings"
             type="button"
             onClick={() => {
               onOpenSettings('behavior');
@@ -1414,14 +1509,77 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Sidebar */}
+      {/* Desktop Sidebar (stufenlos ziehbar 240–540 px, Doppelklick = Standard 280 px) */}
       <aside
-        className={`hidden lg:block shrink-0 transition-[width] duration-200 ease-out overflow-hidden ${
-          isDesktopCollapsed ? 'w-0' : 'w-[280px]'
+        style={{ width: isDesktopCollapsed ? 0 : sidebarWidth }}
+        onScrollCapture={clearHoverTooltip}
+        className={`relative hidden lg:block shrink-0 overflow-hidden ${
+          isResizingSidebar ? '' : 'transition-[width] duration-200 ease-out'
         }`}
       >
-        <div className="w-[280px] h-full">{sidebarContent}</div>
+        <div style={{ width: sidebarWidth }} className="h-full">{sidebarContent}</div>
+        {!isDesktopCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            title="Ziehen zum Vergrößern/Verkleinern (Doppelklick: Standardbreite)"
+            onDoubleClick={() => {
+              setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+              try { window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(DEFAULT_SIDEBAR_WIDTH)); } catch {}
+            }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              clearHoverTooltip();
+              setIsResizingSidebar(true);
+              const startX = e.clientX;
+              const startW = sidebarWidth;
+              let latestW = startW;
+              document.body.style.cursor = 'col-resize';
+              document.body.style.userSelect = 'none';
+              const onMove = (ev: PointerEvent) => {
+                latestW = Math.max(
+                  MIN_SIDEBAR_WIDTH,
+                  Math.min(MAX_SIDEBAR_WIDTH, Math.round(startW + (ev.clientX - startX)))
+                );
+                setSidebarWidth(latestW);
+              };
+              const onUp = () => {
+                setIsResizingSidebar(false);
+                document.body.style.cursor = '';
+                document.body.style.userSelect = '';
+                try { window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(latestW)); } catch {}
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+                window.removeEventListener('pointercancel', onUp);
+              };
+              window.addEventListener('pointermove', onMove);
+              window.addEventListener('pointerup', onUp);
+              window.addEventListener('pointercancel', onUp);
+            }}
+            className={`absolute top-0 right-0 z-30 h-full w-1.5 cursor-col-resize transition-colors ${
+              isResizingSidebar
+                ? 'bg-[var(--lumina-accent)]/60'
+                : 'hover:bg-[var(--lumina-accent)]/35 active:bg-[var(--lumina-accent)]/55'
+            }`}
+          />
+        )}
       </aside>
+
+      {hoverTooltip && !contextMenu && (
+        <div
+          role="tooltip"
+          style={{ top: hoverTooltip.top, left: hoverTooltip.left }}
+          className="fixed z-[9990] pointer-events-none max-w-[340px] rounded-xl bg-[#1F2937]/96 dark:bg-[#26282B]/98 text-white dark:text-[#F1F3F4] border border-white/14 shadow-[0_8px_24px_rgba(0,0,0,0.28)] px-3 py-1.5 backdrop-blur-md"
+        >
+          <div className="text-xs font-medium leading-snug break-words">{hoverTooltip.text}</div>
+          {hoverTooltip.subtext && (
+            <div className="mt-0.5 text-[10.5px] text-white/70 dark:text-[#9AA0A6] leading-tight">
+              {hoverTooltip.subtext}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Mobile Drawer Overlay (Android & Touch Viewports) */}
       {isOpen && (

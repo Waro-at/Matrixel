@@ -1,4 +1,15 @@
-import { loadCacheCompressionPrefs, markConversationCacheWarm, resolveAdaptiveMemorySizing } from '../utils/cacheManager';
+import { loadEnabledModules } from '../modules/moduleRegistry';
+import {
+  augmentMessagesWithSystemManual,
+  SYSTEM_MANUAL_TOC_BLOCK,
+} from '../modules/hebamme/hebammeService';
+import {
+  applyConferencePerspectiveMirroring,
+  buildConferenceDirectorBriefing,
+  getConferencePersonaDisplayMeta,
+} from '../modules/conference/conferenceDirector';
+import { loadDeviceChatConfigs } from '../app/appConfigHelpers';
+import { getPearlThermalStatus, loadCacheCompressionPrefs, markConversationCacheWarm, resolveAdaptiveMemorySizing } from '../utils/cacheManager';
 import type React from 'react';
 import type {
   ActivityStep,
@@ -234,6 +245,7 @@ export function useRunGeneration({
         numCtx: number;
       };
       forceImage?: boolean;
+      isVisionHelper?: boolean;
       thinkingModeOverride?: ThinkingMode;
       forceResolvedThinking?: ResolvedThinkingTier;
       forceThinkingDepth?: ThinkingDepth;
@@ -331,7 +343,7 @@ export function useRunGeneration({
     }
 
     const preserveBaseOffsetForRun = hasUnloadedCloudHistory(convAtStart);
-    const {
+    let {
       effectiveSystemPrompt,
       apiMessages,
       archivedMessages,
@@ -341,15 +353,52 @@ export function useRunGeneration({
       memoryBlocks,
     } = buildMemoryPayload(
       workingHistoryForRequest,
-      settingsRef.current.systemPrompt,
+      `${settingsRef.current.systemPrompt}\n\n${SYSTEM_MANUAL_TOC_BLOCK}`,
       convMemory,
       {
         allowProactiveRecall: archiveAllowedForRun,
         allowArchiveAccess: archiveAllowedForRun,
         preserveBaseOffset: preserveBaseOffsetForRun,
         hasRemoteArchivedMessages: archiveAllowedForRun && preserveBaseOffsetForRun,
+        attachmentDietContext: {
+          isCacheWarm: getPearlThermalStatus(conversationId, loadCacheCompressionPrefs(), Date.now(), {
+            provider: targetProfile.provider,
+            model: activeUsedModel,
+          }).isWarm,
+          isLocalEngine: targetProfile.provider === 'ollama' || targetProfile.provider === 'openai-compatible',
+          contextTokens: targetProfile.numCtx,
+        },
       }
     );
+    const p2pSnapForRun = p2pSync.getStatus();
+    const isConfRun = Boolean(
+      p2pSnapForRun.boundConversationId &&
+        conversationId === p2pSnapForRun.boundConversationId &&
+        p2pSnapForRun.connectedPeers.length > 0
+    );
+    const existingAstAtStart = convAtStart?.messages.find((m) => m.id === assistantMessageId);
+    const isWhisperRun = Boolean(
+      existingAstAtStart?.isPrivateWhisper || workingHistoryForRequest[workingHistoryForRequest.length - 1]?.isPrivateWhisper
+    );
+    if ((isConfRun || isWhisperRun) && !options?.isVisionHelper) {
+      const peerNamesList = p2pSnapForRun.connectedPeers
+        .map((p) => (p.senderName || p.displayName || '').trim())
+        .filter(Boolean);
+      const directorBriefing = buildConferenceDirectorBriefing({
+        isWhisper: isWhisperRun,
+        localUserName: [...workingHistoryForRequest].reverse().find((m) => m.role === 'user' && (!m.senderDeviceId || m.senderDeviceId === p2pSync.getLocalDeviceId()))?.senderName || 'Nutzer',
+        peerNames: peerNamesList,
+        defaultModelLabel: targetProfile.selectedModel,
+      });
+      effectiveSystemPrompt = effectiveSystemPrompt
+        ? `${effectiveSystemPrompt}\n\n${directorBriefing}`
+        : directorBriefing;
+      apiMessages = applyConferencePerspectiveMirroring(
+        apiMessages,
+        workingHistoryForRequest,
+        p2pSync.getLocalDeviceId()
+      );
+    }
 
     const mergeRecalledRanges = (
       prev: RecalledRangeMetadata | undefined,
@@ -378,8 +427,10 @@ export function useRunGeneration({
 
     let activeRecalledRange: RecalledRangeMetadata | undefined = initialRecalledRange;
 
+    const localDevThinking = convAtStart ? loadDeviceChatConfigs()[convAtStart.id]?.thinkingMode : undefined;
     const effectiveThinkingMode: ThinkingMode =
       options?.thinkingModeOverride ??
+      localDevThinking ??
       convAtStart?.thinkingMode ??
       settingsRef.current.thinkingMode ??
       'auto';
@@ -561,10 +612,21 @@ export function useRunGeneration({
       ? `${effectiveSystemPrompt}\n\n${webDepthDirective}`
       : effectiveSystemPrompt;
 
+    const manualAugmentedMessages = augmentMessagesWithSystemManual(
+      apiMessages,
+      turnUserMessage?.content || apiMessages[apiMessages.length - 1]?.content || '',
+      {
+        simpleMode: settingsRef.current.uiMode === 'simple',
+        autoSpeak: Boolean(settingsRef.current.autoSpeak),
+        workbenchEnabled: Boolean(loadEnabledModules().workbench),
+        conferenceEnabled: Boolean(loadEnabledModules().conference),
+      }
+    );
+
     await streamChatCompletion({
       profile: targetProfile,
       model: activeUsedModel,
-      messages: apiMessages,
+      messages: manualAugmentedMessages,
       archivedMessages,
       memoryBlocks,
       allowArchiveAccess: archiveAllowedForRun,
@@ -870,15 +932,25 @@ export function useRunGeneration({
             })
           );
 
+          if ((isConfRun || isWhisperRun) && !options?.isVisionHelper) {
+            const personaMeta = getConferencePersonaDisplayMeta(messageToPersist.senderName || messageToPersist.modelLabel || activeUsedModel);
+            messageToPersist.senderName = personaMeta.senderName;
+            messageToPersist.aiRoleBadge = personaMeta.roleBadge;
+            messageToPersist.senderDeviceId = p2pSync.getLocalDeviceId();
+            if (isWhisperRun) {
+              messageToPersist.isPrivateWhisper = true;
+            }
+          }
+
           const boundP2PConvIdForAi = p2pSync.getBoundConversationId();
-          if (boundP2PConvIdForAi && conversationId === boundP2PConvIdForAi) {
+          if (!isWhisperRun && boundP2PConvIdForAi && conversationId === boundP2PConvIdForAi) {
             void p2pSync.sendChatMessage(messageToPersist, {
               conversationId,
               conversationTitle: existingConv?.title || conversationTitle,
             });
           }
 
-          if (activeUid) {
+          if (activeUid && !isWhisperRun) {
             const alreadySavedOnStop = stoppedSavedMsgIdsRef.current.delete(assistantMessageId);
             const assistantIdx = nextMsgs.findIndex((m) => m.id === assistantMessageId);
             const precedingUserMsg =

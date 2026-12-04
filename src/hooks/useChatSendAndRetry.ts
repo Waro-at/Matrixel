@@ -1,4 +1,11 @@
-import type React from 'react';
+import {
+  getConferencePersonaDisplayMeta,
+  hasExplicitCallForOtherTarget as hasExplicitCallForOtherFromDirector,
+  isExplicitCallForPersona as isExplicitCallForPersonaFromDirector,
+  loadConferencePersona as loadConferencePersonaFromDirector,
+  resolveConferenceTurnRouting,
+} from '../modules/conference/conferenceDirector';
+import React from 'react';
 import type {
   ActivityStep,
   AppSettings,
@@ -180,7 +187,7 @@ export interface UseChatSendAndRetryParams {
       }
     >>;
   releaseProtectedTurnUserMsg: (msgId?: string | null) => void;
-  runGeneration: (conversationId: string, conversationTitle: string, rawHistoryForRequest: ChatMessage[], assistantMessageId: string, options?: { profileOverride?: EngineProfile; isOneTimeModelOverride?: boolean; conversationBaseProfile?: { id: string; selectedModel: string; temperature: number; numCtx: number; }; forceImage?: boolean; thinkingModeOverride?: ThinkingMode; forceResolvedThinking?: ResolvedThinkingTier; forceThinkingDepth?: ThinkingDepth; routedBy?: ThinkingRoutedBy; userMessageForTurn?: ChatMessage; wasNewConversation?: boolean; }) => Promise<void>;
+  runGeneration: (conversationId: string, conversationTitle: string, rawHistoryForRequest: ChatMessage[], assistantMessageId: string, options?: { profileOverride?: EngineProfile; isOneTimeModelOverride?: boolean; isVisionHelper?: boolean; conversationBaseProfile?: { id: string; selectedModel: string; temperature: number; numCtx: number; }; forceImage?: boolean; thinkingModeOverride?: ThinkingMode; forceResolvedThinking?: ResolvedThinkingTier; forceThinkingDepth?: ThinkingDepth; routedBy?: ThinkingRoutedBy; userMessageForTurn?: ChatMessage; wasNewConversation?: boolean; }) => Promise<void>;
   scheduleAutoRecompressBlock: (convId: string, blockId: string, delayMs?: number) => void;
   setActiveConversationId: React.Dispatch<React.SetStateAction<string | null>>;
   setConversations: React.Dispatch<React.SetStateAction<Conversation[]>>;
@@ -237,7 +244,7 @@ export function useChatSendAndRetry({
   const handleSend = (
     text: string,
     attachments: Attachment[],
-    options?: { forceImage?: boolean; oneTimeProfile?: EngineProfile }
+    options?: { forceImage?: boolean; oneTimeProfile?: EngineProfile; isVisionHelper?: boolean }
   ) => {
     pendingUserActionScrollRef.current = true;
     const now = Date.now();
@@ -255,16 +262,28 @@ export function useChatSendAndRetry({
 
     const currentUserProfile = userProfileRef.current;
     const requestProfile = options?.oneTimeProfile ?? activeProfile;
-    const noAiActive =
-      requestProfile.provider === 'none' ||
-      requestProfile.id === 'none' ||
-      requestProfile.selectedModel === 'none';
-
     const isBoundConferenceChat = Boolean(
       activeConversation &&
         p2pSync.getBoundConversationId() &&
         activeConversation.id === p2pSync.getBoundConversationId()
     );
+    const p2pSnapNow = p2pSync.getStatus();
+    const explicitNoAiProfile =
+      requestProfile.provider === 'none' ||
+      requestProfile.id === 'none' ||
+      requestProfile.selectedModel === 'none';
+    const confRouting = resolveConferenceTurnRouting({
+      text: text || '',
+      isBoundConferenceChat,
+      hasConnectedPeers: p2pSnapNow.connectedPeers.length > 0,
+      explicitNoAiProfile,
+      roomAiMode: p2pSnapNow.aiMode,
+      isRoomHost: p2pSnapNow.isRoomHost,
+      localAiMutedByHost: p2pSnapNow.localAiMutedByHost,
+    });
+    const isWhisperTurn = confRouting.isWhisperTurn;
+    const conferenceSuppressLocalAi = confRouting.suppressLocalAi;
+    const noAiActive = explicitNoAiProfile || conferenceSuppressLocalAi;
 
     const userMessage: ChatMessage = {
       id: `u-${now}`,
@@ -276,6 +295,7 @@ export function useChatSendAndRetry({
       senderName: currentUserProfile.userName,
       senderAvatar: currentUserProfile.userAvatar,
       ...(isBoundConferenceChat ? { senderDeviceId: matrixelDeviceId } : {}),
+      ...(isWhisperTurn ? { isPrivateWhisper: true } : {}),
       createdAt: now,
     };
 
@@ -346,16 +366,29 @@ export function useChatSendAndRetry({
           ...activeConversation,
           title: effectiveTitle,
           updatedAt: now,
-          profileId: 'none',
-          modelOverride: 'none',
+          profileId: conferenceSuppressLocalAi ? (activeConversation.profileId ?? activeProfile.id) : 'none',
+          modelOverride: conferenceSuppressLocalAi ? (activeConversation.modelOverride ?? activeProfile.selectedModel) : 'none',
           messageCount: nextMessageCount,
           hasImages: activeConversation.hasImages || turnHasImage || undefined,
           hasDocuments: activeConversation.hasDocuments || turnHasDoc || undefined,
           messages: nextMsgs,
         };
-        conversationsRef.current = conversationsRef.current.map((c) =>
-          c.id === activeConversation.id ? nextExistingConv : c
-        );
+        conversationsRef.current = conversationsRef.current.map((c) => {
+          if (c.id !== activeConversation.id) return c;
+          const withoutDup = c.messages.filter((m) => m.id !== userMessage.id);
+          const mergedMsgs = [...withoutDup, userMessage];
+          return {
+            ...c,
+            title: isFirstOnExisting ? effectiveTitle : c.title,
+            updatedAt: now,
+            profileId: conferenceSuppressLocalAi ? (c.profileId ?? activeProfile.id) : 'none',
+            modelOverride: conferenceSuppressLocalAi ? (c.modelOverride ?? activeProfile.selectedModel) : 'none',
+            messageCount: Math.max((c.messageCount ?? 0) + 1, mergedMsgs.length),
+            hasImages: c.hasImages || turnHasImage || undefined,
+            hasDocuments: c.hasDocuments || turnHasDoc || undefined,
+            messages: mergedMsgs,
+          };
+        });
         setConversations((prev) =>
           prev.map((c) => {
             if (c.id !== activeConversation.id) return c;
@@ -365,8 +398,8 @@ export function useChatSendAndRetry({
               ...c,
               title: isFirstOnExisting ? effectiveTitle : c.title,
               updatedAt: now,
-              profileId: 'none',
-              modelOverride: 'none',
+              profileId: conferenceSuppressLocalAi ? (c.profileId ?? activeProfile.id) : 'none',
+              modelOverride: conferenceSuppressLocalAi ? (c.modelOverride ?? activeProfile.selectedModel) : 'none',
               messageCount: Math.max((c.messageCount ?? 0) + 1, mergedMsgs.length),
               hasImages: c.hasImages || turnHasImage || undefined,
               hasDocuments: c.hasDocuments || turnHasDoc || undefined,
@@ -376,7 +409,7 @@ export function useChatSendAndRetry({
         );
       }
 
-      if (targetConversationId) {
+      if (targetConversationId && !conferenceSuppressLocalAi) {
         persistDeviceChatConfig(targetConversationId, {
           profileId: 'none',
           modelOverride: 'none',
@@ -386,14 +419,14 @@ export function useChatSendAndRetry({
       }
 
       const boundP2PConvIdNoAi = p2pSync.getBoundConversationId();
-      if (boundP2PConvIdNoAi && targetConversationId === boundP2PConvIdNoAi) {
+      if (!isWhisperTurn && boundP2PConvIdNoAi && targetConversationId === boundP2PConvIdNoAi) {
         void p2pSync.sendChatMessage(userMessage, {
           conversationId: targetConversationId,
           conversationTitle: effectiveTitle,
         });
       }
 
-      if (cloudUser && targetConversationId) {
+      if (!isWhisperTurn && cloudUser && targetConversationId) {
         const convIdForCloud = targetConversationId;
         enqueueCloudWrite(async () => {
           try {
@@ -402,8 +435,8 @@ export function useChatSendAndRetry({
               conversation: {
                 id: convIdForCloud,
                 title: effectiveTitle,
-                profileId: 'none',
-                modelOverride: 'none',
+                profileId: conferenceSuppressLocalAi ? (activeConversation?.profileId ?? activeProfile.id) : 'none',
+                modelOverride: conferenceSuppressLocalAi ? (activeConversation?.modelOverride ?? activeProfile.selectedModel) : 'none',
                 temperatureOverride: 0.7,
                 numCtxOverride: 0,
                 category: isNewConversation ? draftCategory : activeConversation?.category,
@@ -436,8 +469,15 @@ export function useChatSendAndRetry({
       settingsRef.current.customCloudModels
     );
 
+    const confMeta =
+      isBoundConferenceChat && p2pSnapNow.connectedPeers.length > 0 && !options?.isVisionHelper
+        ? getConferencePersonaDisplayMeta(requestProfile.selectedModel, confRouting.persona)
+        : null;
     const assistantMessage: ChatMessage = {
       id: `a-${now + 1}`,
+      ...(isBoundConferenceChat ? { senderDeviceId: matrixelDeviceId } : {}),
+      ...(confMeta ? { senderName: confMeta.senderName, aiRoleBadge: confMeta.roleBadge } : {}),
+      ...(isWhisperTurn ? { isPrivateWhisper: true } : {}),
       role: 'assistant',
       type: 'chat',
       msgIndex: nextAssistantIndex,
@@ -565,9 +605,31 @@ export function useChatSendAndRetry({
         hasDocuments: activeConversation.hasDocuments || turnHasDoc || undefined,
         messages: indexedMsgs,
       };
-      conversationsRef.current = conversationsRef.current.map((c) =>
-        c.id === activeConversation.id ? nextExistingConv : c
-      );
+      conversationsRef.current = conversationsRef.current.map((c) => {
+        if (c.id !== activeConversation.id) return c;
+        const withoutTurnDuplicates = c.messages.filter(
+          (m) => m.id !== finalUserMessageForTurn.id && m.id !== finalAssistantMessageForTurn.id
+        );
+        const nextConvMsgs = ensureMessageIndices(
+          [...withoutTurnDuplicates, finalUserMessageForTurn, finalAssistantMessageForTurn],
+          { preserveBaseOffset: hasUnloadedCloudHistory(c) }
+        );
+        return {
+          ...c,
+          title: isFirst ? targetTitle : c.title,
+          updatedAt: now,
+          profileId: c.profileId ?? activeProfile.id,
+          modelOverride: c.modelOverride ?? activeProfile.selectedModel,
+          temperatureOverride: c.temperatureOverride ?? activeProfile.temperature,
+          numCtxOverride: c.numCtxOverride ?? activeProfile.numCtx,
+          thinkingMode: c.thinkingMode ?? effectiveMode,
+          memory: c.memory ?? initialMemory,
+          messageCount: Math.max((c.messageCount ?? 0) + 2, nextConvMsgs.length),
+          hasImages: c.hasImages || turnHasImage || undefined,
+          hasDocuments: c.hasDocuments || turnHasDoc || undefined,
+          messages: nextConvMsgs,
+        };
+      });
       setConversations((prev) =>
         prev.map((c) => {
           if (c.id !== activeConversation.id) return c;
@@ -598,14 +660,14 @@ export function useChatSendAndRetry({
     }
 
     const boundP2PConvIdTurn = p2pSync.getBoundConversationId();
-    if (boundP2PConvIdTurn && targetConversationId === boundP2PConvIdTurn) {
+    if (!isWhisperTurn && boundP2PConvIdTurn && targetConversationId === boundP2PConvIdTurn) {
       void p2pSync.sendChatMessage(finalUserMessageForTurn, {
         conversationId: targetConversationId,
         conversationTitle: targetTitle,
       });
     }
 
-    if (cloudUser && targetConversationId) {
+    if (!isWhisperTurn && cloudUser && targetConversationId) {
       const convIdForCloud = targetConversationId;
       enqueueCloudWrite(async () => {
         await saveTurnMessageToCloud({
@@ -655,6 +717,7 @@ export function useChatSendAndRetry({
           forceImage: options?.forceImage,
           profileOverride: options?.oneTimeProfile,
           isOneTimeModelOverride: Boolean(options?.oneTimeProfile),
+          isVisionHelper: Boolean(options?.isVisionHelper),
           userMessageForTurn: finalUserMessageForTurn,
           wasNewConversation: isNewConversation,
           conversationBaseProfile: {
@@ -668,6 +731,82 @@ export function useChatSendAndRetry({
     }
   };
 
+  const answeredGuestMsgsRef = React.useRef<Set<string>>(new Set());
+  React.useEffect(() => {
+    const onHostReply = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ conversationId?: string; triggerMessageId?: string }>).detail;
+      const convId = detail?.conversationId;
+      const trigId = detail?.triggerMessageId;
+      if (!convId || !trigId) return;
+      if (answeredGuestMsgsRef.current.has(trigId)) return;
+      if (activeTurnRef.current) return;
+      if (activeProfile.provider === 'none' || activeProfile.id === 'none' || activeProfile.selectedModel === 'none') return;
+      const targetConv = conversationsRef.current.find((c) => c.id === convId);
+      if (!targetConv) return;
+      const triggerMsg = (targetConv.messages ?? []).find((m) => m.id === trigId);
+      if (!triggerMsg || triggerMsg.role !== 'user' || triggerMsg.type === 'system_notice') return;
+      const myPersona = loadConferencePersonaFromDirector();
+      if (myPersona.visibility === 'whisper') return;
+      const explicitForMe = isExplicitCallForPersonaFromDirector(triggerMsg.content || '', myPersona);
+      if (hasExplicitCallForOtherFromDirector(triggerMsg.content || '', myPersona) && !explicitForMe) return;
+      if (myPersona.visibility === 'on_call' && !explicitForMe) return;
+      const isPureImageActive =
+        activeProfile.selectedModel === 'gemini-nano-banana-2.1' ||
+        activeProfile.selectedModel === 'gemini-3.1-flash-lite-image' ||
+        /flux|imagen|dall-e|stable-diffusion/i.test(activeProfile.selectedModel || '');
+      if (isPureImageActive && !explicitForMe) return;
+      answeredGuestMsgsRef.current.add(trigId);
+
+      const now = Date.now();
+      const assistantSenderInfo = resolveAssistantSenderInfo(
+        activeProfile,
+        activeProfile.selectedModel,
+        settingsRef.current.customCloudModels
+      );
+      const assistantMessage: ChatMessage = {
+        id: `a-${now + 1}`,
+        role: 'assistant',
+        type: 'chat',
+        content: '',
+        statusText: t('app.statusPreparing'),
+        startedAt: now,
+        modelLabel: activeProfile.selectedModel,
+        ...assistantSenderInfo,
+        createdAt: now + 1,
+      };
+      const historyForAi = (targetConv.messages ?? []).filter(
+        (m) => m.type !== 'system_notice' && !m.isError
+      );
+      const applyInsert = (list: Conversation[]): Conversation[] =>
+        list.map((c) => {
+          if (c.id !== convId) return c;
+          const indexed = ensureMessageIndices([...(c.messages ?? []), assistantMessage], {
+            preserveBaseOffset: hasUnloadedCloudHistory(c),
+          });
+          return {
+            ...c,
+            updatedAt: now,
+            messageCount: Math.max((c.messageCount ?? 0) + 1, indexed.length),
+            messages: indexed,
+          };
+        });
+      conversationsRef.current = applyInsert(conversationsRef.current);
+      setConversations((prev) => applyInsert(prev));
+      void runGeneration(convId, targetConv.title, historyForAi, assistantMessage.id, {
+        userMessageForTurn: triggerMsg,
+        wasNewConversation: false,
+        conversationBaseProfile: {
+          id: activeProfile.id,
+          selectedModel: activeProfile.selectedModel,
+          temperature: activeProfile.temperature,
+          numCtx: activeProfile.numCtx,
+        },
+      });
+    };
+    window.addEventListener('matrixel:host-ai-reply', onHostReply);
+    return () => window.removeEventListener('matrixel:host-ai-reply', onHostReply);
+  }, [activeProfile, runGeneration, t]);
+
   const handleSendWithVisionModel = (text: string, attachments: Attachment[]) => {
     const visionProfile = resolveVisionEngineProfile(
       visionTarget.provider,
@@ -677,7 +816,7 @@ export function useChatSendAndRetry({
     handleSend(
       text,
       attachments,
-      visionProfile ? { oneTimeProfile: visionProfile } : undefined
+      visionProfile ? { oneTimeProfile: visionProfile, isVisionHelper: true } : { isVisionHelper: true }
     );
   };
 

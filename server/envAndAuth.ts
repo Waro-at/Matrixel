@@ -22,27 +22,67 @@ const DYNAMIC_ENV_KEYS = new Set([
   'SUPABASE_URL',
   'SUPABASE_ANON_KEY',
 ]);
-let lastLocalEnvMtimeMs = -1;
+let lastLocalEnvSignature = '';
 export const loadedFromLocalEnvKeys = new Set<string>();
 
-export function syncLocalEnvFromFile(): void {
-  const envPath = path.join(SERVER_DIR, '.env');
-  try {
-    if (!fs.existsSync(envPath)) return;
-    const stat = fs.statSync(envPath);
-    if (stat.mtimeMs === lastLocalEnvMtimeMs) return;
-    lastLocalEnvMtimeMs = stat.mtimeMs;
+export function resolveWritableEnvFilePath(): string {
+  const userConfigEnv = path.join(os.homedir(), '.config', 'Matrixel', '.env');
+  const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
+  const isPackagedAppImage = Boolean(process.env.APPIMAGE) || SERVER_DIR.startsWith('/tmp/.mount_');
 
-    const raw = fs.readFileSync(envPath, 'utf8');
-    const parsed = dotenv.parse(raw);
+  if (portableDir) {
+    try {
+      fs.accessSync(portableDir, fs.constants.W_OK);
+      return path.join(portableDir, '.env');
+    } catch {
+      // Fallback to user config dir
+    }
+  }
+
+  if (!isPackagedAppImage) {
+    try {
+      fs.accessSync(SERVER_DIR, fs.constants.W_OK);
+      return path.join(SERVER_DIR, '.env');
+    } catch {
+      // Read-only install dir -> fallback to ~/.config/Matrixel/.env
+    }
+  }
+
+  const cfgDir = path.dirname(userConfigEnv);
+  fs.mkdirSync(cfgDir, { recursive: true, mode: 0o700 });
+  return userConfigEnv;
+}
+
+export function syncLocalEnvFromFile(): void {
+  const candidates = [
+    path.join(os.homedir(), '.config', 'Matrixel', '.env'),
+    ...(process.env.PORTABLE_EXECUTABLE_DIR
+      ? [path.join(process.env.PORTABLE_EXECUTABLE_DIR, '.env')]
+      : []),
+    path.join(SERVER_DIR, '.env'),
+  ];
+  try {
+    const existingFiles: Array<{ file: string; mtimeMs: number }> = [];
+    for (const file of candidates) {
+      if (fs.existsSync(file)) {
+        existingFiles.push({ file, mtimeMs: fs.statSync(file).mtimeMs });
+      }
+    }
+    if (existingFiles.length === 0) return;
+    const sig = existingFiles.map((e) => e.file + ':' + String(e.mtimeMs)).join('|');
+    if (sig === lastLocalEnvSignature) return;
+    lastLocalEnvSignature = sig;
+
+    const mergedParsed: Record<string, string> = {};
+    for (const { file } of existingFiles) {
+      const raw = fs.readFileSync(file, 'utf8');
+      Object.assign(mergedParsed, dotenv.parse(raw));
+    }
 
     for (const key of DYNAMIC_ENV_KEYS) {
-      if (Object.prototype.hasOwnProperty.call(parsed, key)) {
-        const val = parsed[key];
-        if (val !== undefined) {
-          process.env[key] = val;
-          loadedFromLocalEnvKeys.add(key);
-        }
+      if (Object.prototype.hasOwnProperty.call(mergedParsed, key) && mergedParsed[key]) {
+        process.env[key] = mergedParsed[key];
+        loadedFromLocalEnvKeys.add(key);
       } else if (loadedFromLocalEnvKeys.has(key)) {
         delete process.env[key];
         loadedFromLocalEnvKeys.delete(key);
@@ -163,28 +203,39 @@ export const upsertLocalEnvFileKeys = (updates: Record<string, string>): void =>
   const entries = Object.entries(updates);
   if (entries.length === 0) return;
 
-  const envPath = path.join(SERVER_DIR, '.env');
+  const envPath = resolveWritableEnvFilePath();
   const existingRaw = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
   const lines = existingRaw.length > 0 ? existingRaw.split(/\r?\n/) : [];
   const remaining = new Map<string, string>(entries);
 
-  const nextLines = lines.map((line) => {
+  const nextLines: string[] = [];
+  for (const line of lines) {
     const match = /^\s*([A-Z0-9_]+)\s*=/.exec(line);
-    if (!match) return line;
+    if (!match) {
+      nextLines.push(line);
+      continue;
+    }
     const keyName = match[1];
-    if (!remaining.has(keyName)) return line;
+    if (!remaining.has(keyName)) {
+      nextLines.push(line);
+      continue;
+    }
     const val = remaining.get(keyName)!;
     remaining.delete(keyName);
-    return `${keyName}=${formatSafeDotEnvValue(val)}`;
-  });
-
-  for (const [keyName, val] of remaining.entries()) {
-    nextLines.push(`${keyName}=${formatSafeDotEnvValue(val)}`);
+    if (val.trim().length > 0) {
+      nextLines.push(keyName + '=' + formatSafeDotEnvValue(val));
+    }
   }
 
-  const finalContent = `${nextLines.join('\n').replace(/\n+$/, '')}\n`;
+  for (const [keyName, val] of remaining.entries()) {
+    if (val.trim().length > 0) {
+      nextLines.push(keyName + '=' + formatSafeDotEnvValue(val));
+    }
+  }
+
+  const finalContent = nextLines.length > 0 ? nextLines.join('\n').replace(/\n+$/, '') + '\n' : '';
   fs.writeFileSync(envPath, finalContent, { encoding: 'utf8', mode: 0o600 });
-  lastLocalEnvMtimeMs = -1;
+  lastLocalEnvSignature = '';
   syncLocalEnvFromFile();
 };
 

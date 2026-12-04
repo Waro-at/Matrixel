@@ -1,3 +1,4 @@
+import { registerVaultV2Routes } from '../vaultV2Engine.ts';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -6,6 +7,7 @@ import { loadedFromLocalEnvKeys, syncLocalEnvFromFile, hasConfiguredEnvKey, EXPO
 import { DOWNLOAD_BRIDGE_TTL_MS, downloadBridgeStore, purgeExpiredDownloads, sanitizeDownloadFilename, sanitizeDownloadMimeType } from './downloadBridgeRoutes.ts';
 
 export function registerVaultAndConfigRoutes(app: Express): void {
+  registerVaultV2Routes(app);
   app.get('/api/config/export-keys', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!isSameOriginOrLocalKeyRequest(req)) {
@@ -27,7 +29,7 @@ export function registerVaultAndConfigRoutes(app: Express): void {
       res.status(403).json({ error: 'Cross-origin key import rejected.' });
       return;
     }
-    const body = req.body as { keys?: unknown } | undefined;
+    const body = req.body as { keys?: unknown; supabaseConfig?: { url?: unknown; anonKey?: unknown } } | undefined;
     if (!body || !body.keys || typeof body.keys !== 'object' || Array.isArray(body.keys)) {
       res.status(400).json({ error: 'Invalid keys payload.' });
       return;
@@ -42,19 +44,33 @@ export function registerVaultAndConfigRoutes(app: Express): void {
       const raw = inputKeys[provider];
       if (typeof raw !== 'string') continue;
       const trimmed = raw.trim();
-      if (!trimmed) continue;
       if (trimmed.length > 512 || /[\r\n\0]/.test(trimmed)) {
-        res.status(400).json({ error: `Invalid API key format for provider "${provider}".` });
+        res.status(400).json({ error: 'Invalid API key format for provider ' + provider });
         return;
       }
       envUpdates[envVar] = trimmed;
-      process.env[envVar] = trimmed;
-      loadedFromLocalEnvKeys.add(envVar);
+      if (trimmed) {
+        process.env[envVar] = trimmed;
+        loadedFromLocalEnvKeys.add(envVar);
+      } else {
+        delete process.env[envVar];
+        loadedFromLocalEnvKeys.delete(envVar);
+      }
       importedProviders.push(provider);
     }
 
     try {
-      if (Object.keys(envUpdates).length > 0) {
+      if (body?.supabaseConfig && typeof body.supabaseConfig === 'object') {
+      const sbUrl = typeof body.supabaseConfig.url === 'string' ? body.supabaseConfig.url.trim() : '';
+      const sbKey = typeof body.supabaseConfig.anonKey === 'string' ? body.supabaseConfig.anonKey.trim() : '';
+      if (sbUrl.startsWith('http') && sbKey.length > 15) {
+        envUpdates.VITE_SUPABASE_URL = sbUrl;
+        envUpdates.VITE_SUPABASE_ANON_KEY = sbKey;
+        process.env.VITE_SUPABASE_URL = sbUrl;
+        process.env.VITE_SUPABASE_ANON_KEY = sbKey;
+      }
+    }
+    if (Object.keys(envUpdates).length > 0) {
         upsertLocalEnvFileKeys(envUpdates);
       }
       res.json({

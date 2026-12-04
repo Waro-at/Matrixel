@@ -1,3 +1,4 @@
+import { hydrateAllConversationsFromVaultForBackup, persistImportedConversationsToVault, hydrateMessagesMediaForLlm } from '../services/localDiskVault';
 import React, { useMemo } from 'react';
 import type {
   ActivityStep,
@@ -597,7 +598,8 @@ export function useConversationManager({
   const handleExportConversationPdf = async (id: string) => {
     const conv = conversationsRef.current.find((c) => c.id === id);
     if (!conv) return;
-    const msgs = await resolveConversationMessages(conv);
+    const rawMsgs = await resolveConversationMessages(conv);
+    const msgs = await hydrateMessagesMediaForLlm(rawMsgs);
     const { exportConversationToPdf } = await import('../services/pdfExport'); await exportConversationToPdf({ title: conv.title, messages: msgs });
   };
 
@@ -606,9 +608,10 @@ export function useConversationManager({
     downloadConversationMarkdown(activeConversation.title, activeConversation.messages);
   };
 
-  const handleQuoteMessage = (msg: ChatMessage) => {
-    if (!msg.content.trim()) return;
-    setQuoteInsert({ id: Date.now(), text: msg.content });
+  const handleQuoteMessage = (msg: ChatMessage, selectedSnippet?: string) => {
+    const chosen = (selectedSnippet ?? '').trim() || msg.content;
+    if (!chosen.trim()) return;
+    setQuoteInsert({ id: Date.now(), text: chosen });
   };
 
   const handleDeleteMessages = (messageIds: string[]) => {
@@ -979,12 +982,15 @@ export function useConversationManager({
   }, [settings.enabledCloudModels, settings.customCloudModels, profiles]);
 
   const handleExportAllJSON = async () => {
-    // Sichert IMMER alle Chats (inkl. offenem Sliding Window) + Einstellungen + Modulstatus + ALLE Projekt-Werkstätten!
-    const workbenchProjects = await exportAllWorkbenchProjects();
+    // Sichert IMMER alle Chats (inkl. schlafender Vault-v2-Akten & ausgelagerter Bilder) + Einstellungen + Modulstatus + ALLE Projekt-Werkstätten!
+    const [workbenchProjects, fullConversations] = await Promise.all([
+      exportAllWorkbenchProjects(),
+      hydrateAllConversationsFromVaultForBackup(conversationsRef.current, { includeMediaBase64: true }),
+    ]);
     const payload = {
       version: 2,
       exportedAt: new Date().toISOString(),
-      conversations,
+      conversations: fullConversations,
       profiles,
       settings,
       enabledModules,
@@ -1020,8 +1026,16 @@ export function useConversationManager({
           }
           if (Array.isArray(parsed.conversations)) {
             const imported = parsed.conversations;
-            setConversations(imported);
-            setActiveConversationId(imported[0]?.id ?? null);
+            const targetActiveId = imported[0]?.id ?? null;
+            const ramSafeConvs = await persistImportedConversationsToVault(
+              imported,
+              targetActiveId,
+              parsed.globalMemory ?? loadGlobalMemory(),
+              parsed.settings ? { ...settingsRef.current, ...parsed.settings } : settingsRef.current
+            );
+            conversationsRef.current = ramSafeConvs;
+            setConversations(ramSafeConvs);
+            setActiveConversationId(targetActiveId);
             if (cloudUser) {
               const uid = cloudUser.uid;
               enqueueCloudWrite(() =>
