@@ -735,7 +735,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <MessageSquare className="w-4 h-4 shrink-0 opacity-70" />
               )}
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">{conv.title}</div>
+                <div className="line-clamp-2 break-words leading-snug text-[13px] sm:text-sm font-medium">{conv.title}</div>
                 {options?.showFolderBadge && conv.category && (
                   <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate">
                     <Folder className="w-3 h-3 shrink-0 opacity-80" />
@@ -1528,7 +1528,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               try { window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(DEFAULT_SIDEBAR_WIDTH)); } catch {}
             }}
             onPointerDown={(e) => {
-              if (e.button !== 0) return;
+              if (e.pointerType === 'mouse' && e.button !== 0) return;
               e.preventDefault();
               clearHoverTooltip();
               setIsResizingSidebar(true);
@@ -1557,7 +1557,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               window.addEventListener('pointerup', onUp);
               window.addEventListener('pointercancel', onUp);
             }}
-            className={`absolute top-0 right-0 z-30 h-full w-1.5 cursor-col-resize transition-colors ${
+            className={`absolute top-0 right-0 z-30 h-full w-3 touch-none cursor-col-resize transition-colors ${
               isResizingSidebar
                 ? 'bg-[var(--lumina-accent)]/60'
                 : 'hover:bg-[var(--lumina-accent)]/35 active:bg-[var(--lumina-accent)]/55'
@@ -1589,8 +1589,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 w-[84vw] max-w-[320px] h-full shadow-2xl">
+          <aside
+            style={{ width: `min(92vw, ${Math.max(310, sidebarWidth)}px)` }}
+            className="relative z-10 h-full shadow-2xl"
+          >
             {sidebarContent}
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                const startX = e.clientX;
+                const startW = Math.max(310, sidebarWidth);
+                let latestW = startW;
+                const onMove = (ev: PointerEvent) => {
+                  latestW = Math.max(280, Math.min(520, Math.round(startW + (ev.clientX - startX))));
+                  setSidebarWidth(latestW);
+                };
+                const onUp = () => {
+                  try { window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(latestW)); } catch {}
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                  window.removeEventListener('pointercancel', onUp);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+                window.addEventListener('pointercancel', onUp);
+              }}
+              className="absolute top-0 right-0 z-30 h-full w-3.5 touch-none cursor-col-resize active:bg-[var(--lumina-accent)]/45"
+            />
           </aside>
         </div>
       )}

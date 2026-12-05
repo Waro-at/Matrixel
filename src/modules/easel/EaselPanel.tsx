@@ -3,10 +3,9 @@ import {
   enhancePromptUniversal,
   generateEaselArtworkUniversal,
   importMediaUniversal,
-  testLocalEaselServerUniversal,
-} from './easelRuntimeClient';
+  } from './easelRuntimeClient';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, Wand2, X } from 'lucide-react';
+import { Check, Cpu, Sparkles, Wand2, X } from 'lucide-react';
 import { EaselCanvasStage, type MaskExportBundle } from './EaselCanvasStage';
 import { EaselPortfolioHeaderBar } from './EaselPortfolioHeaderBar';
 import { EaselProControlsSection } from './EaselProControlsSection';
@@ -15,6 +14,7 @@ import { EaselSketchPadModal } from './EaselSketchPadModal';
 import {
   BUILTIN_EASEL_STYLES,
   EASEL_CAMERA_MODIFIERS,
+  EASEL_CLOUD_MODEL_PRESETS,
   EASEL_LIGHTING_MODIFIERS,
   EASEL_STYLE_CATEGORIES,
   loadEaselDb,
@@ -29,6 +29,8 @@ import { exportPortfolioStoryboardVideo } from './easelStoryboardVideo';
 import type {
   EaselArtworkThread,
   EaselAspectRatio,
+  EaselCloudProvider,
+  EaselResolutionTier,
   EaselDatabase,
   EaselEngineConfig,
   EaselQualityTier,
@@ -85,8 +87,7 @@ export function EaselPanel(props: EaselPanelProps) {
   const [busyEnhance, setBusyEnhance] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
-  const [connStatus, setConnStatus] = useState<string | null>(null);
-  const [sketchOpen, setSketchOpen] = useState(false);
+    const [sketchOpen, setSketchOpen] = useState(false);
   const [xrayText, setXrayText] = useState<string | null>(null);
   const [sbProgress, setSbProgress] = useState<number | null>(null);
   const [sbDone, setSbDone] = useState<string | null>(null);
@@ -94,8 +95,20 @@ export function EaselPanel(props: EaselPanelProps) {
   const maskExporterRef = useRef<(() => Promise<MaskExportBundle | null>) | null>(null);
   const [hasMask, setHasMask] = useState(false);
 
-  const uiMode: EaselUiExperienceMode = cfg.uiMode || 'simple';
-  const layout: EaselWorkspaceLayout = cfg.workspaceLayout || 'backdrop';
+  const [studioSettingsOpen, setStudioSettingsOpen] = useState(false);
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsCompactViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  const uiMode: EaselUiExperienceMode = 'pro';
+  const layout: EaselWorkspaceLayout = isCompactViewport ? 'split' : (cfg.workspaceLayout || 'backdrop');
 
   const patchCfg = (p: Partial<EaselEngineConfig>) => {
     const next = saveEaselEngineConfig(p);
@@ -198,7 +211,7 @@ export function EaselPanel(props: EaselPanelProps) {
         setInfoBanner('🧬 Eingebettetes PNG-Rezept erkannt und ins Regiepult übernommen!');
         setTimeout(() => setInfoBanner(null), 5000);
       }
-      const clean = await sanitizeImageFileToBase64(file, cfg.stripExifBeforeUpload !== false);
+      const clean = await sanitizeImageFileToBase64(file, true);
       const up = await importBase64ToVault(clean.base64, clean.mimeType);
       await appendVersionToActiveOrNewThread({
         userWish: file.name.replace(/\.[^.]+$/, ''), compiledPrompt: '', styleId, aspectRatio,
@@ -319,108 +332,247 @@ export function EaselPanel(props: EaselPanelProps) {
 
   if (!props.isOpen || !db) return null;
 
-  const isBackdrop = layout === 'backdrop';
+  const isBackdrop = layout === 'backdrop' && !isCompactViewport;
+  const resTier: EaselResolutionTier = cfg.resolutionTier || '1K';
+  const activeEngineSummary =
+    cfg.engineMode === 'local'
+      ? `Heim-GPU (${cfg.localProtocol === 'comfyui' ? 'ComfyUI' : cfg.localProtocol === 'a1111' ? 'Forge' : 'Lokal'})`
+      : cfg.cloudProvider === 'openrouter'
+      ? `OpenRouter · ${(cfg.cloudModel || 'FLUX').split('/').pop()}`
+      : cfg.cloudProvider === 'openai'
+      ? `OpenAI · ${cfg.cloudModel || 'gpt-image-1'}`
+      : `Gemini · ${(cfg.cloudModel || '2.5 Flash').replace('gemini-', '').replace('-preview', '')}`;
 
   const headerNode = (
-    <EaselPortfolioHeaderBar
-      uiMode={uiMode}
-      onChangeUiMode={(m) => patchCfg({ uiMode: m })}
-      layout={layout}
-      onChangeLayout={(l) => patchCfg({ workspaceLayout: l })}
-      portfolios={db.portfolios}
-      activePortfolioId={db.activePortfolioId}
-      onSelectPortfolio={(pid) => {
-        const first = db.threads.find((t) => t.portfolioId === pid) || null;
-        void persistDb({ ...db, activePortfolioId: pid, activeThreadId: first?.id || null });
-      }}
-      onCreatePortfolio={() => {
-        const nm = window.prompt('Name der neuen Kunst-Mappe:');
-        if (!nm?.trim()) return;
-        const id = `pf-${Date.now()}`;
-        void persistDb({ ...db, portfolios: [...db.portfolios, { id, name: nm.trim(), icon: '🎨', createdAt: Date.now(), updatedAt: Date.now() }], activePortfolioId: id, activeThreadId: null });
-      }}
-      threads={activeThreads}
-      activeThread={activeThread}
-      currentVersion={currentVersion}
-      onSelectThread={(tid) => void persistDb({ ...db, activeThreadId: tid })}
-      onNewThread={() => {
-        setWish(''); setContinueCurrent(false);
-        void persistDb({ ...db, activeThreadId: null });
-      }}
-      onSelectVersion={(ver) => {
-        if (!activeThread) return;
-        void persistDb({ ...db, threads: db.threads.map((t) => (t.id === activeThread.id ? { ...t, activeVersion: ver } : t)) });
-      }}
-      onToggleLockSeed={() => {
-        if (!activeThread || !currentVersion) return;
-        const nextSeed = activeThread.lockedSeed !== null ? null : currentVersion.seed;
-        void persistDb({ ...db, threads: db.threads.map((t) => (t.id === activeThread.id ? { ...t, lockedSeed: nextSeed } : t)) });
-      }}
-      onDeleteSingleVersion={() => {
-        if (!activeThread || !currentVersion || activeThread.versions.length <= 1) return;
-        const rem = activeThread.versions.filter((v) => v.version !== currentVersion.version);
-        const nextAct = rem[rem.length - 1].version;
-        void persistDb({ ...db, threads: db.threads.map((t) => (t.id === activeThread.id ? { ...t, versions: rem, activeVersion: nextAct } : t)) });
-      }}
-      onDeleteWholeThread={(tid) => {
-        const target = tid || activeThread?.id;
-        if (!target) return;
-        const rem = db.threads.filter((t) => t.id !== target);
-        const nextAct = db.activeThreadId === target ? (rem.find((t) => t.portfolioId === db.activePortfolioId)?.id || null) : db.activeThreadId;
-        void persistDb({ ...db, threads: rem, activeThreadId: nextAct });
-      }}
-      onUploadPhoto={handleUploadFile}
-      onOpenSketchPad={() => setSketchOpen(true)}
-      onExportStoryboard={async () => {
-        setSbProgress(1); setSbDone(null);
-        try {
-          const pf = db.portfolios.find((p) => p.id === db.activePortfolioId);
-          const out = await exportPortfolioStoryboardVideo(activeThreads, pf?.name || 'Atelier', setSbProgress, {
-            secondsPerSlide: cfg.storyboardSecondsPerSlide || 3.5,
-            resolution: cfg.storyboardResolution || '1080p',
-            showSubtitles: cfg.storyboardSubtitles !== false,
+    <>
+      <EaselPortfolioHeaderBar
+        layout={layout}
+        isCompactViewport={isCompactViewport}
+        onChangeLayout={(l) => patchCfg({ workspaceLayout: l })}
+        settingsOpen={studioSettingsOpen}
+        onToggleSettings={() => setStudioSettingsOpen((v) => !v)}
+        activeEngineSummary={activeEngineSummary}
+        portfolios={db.portfolios}
+        activePortfolioId={db.activePortfolioId}
+        onSelectPortfolio={(id) => {
+          const firstTh = db.threads.find((t) => t.portfolioId === id)?.id || null;
+          void persistDb({ ...db, activePortfolioId: id, activeThreadId: firstTh });
+        }}
+        onCreatePortfolio={() => {
+          const name = window.prompt('Name der neuen Mappe:');
+          if (!name?.trim()) return;
+          const id = `pf-${Date.now()}`;
+          void persistDb({
+            ...db,
+            portfolios: [...db.portfolios, { id, name: name.trim(), icon: '🎨', createdAt: Date.now(), updatedAt: Date.now() }],
+            activePortfolioId: id,
+            activeThreadId: null,
           });
-          setSbDone(out.filename);
-          setTimeout(() => setSbDone(null), 8000);
-        } catch (e: any) { setErrorMsg(e?.message || 'Film-Export fehlgeschlagen'); }
-        finally { setSbProgress(null); }
-      }}
-      storyboardProgress={sbProgress}
-      storyboardDoneBanner={sbDone}
-      onAnalyzeImage={async () => {
-        if (!currentVersion) return;
-        setXrayText('🔍 Analysiere Bildkomposition, Stil & Licht…');
-        try {
-          const text = await analyzeImageUniversal(currentVersion.mediaId, currentVersion.previewUrl);
-          setXrayText(text);
-        } catch { setXrayText('Analyse fehlgeschlagen.'); }
-      }}
-      onDownloadCurrent={async () => {
-        if (!currentVersion) return;
-        const res = await fetch(currentVersion.previewUrl);
-        let blob = await res.blob();
-        if (cfg.embedRecipeInPng !== false && blob.type.includes('png')) {
-          blob = await injectPngRecipeChunk(blob, {
-            generator: 'Matrixel Studio v2.10', userWish: currentVersion.userWish,
-            compiledPrompt: currentVersion.compiledPrompt, negativePrompt: currentVersion.negativePrompt,
-            styleId: currentVersion.styleId, aspectRatio: currentVersion.aspectRatio,
-            seed: currentVersion.seed, steps: customSteps, cfgScale, engineLabel: currentVersion.engineLabel,
+        }}
+        threads={activeThreads}
+        activeThread={activeThread}
+        currentVersion={currentVersion}
+        onSelectThread={(id) => void persistDb({ ...db, activeThreadId: id })}
+        onNewThread={() => {
+          void persistDb({ ...db, activeThreadId: null });
+          setContinueCurrent(false);
+        }}
+        onSelectVersion={(ver) => {
+          if (!activeThread) return;
+          void persistDb({
+            ...db,
+            threads: db.threads.map((t) => (t.id === activeThread.id ? { ...t, activeVersion: ver } : t)),
           });
-        }
-        const u = URL.createObjectURL(blob);
-        const a = document.createElement('a'); a.href = u; a.download = `${activeThread?.code || 'Matrixel'}-v${currentVersion.version}.png`;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(u), 3000);
-      }}
-      onSendToChat={() => {
-        if (!currentVersion) return;
-        props.onSendImageToChat({
-          mediaId: currentVersion.mediaId, previewUrl: currentVersion.previewUrl,
-          mimeType: currentVersion.mimeType, title: currentVersion.userWish, engineLabel: currentVersion.engineLabel,
-        });
-      }}
-      onClose={props.onClose}
-    />
+        }}
+        onToggleLockSeed={() => {
+          if (!activeThread || !currentVersion) return;
+          const nextSeed = activeThread.lockedSeed !== null ? null : currentVersion.seed;
+          void persistDb({
+            ...db,
+            threads: db.threads.map((t) => (t.id === activeThread.id ? { ...t, lockedSeed: nextSeed } : t)),
+          });
+        }}
+        onDeleteSingleVersion={() => {
+          if (!activeThread || !currentVersion) return;
+          const rem = activeThread.versions.filter((v) => v.version !== currentVersion.version);
+          const nextActive = rem[rem.length - 1]?.version || 1;
+          void persistDb({
+            ...db,
+            threads: db.threads.map((t) =>
+              t.id === activeThread.id ? { ...t, versions: rem, activeVersion: nextActive } : t
+            ),
+          });
+        }}
+        onDeleteWholeThread={(tid) => {
+          const targetId = tid || activeThread?.id;
+          if (!targetId) return;
+          const rem = db.threads.filter((t) => t.id !== targetId);
+          const nextTh = rem.find((t) => t.portfolioId === db.activePortfolioId)?.id || null;
+          void persistDb({ ...db, threads: rem, activeThreadId: nextTh });
+        }}
+        onUploadPhoto={(f) => void handleUploadFile(f)}
+        onOpenSketchPad={() => setSketchOpen(true)}
+        onExportStoryboard={async () => {
+          setSbProgress(1);
+          setSbDone(null);
+          try {
+            const pfName = db.portfolios.find((p) => p.id === db.activePortfolioId)?.name || 'Atelier';
+            const res = await exportPortfolioStoryboardVideo(activeThreads, pfName, (pct) => setSbProgress(pct));
+            setSbDone(res.filename);
+          } catch (e: unknown) {
+            setErrorMsg(e instanceof Error ? e.message : 'Storyboard-Export fehlgeschlagen.');
+          } finally {
+            setSbProgress(null);
+          }
+        }}
+        storyboardProgress={sbProgress}
+        storyboardDoneBanner={sbDone}
+        onAnalyzeImage={async () => {
+          if (!currentVersion) return;
+          setXrayText('🔍 Analysiere Bildkomposition, Stil & Licht…');
+          try {
+            const text = await analyzeImageUniversal(currentVersion.mediaId, currentVersion.previewUrl);
+            setXrayText(text);
+          } catch { setXrayText('Analyse fehlgeschlagen.'); }
+        }}
+        onDownloadCurrent={async () => {
+          if (!currentVersion) return;
+          const res = await fetch(currentVersion.previewUrl);
+          let blob = await res.blob();
+          if (blob.type.includes('png')) {
+            blob = await injectPngRecipeChunk(blob, {
+              generator: 'Matrixel Studio v2.10.2', userWish: currentVersion.userWish,
+              compiledPrompt: currentVersion.compiledPrompt, negativePrompt: currentVersion.negativePrompt,
+              styleId: currentVersion.styleId, aspectRatio: currentVersion.aspectRatio,
+              seed: currentVersion.seed, steps: customSteps, cfgScale, engineLabel: currentVersion.engineLabel,
+            });
+          }
+          const u = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = u; a.download = (activeThread?.code || 'Matrixel') + '-v' + currentVersion.version + '.png';
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(u), 3000);
+        }}
+        onSendToChat={() => {
+          if (!currentVersion || !activeThread) return;
+          props.onSendImageToChat({
+            mediaId: currentVersion.mediaId,
+            previewUrl: currentVersion.previewUrl,
+            mimeType: currentVersion.mimeType,
+            title: activeThread.title,
+            engineLabel: currentVersion.engineLabel,
+          });
+        }}
+        onClose={props.onClose}
+      />
+
+      {/* Aufklappbares Studio-⚙️-Fenster (exakt im Geschwister-Stil zur Werkbank!) */}
+      {studioSettingsOpen && (
+        <div className="rounded-2xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F22] shadow-lg p-3 space-y-2.5 text-xs z-20">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F1F3F4] dark:bg-[#131314]">
+            <button
+              type="button"
+              onClick={() => patchCfg({ engineMode: 'cloud' })}
+              className={`py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
+                cfg.engineMode !== 'local'
+                  ? 'bg-white dark:bg-[#282A2E] text-[#1F1F1F] dark:text-white shadow-2xs'
+                  : 'text-[#5F6368] dark:text-[#9AA0A6]'
+              }`}
+            >
+              ☁️ Cloud-Bild-KI
+            </button>
+            <button
+              type="button"
+              onClick={() => patchCfg({ engineMode: 'local', localEnabled: true })}
+              className={`py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
+                cfg.engineMode === 'local'
+                  ? 'bg-white dark:bg-[#282A2E] text-[#1F1F1F] dark:text-white shadow-2xs'
+                  : 'text-[#5F6368] dark:text-[#9AA0A6]'
+              }`}
+            >
+              🏠 Lokale Heim-GPU
+            </button>
+          </div>
+
+          {cfg.engineMode !== 'local' ? (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-1">
+                {([
+                  ['gemini', 'Gemini'],
+                  ['openrouter', 'OpenRouter'],
+                  ['openai', 'OpenAI'],
+                ] as const).map(([prov, lbl]) => {
+                  const active = cfg.cloudProvider === prov;
+                  return (
+                    <button
+                      key={prov}
+                      type="button"
+                      onClick={() => {
+                        const first = EASEL_CLOUD_MODEL_PRESETS[prov as EaselCloudProvider]?.[0]?.id || '';
+                        patchCfg({ cloudProvider: prov as EaselCloudProvider, cloudModel: first });
+                      }}
+                      className={`py-1.5 px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                        active
+                          ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
+                          : 'border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5'
+                      }`}
+                    >
+                      <span>{lbl}</span>
+                      {active && <Check className="w-3 h-3 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">Aktives Bild-Modell:</label>
+                <select
+                  value={cfg.cloudModel}
+                  onChange={(e) => patchCfg({ cloudModel: e.target.value })}
+                  className="w-full rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1.5 text-xs"
+                >
+                  {(EASEL_CLOUD_MODEL_PRESETS[cfg.cloudProvider] || []).map((m) => (
+                    <option key={m.id} value={m.id}>{m.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="rounded-xl bg-[#F8F9FA] dark:bg-[#141518] px-2.5 py-2 text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                Nutzt deinen zentral eingerichteten Bild-Server aus dem Matrixel-Herz ({resolveEffectiveEaselLocalUrl(cfg, props.activeHomeRouteUrl)}).
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <label className="flex flex-col">
+                  <span className="text-[#5F6368] dark:text-[#9AA0A6]">Schritte (Steps): {customSteps}</span>
+                  <input type="range" min={4} max={50} value={customSteps}
+                    onChange={(e) => setCustomSteps(Number(e.target.value))} className="accent-[var(--lumina-accent)]" />
+                </label>
+                <label className="flex flex-col">
+                  <span className="text-[#5F6368] dark:text-[#9AA0A6]">CFG-Stärke: {cfgScale}</span>
+                  <input type="range" min={1} max={15} step={0.5} value={cfgScale}
+                    onChange={(e) => setCfgScale(Number(e.target.value))} className="accent-[var(--lumina-accent)]" />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Einheitlicher Sprung ins Matrixel-Herz (wie in der Werkbank!) */}
+          <div className="pt-1.5 border-t border-black/8 dark:border-white/8">
+            <button
+              type="button"
+              onClick={() => {
+                setStudioSettingsOpen(false);
+                props.onOpenLocalSettings();
+              }}
+              className="w-full py-1.5 px-2 rounded-xl flex items-center gap-2 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/6"
+            >
+              <Cpu className="w-4 h-4 shrink-0" />
+              <span>Anbieter & Heim-Server in Einstellungen verwalten…</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 
   const stepVersionBy = (delta: -1 | 1) => {
@@ -500,65 +652,58 @@ export function EaselPanel(props: EaselPanelProps) {
       <button type="button" disabled={busyPaint} onClick={() => void handleGenerate()}
         className="easel-magic-btn w-full py-2.5 rounded-xl font-bold text-sm shadow-lg hover:brightness-110 disabled:opacity-50 flex items-center justify-center gap-2 transition">
         <Sparkles className="w-4 h-4" />
-        {busyPaint ? 'Atelier malt dein Werk…' : uiMode === 'pro' && batchCount > 1 ? `${batchCount}× Varianten malen` : currentVersion && continueCurrent ? 'Änderung ins Bild malen' : 'Kunstwerk erschaffen'}
+        {busyPaint ? 'Atelier malt dein Werk…' : batchCount > 1 ? `${batchCount}× Varianten malen` : currentVersion && continueCurrent ? 'Änderung ins Bild malen' : 'Kunstwerk erschaffen'}
       </button>
 
-      {/* 1-Tipp Bild-KI Schnellwahl (Cloud unterwegs & Heim-GPU per IP) */}
-      <div className="flex items-center gap-1 flex-wrap text-[11px]">
-        <span className="text-gray-500 dark:text-gray-400 font-medium mr-0.5">Motor:</span>
-        {([
-          { id: 'gemini', label: '☁️ Gemini', defaultModel: 'gemini-2.5-flash-image' },
-          { id: 'openrouter', label: '🌐 OpenRouter', defaultModel: 'black-forest-labs/flux.2-pro' },
-          { id: 'openai', label: '🤖 OpenAI', defaultModel: 'gpt-image-1' },
-        ] as const).map((item) => {
-          const active = cfg.engineMode !== 'local' && cfg.cloudProvider === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() =>
-                patchCfg({
-                  engineMode: 'cloud',
-                  cloudProvider: item.id,
-                  cloudModel: cfg.cloudProvider === item.id ? cfg.cloudModel : item.defaultModel,
-                })
-              }
-              className={`px-2 py-0.5 rounded-lg border transition ${
-                active
-                  ? 'border-blue-500 bg-blue-500/15 font-bold text-blue-700 dark:text-blue-200'
-                  : 'border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900/50 text-gray-600 dark:text-gray-300'
-              }`}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => patchCfg({ engineMode: 'local', localEnabled: true, uiMode: 'pro' })}
-          className={`px-2 py-0.5 rounded-lg border transition ${
-            cfg.engineMode === 'local'
-              ? 'border-emerald-500 bg-emerald-500/15 font-bold text-emerald-700 dark:text-emerald-200'
-              : 'border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900/50 text-gray-600 dark:text-gray-300'
-          }`}
-          title="Lokalen Bild-Server am Heim-PC (oder per Heim-/VPN-IP) nutzen"
-        >
-          🏠 Heim-GPU
-        </button>
-      </div>
-
-      {/* Format & Qualitäts-Wahl */}
+      {/* Format + Auflösung (1K/2K/4K) + Varianten sichtbar beisammen */}
       <div className="space-y-1.5">
-        <div className="flex flex-wrap gap-1">
-          {(['1:1', '16:9', '9:16', '4:3', '3:4', ...(uiMode === 'pro' ? (['21:9', '2:3'] as EaselAspectRatio[]) : [])] as EaselAspectRatio[]).map((ar) => (
+        <div className="flex flex-wrap items-center gap-1">
+          {(['1:1', '16:9', '9:16', '4:3', '3:4', '21:9', '2:3'] as EaselAspectRatio[]).map((ar) => (
             <button key={ar} type="button" onClick={() => setAspectRatio(ar)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold ${aspectRatio === ar ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold ${
+                aspectRatio === ar
+                  ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]'
+                  : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+              }`}>
               {ar}
             </button>
           ))}
-          <div className="ml-auto inline-flex rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5 text-[11px] font-semibold">
-            <button type="button" onClick={() => setQuality('draft')} className={`px-2 py-0.5 rounded-md ${quality === 'draft' ? 'bg-white dark:bg-gray-700 shadow' : ''}`}>⚡ Entwurf</button>
-            <button type="button" onClick={() => setQuality('masterpiece')} className={`px-2 py-0.5 rounded-md ${quality === 'masterpiece' ? 'bg-amber-500 text-slate-950 font-bold' : ''}`}>💎 Meisterwerk</button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+          <div className="inline-flex items-center gap-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5 font-semibold" title="Auflösung wählen">
+            {(['1K', '2K', '4K'] as EaselResolutionTier[]).map((tr) => (
+              <button
+                key={tr}
+                type="button"
+                onClick={() => patchCfg({ resolutionTier: tr })}
+                className={`px-2 py-0.5 rounded-md font-bold transition ${
+                  resTier === tr ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] shadow-2xs' : 'text-gray-600 dark:text-gray-300'
+                }`}
+              >
+                {tr}
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex items-center gap-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5 font-semibold" title="Anzahl Varianten pro Durchgang">
+            {([1, 2, 4] as const).map((cnt) => (
+              <button
+                key={cnt}
+                type="button"
+                onClick={() => setBatchCount(cnt)}
+                className={`px-1.5 py-0.5 rounded-md transition ${
+                  batchCount === cnt ? 'bg-white dark:bg-gray-700 shadow-2xs font-bold' : 'text-gray-500 dark:text-gray-400'
+                }`}
+              >
+                {cnt}×
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5 font-semibold">
+            <button type="button" onClick={() => setQuality('draft')} className={`px-2 py-0.5 rounded-md ${quality === 'draft' ? 'bg-white dark:bg-gray-700 shadow-2xs' : ''}`}>⚡ Entwurf</button>
+            <button type="button" onClick={() => setQuality('masterpiece')} className={`px-2 py-0.5 rounded-md ${quality === 'masterpiece' ? 'bg-amber-500 text-slate-950 font-bold' : ''}`}>💎 Meister</button>
           </div>
         </div>
       </div>
@@ -568,7 +713,11 @@ export function EaselPanel(props: EaselPanelProps) {
         <div className="flex gap-1 overflow-x-auto pb-0.5">
           {EASEL_STYLE_CATEGORIES.map((c) => (
             <button key={c.id} type="button" onClick={() => setCatId(c.id)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold shrink-0 ${catId === c.id ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold shrink-0 ${
+                catId === c.id
+                  ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]'
+                  : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+              }`}>
               {c.icon} {c.label}
             </button>
           ))}
@@ -577,7 +726,9 @@ export function EaselPanel(props: EaselPanelProps) {
           {visibleStyles.map((st) => (
             <button key={st.id} type="button" onClick={() => setStyleId(st.id)}
               className={`text-left px-2.5 py-1.5 rounded-xl border text-[11px] transition truncate ${
-                styleId === st.id ? 'border-blue-500 bg-blue-500/15 font-bold text-blue-700 dark:text-blue-200' : 'border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900/60 text-gray-700 dark:text-gray-300'
+                styleId === st.id
+                  ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)]/50 font-bold text-[var(--lumina-accent-text)]'
+                  : 'border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900/60 text-gray-700 dark:text-gray-300'
               }`}>
               {st.icon} {st.name}
             </button>
@@ -593,7 +744,7 @@ export function EaselPanel(props: EaselPanelProps) {
         onAddCard={async ({ name, roleKind, traitsPrompt, file, useCurrentCanvas }) => {
           let mediaId: string | undefined, previewUrl: string | undefined;
           if (file) {
-            const clean = await sanitizeImageFileToBase64(file, cfg.stripExifBeforeUpload !== false);
+            const clean = await sanitizeImageFileToBase64(file, true);
             const up = await importBase64ToVault(clean.base64, clean.mimeType);
             mediaId = up.mediaId; previewUrl = up.previewUrl;
           } else if (useCurrentCanvas && currentVersion) {
@@ -610,54 +761,61 @@ export function EaselPanel(props: EaselPanelProps) {
         hasActiveImage={Boolean(currentVersion)}
       />
 
-      {/* Studio-Profi-Labor (nur wenn 🎛️ Profi gewählt ist!) */}
-      {uiMode === 'pro' && (
-        <EaselProControlsSection
-          engineCfg={cfg}
-          patchCfg={patchCfg}
-          focalLength={focalLength} setFocalLength={setFocalLength}
-          aperture={aperture} setAperture={setAperture}
-          filmStock={filmStock} setFilmStock={setFilmStock}
-          lightingId={lightingId} setLightingId={setLightingId}
-          cameraId={cameraId} setCameraId={setCameraId}
-          denoiseStrength={denoiseStrength} setDenoiseStrength={setDenoiseStrength}
-          cfgScale={cfgScale} setCfgScale={setCfgScale}
-          customSteps={customSteps} setCustomSteps={setCustomSteps}
-          manualSeed={manualSeed} setManualSeed={setManualSeed}
-          batchCount={batchCount} setBatchCount={setBatchCount}
-          negativePrompt={negativePrompt} setNegativePrompt={setNegativePrompt}
-          exactTextInImage={exactTextInImage} setExactTextInImage={setExactTextInImage}
-          inSceneMaterial={inSceneMaterial} setInSceneMaterial={setInSceneMaterial}
-          customStyles={db.customStyles}
-          onExportPresetsJson={() => {
-            const blob = new Blob([JSON.stringify({ matrixelEaselPresets: db.customStyles }, null, 2)], { type: 'application/json' });
-            const u = URL.createObjectURL(blob);
-            const a = document.createElement('a'); a.href = u; a.download = 'matrixel-atelier-stile.json'; a.click();
-          }}
-          onImportPresetsJson={async (file) => {
-            try {
-              const j = JSON.parse(await file.text());
-              const arr: EaselStyleRecipe[] = Array.isArray(j?.matrixelEaselPresets) ? j.matrixelEaselPresets : [];
-              if (arr.length) await persistDb({ ...db, customStyles: [...db.customStyles, ...arr] });
-            } catch { setErrorMsg('JSON-Stilpaket ungültig.'); }
-          }}
-          onTestLocalConnection={async () => {
-            setConnStatus('Prüfe Verbindung…');
-            try {
-              const tc = await testLocalEaselServerUniversal(cfg.localProtocol, resolveEffectiveEaselLocalUrl(cfg, props.activeHomeRouteUrl));
-              setConnStatus(tc.ok ? `✅ ${tc.message}` : `❌ ${tc.message}`);
-            } catch { setConnStatus('❌ Verbindung fehlgeschlagen'); }
-          }}
-          connStatus={connStatus}
-        />
-      )}
+      {/* Zuklappbare Kreativ-Schublade: Kamera, Licht, Schildtext & Ausschluss */}
+      <EaselProControlsSection
+        focalLength={focalLength} setFocalLength={setFocalLength}
+        aperture={aperture} setAperture={setAperture}
+        filmStock={filmStock} setFilmStock={setFilmStock}
+        lightingId={lightingId} setLightingId={setLightingId}
+        cameraId={cameraId} setCameraId={setCameraId}
+        denoiseStrength={denoiseStrength} setDenoiseStrength={setDenoiseStrength}
+        manualSeed={manualSeed} setManualSeed={setManualSeed}
+        negativePrompt={negativePrompt} setNegativePrompt={setNegativePrompt}
+        exactTextInImage={exactTextInImage} setExactTextInImage={setExactTextInImage}
+        inSceneMaterial={inSceneMaterial} setInSceneMaterial={setInSceneMaterial}
+        customStyles={db.customStyles}
+        onExportPresetsJson={() => {
+          const blob = new Blob([JSON.stringify({ matrixelEaselPresets: db.customStyles }, null, 2)], { type: 'application/json' });
+          const u = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = u; a.download = 'matrixel-atelier-stile.json'; a.click();
+        }}
+        onImportPresetsJson={async (file) => {
+          try {
+            const j = JSON.parse(await file.text());
+            const arr: EaselStyleRecipe[] = Array.isArray(j?.matrixelEaselPresets) ? j.matrixelEaselPresets : [];
+            if (arr.length) await persistDb({ ...db, customStyles: [...db.customStyles, ...arr] });
+          } catch { setErrorMsg('JSON-Stilpaket ungültig.'); }
+        }}
+      />
     </div>
   );
+
+  const startPanelResize = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = Math.max(360, Math.min(780, cfg.panelWidthPx || 420));
+    let latestW = startW;
+    document.body.style.userSelect = 'none';
+    const onMove = (ev: PointerEvent) => {
+      latestW = Math.max(350, Math.min(780, Math.round(startW + (startX - ev.clientX))));
+      patchCfg({ panelWidthPx: latestW });
+    };
+    const onUp = () => {
+      document.body.style.userSelect = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   return (
     <>
       {isBackdrop ? (
-        /* 🖥️ GROSS-BÜHNEN-MODUS: Bild riesig links im Hintergrund + Regiepult rechts (Chat schwebt versenkbar darüber!) */
+        /* 🖥️ GROSS-BÜHNEN-MODUS: Bild riesig links + Regiepult rechts (mit Touch-Ziehgriff!) */
         <aside
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) void handleUploadFile(f); }}
@@ -666,19 +824,42 @@ export function EaselPanel(props: EaselPanelProps) {
           <div className="flex-1 min-w-0 flex flex-col p-3 gap-2 overflow-hidden">
             {stageNode}
           </div>
-          <div data-mx-panel="right" className="easel-control-rail w-[395px] shrink-0 border-l border-gray-200 dark:border-gray-800 text-gray-900 dark:text-gray-100 p-3 overflow-y-auto space-y-3">
+          <div
+            style={{ width: `${Math.max(360, Math.min(680, cfg.panelWidthPx || 405))}px` }}
+            data-mx-panel="right"
+            className="relative easel-control-rail shrink-0 border-l border-gray-200 dark:border-gray-800 text-gray-900 dark:text-gray-100 p-3 overflow-y-auto space-y-3"
+          >
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              title="Ziehen zum Verbreitern/Verkleinern"
+              onPointerDown={startPanelResize}
+              className="absolute top-0 left-0 z-30 h-full w-3 touch-none cursor-col-resize hover:bg-[var(--lumina-accent)]/35 active:bg-[var(--lumina-accent)]/55"
+            />
             {headerNode}
             {controlsNode}
           </div>
         </aside>
       ) : (
-        /* 📐 KLASSISCHER SEITEN-MODUS NEBEN DEM CHAT */
+        /* 📐 KOMPAKT- / SPALTEN-MODUS (auf Handy < 768px automatisch volle Breite mit kleiner Leinwand oben!) */
         <aside
-          style={{ width: `${Math.max(380, Math.min(780, cfg.panelWidthPx || 500))}px` }}
+          style={isCompactViewport ? undefined : { width: `${Math.max(360, Math.min(780, cfg.panelWidthPx || 480))}px` }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) void handleUploadFile(f); }}
-          data-mx-panel="right" className="easel-theme-scope easel-control-rail shrink-0 border-l border-gray-200 dark:border-gray-800 text-gray-900 dark:text-gray-100 h-full overflow-y-auto p-3 space-y-3"
+          data-mx-panel="right"
+          className={`relative easel-theme-scope easel-control-rail shrink-0 border-l border-gray-200 dark:border-gray-800 text-gray-900 dark:text-gray-100 h-full overflow-y-auto p-3 space-y-3 ${
+            isCompactViewport ? 'w-full' : ''
+          }`}
         >
+          {!isCompactViewport && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              title="Ziehen zum Verbreitern/Verkleinern"
+              onPointerDown={startPanelResize}
+              className="absolute top-0 left-0 z-30 h-full w-3 touch-none cursor-col-resize hover:bg-[var(--lumina-accent)]/35 active:bg-[var(--lumina-accent)]/55"
+            />
+          )}
           {headerNode}
           {stageNode}
           {controlsNode}

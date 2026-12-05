@@ -1,3 +1,4 @@
+import { testLocalEaselServerUniversal } from '../../modules/easel/easelRuntimeClient';
 import React, { useState } from 'react';
 import { Palette, RefreshCw } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
@@ -46,21 +47,10 @@ export const EaselLocalServerCard: React.FC<EaselLocalServerCardProps> = ({
     setFeedback(null);
     try {
       const effectiveUrl = resolveEffectiveEaselLocalUrl(cfg, activeHomeRouteUrl);
-      const res = await fetch('/api/easel/test-connection', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'Matrixel',
-        },
-        body: JSON.stringify({
-          protocol: cfg.localProtocol,
-          url: effectiveUrl,
-        }),
-      });
-      const data = (await res.json()) as { ok?: boolean; detail?: string };
+      const data = await testLocalEaselServerUniversal(cfg.localProtocol, effectiveUrl);
       setFeedback({
         ok: Boolean(data.ok),
-        message: data.detail || (data.ok ? t('easel.settings.testOk') : t('easel.settings.testFail')),
+        message: data.message || (data.ok ? t('easel.settings.testOk') : t('easel.settings.testFail')),
       });
     } catch (err: unknown) {
       setFeedback({

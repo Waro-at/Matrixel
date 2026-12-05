@@ -1934,6 +1934,12 @@ export default function App() {
   });
 
   const [easelPanelOpen, setEaselPanelOpen] = useState(false);
+  // tabletStudioAutoCollapseEffect: Auf Tablets (< 1220px) Seitenleiste einklappen, wenn rechts ein Studio öffnet
+  React.useEffect(() => {
+    if ((workbenchPanelOpen || easelPanelOpen) && typeof window !== 'undefined' && window.innerWidth < 1220) {
+      setDesktopSidebarCollapsed(true);
+    }
+  }, [workbenchPanelOpen, easelPanelOpen]);
   const [easelBackdropMode, setEaselBackdropMode] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem('matrixel.easel.engine.v1');
@@ -1952,7 +1958,7 @@ export default function App() {
       if (mode === 'backdrop') setEaselBackdropMode(true);
       else if (mode === 'split') setEaselBackdropMode(false);
     };
-    window.addEventListener('matrixel:easel-layout', onEaselLayout);
+    /* tablet-studio-autocolapse */ window.addEventListener('matrixel:easel-layout', onEaselLayout);
     return () => window.removeEventListener('matrixel:easel-layout', onEaselLayout);
   }, []);
   const isEaselBackdropActive = easelPanelOpen && Boolean(enabledModules.easel) && easelBackdropMode;
