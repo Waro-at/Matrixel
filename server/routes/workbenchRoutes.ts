@@ -627,6 +627,37 @@ export function registerWorkbenchRoutes(app: Express): void {
     }
   });
 
+  app.post('/api/workbench/apply-files', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin project write rejected.' });
+      return;
+    }
+    const body = req.body as { files?: Array<{ filePath?: string; content?: string }>; projectId?: string } | null;
+    const files = Array.isArray(body?.files) ? body!.files : [];
+    const wbTarget = resolveWorkbenchTarget(body?.projectId ?? req.query.projectId);
+    const projectRealRoot = fs.realpathSync(wbTarget.projectRoot);
+    const written: string[] = [];
+    try {
+      for (const item of files) {
+        if (!item || typeof item.filePath !== 'string' || typeof item.content !== 'string') continue;
+        const normalizedRel = item.filePath.replace(/\\/g, '/').replace(/^\.\/+/, '').trim();
+        if (!normalizedRel || normalizedRel.startsWith('/') || normalizedRel.includes('..') || normalizedRel.includes('\0')) continue;
+        const segments = normalizedRel.split('/').filter(Boolean);
+        if (segments.length === 0 || segments.slice(0, -1).some((s) => isWorkbenchIgnoredDirName(s))) continue;
+        if (!isWorkbenchEligibleFileName(segments[segments.length - 1])) continue;
+        const resolvedTarget = path.resolve(wbTarget.projectRoot, normalizedRel);
+        if (!resolvedTarget.startsWith(projectRealRoot + path.sep)) continue;
+        fs.mkdirSync(path.dirname(resolvedTarget), { recursive: true });
+        fs.writeFileSync(resolvedTarget, item.content, 'utf8');
+        written.push(normalizedRel);
+      }
+      res.json({ ok: true, written });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
+  });
+
   app.post('/api/workbench/write-file', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!isSameOriginOrLocalKeyRequest(req)) {
@@ -848,6 +879,29 @@ export function registerWorkbenchRoutes(app: Express): void {
     let stdout = '';
     let stderr = '';
     let finished = false;
+
+    if (fs.existsSync(path.join(projectRoot, 'tsconfig.json'))) {
+      const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+      const tscRes = spawnSync(npxBin, ['tsc', '--noEmit'], {
+        cwd: projectRoot,
+        shell: false,
+        encoding: 'utf8',
+        timeout: 45_000,
+      });
+      if (tscRes.status !== 0) {
+        workbenchBuildInFlight = false;
+        const tscOut = `${tscRes.stdout || ''}\n${tscRes.stderr || ''}`.trim();
+        res.status(200).json({
+          ok: false,
+          exitCode: tscRes.status ?? 1,
+          durationMs: Date.now() - startedAt,
+          stdout: tscOut,
+          stderr: tscOut,
+          summary: 'TypeScript-Prüfung (tsc --noEmit) hat Typfehler gemeldet',
+        });
+        return;
+      }
+    }
 
     const child = spawn(npmBin, ['run', 'build'], {
       cwd: projectRoot,

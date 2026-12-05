@@ -1,5 +1,6 @@
 import { saveEnabledModules } from './modules/moduleRegistry';
 import { LazyEaselPane } from './components/modals/AppModalsAndWorkbench';
+import { WorkbenchWhiteboardStage } from './modules/workbench/WorkbenchWhiteboardStage';
 import { setModuleEnabled } from './modules/moduleRegistry';
 import { getEaselDbStats, loadEaselDb, subscribeEaselDbChange } from './modules/easel/easelDb';
 import { type ExternalEaselImportPayload } from './modules/easel/easelTypes';
@@ -1961,7 +1962,28 @@ export default function App() {
     /* tablet-studio-autocolapse */ window.addEventListener('matrixel:easel-layout', onEaselLayout);
     return () => window.removeEventListener('matrixel:easel-layout', onEaselLayout);
   }, []);
-  const isEaselBackdropActive = easelPanelOpen && Boolean(enabledModules.easel) && easelBackdropMode;
+  const [workbenchBackdropMode, setWorkbenchBackdropMode] = useState<boolean>(() => {
+    try {
+      const v = localStorage.getItem('matrixel.workbench.backdrop.v1');
+      if (v === '0') return false;
+      if (v === '1') return true;
+      return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    const onWbLayout = (ev: Event) => {
+      const mode = (ev as CustomEvent<string>).detail;
+      const next = mode === 'backdrop';
+      setWorkbenchBackdropMode(next);
+      try { localStorage.setItem('matrixel.workbench.backdrop.v1', next ? '1' : '0'); } catch {}
+    };
+    window.addEventListener('matrixel:workbench-layout', onWbLayout);
+    return () => window.removeEventListener('matrixel:workbench-layout', onWbLayout);
+  }, []);
+  const isWorkbenchBackdropActive = workbenchPanelOpen && Boolean(enabledModules.workbench) && workbenchBackdropMode && !easelPanelOpen;
+  const isEaselBackdropActive = (easelPanelOpen && Boolean(enabledModules.easel) && easelBackdropMode) || isWorkbenchBackdropActive;
   const [easelVersionCount, setEaselVersionCount] = useState(0);
   const [pendingEaselImport, setPendingEaselImport] = useState<ExternalEaselImportPayload | null>(null);
 
@@ -2357,6 +2379,16 @@ export default function App() {
 
         {/* Split-Screen Workspace: Left Conversation Chat + Right Live Workbench / Backdrop Atelier */}
         <div data-mx-layer="chat-roller" className="mx-chat-roller flex flex-1 min-h-0 overflow-hidden relative">
+          {isWorkbenchBackdropActive && (
+            <div className="absolute inset-0 right-0 lg:right-[395px] z-10">
+              <WorkbenchWhiteboardStage
+                onSendToChatReady={() => {
+                  setChatSheetCollapsed(false);
+                  setChatSheetHeightPct((h) => (h < 45 ? 56 : h));
+                }}
+              />
+            </div>
+          )}
           {/* Schwebender runder ↑ Knopf unten über dem großen Bild, wenn der Chat versenkt ist */}
           {isEaselBackdropActive && chatSheetCollapsed && (
             <div className="absolute bottom-2 right-3 lg:right-[410px] z-30 flex items-center gap-2">
@@ -2394,7 +2426,7 @@ export default function App() {
                   const vh = window.innerHeight || 900;
                   const onMove = (me: PointerEvent) => {
                     const deltaPct = ((startY - me.clientY) / vh) * 100;
-                    const next = Math.max(18, Math.min(92, Math.round(startH + deltaPct)));
+                    const next = Math.max(18, Math.min(100, Math.round(startH + deltaPct)));
                     if (next <= 20) {
                       setChatSheetCollapsed(true);
                     } else {
@@ -2411,12 +2443,12 @@ export default function App() {
                 className="shrink-0 flex items-center justify-between px-4 py-1.5 cursor-ns-resize select-none border-b border-gray-200/60 dark:border-gray-800/70 bg-white/50 dark:bg-gray-900/50 rounded-t-3xl"
               >
                 <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                  💬 Chat über Atelier-Leinwand · Griff ziehen ({chatSheetHeightPct}%)
+                  💬 {isWorkbenchBackdropActive ? 'Chat über Werkbank-Skizzenbrett' : 'Chat über Atelier-Leinwand'} · Griff ziehen ({chatSheetHeightPct}%)
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setChatSheetHeightPct((h) => (h < 78 ? 86 : 48))}
+                    onClick={() => setChatSheetHeightPct((h) => (h < 68 ? 78 : h < 98 ? 100 : 50))}
                     title={chatSheetHeightPct < 78 ? 'Chat höher ziehen' : 'Chat halbhoch (Bild oben sichtbar)'}
                     className="w-7 h-7 rounded-full bg-white text-slate-900 shadow-md border border-gray-200 hover:bg-blue-50 flex items-center justify-center font-black text-sm transition"
                   >

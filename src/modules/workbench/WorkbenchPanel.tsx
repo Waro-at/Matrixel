@@ -303,6 +303,21 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   }, [isOpen, activeProjectId, isProjectLinked]);
 
   const { t, language, locale } = useTranslation();
+  const [wbStageBackdrop, setWbStageBackdrop] = useState<boolean>(() => {
+    try {
+      const v = localStorage.getItem('matrixel.workbench.backdrop.v1');
+      if (v === '0') return false;
+      if (v === '1') return true;
+      return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+    } catch {
+      return true;
+    }
+  });
+  const toggleWbStageBackdrop = () => {
+    const next = !wbStageBackdrop;
+    setWbStageBackdrop(next);
+    window.dispatchEvent(new CustomEvent('matrixel:workbench-layout', { detail: next ? 'backdrop' : 'split' }));
+  };
   const [planExpand, setPlanExpand] = useState<Record<string, boolean>>({});
   const [localRunning, setLocalRunning] = useState(false);
   const [syncingSources, setSyncingSources] = useState(false);
@@ -610,6 +625,18 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 <Database className="w-4 h-4" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={toggleWbStageBackdrop}
+              title={wbStageBackdrop ? 'Auf klassische Seiten-Spalte umschalten' : 'Großes Skizzen- & Markier-Brett hinter dem Chat-Rollo öffnen'}
+              className={`hidden lg:inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold border transition ${
+                wbStageBackdrop
+                  ? 'border-[var(--lumina-accent)]/50 bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
+                  : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/5'
+              }`}
+            >
+              <span>{wbStageBackdrop ? '✏️ Bühne an' : '✏️ Skizzenbrett'}</span>
+            </button>
             <HebammeWindowHelpButton windowId="workbench" />
             <button
               type="button"

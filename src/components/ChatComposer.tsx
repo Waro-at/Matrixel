@@ -1158,6 +1158,19 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     }
   };
 
+  const handleFilesRef = useRef(handleFiles);
+  handleFilesRef.current = handleFiles;
+  useEffect(() => {
+    const onExternalAttach = (ev: Event) => {
+      const file = (ev as CustomEvent<{ file?: File }>).detail?.file;
+      if (!file) return;
+      void handleFilesRef.current([file], { validateSupported: false });
+      window.setTimeout(() => textareaRef.current?.focus(), 80);
+    };
+    window.addEventListener('matrixel:composer-attach-file', onExternalAttach);
+    return () => window.removeEventListener('matrixel:composer-attach-file', onExternalAttach);
+  }, []);
+
   const attachLocalFilePaths = async (paths: string[]): Promise<void> => {
     if (paths.length === 0) return;
     setFileError(null);

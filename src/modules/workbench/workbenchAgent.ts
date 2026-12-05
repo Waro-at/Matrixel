@@ -2065,6 +2065,14 @@ export async function executeWorkbenchTask(params: {
     let buildPassed: boolean | null = null;
     let zipArtifact: { fileName: string; downloadUrl: string } | undefined;
 
+    const preWriteSnapshots = new Map<string, string | null>();
+    for (const chg of validProposedChanges) {
+      if (!preWriteSnapshots.has(chg.filePath)) {
+        const orig = getLatestSourceForPath(db, chg.filePath);
+        preWriteSnapshots.set(chg.filePath, orig ? orig.rawCode : null);
+      }
+    }
+
     if (autoWrite && validProposedChanges.length > 0) {
       for (const chg of validProposedChanges) {
         onProgress?.({
@@ -2122,11 +2130,118 @@ export async function executeWorkbenchTask(params: {
         });
         const bData = await bRes.json();
         buildPassed = Boolean(bRes.ok && bData.ok);
+        // 🛡️ VERWÖHNT-GARANTIE: Bei TypeScript-/Build-Fehler bekommt die (lokale) Code-KI 1 gezielte Compiler-Reparatur-Chance;
+        // falls es danach immer noch rot ist -> automatischer Sofort-Rollback auf den sauberen Vorher-Zustand!
+        if (!buildPassed && !signal?.aborted) {
+          const compilerLog = String(bData.stderr || bData.stdout || bData.error || '').slice(0, 3500);
+          onProgress?.({
+            id: 'compiler-heal',
+            label: '🔧 Code-KI korrigiert gemeldeten Compiler-Hinweis automatisch…',
+            status: 'running',
+          });
+          conversationTurns.push(
+            {
+              id: `wb-build-a-${Date.now()}`,
+              role: 'assistant',
+              type: 'chat',
+              content: stripWorkbenchThinking(finalAgentText),
+              createdAt: Date.now(),
+            },
+            {
+              id: `wb-build-u-${Date.now()}`,
+              role: 'user',
+              type: 'chat',
+              content: [
+                'ACHTUNG – COMPILER-/BUILD-PRÜFUNG HAT EINEN FEHLER GEMELDET:',
+                '```',
+                compilerLog,
+                '```',
+                'Bitte repariere genau diesen Fehler jetzt mit einem präzisen === PATCH: dateipfad === Block auf dem aktuellen Stand der Datei!',
+              ].join('\n'),
+              createdAt: Date.now() + 1,
+            }
+          );
+          await runAgentTurn(105);
+          const healProposals = parseWorkbenchFileBlocks(finalAgentText, db).filter((c) => !c.rejected);
+          if (healProposals.length > 0) {
+            const healRes = await applyProposedChangesToWorkbench({
+              changes: healProposals,
+              reasonSummary: 'Automatische Compiler-Korrektur',
+              workLogEntryId: agentLogId,
+            });
+            db = healRes.db;
+            for (const hf of healRes.appliedFiles) {
+              const exIdx = appliedFiles.findIndex((x) => x.filePath === hf.filePath);
+              if (exIdx >= 0) appliedFiles[exIdx] = hf;
+              else appliedFiles.push(hf);
+            }
+            const healPayload = healRes.appliedFiles
+              .map((af) => {
+                const latest = getLatestSourceForPath(db, af.filePath);
+                return latest ? { filePath: af.filePath, content: latest.rawCode } : null;
+              })
+              .filter(Boolean);
+            if (healPayload.length > 0) {
+              await fetch('/api/workbench/apply-files', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Matrixel' },
+                body: JSON.stringify({ files: healPayload }),
+              });
+            }
+            const bRes2 = await fetch('/api/workbench/test-build', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Matrixel' },
+              body: JSON.stringify({}),
+            });
+            const bData2 = await bRes2.json();
+            buildPassed = Boolean(bRes2.ok && bData2.ok);
+            if (buildPassed) {
+              bData.stderr = '';
+              bData.error = '';
+            } else {
+              bData.stderr = bData2.stderr || bData2.stdout || bData.stderr;
+            }
+          }
+          onProgress?.({
+            id: 'compiler-heal',
+            label: buildPassed ? '✅ Compiler-Hinweis erfolgreich selbst behoben!' : '🛡️ Rollback-Schutz wird aktiviert…',
+            status: buildPassed ? 'done' : 'error',
+          });
+        }
+
+        // EISERNER AUTO-ROLLBACK, falls Build trotz Selbstreparatur rot blieb:
+        if (!buildPassed) {
+          const rollbackFiles: Array<{ filePath: string; content: string }> = [];
+          const rollbackProposals: WorkbenchProposedFileChange[] = [];
+          for (const [fp, origCode] of preWriteSnapshots.entries()) {
+            if (typeof origCode === 'string') {
+              rollbackFiles.push({ filePath: fp, content: origCode });
+              rollbackProposals.push({ id: `rb-${fp}`, filePath: fp, content: origCode, mode: 'file' });
+            }
+          }
+          if (rollbackFiles.length > 0) {
+            try {
+              await fetch('/api/workbench/apply-files', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Matrixel' },
+                body: JSON.stringify({ files: rollbackFiles }),
+              });
+              const rbDbRes = await applyProposedChangesToWorkbench({
+                changes: rollbackProposals,
+                reasonSummary: '🛡️ Automatischer Sicherheits-Rollback nach Build-Fehler',
+                workLogEntryId: agentLogId,
+              });
+              db = rbDbRes.db;
+            } catch {}
+          }
+          appliedFiles = [];
+        }
+
         onProgress?.({
           id: 'build',
           label: buildPassed
-            ? 'Fehlerfrei gebaut & aktiviert (vite build)'
-            : `Prüf-Hinweis: ${String(bData.stderr || bData.error || 'Build fehlgeschlagen').slice(0, 140)}`,
+            ? 'Fehlerfrei gebaut & aktiviert (tsc + vite build)'
+            : `🛡️ Sicherheits-Rollback ausgeführt (Projekt unversehrt!): ${String(bData.stderr || bData.error || 'Build fehlgeschlagen').slice(0, 130)}`,
           status: buildPassed ? 'done' : 'error',
         });
       } catch (bErr) {
