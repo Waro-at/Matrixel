@@ -476,3 +476,103 @@
   box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.75), 0 16px 38px -4px rgba(16, 185, 129, 0.7);
   transform: translateY(-2px) scale(1.018);
 }
+
+
+  /* Atelier: Kino-Indigo, Violett & Bernstein-Gold */
+  [data-palette="atelier"] {
+    --lumina-bg: #f6f7ff;
+    --lumina-surface: #ebeeff;
+    --lumina-surface-hover: #dfe3fc;
+    --lumina-surface-elevated: #ffffff;
+    --lumina-accent: #4f46e5;
+    --lumina-accent-fg: #ffffff;
+    --lumina-accent-soft: #e0e7ff;
+    --lumina-accent-soft-hover: #c7d2fe;
+    --lumina-accent-soft-fg: #1e1b4b;
+    --lumina-accent-text: #4338ca;
+    --lumina-accent-2: #9333ea;
+    --lumina-glow-a: rgba(79, 70, 229, 0.16);
+    --lumina-glow-b: rgba(245, 158, 11, 0.14);
+  }
+
+  .dark[data-palette="atelier"] {
+    --lumina-bg: #090d1a;
+    --lumina-surface: #11172a;
+    --lumina-surface-hover: #19223c;
+    --lumina-surface-elevated: #141c33;
+    --lumina-accent: #6366f1;
+    --lumina-accent-fg: #ffffff;
+    --lumina-accent-soft: #1e2952;
+    --lumina-accent-soft-hover: #283669;
+    --lumina-accent-soft-fg: #e0e7ff;
+    --lumina-accent-text: #a5b4fc;
+    --lumina-accent-2: #a855f7;
+    --lumina-glow-a: rgba(99, 102, 241, 0.20);
+    --lumina-glow-b: rgba(245, 158, 11, 0.15);
+  }
+
+/* === UNIVERSELLE FARBWELT-HARMONIE FÜR DAS ATELIER (ALLE 6 THEMEN + HELL/DUNKEL) === */
+.easel-theme-scope {
+  background-color: var(--lumina-bg);
+  color: inherit;
+}
+.easel-control-rail {
+  background-color: var(--lumina-surface);
+  border-color: color-mix(in srgb, var(--lumina-accent) 18%, transparent) !important;
+}
+.easel-stage-well {
+  background:
+    radial-gradient(circle at 50% 35%, var(--lumina-glow-a), transparent 70%),
+    color-mix(in srgb, var(--lumina-surface) 88%, #0b0f19 12%) !important;
+  border-color: color-mix(in srgb, var(--lumina-accent) 22%, transparent) !important;
+}
+.dark .easel-stage-well {
+  background:
+    radial-gradient(circle at 50% 35%, var(--lumina-glow-a), transparent 72%),
+    color-mix(in srgb, var(--lumina-bg) 78%, #04060c 22%) !important;
+}
+.easel-magic-btn {
+  background: linear-gradient(135deg, var(--lumina-accent), var(--lumina-accent-2)) !important;
+  color: var(--lumina-accent-fg) !important;
+  box-shadow: 0 8px 24px var(--lumina-glow-a);
+}
+.dark:not([data-palette="atelier"]) .easel-magic-btn {
+  color: #0b0f14 !important;
+}
+.easel-theme-scope .bg-blue-600,
+.easel-theme-scope .bg-indigo-600,
+.easel-theme-scope .bg-emerald-600 {
+  background-color: var(--lumina-accent) !important;
+  color: var(--lumina-accent-fg) !important;
+}
+.easel-theme-scope .bg-blue-600\/15,
+.easel-theme-scope .bg-blue-500\/15,
+.easel-theme-scope .bg-purple-600\/15,
+.easel-theme-scope .bg-indigo-950\/10 {
+  background-color: var(--lumina-accent-soft) !important;
+  color: var(--lumina-accent-soft-fg) !important;
+}
+.easel-theme-scope .text-blue-600,
+.easel-theme-scope .text-blue-700,
+.easel-theme-scope .text-indigo-600,
+.easel-theme-scope .text-indigo-700,
+.easel-theme-scope .text-purple-700,
+.dark .easel-theme-scope .dark\:text-blue-200,
+.dark .easel-theme-scope .dark\:text-blue-300,
+.dark .easel-theme-scope .dark\:text-indigo-300,
+.dark .easel-theme-scope .dark\:text-purple-300 {
+  color: var(--lumina-accent-text) !important;
+}
+.easel-theme-scope .border-blue-500,
+.easel-theme-scope .border-blue-500\/50,
+.easel-theme-scope .border-indigo-500\/30 {
+  border-color: var(--lumina-accent) !important;
+}
+.easel-theme-scope input[type="range"],
+.easel-theme-scope input[type="checkbox"] {
+  accent-color: var(--lumina-accent) !important;
+}
+.easel-frosted-chat {
+  background-color: color-mix(in srgb, var(--lumina-bg) 82%, transparent) !important;
+  border-color: color-mix(in srgb, var(--lumina-accent) 26%, transparent) !important;
+}

@@ -1,0 +1,75 @@
+/* @matrixel-design: shadow | capabilities: shell, chatRoller, easel, codeStage, filesystem */
+html[data-design="shadow"] {
+  --mx-radius-card: 16px;
+  --mx-radius-btn: 14px;
+  --mx-radius-input: 14px;
+  --mx-border-width: 1px;
+  --mx-divider-color: color-mix(in srgb, var(--lumina-accent) 18%, rgba(15, 23, 42, 0.12));
+  --mx-panel-shadow-left: 16px 0 38px -6px rgba(15, 23, 42, 0.22), 4px 0 12px -2px rgba(15, 23, 42, 0.11);
+  --mx-panel-shadow-right: -16px 0 38px -6px rgba(15, 23, 42, 0.22), -4px 0 12px -2px rgba(15, 23, 42, 0.11);
+  --mx-card-bg: var(--lumina-surface-elevated);
+  --mx-card-border: color-mix(in srgb, var(--lumina-accent) 20%, rgba(15, 23, 42, 0.11));
+  --mx-card-shadow: 0 10px 24px -5px rgba(15, 23, 42, 0.16), 0 4px 9px -2px rgba(15, 23, 42, 0.10);
+  --mx-card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --mx-input-bg: var(--lumina-surface-elevated);
+  --mx-input-border: color-mix(in srgb, var(--lumina-accent) 22%, rgba(15, 23, 42, 0.14));
+  --mx-input-shadow: 0 6px 16px -4px rgba(15, 23, 42, 0.12), inset 0 1px 2px rgba(15, 23, 42, 0.05);
+  --mx-btn-primary-bg: linear-gradient(135deg, var(--lumina-accent) 0%, var(--lumina-accent-2) 100%);
+  --mx-btn-primary-fg: #ffffff;
+  --mx-btn-primary-border: rgba(255, 255, 255, 0.32);
+  --mx-btn-primary-shadow: 0 10px 26px -3px color-mix(in srgb, var(--lumina-accent) 58%, rgba(15, 23, 42, 0.30)), 0 4px 10px -2px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  --mx-btn-soft-bg: var(--lumina-surface-elevated);
+  --mx-btn-soft-border: color-mix(in srgb, var(--lumina-accent) 18%, rgba(15, 23, 42, 0.12));
+  --mx-btn-soft-shadow: 0 6px 14px -3px rgba(15, 23, 42, 0.14), 0 2px 5px -1px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 82%, transparent);
+  --mx-roller-blur: 22px;
+  --mx-roller-shadow: 0 -16px 42px -4px rgba(15, 23, 42, 0.25), 0 -4px 12px rgba(15, 23, 42, 0.11);
+  --mx-code-bg: var(--lumina-surface-elevated);
+  --mx-code-gutter-bg: color-mix(in srgb, var(--lumina-surface) 75%, transparent);
+  --mx-code-tab-radius: 12px;
+  --mx-fs-grid-gap: 18px;
+  --mx-fs-tile-radius: 16px;
+  --mx-fs-tile-bg: var(--lumina-surface-elevated);
+  --mx-fs-tile-border: var(--mx-card-border);
+  --mx-fs-tile-shadow: var(--mx-card-shadow);
+  --mx-fs-window-blur: 22px;
+}
+
+html.dark[data-design="shadow"] {
+  --mx-divider-color: color-mix(in srgb, var(--lumina-accent) 24%, rgba(255, 255, 255, 0.12));
+  --mx-panel-shadow-left: 18px 0 42px -6px rgba(0, 0, 0, 0.72), 4px 0 14px rgba(0, 0, 0, 0.45);
+  --mx-panel-shadow-right: -18px 0 42px -6px rgba(0, 0, 0, 0.72), -4px 0 14px rgba(0, 0, 0, 0.45);
+  --mx-card-bg: color-mix(in srgb, var(--lumina-surface-elevated) 92%, rgba(255, 255, 255, 0.05));
+  --mx-card-border: color-mix(in srgb, var(--lumina-accent) 26%, rgba(255, 255, 255, 0.12));
+  --mx-card-shadow: 0 12px 28px -4px rgba(0, 0, 0, 0.65), 0 4px 10px rgba(0, 0, 0, 0.42);
+  --mx-card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --mx-input-bg: rgba(0, 0, 0, 0.28);
+  --mx-input-border: color-mix(in srgb, var(--lumina-accent) 26%, rgba(255, 255, 255, 0.14));
+  --mx-input-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.55), inset 0 1px 4px rgba(0, 0, 0, 0.50);
+  --mx-btn-soft-bg: color-mix(in srgb, var(--lumina-surface-elevated) 95%, rgba(255, 255, 255, 0.06));
+  --mx-btn-soft-border: rgba(255, 255, 255, 0.14);
+  --mx-btn-soft-shadow: 0 6px 16px -3px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 84%, transparent);
+  --mx-roller-shadow: 0 -18px 44px -4px rgba(0, 0, 0, 0.72);
+}
+
+html[data-design="shadow"] .mx-header {
+  box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.16);
+  position: relative;
+  z-index: 26;
+}
+html.dark[data-design="shadow"] .mx-header {
+  box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.62);
+}
+html[data-design="shadow"] .mx-header [data-hebamme-spot="main-hdr-palette"],
+html[data-design="shadow"] .mx-header [data-hebamme-spot="main-hdr-settings"],
+html[data-design="shadow"] .mx-header [data-hebamme-spot="main-hdr-wb"],
+html[data-design="shadow"] .mx-header [data-hebamme-spot="main-hdr-memory"] {
+  background: var(--mx-btn-soft-bg);
+  border: 1px solid var(--mx-btn-soft-border);
+  box-shadow: var(--mx-btn-soft-shadow);
+  border-radius: var(--mx-radius-btn);
+}
+html[data-design="shadow"] .easel-cta-btn {
+  box-shadow: var(--mx-btn-primary-shadow) !important;
+}

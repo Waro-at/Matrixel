@@ -5,6 +5,8 @@ import { type LanguageCode } from '../../i18n/translations';
 import { getLocalizedDefaultSystemPrompt, isDefaultSystemPrompt } from '../../i18n/translations';
 import { MATRIXEL_MODULES, setModuleEnabled, type EnabledModulesState, type MatrixelModuleId } from '../../modules/moduleRegistry';
 import { getWorkbenchDbStats, loadWorkbenchDb, subscribeWorkbenchDbChange, type WorkbenchDbStats } from '../../modules/workbench/workbenchDb';
+import { getEaselDbStats, loadEaselDb, subscribeEaselDbChange } from '../../modules/easel/easelDb';
+import { type EaselDbStats } from '../../modules/easel/easelTypes';
 import { type AppSettings } from '../../types/chat';
 
 export interface SettingsModulesAndLanguageCardProps {
@@ -29,6 +31,7 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
   const [workbenchDbStats, setWorkbenchDbStats] = useState<WorkbenchDbStats>(() =>
     getWorkbenchDbStats(null)
   );
+  const [easelDbStats, setEaselDbStats] = useState<EaselDbStats>(() => getEaselDbStats(null));
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleResize = () => {
@@ -46,14 +49,25 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
         setWorkbenchDbStats(getWorkbenchDbStats(db));
       }
     });
+    void loadEaselDb().then((edb) => {
+      if (!cancelled) {
+        setEaselDbStats(getEaselDbStats(edb));
+      }
+    });
     const unsub = subscribeWorkbenchDbChange((db) => {
       if (!cancelled) {
         setWorkbenchDbStats(getWorkbenchDbStats(db));
       }
     });
+    const unsubEasel = subscribeEaselDbChange((edb) => {
+      if (!cancelled) {
+        setEaselDbStats(getEaselDbStats(edb));
+      }
+    });
     return () => {
       cancelled = true;
       unsub();
+      unsubEasel();
     };
   }, [isOpen]);
 
@@ -116,9 +130,15 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
                             ? t('settings.ui.databaseActiveBlocksFiles', { v1: workbenchDbStats.blockCount, v2: workbenchDbStats.fileCount })
                             : t('settings.ui.moduleLoadedDatabaseReady')
                           : t('settings.ui.disabled')
-                        : isEnabled
-                          ? t('settings.ui.moduleLoadedActive')
-                          : t('settings.ui.disabled');
+                        : mod.id === 'easel'
+                          ? isEnabled
+                            ? easelDbStats.isPopulated
+                              ? t('easel.settings.moduleActiveStats', { v1: easelDbStats.versionCount, v2: easelDbStats.portfolioCount })
+                              : t('easel.settings.moduleReady')
+                            : t('settings.ui.disabled')
+                          : isEnabled
+                            ? t('settings.ui.moduleLoadedActive')
+                            : t('settings.ui.disabled');
 
                     return (
                       <div

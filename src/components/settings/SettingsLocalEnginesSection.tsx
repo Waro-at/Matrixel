@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ExternalLink, Globe, RefreshCw, Server, Settings, Smartphone, Star, Trash2 } from 'lucide-react';
 import { WakePcIcon } from '../WakePcIcon';
+import { EaselLocalServerCard } from './EaselLocalServerCard';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { type AppSettings, type ConnectionTransport, type EngineProfile } from '../../types/chat';
 import { clearLocalRouteCache, DEFAULT_WOL_MAC, DEFAULT_WOL_URL_VPN, discoverLocalModels, formatNumCtxShort, getActiveLocalRouteInfo, getModelDefaults, loadWolConfig, saveWolConfig, subscribeLocalRouteChange, subscribeWolConfigChange, triggerWakePc, type ResolvedLocalRouteInfo, type WolConfig } from '../../services/llmClient';
@@ -811,6 +812,8 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                       </div>
                     )}
                   </div>
+
+                  <EaselLocalServerCard activeHomeRouteUrl={activeLocalRoute?.url ?? activeProfile.baseUrl} />
                 </div>
   );
 };

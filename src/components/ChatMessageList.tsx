@@ -1901,6 +1901,30 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 : 'max-h-96 object-contain bg-[#F8F9FA] dark:bg-[#1E1F20]'
             } cursor-zoom-in ${isViewOnly ? 'select-none' : ''}`}
           />
+          {!isViewOnly && (
+            <div className="flex items-center justify-end px-2.5 py-1 border-t border-black/6 dark:border-white/8 bg-black/[0.02] dark:bg-white/[0.02]">
+              <button
+                type="button"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  window.dispatchEvent(
+                    new CustomEvent('matrixel:send-to-easel', {
+                      detail: {
+                        title: att.name || 'Chat-Bild',
+                        mediaId: att.mediaId,
+                        dataUrl: imgUrl,
+                        mimeType: att.mimeType || 'image/png',
+                      },
+                    })
+                  );
+                }}
+                title="Dieses Bild auf der Staffelei weiterbearbeiten, beschriften oder verändern"
+                className="text-[10.5px] font-semibold text-[var(--lumina-accent-text)] hover:underline inline-flex items-center gap-1"
+              >
+                <span>🎨 Auf die Staffelei</span>
+              </button>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-t border-black/6 dark:border-white/8 bg-[var(--lumina-surface)]">
             <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate max-w-[160px]">
               {att.name}

@@ -1,0 +1,82 @@
+/* @matrixel-design: retro95 | capabilities: shell, chatRoller, easel, codeStage, filesystem */
+html[data-design="retro95"] {
+  --mx-font-ui: 'Tahoma', 'MS Sans Serif', 'Geneva', 'DejaVu Sans', sans-serif;
+  --lumina-bg: #d4d0c8;
+  --lumina-surface: #c0c0c0;
+  --lumina-surface-elevated: #d4d0c8;
+  --lumina-accent: #000080;
+  --lumina-accent-2: #1084d0;
+  --lumina-accent-text: #000080;
+  --mx-radius-card: 0px;
+  --mx-radius-btn: 0px;
+  --mx-radius-input: 0px;
+  --mx-border-width: 2px;
+  --mx-divider-color: #808080;
+  --mx-panel-shadow-left: 2px 0 0 #404040;
+  --mx-panel-shadow-right: -2px 0 0 #404040;
+  --mx-card-bg: #c0c0c0;
+  --mx-card-border: #808080;
+  --mx-card-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #404040;
+  --mx-card-highlight: none;
+  --mx-input-bg: #ffffff;
+  --mx-input-border: #808080;
+  --mx-input-shadow: inset 2px 2px 0 #404040, inset -1px -1px 0 #dfdfdf;
+  --mx-btn-primary-bg: #c0c0c0;
+  --mx-btn-primary-fg: #000000;
+  --mx-btn-primary-border: #000000;
+  --mx-btn-primary-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #808080;
+  --mx-btn-soft-bg: #c0c0c0;
+  --mx-btn-soft-border: #404040;
+  --mx-btn-soft-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #808080;
+  --mx-roller-bg: #c0c0c0;
+  --mx-roller-blur: 0px;
+  --mx-roller-shadow: 0 -2px 0 #ffffff, 0 -4px 0 #808080;
+  --mx-code-bg: #ffffff;
+  --mx-code-gutter-bg: #c0c0c0;
+  --mx-code-tab-radius: 0px;
+  --mx-fs-grid-gap: 10px;
+  --mx-fs-tile-radius: 0px;
+  --mx-fs-tile-bg: #c0c0c0;
+  --mx-fs-tile-border: #404040;
+  --mx-fs-tile-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #808080;
+  --mx-fs-window-blur: 0px;
+}
+html.dark[data-design="retro95"] {
+  --lumina-bg: #262626;
+  --lumina-surface: #333333;
+  --lumina-surface-elevated: #3d3d3d;
+  --lumina-accent: #1084d0;
+  --lumina-accent-text: #7cc4ff;
+  --mx-card-bg: #383838;
+  --mx-card-shadow: inset 2px 2px 0 #5a5a5a, inset -2px -2px 0 #141414;
+  --mx-input-bg: #1e1e1e;
+  --mx-btn-primary-bg: #000080;
+  --mx-btn-primary-fg: #ffffff;
+  --mx-btn-soft-bg: #383838;
+  --mx-btn-soft-shadow: inset 2px 2px 0 #5a5a5a, inset -2px -2px 0 #141414;
+  --mx-roller-bg: #333333;
+}
+html[data-design="retro95"] .mx-header {
+  background: linear-gradient(90deg, #000080 0%, #1084d0 100%) !important;
+  color: #ffffff !important;
+}
+html[data-design="retro95"] .mx-header span,
+html[data-design="retro95"] .mx-header button {
+  color: #ffffff !important;
+}
+html[data-design="retro95"] .mx-header [role="menu"],
+html[data-design="retro95"] .mx-header .absolute {
+  color: #000000 !important;
+}
+html[data-design="retro95"] .mx-header .absolute span,
+html[data-design="retro95"] .mx-header .absolute button {
+  color: inherit !important;
+}
+html[data-design="retro95"] *,
+html[data-design="retro95"] .easel-frosted-chat {
+  border-radius: 0px !important;
+}
+html[data-design="retro95"] button:active:not([disabled]) {
+  box-shadow: inset 2px 2px 0 #404040, inset -2px -2px 0 #ffffff !important;
+  transform: translate(1px, 1px);
+}

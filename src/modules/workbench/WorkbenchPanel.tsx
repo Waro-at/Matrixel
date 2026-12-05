@@ -550,7 +550,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   const defaultShowTechDetails = effectiveDetailLevel === 'detailed' || effectiveDetailLevel === 'medium';
 
   return (
-    <aside data-hebamme-spot="wbp-overview" className="w-full md:w-[400px] lg:w-[440px] xl:w-[470px] shrink-0 h-full border-l border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] flex flex-col overflow-hidden select-text h-full max-h-full min-h-0 overflow-hidden">
+    <aside data-mx-panel="right" data-hebamme-spot="wbp-overview" className="w-full md:w-[400px] lg:w-[440px] xl:w-[470px] shrink-0 h-full border-l border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] flex flex-col overflow-hidden select-text h-full max-h-full min-h-0 overflow-hidden">
       {/* Luftige 2-zeilige Kopfzeile */}
       <div className="px-3.5 py-2 border-b border-black/8 dark:border-white/8 shrink-0 bg-white dark:bg-[#18191B] space-y-1.5">
         <div className="flex items-center justify-between gap-2">

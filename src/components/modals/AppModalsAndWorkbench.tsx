@@ -135,6 +135,9 @@ import {
 const LazyWorkbenchPanel = React.lazy(() =>
   import('../../modules/workbench/WorkbenchPanel').then((m) => ({ default: m.WorkbenchPanel }))
 );
+const LazyEaselPanel = React.lazy(() =>
+  import('../../modules/easel/EaselPanel').then((m) => ({ default: m.EaselPanel }))
+);
 const LazySettingsModal = React.lazy(() =>
   import('../SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
@@ -564,5 +567,42 @@ export function AppModalsHost({ activeConversation, activeConversationId, active
         }}
       />
     </>
+  );
+}
+
+
+export interface LazyEaselPaneProps {
+  isOpen: boolean;
+  enabled: boolean;
+  onClose: () => void;
+  onOpenLocalSettings: () => void;
+  activeHomeRouteUrl?: string | null;
+  activeOllamaModel?: string;
+  pendingImport: any;
+  onConsumePendingImport: () => void;
+  onSendImageToChat: (payload: {
+    mediaId: string;
+    previewUrl: string;
+    mimeType: string;
+    title: string;
+    engineLabel: string;
+  }) => void;
+}
+
+export function LazyEaselPane(props: LazyEaselPaneProps) {
+  if (!props.enabled || !props.isOpen) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyEaselPanel
+        isOpen={props.isOpen}
+        onClose={props.onClose}
+        onOpenLocalSettings={props.onOpenLocalSettings}
+        activeHomeRouteUrl={props.activeHomeRouteUrl}
+        activeOllamaModel={props.activeOllamaModel}
+        pendingImport={props.pendingImport}
+        onConsumePendingImport={props.onConsumePendingImport}
+        onSendImageToChat={props.onSendImageToChat}
+      />
+    </Suspense>
   );
 }

@@ -1,4 +1,8 @@
 import { saveEnabledModules } from './modules/moduleRegistry';
+import { LazyEaselPane } from './components/modals/AppModalsAndWorkbench';
+import { setModuleEnabled } from './modules/moduleRegistry';
+import { getEaselDbStats, loadEaselDb, subscribeEaselDbChange } from './modules/easel/easelDb';
+import { type ExternalEaselImportPayload } from './modules/easel/easelTypes';
 import { HebammeSpotlightBanner } from './modules/hebamme/HebammeSpotlightBanner';
 import { HebammeGuideOverlay } from './modules/hebamme/HebammeGuideOverlay';
 import { HebammeWelcomeCard } from './modules/hebamme/HebammeWelcomeCard';
@@ -1929,6 +1933,53 @@ export default function App() {
     workbenchAutoWrite,
   });
 
+  const [easelPanelOpen, setEaselPanelOpen] = useState(false);
+  const [easelBackdropMode, setEaselBackdropMode] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('matrixel.easel.engine.v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return (parsed.workspaceLayout || 'backdrop') === 'backdrop';
+      }
+    } catch {}
+    return true;
+  });
+  const [chatSheetCollapsed, setChatSheetCollapsed] = useState(false);
+  const [chatSheetHeightPct, setChatSheetHeightPct] = useState(54);
+  useEffect(() => {
+    const onEaselLayout = (ev: Event) => {
+      const mode = (ev as CustomEvent<string>).detail;
+      if (mode === 'backdrop') setEaselBackdropMode(true);
+      else if (mode === 'split') setEaselBackdropMode(false);
+    };
+    window.addEventListener('matrixel:easel-layout', onEaselLayout);
+    return () => window.removeEventListener('matrixel:easel-layout', onEaselLayout);
+  }, []);
+  const isEaselBackdropActive = easelPanelOpen && Boolean(enabledModules.easel) && easelBackdropMode;
+  const [easelVersionCount, setEaselVersionCount] = useState(0);
+  const [pendingEaselImport, setPendingEaselImport] = useState<ExternalEaselImportPayload | null>(null);
+
+  useEffect(() => {
+    void loadEaselDb().then((edb) => setEaselVersionCount(getEaselDbStats(edb).versionCount));
+    const unsub = subscribeEaselDbChange((edb) => setEaselVersionCount(getEaselDbStats(edb).versionCount));
+    const onSendToEasel = (ev: Event) => {
+      const detail = (ev as CustomEvent<ExternalEaselImportPayload>).detail;
+      if (!detail) return;
+      if (!enabledModules.easel) {
+        const nextMods = setModuleEnabled('easel', true);
+        setEnabledModules(nextMods);
+      }
+      setWorkbenchPanelOpen(false);
+      setPendingEaselImport(detail);
+      setEaselPanelOpen(true);
+    };
+    window.addEventListener('matrixel:send-to-easel', onSendToEasel);
+    return () => {
+      unsub();
+      window.removeEventListener('matrixel:send-to-easel', onSendToEasel);
+    };
+  }, [enabledModules.easel]);
+
   // 🤱 MATRIXEL-HEBAMME: Türöffner, Themen-Wahl & einmalige gesprochene Begrüßung nach KI-Einrichtung
   const runHebammeSpokenIntro = React.useCallback(() => {
     const seq = ++hebammeIntroSeqRef.current;
@@ -2129,7 +2180,7 @@ export default function App() {
   }, [profiles, enabledModules, setEnabledModules, handleSend, runHebammeSpokenIntro]);
 
   return (
-    <div className="flex h-[100dvh] w-full overflow-hidden bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors duration-200">
+    <div className="mx-left-wing flex h-[100dvh] w-full overflow-hidden bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors duration-200">
       <OfflineIndicator />
 
       <Sidebar
@@ -2280,6 +2331,9 @@ export default function App() {
           wolConfig={wolConfig}
           workbenchDbStats={workbenchDbStats}
           workbenchPanelOpen={workbenchPanelOpen}
+          easelPanelOpen={easelPanelOpen}
+          setEaselPanelOpen={setEaselPanelOpen}
+          easelVersionCount={easelVersionCount}
         />
         <ConferenceStatusBar
           activeConversation={activeConversation}
@@ -2295,9 +2349,84 @@ export default function App() {
           setActiveConversationId={setActiveConversationId}
         />
 
-        {/* Split-Screen Workspace: Left Conversation Chat + Right Live Workbench Developer Panel */}
-        <div className="flex flex-1 min-h-0 overflow-hidden">
-          <div className="flex flex-1 flex-col min-w-0 min-h-0">
+        {/* Split-Screen Workspace: Left Conversation Chat + Right Live Workbench / Backdrop Atelier */}
+        <div data-mx-layer="chat-roller" className="mx-chat-roller flex flex-1 min-h-0 overflow-hidden relative">
+          {/* Schwebender runder ↑ Knopf unten über dem großen Bild, wenn der Chat versenkt ist */}
+          {isEaselBackdropActive && chatSheetCollapsed && (
+            <div className="absolute bottom-2 right-3 lg:right-[410px] z-30 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setChatSheetCollapsed(false)}
+                title="Chat übers Bild hochholen"
+                className="group flex items-center gap-2.5 rounded-full bg-white text-slate-900 pl-2 pr-4 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.55)] border border-gray-200 hover:scale-105 transition font-bold text-xs"
+              >
+                <span className="w-8 h-8 rounded-full bg-slate-100 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center text-base font-black shadow-inner transition">
+                  ↑
+                </span>
+                <span>💬 Chat einblenden</span>
+              </button>
+            </div>
+          )}
+
+          <div
+            style={isEaselBackdropActive && !chatSheetCollapsed ? { height: `${chatSheetHeightPct}%` } : undefined}
+            className={
+              !isEaselBackdropActive
+                ? 'flex flex-1 flex-col min-w-0 min-h-0'
+                : chatSheetCollapsed
+                  ? 'pointer-events-none opacity-0 fixed -bottom-full left-0 w-0 h-0 overflow-hidden'
+                  : 'absolute bottom-0 left-0 right-0 lg:right-[395px] z-20 flex flex-col min-w-0 min-h-0 rounded-t-3xl border-t border-x border-white/30 dark:border-gray-700/80 easel-frosted-chat backdrop-blur-xl shadow-[0_-18px_50px_rgba(0,0,0,0.5)]'
+            }
+          >
+            {/* Zieh-Griff & weiße runde ↑ / ↓ Buttons am oberen Rand des Milchglas-Chats */}
+            {isEaselBackdropActive && !chatSheetCollapsed && (
+              <div
+                onPointerDown={(e) => {
+                  if ((e.target as HTMLElement).closest('button')) return;
+                  const startY = e.clientY;
+                  const startH = chatSheetHeightPct;
+                  const vh = window.innerHeight || 900;
+                  const onMove = (me: PointerEvent) => {
+                    const deltaPct = ((startY - me.clientY) / vh) * 100;
+                    const next = Math.max(18, Math.min(92, Math.round(startH + deltaPct)));
+                    if (next <= 20) {
+                      setChatSheetCollapsed(true);
+                    } else {
+                      setChatSheetHeightPct(next);
+                    }
+                  };
+                  const onUp = () => {
+                    window.removeEventListener('pointermove', onMove);
+                    window.removeEventListener('pointerup', onUp);
+                  };
+                  window.addEventListener('pointermove', onMove);
+                  window.addEventListener('pointerup', onUp);
+                }}
+                className="shrink-0 flex items-center justify-between px-4 py-1.5 cursor-ns-resize select-none border-b border-gray-200/60 dark:border-gray-800/70 bg-white/50 dark:bg-gray-900/50 rounded-t-3xl"
+              >
+                <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                  💬 Chat über Atelier-Leinwand · Griff ziehen ({chatSheetHeightPct}%)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setChatSheetHeightPct((h) => (h < 78 ? 86 : 48))}
+                    title={chatSheetHeightPct < 78 ? 'Chat höher ziehen' : 'Chat halbhoch (Bild oben sichtbar)'}
+                    className="w-7 h-7 rounded-full bg-white text-slate-900 shadow-md border border-gray-200 hover:bg-blue-50 flex items-center justify-center font-black text-sm transition"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChatSheetCollapsed(true)}
+                    title="Chat nach unten versenken (freie Sicht aufs Kunstwerk!)"
+                    className="w-7 h-7 rounded-full bg-white text-slate-900 shadow-md border border-gray-200 hover:bg-amber-50 flex items-center justify-center font-black text-sm transition"
+                  >
+                    ↓
+                  </button>
+                </div>
+              </div>
+            )}
         {/* Scrollable Chat Viewport */}
         <main
           ref={mainScrollRef}
@@ -2795,6 +2924,51 @@ export default function App() {
             workbenchAutoWrite={workbenchAutoWrite}
             workbenchModelOptions={workbenchModelOptions}
             workbenchPanelOpen={workbenchPanelOpen}
+          />
+          <LazyEaselPane
+            isOpen={easelPanelOpen}
+            enabled={Boolean(enabledModules.easel)}
+            onClose={() => setEaselPanelOpen(false)}
+            onOpenLocalSettings={() => openSettings('engines')}
+            activeHomeRouteUrl={activeProfile.baseUrl}
+            activeOllamaModel={activeProfile.provider === 'ollama' ? activeProfile.selectedModel : ''}
+            pendingImport={pendingEaselImport}
+            onConsumePendingImport={() => setPendingEaselImport(null)}
+            onSendImageToChat={({ mediaId, previewUrl, mimeType, title, engineLabel }) => {
+              const now = Date.now();
+              const imgMsg = {
+                id: `msg-easel-${now}-${Math.random().toString(36).slice(2, 6)}`,
+                role: 'assistant' as const,
+                content: `🎨 **Staffelei-Werk:** ${title} *(${engineLabel})*`,
+                createdAt: now,
+                modelLabel: engineLabel,
+                attachments: [
+                  {
+                    id: `att-easel-${now}`,
+                    name: `${title.slice(0, 32).replace(/[^a-zA-Z0-9äöüß_-]+/g, '-') || 'staffelei'}.png`,
+                    mimeType,
+                    dataBase64: '',
+                    mediaId,
+                    previewUrl,
+                  },
+                ],
+              };
+              if (activeConversation) {
+                setConversations((prev) =>
+                  prev.map((c) =>
+                    c.id === activeConversation.id
+                      ? {
+                          ...c,
+                          messages: [...c.messages, imgMsg],
+                          updatedAt: now,
+                          hasImages: true,
+                          messageCount: (c.messageCount ?? c.messages.length) + 1,
+                        }
+                      : c
+                  )
+                );
+              }
+            }}
           />
         </div>
       </div>

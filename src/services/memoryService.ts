@@ -795,13 +795,32 @@ export function getUncompressedMessages(
   memory: ConversationMemory
 ): ChatMessage[] {
   const indexed = ensureMessageIndices(messages, { preserveBaseOffset: true });
-  const lastCompressed = Math.max(0, memory?.lastCompressedMsgIndex ?? 0);
-  return indexed.filter(
-    (m) =>
-      m.type !== 'system_notice' &&
-      !m.isError &&
-      (m.msgIndex ?? 0) > lastCompressed
+  const blocks = [...(memory?.summaryBlocks ?? [])].sort(
+    (a, b) => a.fromMsgIndex - b.fromMsgIndex
   );
+  const firstBlockStart = blocks.length > 0 ? blocks[0].fromMsgIndex : 1;
+  const lastCompressed = Math.max(0, memory?.lastCompressedMsgIndex ?? 0);
+  return indexed.filter((m) => {
+    if (m.type === 'system_notice' || m.isError) return false;
+    const idx = m.msgIndex ?? 0;
+    if (idx <= 0) return false;
+    if (blocks.length === 0) return idx > lastCompressed;
+    if (idx < firstBlockStart) return false;
+    const covered = blocks.some((b) => idx >= b.fromMsgIndex && idx <= b.toMsgIndex);
+    return !covered;
+  });
+}
+
+export function hasMemoryBlockGaps(memory?: ConversationMemory): boolean {
+  const blocks = [...(memory?.summaryBlocks ?? [])].sort(
+    (a, b) => a.fromMsgIndex - b.fromMsgIndex
+  );
+  for (let i = 1; i < blocks.length; i++) {
+    if (blocks[i].fromMsgIndex > blocks[i - 1].toMsgIndex + 2) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function getNextChunkToCompress(
@@ -810,8 +829,27 @@ export function getNextChunkToCompress(
 ): ChatMessage[] | null {
   if (!memory.enabled) return null;
   const uncompressed = getUncompressedMessages(messages, memory);
-  const windowSize = Math.max(4, memory.windowSize || DEFAULT_MEMORY_WINDOW);
+  if (uncompressed.length === 0) return null;
+
+  const blocks = [...(memory.summaryBlocks ?? [])].sort(
+    (a, b) => a.fromMsgIndex - b.fromMsgIndex
+  );
   const chunkSize = Math.max(4, memory.chunkSize || DEFAULT_MEMORY_CHUNK);
+  const windowSize = Math.max(4, memory.windowSize || DEFAULT_MEMORY_WINDOW);
+
+  // Liegt vor einem bereits existierenden Block eine Lücke -> sofort lückenlos nachverdichten!
+  const firstUncompIdx = uncompressed[0]?.msgIndex ?? 0;
+  const nextBlockAfterFirst = blocks.find((b) => b.fromMsgIndex > firstUncompIdx);
+  if (nextBlockAfterFirst) {
+    const gapMsgs = uncompressed.filter(
+      (m) => (m.msgIndex ?? 0) < nextBlockAfterFirst.fromMsgIndex
+    );
+    if (gapMsgs.length > 0) {
+      return gapMsgs.slice(0, chunkSize);
+    }
+  }
+
+  // Am regulären Ende gelten unverändert exakt 19:10 (windowSize + chunkSize)!
   if (uncompressed.length < windowSize + chunkSize) {
     return null;
   }
@@ -1839,7 +1877,7 @@ export function buildMemoryPayload(
     }
     if (!archiveAccessAllowed) {
       sections.push(translateKey(lang, 'memory.archiveLockedLine'));
-    } else if (rawArchivedMessages.length > 0 || options?.hasRemoteArchivedMessages) {
+    } else if (rawArchivedMessages.length > 0 || sortedBlocks.length > 0 || options?.hasRemoteArchivedMessages) {
       sections.push(
         translateKey(lang, 'memory.archiveOpenLine', {
           recent: DEFAULT_MEMORY_WINDOW,

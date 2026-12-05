@@ -50,4 +50,12 @@ export const COLOR_PALETTES: PaletteOption[] = [
     lightBg: '#fcfdf5',
     darkBg: '#13150e',
   },
+  {
+    id: 'atelier',
+    name: 'Atelier',
+    subtitle: 'Indigo, Violett & Gold',
+    swatches: ['#4F46E5', '#9333EA', '#F59E0B'],
+    lightBg: '#f6f7ff',
+    darkBg: '#090d1a',
+  },
 ];

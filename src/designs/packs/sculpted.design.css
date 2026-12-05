@@ -1,0 +1,56 @@
+/* @matrixel-design: sculpted | capabilities: shell, chatRoller, easel, codeStage, filesystem */
+html[data-design="sculpted"] {
+  --mx-radius-card: 16px;
+  --mx-radius-btn: 14px;
+  --mx-radius-input: 13px;
+  --mx-border-width: 1px;
+  --mx-divider-color: color-mix(in srgb, var(--lumina-accent) 18%, rgba(15, 23, 42, 0.10));
+  --mx-panel-shadow-left: 8px 0 24px -8px rgba(15, 23, 42, 0.12);
+  --mx-panel-shadow-right: -8px 0 24px -8px rgba(15, 23, 42, 0.12);
+  --mx-card-bg: var(--lumina-surface-elevated);
+  --mx-card-border: color-mix(in srgb, var(--lumina-accent) 18%, rgba(15, 23, 42, 0.09));
+  --mx-card-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --mx-card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --mx-input-bg: var(--lumina-surface-elevated);
+  --mx-input-border: color-mix(in srgb, var(--lumina-accent) 22%, rgba(15, 23, 42, 0.12));
+  --mx-input-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 0 rgba(255, 255, 255, 0.7);
+  --mx-btn-primary-bg: linear-gradient(135deg, var(--lumina-accent) 0%, var(--lumina-accent-2) 100%);
+  --mx-btn-primary-fg: #ffffff;
+  --mx-btn-primary-border: rgba(255, 255, 255, 0.25);
+  --mx-btn-primary-shadow: 0 6px 18px -4px color-mix(in srgb, var(--lumina-accent) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --mx-btn-soft-bg: var(--lumina-surface-elevated);
+  --mx-btn-soft-border: color-mix(in srgb, var(--lumina-accent) 18%, rgba(15, 23, 42, 0.10));
+  --mx-btn-soft-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 80%, transparent);
+  --mx-roller-blur: 22px;
+  --mx-roller-shadow: 0 -10px 30px -6px rgba(15, 23, 42, 0.14);
+  /* Code-Editor-Bühne */
+  --mx-code-bg: var(--lumina-surface-elevated);
+  --mx-code-gutter-bg: color-mix(in srgb, var(--lumina-surface) 70%, transparent);
+  --mx-code-tab-radius: 11px;
+  /* Visuelles Dateisystem */
+  --mx-fs-grid-gap: 16px;
+  --mx-fs-tile-radius: 16px;
+  --mx-fs-tile-bg: var(--lumina-surface-elevated);
+  --mx-fs-tile-border: var(--mx-card-border);
+  --mx-fs-tile-shadow: var(--mx-card-shadow);
+  --mx-fs-window-blur: 20px;
+}
+
+html.dark[data-design="sculpted"] {
+  --mx-divider-color: color-mix(in srgb, var(--lumina-accent) 22%, rgba(255, 255, 255, 0.10));
+  --mx-panel-shadow-left: 10px 0 28px -8px rgba(0, 0, 0, 0.55);
+  --mx-panel-shadow-right: -10px 0 28px -8px rgba(0, 0, 0, 0.55);
+  --mx-card-bg: color-mix(in srgb, var(--lumina-surface-elevated) 92%, rgba(255, 255, 255, 0.04));
+  --mx-card-border: color-mix(in srgb, var(--lumina-accent) 24%, rgba(255, 255, 255, 0.10));
+  --mx-card-shadow: 0 4px 14px -3px rgba(0, 0, 0, 0.45);
+  --mx-card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --mx-input-bg: rgba(0, 0, 0, 0.22);
+  --mx-input-border: color-mix(in srgb, var(--lumina-accent) 25%, rgba(255, 255, 255, 0.12));
+  --mx-input-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
+  --mx-btn-soft-bg: color-mix(in srgb, var(--lumina-surface-elevated) 95%, rgba(255, 255, 255, 0.05));
+  --mx-btn-soft-border: rgba(255, 255, 255, 0.12);
+  --mx-btn-soft-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 82%, transparent);
+  --mx-roller-shadow: 0 -12px 34px -6px rgba(0, 0, 0, 0.55);
+}

@@ -1,3 +1,4 @@
+import { applyActiveDesignToDom } from '../designs/designRegistry';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Ban,
@@ -699,6 +700,7 @@ export function useAppPersistenceAndAuth({
         settings.theme === 'dark' || (settings.theme === 'system' && prefersDark);
       root.classList.toggle('dark', shouldBeDark);
       root.setAttribute('data-palette', activePaletteId);
+      applyActiveDesignToDom(settings.design || 'sculpted');
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       if (themeMeta) {
         themeMeta.setAttribute(
@@ -712,7 +714,7 @@ export function useAppPersistenceAndAuth({
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     media.addEventListener('change', applyTheme);
     return () => media.removeEventListener('change', applyTheme);
-  }, [settings.theme, settings.palette]);
+  }, [settings.theme, settings.palette, settings.design]);
 
   // Apply UI & font zoom (85% - 160%) to <html> root
   useEffect(() => {

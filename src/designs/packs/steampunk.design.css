@@ -1,0 +1,57 @@
+/* @matrixel-design: steampunk | capabilities: shell, chatRoller, easel, codeStage, filesystem */
+html[data-design="steampunk"] {
+  --mx-font-ui: 'Palatino Linotype', 'Book Antiqua', 'URW Palladio L', 'Georgia', 'DejaVu Serif', serif;
+  --lumina-bg: #f2e5cb;
+  --lumina-surface: #e6d4b3;
+  --lumina-surface-elevated: #f8eed9;
+  --lumina-accent: #9a5b13;
+  --lumina-accent-2: #b87333;
+  --lumina-accent-text: #653705;
+  --mx-radius-card: 6px;
+  --mx-radius-btn: 6px;
+  --mx-radius-input: 5px;
+  --mx-border-width: 2px;
+  --mx-divider-color: #9a6b2f;
+  --mx-panel-shadow-left: 14px 0 30px -4px rgba(58, 34, 10, 0.38);
+  --mx-panel-shadow-right: -14px 0 30px -4px rgba(58, 34, 10, 0.38);
+  --mx-card-bg: linear-gradient(180deg, #faf1de 0%, #e7d4b0 100%);
+  --mx-card-border: #a87431;
+  --mx-card-shadow: 0 5px 12px -3px rgba(58, 34, 10, 0.28), inset 0 1px 0 #fff8eb;
+  --mx-card-highlight: inset 0 1px 0 #fff9ed;
+  --mx-input-bg: #fbf4e4;
+  --mx-input-border: #9a6b2f;
+  --mx-input-shadow: inset 0 2px 5px rgba(58, 34, 10, 0.20);
+  --mx-btn-primary-bg: linear-gradient(180deg, #d89f45 0%, #9a5b13 55%, #6e3d07 100%);
+  --mx-btn-primary-fg: #fff8e7;
+  --mx-btn-primary-border: #552c03;
+  --mx-btn-primary-shadow: 0 6px 14px -2px rgba(58, 34, 10, 0.45), inset 0 1px 0 #ffdc94;
+  --mx-btn-soft-bg: linear-gradient(180deg, #f6e8cb 0%, #dec496 100%);
+  --mx-btn-soft-border: #9a6b2f;
+  --mx-btn-soft-shadow: 0 3px 6px rgba(58, 34, 10, 0.22), inset 0 1px 0 #fff7e5;
+  --mx-roller-bg: rgba(230, 212, 179, 0.92);
+  --mx-roller-blur: 14px;
+  --mx-roller-shadow: 0 -10px 28px rgba(58, 34, 10, 0.38);
+  --mx-code-bg: #faf2e1;
+  --mx-code-gutter-bg: #e2ceaa;
+  --mx-code-tab-radius: 5px;
+  --mx-fs-grid-gap: 16px;
+  --mx-fs-tile-radius: 6px;
+  --mx-fs-tile-bg: #f5ead2;
+  --mx-fs-tile-border: #a87431;
+  --mx-fs-tile-shadow: var(--mx-card-shadow);
+  --mx-fs-window-blur: 14px;
+}
+html.dark[data-design="steampunk"] {
+  --lumina-bg: #1b130d;
+  --lumina-surface: #251a11;
+  --lumina-surface-elevated: #312216;
+  --lumina-accent: #d49b42;
+  --lumina-accent-2: #b87333;
+  --lumina-accent-text: #f0c373;
+  --mx-card-bg: linear-gradient(180deg, #352417 0%, #24180f 100%);
+  --mx-card-border: #8c5e26;
+  --mx-card-shadow: 0 10px 24px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 214, 140, 0.18);
+  --mx-input-bg: #18100a;
+  --mx-btn-soft-bg: linear-gradient(180deg, #3d291a 0%, #26190f 100%);
+  --mx-roller-bg: rgba(34, 23, 15, 0.93);
+}

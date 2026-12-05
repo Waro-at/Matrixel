@@ -1,0 +1,62 @@
+/* @matrixel-design: minimal | capabilities: shell, chatRoller, easel, codeStage, filesystem */
+html[data-design="minimal"] {
+  --mx-radius-card: 12px;
+  --mx-radius-btn: 12px;
+  --mx-radius-input: 12px;
+  --mx-border-width: 0px;
+  --mx-divider-color: color-mix(in srgb, var(--lumina-accent) 10%, rgba(128, 128, 128, 0.12));
+  --mx-panel-shadow-left: none;
+  --mx-panel-shadow-right: none;
+  --mx-card-bg: color-mix(in srgb, var(--lumina-accent) 4.5%, var(--lumina-bg));
+  --mx-card-border: transparent;
+  --mx-card-shadow: none;
+  --mx-card-highlight: none;
+  --mx-input-bg: color-mix(in srgb, var(--lumina-accent) 5%, var(--lumina-bg));
+  --mx-input-border: transparent;
+  --mx-input-shadow: none;
+  --mx-btn-primary-bg: var(--lumina-accent);
+  --mx-btn-primary-fg: #ffffff;
+  --mx-btn-primary-shadow: none;
+  --mx-btn-primary-border: transparent;
+  --mx-btn-soft-bg: color-mix(in srgb, var(--lumina-accent) 7%, transparent);
+  --mx-btn-soft-border: transparent;
+  --mx-btn-soft-shadow: none;
+  --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 88%, transparent);
+  --mx-roller-blur: 14px;
+  --mx-roller-shadow: 0 -2px 12px rgba(0, 0, 0, 0.04);
+  /* Code-Editor-Bühne */
+  --mx-code-bg: var(--lumina-bg);
+  --mx-code-gutter-bg: transparent;
+  --mx-code-tab-radius: 8px;
+  /* Visuelles Dateisystem */
+  --mx-fs-grid-gap: 14px;
+  --mx-fs-tile-radius: 12px;
+  --mx-fs-tile-bg: color-mix(in srgb, var(--lumina-accent) 4%, var(--lumina-bg));
+  --mx-fs-tile-border: transparent;
+  --mx-fs-tile-shadow: none;
+  --mx-fs-window-blur: 12px;
+}
+
+html.dark[data-design="minimal"] {
+  --mx-divider-color: rgba(255, 255, 255, 0.07);
+  --mx-card-bg: rgba(255, 255, 255, 0.035);
+  --mx-input-bg: rgba(255, 255, 255, 0.045);
+  --mx-btn-soft-bg: rgba(255, 255, 255, 0.05);
+  --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 90%, transparent);
+  --mx-fs-tile-bg: rgba(255, 255, 255, 0.035);
+}
+
+/* Im Minimal-Design legt auch das rechte Atelier/Werkbank alle Kästchen-Rahmen & Schatten ab! */
+html[data-design="minimal"] .easel-panel-root [class*="border"],
+html[data-design="minimal"] .mx-rail [class*="border"] {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html[data-design="minimal"] .easel-panel-root [class*="rounded-2xl"][class*="p-"],
+html[data-design="minimal"] .easel-panel-root [class*="rounded-xl"][class*="p-"] {
+  background-color: var(--mx-card-bg) !important;
+}
+html[data-design="minimal"] .easel-cta-btn {
+  background: var(--lumina-accent) !important;
+  box-shadow: none !important;
+}

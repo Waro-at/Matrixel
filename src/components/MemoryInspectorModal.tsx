@@ -920,7 +920,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4">
       <div
-        role="dialog"
+        role="dialog" data-mx-modal="window"
         aria-modal="true"
         aria-label={t('memoryInspector.title')}
         className={`w-full ${

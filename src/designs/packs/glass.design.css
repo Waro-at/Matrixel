@@ -1,0 +1,67 @@
+/* @matrixel-design: glass | capabilities: shell, chatRoller, easel, codeStage, filesystem */
+html[data-design="glass"] {
+  --mx-radius-card: 20px;
+  --mx-radius-btn: 9999px;
+  --mx-radius-input: 16px;
+  --mx-border-width: 1px;
+  --mx-divider-color: color-mix(in srgb, var(--lumina-accent) 20%, rgba(255, 255, 255, 0.55));
+  --mx-panel-shadow-left: 10px 0 32px -10px color-mix(in srgb, var(--lumina-accent) 22%, rgba(15, 23, 42, 0.10));
+  --mx-panel-shadow-right: -10px 0 32px -10px color-mix(in srgb, var(--lumina-accent) 22%, rgba(15, 23, 42, 0.10));
+  --mx-card-bg: color-mix(in srgb, #ffffff 62%, transparent);
+  --mx-card-border: rgba(255, 255, 255, 0.72);
+  --mx-card-shadow: 0 8px 24px -8px color-mix(in srgb, var(--lumina-accent) 18%, rgba(15, 23, 42, 0.08));
+  --mx-card-highlight: inset 0 1px 1px rgba(255, 255, 255, 0.92);
+  --mx-input-bg: rgba(255, 255, 255, 0.58);
+  --mx-input-border: rgba(255, 255, 255, 0.78);
+  --mx-input-shadow: 0 4px 14px -6px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --mx-btn-primary-bg: linear-gradient(135deg, color-mix(in srgb, var(--lumina-accent) 90%, #ffffff 10%), var(--lumina-accent-2));
+  --mx-btn-primary-fg: #ffffff;
+  --mx-btn-primary-border: rgba(255, 255, 255, 0.5);
+  --mx-btn-primary-shadow: 0 8px 22px -4px color-mix(in srgb, var(--lumina-accent) 42%, transparent), inset 0 1px 1px rgba(255, 255, 255, 0.55);
+  --mx-btn-soft-bg: rgba(255, 255, 255, 0.55);
+  --mx-btn-soft-border: rgba(255, 255, 255, 0.75);
+  --mx-btn-soft-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 66%, transparent);
+  --mx-roller-blur: 28px;
+  --mx-roller-shadow: 0 -12px 36px -6px color-mix(in srgb, var(--lumina-accent) 20%, rgba(15, 23, 42, 0.12));
+  /* Code-Editor & Dateisystem */
+  --mx-code-bg: rgba(255, 255, 255, 0.60);
+  --mx-code-gutter-bg: rgba(255, 255, 255, 0.30);
+  --mx-code-tab-radius: 9999px;
+  --mx-fs-grid-gap: 18px;
+  --mx-fs-tile-radius: 20px;
+  --mx-fs-tile-bg: rgba(255, 255, 255, 0.58);
+  --mx-fs-tile-border: rgba(255, 255, 255, 0.78);
+  --mx-fs-tile-shadow: var(--mx-card-shadow);
+  --mx-fs-window-blur: 28px;
+}
+
+html.dark[data-design="glass"] {
+  --mx-divider-color: rgba(255, 255, 255, 0.14);
+  --mx-panel-shadow-left: 12px 0 36px -10px rgba(0, 0, 0, 0.65);
+  --mx-panel-shadow-right: -12px 0 36px -10px rgba(0, 0, 0, 0.65);
+  --mx-card-bg: rgba(255, 255, 255, 0.065);
+  --mx-card-border: rgba(255, 255, 255, 0.16);
+  --mx-card-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.55);
+  --mx-card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --mx-input-bg: rgba(255, 255, 255, 0.06);
+  --mx-input-border: rgba(255, 255, 255, 0.16);
+  --mx-input-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --mx-btn-soft-bg: rgba(255, 255, 255, 0.075);
+  --mx-btn-soft-border: rgba(255, 255, 255, 0.16);
+  --mx-btn-soft-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.4);
+  --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 68%, transparent);
+  --mx-code-bg: rgba(15, 23, 42, 0.55);
+  --mx-code-gutter-bg: rgba(0, 0, 0, 0.20);
+  --mx-fs-tile-bg: rgba(255, 255, 255, 0.07);
+  --mx-fs-tile-border: rgba(255, 255, 255, 0.16);
+}
+
+html[data-design="glass"] .mx-sidebar,
+html[data-design="glass"] .easel-control-rail {
+  background:
+    radial-gradient(circle at 20% 10%, var(--lumina-glow-a), transparent 55%),
+    radial-gradient(circle at 80% 90%, var(--lumina-glow-b), transparent 55%),
+    color-mix(in srgb, var(--lumina-surface) 78%, transparent) !important;
+  backdrop-filter: blur(22px) saturate(150%);
+}

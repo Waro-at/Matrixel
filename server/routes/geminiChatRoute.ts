@@ -1,8 +1,70 @@
+import fs from 'fs';
+import path from 'path';
+import { getVaultV2Paths } from '../vaultV2Engine';
 import type { Express, Request, Response } from 'express';
 import { ThinkingLevel, Type } from '@google/genai';
 import type { FunctionDeclaration, Part } from '@google/genai';
 import { ALLOWED_GEMINI_MODELS, sanitizeGeminiModelId, DIRECT_IMAGE_MODELS, ALLOWED_ASPECT_RATIOS, buildZeroThinkingConfig, buildChatThinkingConfig, generateImageDeclaration, recallChatHistoryDeclaration, extractImageToolCallFromText, getCompleteJsonEndIndex, formatGeminiErrorMessage, getGeminiClient } from '../llmServerHelpers.ts';
 import type { RequestedThinkingDepth, ChatMessageInput, ArchivedMessageInput } from '../llmServerHelpers.ts';
+
+
+function loadVaultV2ArchiveForChat(
+  ramArchive: ArchivedMessageInput[],
+  activeMessages: ChatMessageInput[]
+): ArchivedMessageInput[] {
+  if (ramArchive.length > 0 && typeof ramArchive[0]?.msgIndex === 'number' && ramArchive[0].msgIndex <= 2) {
+    return ramArchive;
+  }
+  try {
+    const v2 = getVaultV2Paths();
+    if (!fs.existsSync(v2.chatsDir)) return ramArchive;
+    const files = fs
+      .readdirSync(v2.chatsDir)
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => ({ f, mtime: fs.statSync(path.join(v2.chatsDir, f)).mtimeMs }))
+      .sort((a, b) => b.mtime - a.mtime);
+
+    const probes = activeMessages
+      .filter((m) => m.role !== 'system' && typeof m.content === 'string' && m.content.trim().length > 12)
+      .slice(0, 4)
+      .map((m) => m.content.trim().slice(0, 90));
+
+    for (const item of files) {
+      const fullPath = path.join(v2.chatsDir, item.f);
+      const raw = fs.readFileSync(fullPath, 'utf8');
+      if (probes.length > 0 && !probes.some((p) => raw.includes(JSON.stringify(p).slice(1, -1)))) {
+        continue;
+      }
+      const conv = JSON.parse(raw);
+      const rawMsgs = Array.isArray(conv?.messages) ? conv.messages : [];
+      if (rawMsgs.length === 0) continue;
+
+      let realCounter = 0;
+      const indexedPool: ArchivedMessageInput[] = [];
+      for (const m of rawMsgs) {
+        if (m?.type === 'system_notice' || m?.isError) continue;
+        realCounter++;
+        const msgIdx = typeof m?.msgIndex === 'number' && m.msgIndex > 0 ? m.msgIndex : realCounter;
+        indexedPool.push({
+          msgIndex: msgIdx,
+          role: m?.role === 'assistant' ? 'assistant' : 'user',
+          content: typeof m?.content === 'string' ? m.content : '',
+          attachments: Array.isArray(m?.attachments)
+            ? m.attachments.map((a: any) => ({
+                name: String(a?.name || 'Anhang'),
+                mimeType: String(a?.mimeType || 'application/octet-stream'),
+                data: typeof a?.dataBase64 === 'string' ? a.dataBase64 : typeof a?.data === 'string' ? a.data : undefined,
+              }))
+            : undefined,
+        });
+      }
+      return indexedPool;
+    }
+  } catch {
+    // Fallback auf RAM-Archiv
+  }
+  return ramArchive;
+}
 
 export function registerGeminiChatRoute(app: Express): void {
   // Server-side streaming Gemini API route
@@ -265,7 +327,16 @@ export function registerGeminiChatRoute(app: Express): void {
       let overallStreamedAnyContent = false;
       let groundingUsedForRequest = false;
 
+      let cachedFullArchive: ArchivedMessageInput[] | null = null;
+      const getFullArchivePool = () => {
+        if (!cachedFullArchive) {
+          cachedFullArchive = loadVaultV2ArchiveForChat(archivedMessages, messages);
+        }
+        return cachedFullArchive;
+      };
+
       const resolveArchivedRecall = (args: Record<string, unknown> | undefined) => {
+        const archivedPool = getFullArchivePool();
         const rawFrom =
           typeof args?.fromMsgIndex === 'number' && Number.isFinite(args.fromMsgIndex)
             ? Math.floor(args.fromMsgIndex)
@@ -288,21 +359,21 @@ export function registerGeminiChatRoute(app: Express): void {
         if (rawFilename) {
           const needle = rawFilename.toLowerCase();
           const hitIndices = new Set<number>();
-          archivedMessages.forEach((m, idx) => {
+          archivedPool.forEach((m, idx) => {
             const hasHit = (m.attachments ?? []).some((a) =>
               (a.name || '').toLowerCase().includes(needle)
             );
             if (hasHit) {
               hitIndices.add(idx);
-              if (idx + 1 < archivedMessages.length) hitIndices.add(idx + 1);
+              if (idx + 1 < archivedPool.length) hitIndices.add(idx + 1);
             }
           });
-          selected = archivedMessages.filter((_m, idx) => hitIndices.has(idx));
+          selected = archivedPool.filter((_m, idx) => hitIndices.has(idx));
           reasonLabel = `Datei „${rawFilename}“`;
         }
 
         if (selected.length === 0 && rawLastCount !== undefined) {
-          selected = archivedMessages.slice(-rawLastCount);
+          selected = archivedPool.slice(-rawLastCount);
           reasonLabel = `Letzte ${selected.length} Originalnachrichten`;
         }
 
@@ -312,7 +383,7 @@ export function registerGeminiChatRoute(app: Express): void {
             rawTo !== undefined && rawTo >= lo
               ? Math.min(rawTo, lo + 79)
               : lo + 19;
-          selected = archivedMessages.filter(
+          selected = archivedPool.filter(
             (m) => typeof m.msgIndex === 'number' && m.msgIndex >= lo && m.msgIndex <= hi
           );
           reasonLabel = `Msg ${lo}${hi !== lo ? `–${hi}` : ''}`;
@@ -332,7 +403,7 @@ export function registerGeminiChatRoute(app: Express): void {
                 .filter((w) => w.length >= 3)
             )
           );
-          const scored = archivedMessages
+          const scored = archivedPool
             .map((m, idx) => {
               const haystack = [
                 m.content || '',
@@ -358,18 +429,18 @@ export function registerGeminiChatRoute(app: Express): void {
           for (const item of scored) {
             if (item.idx > 0) hitIndices.add(item.idx - 1);
             hitIndices.add(item.idx);
-            if (item.idx + 1 < archivedMessages.length) hitIndices.add(item.idx + 1);
+            if (item.idx + 1 < archivedPool.length) hitIndices.add(item.idx + 1);
           }
-          const matched = archivedMessages.filter((_m, idx) => hitIndices.has(idx));
+          const matched = archivedPool.filter((_m, idx) => hitIndices.has(idx));
           selected = wantsFirst ? matched.slice(0, 20) : matched.slice(-20);
           reasonLabel = `Suche „${rawQuery.slice(0, 32)}“`;
         }
 
         if (selected.length === 0) {
-          const availableRanges = archivedMessages
+          const availableRanges = archivedPool
             .map((m) => m.msgIndex)
             .filter((n): n is number => typeof n === 'number');
-          const availableFiles = archivedMessages.flatMap((m) =>
+          const availableFiles = archivedPool.flatMap((m) =>
             (m.attachments ?? []).map(
               (a) => `Msg ${m.msgIndex ?? '?'}: ${a.name || 'Datei'} (${a.mimeType})`
             )
@@ -468,8 +539,9 @@ export function registerGeminiChatRoute(app: Express): void {
         const imageToolHint =
           'Bildanzeige: Du hast Zugriff auf das Funktions-Tool `generate_image`, mit dem du Bilder erzeugen oder hochgeladene Bilder bearbeiten kannst. Wenn der Nutzer ein Bild, Foto, Artwork, Logo oder eine Illustration sehen oder bearbeiten möchte, rufe ausschließlich die Function-Calling-Schnittstelle `generate_image` auf. Gib niemals rohe JSON-Objekte, Parameter-Blöcke oder erfundene Bild-URLs (z. B. von unsplash.com) als Text aus. Für technische Diagramme oder Schemata kannst du wahlweise einen ```svg```-Codeblock ausgeben.';
 
+        const hasArchiveAvailable = Boolean(allowArchiveAccess);
         const recallToolHint =
-          archivedMessages.length > 0
+          hasArchiveAvailable
             ? 'Originalverlauf & Dateien: Über `recall_chat_history` kannst du komprimierte Chat-Abschnitte [Msg X-Y] sowie dort hochgeladene Dateien, PDFs und Bilder im Original nachladen, wenn dir Details fehlen oder der Nutzer danach fragt.'
             : '';
 
@@ -507,7 +579,7 @@ export function registerGeminiChatRoute(app: Express): void {
             if (!opts?.disableImage) {
               fnDecls.push(generateImageDeclaration);
             }
-            if (archivedMessages.length > 0) {
+            if (hasArchiveAvailable) {
               fnDecls.push(recallChatHistoryDeclaration);
             }
           }

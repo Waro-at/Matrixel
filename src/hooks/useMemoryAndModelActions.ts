@@ -1,3 +1,4 @@
+import { loadSingleChatFromVault } from '../services/localDiskVault';
 import { p2pSync } from '../services/p2pSync';
 import React from 'react';
 import type {
@@ -110,6 +111,7 @@ import {
   formatResolvedThinkingShort,
   formatThinkingModeLabel,
   getNextChunkToCompress,
+  hasMemoryBlockGaps,
   getUncompressedMessages,
   hasGlobalMemoryContent,
   loadGlobalMemory,
@@ -368,7 +370,8 @@ export function useMemoryAndModelActions({
     const convProfile = profilesRef.current?.find((p) => p.id === workingConv?.profileId) ?? activeProfile;
     const sizing = resolveAdaptiveMemorySizing(baseMemCheck, convProfile, workingConv.modelOverride || convProfile.selectedModel, prefs);
 
-    if (prefs.mode === 'thermal' && !options?.forceImmediate) {
+    const gapsPending = hasMemoryBlockGaps(baseMemCheck);
+    if (prefs.mode === 'thermal' && !options?.forceImmediate && !gapsPending) {
       const thermal = getPearlThermalStatus(convId, prefs);
       const uncompList = getUncompressedMessages(workingConv.messages, baseMemCheck);
       const uncompCount = uncompList.length;
@@ -386,9 +389,19 @@ export function useMemoryAndModelActions({
     const existing = thermalCooldownTimersRef.current.get(convId);
     if (existing) { window.clearTimeout(existing); thermalCooldownTimersRef.current.delete(convId); }
 
+    let fullVaultMessages = workingConv.messages;
+    try {
+      const vaultConv = await loadSingleChatFromVault(convId);
+      if (vaultConv && Array.isArray(vaultConv.messages) && vaultConv.messages.length > fullVaultMessages.length) {
+        fullVaultMessages = vaultConv.messages;
+      }
+    } catch {
+      // Fallback auf Browser-Fenster
+    }
+
     for (let iter = 0; iter < 40; iter++) {
       const mem = workingConv.memory ?? createDefaultMemory();
-      const chunk = getNextChunkToCompress(workingConv.messages, { ...mem, windowSize: sizing.windowSize, chunkSize: sizing.chunkSize });
+      const chunk = getNextChunkToCompress(fullVaultMessages, { ...mem, windowSize: sizing.windowSize, chunkSize: sizing.chunkSize });
       if (!chunk || chunk.length === 0) break;
       const updatedMem = await runBackgroundCompressionForChunk(workingConv, mem, chunk, 'chunk');
       if (!updatedMem) break;
@@ -396,7 +409,7 @@ export function useMemoryAndModelActions({
     }
   };
 
-  React.useEffect(() => { const cid = activeConversation?.id; if (!cid) return; const t = window.setTimeout(() => { if (!getPearlThermalStatus(cid).isWarm) void maybeCompressMemory(cid); }, 1200); return () => window.clearTimeout(t); }, [activeConversation?.id]);
+  React.useEffect(() => { const cid = activeConversation?.id; if (!cid) return; const t = window.setTimeout(() => { if (!getPearlThermalStatus(cid).isWarm || hasMemoryBlockGaps(activeConversation?.memory)) void maybeCompressMemory(cid); }, 1200); return () => window.clearTimeout(t); }, [activeConversation?.id]);
 
   const handleUpdateMemory = (nextMemory: ConversationMemory) => {
     setMemoryError(null);

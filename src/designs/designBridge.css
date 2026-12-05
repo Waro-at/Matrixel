@@ -1,0 +1,291 @@
+/* === MATRIXEL VOLL-SYMMETRIE (Links === Atelier === Werkbank === Chat === Einstellungen) === */
+
+/* 0. THEMEN-FARBEN RESTLOS DURCHSETZEN (Kein Limettengrün-Rest mehr bei Retro 95, XP, Steampunk & Papier!) */
+html[data-design="retro95"] {
+  --lumina-bg: #d4d0c8 !important;
+  --lumina-surface: #c0c0c0 !important;
+  --lumina-surface-elevated: #dfdfdf !important;
+  --lumina-accent: #000080 !important;
+  --lumina-accent-2: #1084d0 !important;
+  --lumina-accent-fg: #ffffff !important;
+  --lumina-accent-text: #000080 !important;
+  --lumina-accent-soft: #000080 !important;
+  --lumina-accent-soft-fg: #ffffff !important;
+}
+html.dark[data-design="retro95"] {
+  --lumina-bg: #1e2229 !important;
+  --lumina-surface: #2c313a !important;
+  --lumina-surface-elevated: #383e4a !important;
+  --lumina-accent: #0055aa !important;
+  --lumina-accent-2: #1084d0 !important;
+  --lumina-accent-fg: #ffffff !important;
+  --lumina-accent-text: #7cc4ff !important;
+  --lumina-accent-soft: #0055aa !important;
+  --lumina-accent-soft-fg: #ffffff !important;
+}
+
+html[data-design="winxp"] {
+  --lumina-bg: #ece9d8 !important;
+  --lumina-surface: #e4e0ce !important;
+  --lumina-surface-elevated: #f7f5ec !important;
+  --lumina-accent: #0054e3 !important;
+  --lumina-accent-2: #3c8cf0 !important;
+  --lumina-accent-fg: #ffffff !important;
+  --lumina-accent-text: #0046d5 !important;
+  --lumina-accent-soft: #0054e3 !important;
+  --lumina-accent-soft-fg: #ffffff !important;
+}
+html.dark[data-design="winxp"] {
+  --lumina-bg: #162033 !important;
+  --lumina-surface: #1d2a44 !important;
+  --lumina-surface-elevated: #253656 !important;
+  --lumina-accent: #2b7de9 !important;
+  --lumina-accent-soft: #2b7de9 !important;
+  --lumina-accent-soft-fg: #ffffff !important;
+}
+
+html[data-design="steampunk"] {
+  --lumina-bg: #efe3cc !important;
+  --lumina-surface: #e3d1b0 !important;
+  --lumina-surface-elevated: #f5ebd8 !important;
+  --lumina-accent: #8c4a19 !important;
+  --lumina-accent-2: #b86b28 !important;
+  --lumina-accent-fg: #fff8eb !important;
+  --lumina-accent-text: #70380e !important;
+  --lumina-accent-soft: #8c4a19 !important;
+  --lumina-accent-soft-fg: #fff8eb !important;
+}
+html.dark[data-design="steampunk"] {
+  --lumina-bg: #1b140e !important;
+  --lumina-surface: #251b13 !important;
+  --lumina-surface-elevated: #312419 !important;
+  --lumina-accent: #c57d34 !important;
+  --lumina-accent-text: #e8b06a !important;
+  --lumina-accent-soft: #9c5b1e !important;
+  --lumina-accent-soft-fg: #fff8eb !important;
+}
+
+html[data-design="paper"] {
+  --lumina-bg: #f8f3e7 !important;
+  --lumina-surface: #efe7d5 !important;
+  --lumina-surface-elevated: #fbf8f0 !important;
+  --lumina-accent: #6b3f26 !important;
+  --lumina-accent-2: #8c583a !important;
+  --lumina-accent-fg: #ffffff !important;
+  --lumina-accent-text: #59321c !important;
+  --lumina-accent-soft: #6b3f26 !important;
+  --lumina-accent-soft-fg: #ffffff !important;
+}
+html.dark[data-design="paper"] {
+  --lumina-bg: #1c1916 !important;
+  --lumina-surface: #25211c !important;
+  --lumina-surface-elevated: #2f2a24 !important;
+  --lumina-accent: #b5835a !important;
+  --lumina-accent-text: #e0b692 !important;
+  --lumina-accent-soft: #875c3b !important;
+  --lumina-accent-soft-fg: #ffffff !important;
+}
+
+/* 1. BEIDSEITIGER TIEFEN-EFFEKT: Linke UND rechte Seitenleiste liegen optisch tiefer eingebettet! */
+[data-mx-panel="left"],
+[data-mx-panel="right"],
+.easel-control-rail {
+  background-color: var(--lumina-surface) !important;
+  position: relative;
+}
+
+[data-mx-panel="left"] {
+  border-right: 2px solid color-mix(in srgb, var(--lumina-accent) 22%, rgba(0, 0, 0, 0.28)) !important;
+  box-shadow:
+    inset -15px 0 22px -10px rgba(15, 23, 42, 0.28),
+    inset 0 10px 16px -12px rgba(15, 23, 42, 0.16),
+    var(--mx-panel-shadow-left) !important;
+}
+
+[data-mx-panel="right"],
+.easel-control-rail {
+  border-left: 2px solid color-mix(in srgb, var(--lumina-accent) 22%, rgba(0, 0, 0, 0.28)) !important;
+  box-shadow:
+    inset 15px 0 22px -10px rgba(15, 23, 42, 0.28),
+    inset 0 10px 16px -12px rgba(15, 23, 42, 0.16),
+    var(--mx-panel-shadow-right) !important;
+}
+
+.dark [data-mx-panel="left"] {
+  box-shadow:
+    inset -16px 0 24px -8px rgba(0, 0, 0, 0.62),
+    var(--mx-panel-shadow-left) !important;
+}
+.dark [data-mx-panel="right"],
+.dark .easel-control-rail {
+  box-shadow:
+    inset 16px 0 24px -8px rgba(0, 0, 0, 0.62),
+    var(--mx-panel-shadow-right) !important;
+}
+
+/* Kopf- & Fußbereiche rechts in Werkbank/Atelier ebenfalls im Seitenleisten-Ton */
+[data-mx-panel="right"] > div:first-child,
+[data-mx-panel="right"] [data-hebamme-spot="wbp-composer"] {
+  background-color: var(--lumina-surface) !important;
+  border-color: var(--mx-divider-color) !important;
+}
+
+/* Einstellungs- & Gedächtnis-Fenster übernehmen exakt denselben Gehäuse-Ton, Rahmen & Schatten */
+[data-mx-modal="window"] {
+  background-color: var(--lumina-surface) !important;
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border) !important;
+  border-radius: var(--mx-radius-modal) !important;
+  box-shadow: var(--mx-card-shadow), 0 24px 60px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* ==========================================================================
+   MODUS 1: "OFFEN & RUHIG (FLACH WIE LINKS)" -> data-design="minimal"
+   Überall flache, ruhige Elemente ohne 3D-Mulden & ohne herausstehende Rahmen:
+   Links, Rechts im Atelier, in der Werkbank, im Chat & in den Einstellungen!
+   ========================================================================== */
+html[data-design="minimal"] [data-mx-panel="left"],
+html[data-design="minimal"] [data-mx-panel="right"],
+html[data-design="minimal"] .easel-control-rail {
+  box-shadow: none !important;
+  border-width: 1px !important;
+}
+
+html[data-design="minimal"] [data-mx-panel="right"] div[class*="border"],
+html[data-design="minimal"] [data-mx-panel="right"] button:not(.easel-magic-btn):not([class*="bg-blue-6"]):not([class*="bg-indigo-6"]):not([class*="bg-emerald-6"]),
+html[data-design="minimal"] [data-mx-modal="window"] div[class*="border"][class*="rounded-"],
+html[data-design="minimal"] [data-mx-modal="window"] button[class*="border"] {
+  background-color: color-mix(in srgb, var(--lumina-accent) 5%, transparent) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-design="minimal"] [data-mx-panel="right"] textarea,
+html[data-design="minimal"] [data-mx-panel="right"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+html[data-design="minimal"] [data-mx-panel="right"] select,
+html[data-design="minimal"] [data-mx-modal="window"] textarea,
+html[data-design="minimal"] [data-mx-modal="window"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+html[data-design="minimal"] [data-mx-modal="window"] select {
+  background-color: color-mix(in srgb, var(--lumina-accent) 7%, var(--lumina-bg)) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-design="minimal"] .easel-magic-btn {
+  background: var(--lumina-accent-soft) !important;
+  color: var(--lumina-accent-soft-fg) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* ==========================================================================
+   MODUS 2: PLASTISCHE & THEMEN-DESIGNS (Retro 95, XP, Steampunk, Papier, Glas, Schatten, Unterlegt)
+   ALLE ELEMENTE VON RECHTS (HERAUSSTEHENDE TASTEN + VERSENKTE EINGABEFELDER)
+   WERDEN 1:1 AUCH LINKS, IN DER WERKBANK, IM CHAT UND IN DEN EINSTELLUNGEN VERWENDET!
+   ========================================================================== */
+
+/* A) HAUPT-TASTEN STEHEN KRÄFTIG HERAUS (Links "+ Neuer Chat" === Rechts "Änderung ins Bild malen") */
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-hebamme-spot="main-sb-newchat"],
+html:not([data-design="minimal"]) [data-mx-panel="right"] .easel-magic-btn,
+html:not([data-design="minimal"]) .easel-control-rail .easel-magic-btn {
+  background: var(--mx-btn-primary-bg) !important;
+  color: var(--mx-btn-primary-fg) !important;
+  border: var(--mx-border-width, 1px) solid var(--mx-btn-primary-border) !important;
+  border-radius: var(--mx-radius-btn) !important;
+  box-shadow: var(--mx-btn-primary-shadow) !important;
+  font-weight: 700 !important;
+}
+
+/* B) TIEF VERSENKTE EINGABEFELDER ÜBERALL (Links Suchfeld, Rechts Bildwunsch, Werkbank, Chat-Box & Einstellungen!) */
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-hebamme-spot="main-sb-search"],
+html:not([data-design="minimal"]) [data-mx-panel="right"] textarea,
+html:not([data-design="minimal"]) [data-mx-panel="right"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+html:not([data-design="minimal"]) [data-mx-panel="right"] select,
+html:not([data-design="minimal"]) [data-mx-composer="box"],
+html:not([data-design="minimal"]) [data-mx-modal="window"] textarea,
+html:not([data-design="minimal"]) [data-mx-modal="window"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+html:not([data-design="minimal"]) [data-mx-modal="window"] select {
+  background: var(--mx-input-bg) !important;
+  border: var(--mx-border-width, 1px) solid var(--mx-input-border) !important;
+  border-radius: var(--mx-radius-input) !important;
+  box-shadow: var(--mx-input-shadow) !important;
+}
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-hebamme-spot="main-sb-search"] input,
+html:not([data-design="minimal"]) [data-mx-composer="box"] textarea {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* C) HERAUSSTEHENDE TASTEN & KACHELN LINKS (Jede Chat-Zeile, Ordner-Kopf, Sync & Einstellungen!) */
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-mx-row="chat"],
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-mx-row="folder"],
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-hebamme-spot="main-sb-sync"],
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-hebamme-spot="main-sb-settings"] {
+  background: var(--mx-card-bg) !important;
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border) !important;
+  border-radius: var(--mx-radius-btn) !important;
+  box-shadow: var(--mx-btn-soft-shadow) !important;
+  margin-bottom: 4px !important;
+}
+
+/* DER AKTIVE AUSGEWÄHLTE CHAT LINKS leuchtet exakt wie rechts "Großbühne aktiv" / "Foto & Echt" (Marineblau #000080 in Retro 95)! */
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-mx-row="chat"][class*="lumina-accent-soft"] {
+  background: var(--lumina-accent) !important;
+  color: #ffffff !important;
+  border-color: var(--lumina-accent) !important;
+  box-shadow: var(--mx-card-shadow) !important;
+}
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-mx-row="chat"][class*="lumina-accent-soft"] *,
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-mx-row="chat"][class*="lumina-accent-soft"] svg {
+  color: #ffffff !important;
+}
+
+/* D) HERAUSSTEHENDE KACHELN & TASTEN RECHTS (Atelier & Werkbank) UND IN DEN EINSTELLUNGEN! */
+html:not([data-design="minimal"]) [data-mx-panel="right"] div[class*="border"][class*="rounded-"],
+html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="border"]:not(.easel-magic-btn):not([class*="bg-blue-6"]):not([class*="bg-indigo-6"]):not([class*="bg-emerald-6"]),
+html:not([data-design="minimal"]) [data-mx-modal="window"] div[class*="border"][class*="rounded-2xl"],
+html:not([data-design="minimal"]) [data-mx-modal="window"] div[class*="border"][class*="rounded-xl"],
+html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="border"]:not([class*="bg-["]) {
+  background: var(--mx-card-bg) !important;
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border) !important;
+  border-radius: var(--mx-radius-btn) !important;
+  box-shadow: var(--mx-btn-soft-shadow) !important;
+}
+
+/* Aktive Auswahl-Schalter rechts & in den Einstellungen immer satt in Design-Akzentfarbe */
+[data-mx-panel="right"] button[class*="bg-blue-600"],
+[data-mx-panel="right"] button[class*="bg-indigo-600"],
+[data-mx-panel="right"] button[class*="bg-emerald-600"] {
+  background: var(--lumina-accent) !important;
+  border-color: var(--lumina-accent) !important;
+  color: #ffffff !important;
+  border-radius: var(--mx-radius-btn) !important;
+}
+
+/* Kopfleiste & Chat-Roller */
+.mx-header {
+  background-color: var(--lumina-surface) !important;
+  border-bottom: 1px solid var(--mx-divider-color) !important;
+}
+.easel-frosted-chat {
+  background-color: var(--mx-roller-bg) !important;
+  backdrop-filter: blur(var(--mx-roller-blur, 20px)) saturate(145%) !important;
+  border-top: 1px solid var(--mx-divider-color) !important;
+  box-shadow: var(--mx-roller-shadow) !important;
+}
+
+/* Themen-Schriftarten */
+html[data-design="paper"] body,
+html[data-design="steampunk"] body,
+html[data-design="retro95"] body,
+html[data-design="winxp"] body,
+html[data-design="paper"] .font-display,
+html[data-design="steampunk"] .font-display,
+html[data-design="retro95"] .font-display,
+html[data-design="winxp"] .font-display {
+  font-family: var(--mx-font-ui) !important;
+}
+
+/* Code-Editor & Dateisystem-Bühne */
+.mx-code-stage { background: var(--mx-code-bg); border: var(--mx-border-width, 1px) solid var(--mx-card-border); border-radius: var(--mx-radius-card); }
+.mx-fs-tile, .mx-fs-folder { background: var(--mx-fs-tile-bg); border: var(--mx-border-width, 1px) solid var(--mx-fs-tile-border); border-radius: var(--mx-fs-tile-radius); box-shadow: var(--mx-fs-tile-shadow); }

@@ -9,6 +9,7 @@ import { registerDownloadBridgeRoutes } from './server/routes/downloadBridgeRout
 import { registerHealthP2PAndAuthGuard } from './server/routes/healthAndP2PRoutes.ts';
 import { registerVaultAndConfigRoutes } from './server/routes/vaultAndConfigRoutes.ts';
 import { registerWorkbenchRoutes } from './server/routes/workbenchRoutes.ts';
+import { registerEaselRoutes } from './server/routes/easelRoutes.ts';
 import { registerExternalCloudRoutes } from './server/routes/externalCloudRoutes.ts';
 import { registerGeminiChatRoute } from './server/routes/geminiChatRoute.ts';
 import { registerGeminiUtilityRoutes } from './server/routes/geminiUtilityRoutes.ts';
@@ -22,6 +23,7 @@ async function createServer() {
   registerHealthP2PAndAuthGuard(app);
   registerVaultAndConfigRoutes(app);
   registerWorkbenchRoutes(app);
+  registerEaselRoutes(app);
   registerExternalCloudRoutes(app);
   registerGeminiChatRoute(app);
   registerGeminiUtilityRoutes(app);

@@ -649,7 +649,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const snippet = groupedData.snippetById.get(conv.id);
 
     return (
-      <div
+      <div data-mx-row="chat"
         key={conv.id}
         draggable={!isEditing && !simpleMode}
         onDragStart={(e) => {
@@ -837,7 +837,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : activeProfile.name;
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-[var(--lumina-surface)] border-r border-black/8 dark:border-white/8 select-none">
+    <div data-mx-panel="left" className="mx-sidebar flex h-full flex-col bg-[var(--lumina-surface)] border-r border-black/8 dark:border-white/8 select-none">
       {/* Header */}
       <div className="flex items-center justify-between px-3 pt-3 pb-2 shrink-0">
         <div className="flex items-center gap-2.5 px-2">
@@ -1066,7 +1066,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           }`}
                         >
                           {isEditingThis ? (
-                            <div className="flex flex-1 items-center gap-1 py-1 px-1">
+                            <div data-mx-row="folder" className="flex flex-1 items-center gap-1 py-1 px-1">
                               <input
                                 type="text"
                                 value={editCategoryName}

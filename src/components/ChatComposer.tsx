@@ -2245,7 +2245,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       )}
 
       {!simpleMode && isCompressingMemory && (
-        <div className="mb-2 flex items-center gap-2 rounded-2xl border border-black/8 dark:border-white/8 bg-[var(--lumina-surface)] px-3.5 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+        <div data-mx-composer="box" className="mb-2 flex items-center gap-2 rounded-2xl border border-black/8 dark:border-white/8 bg-[var(--lumina-surface)] px-3.5 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
           <span>{t('composer.compressingMemoryBanner')}</span>
         </div>

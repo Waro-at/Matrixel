@@ -1,0 +1,62 @@
+/* @matrixel-design: paper | capabilities: shell, chatRoller, easel, codeStage, filesystem */
+html[data-design="paper"] {
+  --mx-font-ui: 'Georgia', 'Cambria', 'Palatino Linotype', 'DejaVu Serif', serif;
+  --lumina-bg: #fbf8f1;
+  --lumina-surface: #f4efe4;
+  --lumina-surface-elevated: #fdfbf7;
+  --lumina-accent: #1b365d;
+  --lumina-accent-2: #2c5282;
+  --lumina-accent-text: #142847;
+  --mx-radius-card: 4px;
+  --mx-radius-btn: 4px;
+  --mx-radius-input: 4px;
+  --mx-border-width: 1px;
+  --mx-divider-color: rgba(27, 54, 93, 0.24);
+  --mx-panel-shadow-left: 6px 0 18px -6px rgba(27, 38, 59, 0.12);
+  --mx-panel-shadow-right: -6px 0 18px -6px rgba(27, 38, 59, 0.12);
+  --mx-card-bg: #fdfbf7;
+  --mx-card-border: rgba(27, 54, 93, 0.28);
+  --mx-card-shadow: 2px 2px 0px rgba(27, 54, 93, 0.12);
+  --mx-card-highlight: none;
+  --mx-input-bg: #fffdf9;
+  --mx-input-border: rgba(27, 54, 93, 0.34);
+  --mx-input-shadow: inset 1px 1px 0 rgba(27, 54, 93, 0.06);
+  --mx-btn-primary-bg: #1b365d;
+  --mx-btn-primary-fg: #fdfbf7;
+  --mx-btn-primary-border: #0f213d;
+  --mx-btn-primary-shadow: 2px 2px 0px rgba(15, 33, 61, 0.30);
+  --mx-btn-soft-bg: #faf6ec;
+  --mx-btn-soft-border: rgba(27, 54, 93, 0.26);
+  --mx-btn-soft-shadow: 1.5px 1.5px 0px rgba(27, 54, 93, 0.10);
+  --mx-roller-bg: rgba(247, 242, 231, 0.94);
+  --mx-roller-blur: 8px;
+  --mx-roller-shadow: 0 -2px 0px rgba(27, 54, 93, 0.20), 0 -10px 24px rgba(27, 38, 59, 0.10);
+  --mx-code-bg: #fdfbf7;
+  --mx-code-gutter-bg: #f1eadb;
+  --mx-code-tab-radius: 4px;
+  --mx-fs-grid-gap: 14px;
+  --mx-fs-tile-radius: 4px;
+  --mx-fs-tile-bg: #fdfbf7;
+  --mx-fs-tile-border: rgba(27, 54, 93, 0.28);
+  --mx-fs-tile-shadow: 2px 2px 0px rgba(27, 54, 93, 0.12);
+  --mx-fs-window-blur: 8px;
+}
+html.dark[data-design="paper"] {
+  --lumina-bg: #191714;
+  --lumina-surface: #211e1a;
+  --lumina-surface-elevated: #292520;
+  --lumina-accent: #c5a880;
+  --lumina-accent-2: #a68a64;
+  --lumina-accent-text: #e6d3b3;
+  --mx-divider-color: rgba(230, 211, 179, 0.18);
+  --mx-card-bg: #28241f;
+  --mx-card-border: rgba(230, 211, 179, 0.22);
+  --mx-card-shadow: 2px 2px 0px rgba(0, 0, 0, 0.65);
+  --mx-input-bg: #1d1a16;
+  --mx-input-border: rgba(230, 211, 179, 0.25);
+  --mx-btn-primary-bg: #b89768;
+  --mx-btn-primary-fg: #191714;
+  --mx-btn-soft-bg: #2a2621;
+  --mx-btn-soft-border: rgba(230, 211, 179, 0.20);
+  --mx-roller-bg: rgba(33, 30, 26, 0.94);
+}

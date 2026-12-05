@@ -1,0 +1,78 @@
+/* @matrixel-design: winxp | capabilities: shell, chatRoller, easel, codeStage, filesystem */
+html[data-design="winxp"] {
+  --mx-font-ui: 'Tahoma', 'Verdana', 'Trebuchet MS', 'DejaVu Sans', sans-serif;
+  --lumina-bg: #f3f1e6;
+  --lumina-surface: #ece9d8;
+  --lumina-surface-elevated: #f8f6ee;
+  --lumina-accent: #0054e3;
+  --lumina-accent-2: #288eff;
+  --lumina-accent-text: #003c9d;
+  --mx-radius-card: 6px;
+  --mx-radius-btn: 4px;
+  --mx-radius-input: 3px;
+  --mx-border-width: 1px;
+  --mx-divider-color: #aca899;
+  --mx-panel-shadow-left: 6px 0 16px -4px rgba(0, 45, 120, 0.22);
+  --mx-panel-shadow-right: -6px 0 16px -4px rgba(0, 45, 120, 0.22);
+  --mx-card-bg: linear-gradient(180deg, #ffffff 0%, #f0ede0 100%);
+  --mx-card-border: #7f9db9;
+  --mx-card-shadow: 0 2px 5px rgba(0, 0, 0, 0.10), inset 0 1px 0 #ffffff;
+  --mx-card-highlight: inset 0 1px 0 #ffffff;
+  --mx-input-bg: #ffffff;
+  --mx-input-border: #7f9db9;
+  --mx-input-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.12);
+  --mx-btn-primary-bg: linear-gradient(180deg, #5fd35f 0%, #379f37 52%, #247d24 100%);
+  --mx-btn-primary-fg: #ffffff;
+  --mx-btn-primary-border: #1d641d;
+  --mx-btn-primary-shadow: 0 3px 8px rgba(36, 125, 36, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --mx-btn-soft-bg: linear-gradient(180deg, #ffffff 0%, #ece9d8 88%, #dcd8c0 100%);
+  --mx-btn-soft-border: #003c74;
+  --mx-btn-soft-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgba(0, 0, 0, 0.10);
+  --mx-roller-bg: rgba(236, 233, 216, 0.94);
+  --mx-roller-blur: 10px;
+  --mx-roller-shadow: 0 -3px 0 #0054e3, 0 -10px 24px rgba(0, 45, 120, 0.22);
+  --mx-code-bg: #ffffff;
+  --mx-code-gutter-bg: #ece9d8;
+  --mx-code-tab-radius: 4px;
+  --mx-fs-grid-gap: 14px;
+  --mx-fs-tile-radius: 5px;
+  --mx-fs-tile-bg: #ffffff;
+  --mx-fs-tile-border: #7f9db9;
+  --mx-fs-tile-shadow: var(--mx-card-shadow);
+  --mx-fs-window-blur: 8px;
+}
+html.dark[data-design="winxp"] {
+  --lumina-bg: #161b24;
+  --lumina-surface: #1e2634;
+  --lumina-surface-elevated: #273244;
+  --lumina-accent: #2b7de9;
+  --lumina-accent-2: #52a2ff;
+  --lumina-accent-text: #8ec0ff;
+  --mx-divider-color: #3a4b66;
+  --mx-card-bg: linear-gradient(180deg, #2b374b 0%, #1e2736 100%);
+  --mx-card-border: #47638a;
+  --mx-input-bg: #131923;
+  --mx-btn-soft-bg: linear-gradient(180deg, #324158 0%, #222d3e 100%);
+  --mx-btn-soft-border: #4d6c99;
+  --mx-roller-bg: rgba(30, 38, 52, 0.94);
+}
+/* Ikonische blaue Windows-XP-Luna-Kopfleiste oben! */
+html[data-design="winxp"] .mx-header {
+  background: linear-gradient(180deg, #0997ff 0%, #0053ee 14%, #0050ee 86%, #003dd9 100%) !important;
+  border-bottom: 2px solid #00309c !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 12px rgba(0, 45, 120, 0.25) !important;
+}
+html[data-design="winxp"] .mx-header > div > div > span,
+html[data-design="winxp"] .mx-header > div > button,
+html[data-design="winxp"] .mx-header [data-hebamme-spot] {
+  color: #ffffff !important;
+}
+html[data-design="winxp"] .mx-header .absolute {
+  color: #1f1f1f !important;
+}
+html.dark[data-design="winxp"] .mx-header .absolute {
+  color: #e5e7eb !important;
+}
+html[data-design="winxp"] button:hover:not([disabled]) {
+  box-shadow: inset 0 0 0 1.5px #f59e0b !important;
+}

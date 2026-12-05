@@ -30,7 +30,7 @@ export type ThinkingRoutedBy = 'auto' | 'manual' | 'escalated';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
-export type ColorPaletteId = 'ocean' | 'aurora' | 'sunset' | 'berry' | 'citrus';
+export type ColorPaletteId = 'ocean' | 'aurora' | 'sunset' | 'berry' | 'citrus' | 'atelier';
 
 export interface LocalModelInfo {
   id: string;
@@ -224,6 +224,7 @@ export interface AppSettings {
   lastCustomWbMaintModel?: string;
   theme: ThemePreference;
   palette?: ColorPaletteId;
+  design?: string;
   uiMode?: UiMode;
   uiZoom?: number;
   thinkingLevel: ThinkingDepth;
