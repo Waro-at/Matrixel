@@ -384,6 +384,7 @@ export function subscribeConversationMessagesSupabase(
     hasLocalMessages: boolean;
     pageSize?: number;
     loadAll?: boolean;
+    forceInitialTail80?: boolean;
   },
   onDelta: (delta: ConversationMessagesDelta) => void,
   onError?: (err: unknown) => void
@@ -395,15 +396,45 @@ export function subscribeConversationMessagesSupabase(
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
   let eventChain = Promise.resolve();
 
-  void fetchConversationMessagesDeltaOnceSupabase(uid, safeConvId, options)
-    .then((delta) => {
-      if (!disposed) {
-        onDelta(delta);
+  void (async () => {
+    try {
+      // Raketen-Start: Bei kaltem Chat zuerst nur die neuesten 80 Nachrichten holen -> sofort sichtbar in ~0,2s!
+      const fastFirstOptions = !options.hasLocalMessages
+        ? { ...options, loadAll: false, forceInitialTail80: true }
+        : options;
+      const firstDelta = await fetchConversationMessagesDeltaOnceSupabase(uid, safeConvId, fastFirstOptions);
+      if (disposed) return;
+      onDelta(firstDelta);
+
+      // Danach bei loadAll alle älteren Nachrichten sanft in 150er-Cursor-Paketen im Hintergrund nachströmen
+      if (options.loadAll && firstDelta.hasMoreOlder && !disposed) {
+        let oldestCursor: number | undefined = firstDelta.upserted[0]?.createdAt;
+        for (let page = 0; page < 80 && !disposed; page++) {
+          const older = await fetchOlderConversationMessagesSupabase(uid, safeConvId, oldestCursor, 140);
+          if (disposed || older.messages.length === 0) break;
+          onDelta({
+            mode: 'delta_append',
+            upserted: older.messages,
+            removedIds: [],
+            hasMoreOlder: older.hasMoreOlder,
+          });
+          const nextOldest = older.messages[0]?.createdAt;
+          if (typeof nextOldest === 'number' && nextOldest > 0) {
+            oldestCursor = oldestCursor !== undefined ? Math.min(oldestCursor - 1, nextOldest) : nextOldest;
+          }
+          if (!older.hasMoreOlder) break;
+          // Kurze Atempause (20ms), damit Tablet-UI & Entschlüsselung butterweich bleiben
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        if (!disposed) {
+          updateConversationSyncWatermark(uid, safeConvId, { hasMoreOlder: false }, 'supabase');
+          onDelta({ mode: 'delta_append', upserted: [], removedIds: [], hasMoreOlder: false });
+        }
       }
-    })
-    .catch((err) => {
+    } catch (err) {
       if (!disposed) onError?.(err);
-    });
+    }
+  })();
 
   const channelName = `matrixel-sync-msgs-${safeConvId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const channel = client
@@ -468,23 +499,33 @@ export function subscribeConversationMessagesSupabase(
   };
 }
 
-const SUPABASE_MAX_PAGE_ROWS = 1000;
+const SUPABASE_SAFE_PAGE_ROWS = 150;
 
 async function fetchAllSupabaseRowsPaged<T>(
   buildQuery: () => any,
-  maxPages = 50
+  maxPages = 250
 ): Promise<T[]> {
   const all: T[] = [];
   let offset = 0;
+  let step = SUPABASE_SAFE_PAGE_ROWS;
   for (let p = 0; p < maxPages; p++) {
-    const { data, error } = await buildQuery().range(offset, offset + SUPABASE_MAX_PAGE_ROWS - 1);
+    const { data, error } = await buildQuery().range(offset, offset + step - 1);
     if (error) {
+      // Selbstheilung: Falls viele große Anhänge in einem 150er-Block ein Timeout auslösen, auf 30er-Schritte herunterschalten!
+      if (step > 30) {
+        step = 30;
+        continue;
+      }
+      if (all.length > 0) {
+        console.warn('[SupabaseSync] Teil-Abruf vorzeitig beendet, behalte geladene Zeilen:', all.length, error);
+        break;
+      }
       throw formatSupabaseError(error);
     }
     const batch = (data ?? []) as T[];
     all.push(...batch);
-    if (batch.length < SUPABASE_MAX_PAGE_ROWS) break;
-    offset += SUPABASE_MAX_PAGE_ROWS;
+    if (batch.length < step) break;
+    offset += batch.length;
   }
   return all;
 }
@@ -496,6 +537,7 @@ export async function fetchConversationMessagesDeltaOnceSupabase(
     hasLocalMessages: boolean;
     pageSize?: number;
     loadAll?: boolean;
+    forceInitialTail80?: boolean;
   }
 ): Promise<ConversationMessagesDelta> {
   const client = getSupabaseClient();
@@ -504,8 +546,8 @@ export async function fetchConversationMessagesDeltaOnceSupabase(
   }
 
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
-  const useLimit30 = options.loadAll ? false : isLoadLimit30Enabled();
-  const pageSize = Math.max(5, Math.min(100, options.pageSize ?? INITIAL_MESSAGE_PAGE_SIZE));
+  const useLimit30 = options.forceInitialTail80 ? true : (options.loadAll ? false : isLoadLimit30Enabled());
+  const pageSize = Math.max(5, Math.min(100, options.forceInitialTail80 ? 80 : (options.pageSize ?? INITIAL_MESSAGE_PAGE_SIZE)));
   const existingWatermark = getConversationSyncWatermark(uid, safeConvId, 'supabase');
   const canUseDeltaQuery =
     options.hasLocalMessages &&
@@ -620,16 +662,31 @@ export async function fetchOlderConversationMessagesSupabase(
     return { messages: [], hasMoreOlder: false };
   }
 
-  const clampedLimit = Math.max(5, Math.min(200, pageSize));
-  const { data, error } = await client
+  let clampedLimit = Math.max(5, Math.min(200, pageSize));
+  let { data, error } = await client
     .from('messages')
     .select('*')
     .eq('owner_id', uid)
     .eq('conversation_id', safeConvId)
-    .lt('timestamp', cursorMs)
+    .lte('timestamp', cursorMs)
     .order('timestamp', { ascending: false })
     .order('id', { ascending: false })
     .limit(clampedLimit);
+
+  if (error && clampedLimit > 30) {
+    clampedLimit = 30;
+    const retry = await client
+      .from('messages')
+      .select('*')
+      .eq('owner_id', uid)
+      .eq('conversation_id', safeConvId)
+      .lte('timestamp', cursorMs)
+      .order('timestamp', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(clampedLimit);
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     throw formatSupabaseError(error);

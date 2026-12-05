@@ -1301,6 +1301,13 @@ export function useCloudSyncEngine({
     e2eeConfigVersion,
   ]);
 
+  const activeConvObjForSync = conversations.find((c) => c.id === activeConversationId);
+  const activeConvNeedsInitialCloudLoad = Boolean(
+    activeConvObjForSync &&
+      activeConvObjForSync.messages.length === 0 &&
+      ((activeConvObjForSync.messageCount ?? 0) > 0 || (activeConvObjForSync.memory?.summaryBlocks?.length ?? 0) > 0)
+  );
+
   // Subscribe (in auto mode) or delta-fetch once on open (in manual mode) for active conversation messages
   useEffect(() => {
     if (syncProvider === 'none' || syncProvider === 'p2p' || !cloudSyncEnabled) return;
@@ -1377,6 +1384,7 @@ export function useCloudSyncEngine({
     authReady,
     cloudUser,
     activeConversationId,
+    activeConvNeedsInitialCloudLoad,
     settings.syncMode,
     quotaMutedUntil,
     quotaGuardEnabled,

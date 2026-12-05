@@ -2557,7 +2557,28 @@ export default function App() {
                 </p>
               </div>
 
-              <HebammeWelcomeCard onBeforeAction={stopSpeech} />
+              {Boolean(activeConversation && ((activeConversation.messageCount ?? 0) > 0 || (activeConversation.memory?.summaryBlocks?.length ?? 0) > 0)) ? (
+                <div className="mb-6 rounded-2xl border border-[var(--lumina-accent)]/30 bg-[var(--lumina-surface)] p-5 text-center space-y-3">
+                  <div className="inline-flex items-center justify-center gap-2 text-sm font-semibold text-[var(--lumina-accent-text)]">
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Chat-Verlauf wird aus dem Cloud-Tresor geladen…</span>
+                  </div>
+                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                    {activeConversation?.title} · {activeConversation?.memory?.summaryBlocks?.length ? `🧠 ${activeConversation.memory.summaryBlocks.length} Gedächtnis-Blöcke bereit` : 'Synchronisiere Nachrichten'}
+                  </p>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => void handleManualSyncNow()}
+                      className="px-3.5 py-1.5 rounded-xl bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] text-xs font-semibold hover:opacity-90 transition-opacity"
+                    >
+                      🔄 Jetzt Nachrichten abrufen
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <HebammeWelcomeCard onBeforeAction={stopSpeech} />
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
                 {(simpleMode ? simpleStarterPrompts : starterPrompts).map((item) => (
