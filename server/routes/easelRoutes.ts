@@ -446,7 +446,10 @@ export function registerEaselRoutes(app: Express): void {
   // 2. Bild / Dunkelkammer-Ergebnis direkt dedupliziert in Vault v2 ablegen
   app.post('/api/easel/import-media', (req: Request, res: Response) => {
     try {
-      const { dataBase64, mimeType = 'image/png', fileName = 'staffelei-import.png' } = (req.body ?? {}) as Record<string, string>;
+      const bodyObj = (req.body ?? {}) as Record<string, string>;
+      const dataBase64 = bodyObj.dataBase64 || bodyObj.base64;
+      const mimeType = bodyObj.mimeType || 'image/png';
+      const fileName = bodyObj.fileName || 'staffelei-import.png';
       if (!dataBase64 || typeof dataBase64 !== 'string') {
         res.status(400).json({ ok: false, error: 'Keine Bilddaten übergeben.' });
         return;
@@ -467,8 +470,8 @@ export function registerEaselRoutes(app: Express): void {
 
   // 3. Lokalen Bild-Server prüfen
   app.post('/api/easel/test-connection', async (req: Request, res: Response) => {
-    const protocol = (req.body?.protocol || 'openai-images') as LocalProtocol;
-    const rawUrl = String(req.body?.url || '').trim();
+    const protocol = (req.body?.protocol || req.body?.localProtocol || 'openai-images') as LocalProtocol;
+    const rawUrl = String(req.body?.url || req.body?.localUrl || '').trim();
     const baseUrl = normalizeBaseUrl(
       rawUrl,
       protocol === 'comfyui' ? 'http://localhost:8188' : 'http://localhost:7860'
@@ -510,7 +513,7 @@ export function registerEaselRoutes(app: Express): void {
   app.post('/api/easel/enhance-prompt', async (req: Request, res: Response) => {
     try {
       const {
-        userWish = '',
+        userWish: rawWish = '', prompt: altWish = '',
         styleSuffix = '',
         lightingFragment = '',
         cameraFragment = '',
@@ -528,7 +531,7 @@ export function registerEaselRoutes(app: Express): void {
         'Output ONLY the final English prompt text without explanations or markdown.';
 
       const details = [
-        `User wish: ${userWish}`,
+        `User wish: ${rawWish || altWish}`,
         Array.isArray(referenceTraits) && referenceTraits.length > 0
           ? `Consistent character/object traits: ${referenceTraits.join(' | ')}`
           : '',
@@ -582,7 +585,7 @@ export function registerEaselRoutes(app: Express): void {
 
       // Deterministischer Offline-Prompt-Bauer
       const fallback = [
-        userWish,
+        rawWish || altWish,
         ...(Array.isArray(referenceTraits) ? referenceTraits : []),
         styleSuffix,
         lightingFragment,

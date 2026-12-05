@@ -468,6 +468,27 @@ export function subscribeConversationMessagesSupabase(
   };
 }
 
+const SUPABASE_MAX_PAGE_ROWS = 1000;
+
+async function fetchAllSupabaseRowsPaged<T>(
+  buildQuery: () => any,
+  maxPages = 50
+): Promise<T[]> {
+  const all: T[] = [];
+  let offset = 0;
+  for (let p = 0; p < maxPages; p++) {
+    const { data, error } = await buildQuery().range(offset, offset + SUPABASE_MAX_PAGE_ROWS - 1);
+    if (error) {
+      throw formatSupabaseError(error);
+    }
+    const batch = (data ?? []) as T[];
+    all.push(...batch);
+    if (batch.length < SUPABASE_MAX_PAGE_ROWS) break;
+    offset += SUPABASE_MAX_PAGE_ROWS;
+  }
+  return all;
+}
+
 export async function fetchConversationMessagesDeltaOnceSupabase(
   uid: string,
   conversationId: string,
@@ -492,35 +513,43 @@ export async function fetchConversationMessagesDeltaOnceSupabase(
     existingWatermark.supabaseLastTsMs > 0 &&
     (useLimit30 || existingWatermark?.hasMoreOlder === false);
 
-  let queryBuilder = client
-    .from('messages')
-    .select('*')
-    .eq('owner_id', uid)
-    .eq('conversation_id', safeConvId);
-
+  let rows: SupabaseMessageRow[];
   if (canUseDeltaQuery) {
     const safeDeltaSinceMs = Math.max(0, existingWatermark!.supabaseLastTsMs! - 60_000);
-    queryBuilder = queryBuilder
-      .gte('timestamp', safeDeltaSinceMs)
-      .order('timestamp', { ascending: true })
-      .order('id', { ascending: true });
+    rows = await fetchAllSupabaseRowsPaged<SupabaseMessageRow>(() =>
+      client
+        .from('messages')
+        .select('*')
+        .eq('owner_id', uid)
+        .eq('conversation_id', safeConvId)
+        .gte('timestamp', safeDeltaSinceMs)
+        .order('timestamp', { ascending: true })
+        .order('id', { ascending: true })
+    );
   } else if (useLimit30) {
-    queryBuilder = queryBuilder
+    const { data, error } = await client
+      .from('messages')
+      .select('*')
+      .eq('owner_id', uid)
+      .eq('conversation_id', safeConvId)
       .order('timestamp', { ascending: false })
       .order('id', { ascending: false })
       .limit(pageSize);
+    if (error) {
+      throw formatSupabaseError(error);
+    }
+    rows = (data ?? []) as SupabaseMessageRow[];
   } else {
-    queryBuilder = queryBuilder
-      .order('timestamp', { ascending: true })
-      .order('id', { ascending: true });
+    rows = await fetchAllSupabaseRowsPaged<SupabaseMessageRow>(() =>
+      client
+        .from('messages')
+        .select('*')
+        .eq('owner_id', uid)
+        .eq('conversation_id', safeConvId)
+        .order('timestamp', { ascending: true })
+        .order('id', { ascending: true })
+    );
   }
-
-  const { data, error } = await queryBuilder;
-  if (error) {
-    throw formatSupabaseError(error);
-  }
-
-  const rows = (data ?? []) as SupabaseMessageRow[];
   const mapped = await Promise.all(rows.map((row) => mapSupabaseMessageRowAsync(row)));
   mapped.sort(compareMappedMessagesAsc);
 
@@ -667,20 +696,18 @@ export async function fetchConversationMessagesOnceSupabase(
   if (!client) return [];
 
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
-  const { data, error } = await client
-    .from('messages')
-    .select('*')
-    .eq('owner_id', uid)
-    .eq('conversation_id', safeConvId)
-    .order('timestamp', { ascending: true })
-    .order('id', { ascending: true });
-
-  if (error) {
-    throw formatSupabaseError(error);
-  }
+  const rows = await fetchAllSupabaseRowsPaged<SupabaseMessageRow>(() =>
+    client
+      .from('messages')
+      .select('*')
+      .eq('owner_id', uid)
+      .eq('conversation_id', safeConvId)
+      .order('timestamp', { ascending: true })
+      .order('id', { ascending: true })
+  );
 
   const mapped = await Promise.all(
-    ((data ?? []) as SupabaseMessageRow[]).map((row) => mapSupabaseMessageRowAsync(row))
+    rows.map((row) => mapSupabaseMessageRowAsync(row))
   );
   mapped.sort(compareMappedMessagesAsc);
 

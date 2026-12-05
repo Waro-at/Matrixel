@@ -1328,7 +1328,12 @@ export function useCloudSyncEngine({
           )
       )
     );
-    const hasLocalMessages = Boolean(existing && existing.messages.length > 0 && !hasLockedLocalMessages);
+    const looksTruncatedAt1000 = Boolean(
+      existing &&
+      (existing.messageCount ?? 0) > 1000 &&
+      existing.messages.length <= 1005
+    );
+    const hasLocalMessages = Boolean(existing && existing.messages.length > 0 && !hasLockedLocalMessages && !looksTruncatedAt1000);
     const loadAll = !false;
 
     if (mode === 'manual') {

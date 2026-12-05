@@ -1,9 +1,9 @@
 <div align="center">
   <img src="docs/screenshots/matrixel-logo.png" alt="Matrixel Logo" width="150" />
-  <h1>🦉 Matrixel OS v2.10.0 • Workbench & World Edition 🦊</h1>
+  <h1>🦉 Matrixel OS v2.10.1 • Workbench & World Edition 🦊</h1>
   <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-97.0% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/Version-2.10.0%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.10.0" />
+    <img src="https://img.shields.io/badge/Version-2.10.1%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.10.1" />
     <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-0ea5e9?style=for-the-badge" alt="Platforms" />
     <img src="https://img.shields.io/badge/Token--Savings--97.0%25%20Chat%20%7C%20--98.3%25%20Code-f59e0b?style=for-the-badge" alt="Token Savings" />
     <img src="https://img.shields.io/badge/License-GNU%20AGPLv3-8b5cf6?style=for-the-badge" alt="License AGPLv3" />
@@ -18,7 +18,7 @@
 
 ---
 
-### 🆕 What's New in v2.10.0
+### 🆕 What's New in v2.10.1
 - **🗄️ LocalVault v2 Streaming Engine (-99.5% Cold-Start RAM):** Complete architectural leap from monolithic state blobs to an indexed 3-pillar vault (`/v2/index`, per-chat records & SHA-256 deduplicated on-demand media streaming). Startup index footprint drops from **139.3 MB to 0.6 MB**, eliminating browser out-of-memory crashes even past **1,500+ messages and hundreds of high-res photos**.
 - **🦉 Interactive `?` Spotlight Guide & Bilingual Offline Voice (`DE` + `EN`):** Every window, tab, and toolbar now features a contextual **`?` guide** with two modes — **Guided Spotlight Tour** (breathing emerald focus frames with live UI previews) and **1-Tap Field Info** — backed by **258 pre-built offline MP3 voice explanations** in German and English at **0.00 ¢ runtime API cost**, localized across all **13 UI languages**.
 - **👑 Conference Room Governance, `🔒` Private Whisper Shield & `@Mention` Etiquette:** Crowned hosts can moderate guest AIs or remove participants directly from the breathing conference status bar. Switch your own AI live between **Public in Room**, **`@Name` On-Call Only**, and **`🔒` Private Whisper Assistant** (strictly isolated on your own device with zero P2P leak), backed by anti-stall P2P heartbeat & ACK priority.

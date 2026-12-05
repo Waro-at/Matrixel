@@ -1,3 +1,10 @@
+import {
+  analyzeImageUniversal,
+  enhancePromptUniversal,
+  generateEaselArtworkUniversal,
+  importMediaUniversal,
+  testLocalEaselServerUniversal,
+} from './easelRuntimeClient';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, Wand2, X } from 'lucide-react';
 import { EaselCanvasStage, type MaskExportBundle } from './EaselCanvasStage';
@@ -134,10 +141,7 @@ export function EaselPanel(props: EaselPanelProps) {
   const visibleStyles = useMemo(() => allStyles.filter((s) => s.category === catId), [allStyles, catId]);
 
   const importBase64ToVault = async (base64: string, mimeType: string) => {
-    const r = await fetch('/api/easel/import-media', { method: 'POST', headers: HEADERS, body: JSON.stringify({ base64, mimeType }) });
-    const j = await r.json();
-    if (!j.ok) throw new Error(j.error || 'Import fehlgeschlagen');
-    return j as { mediaId: string; previewUrl: string; width: number; height: number };
+    return importMediaUniversal(base64, mimeType);
   };
 
   const appendVersionToActiveOrNewThread = async (entry: Omit<EaselVersionEntry, 'version' | 'id' | 'createdAt'>, forceNew = false) => {
@@ -260,9 +264,20 @@ export function EaselPanel(props: EaselPanelProps) {
       for (let r = 0; r < runs; r++) {
         const baseSeed = activeThread?.lockedSeed ?? (manualSeed ? Number(manualSeed) : undefined);
         const seedForRun = typeof baseSeed === 'number' ? baseSeed + r : undefined;
-        const resp = await fetch('/api/easel/generate', {
-          method: 'POST', headers: HEADERS,
-          body: JSON.stringify({
+        const refCardsSelected = (db?.referenceCards || []).filter((c) => selectedRefIds.includes(c.id) && c.mediaId);
+        const refPreviewMap: Record<string, string | undefined> = {};
+        for (const rc of refCardsSelected) {
+          if (rc.mediaId) refPreviewMap[rc.mediaId] = rc.previewUrl;
+        }
+        const effOllamaUrl = resolveEffectiveEaselLocalUrl(
+          { ...cfg, localUrl: cfg.ollamaUrlForVramRelease || 'http://localhost:11434' },
+          props.activeHomeRouteUrl
+        );
+        const data = await generateEaselArtworkUniversal({
+          initPreviewUrl: continueCurrent && currentVersion ? currentVersion.previewUrl : undefined,
+          referencePreviewMap: refPreviewMap,
+          ollamaResolvedUrl: effOllamaUrl,
+          payload: {
             prompt: effPrompt,
             negativePrompt: uiMode === 'pro' ? negativePrompt : undefined,
             aspectRatio: overrideOutpaint ? overrideOutpaint.aspectRatio : aspectRatio,
@@ -277,17 +292,16 @@ export function EaselPanel(props: EaselPanelProps) {
             localProtocol: cfg.localProtocol,
             localUrl: effLocalUrl,
             freeOllamaVram: cfg.freeOllamaVramBeforePaint,
+            ollamaUrl: effOllamaUrl,
             cloudProvider: cfg.cloudProvider,
             cloudModel: cfg.cloudModel,
             initImageMediaId: initMediaId,
-            referenceMediaIds: (db?.referenceCards || []).filter((c) => selectedRefIds.includes(c.id) && c.mediaId).map((c) => c.mediaId!),
+            referenceMediaIds: refCardsSelected.map((c) => c.mediaId!),
             maskBase64: maskBundle?.maskBase64,
             maskGuideBase64: maskBundle?.guideBase64,
             maskRegionHint: maskBundle?.regionHint,
-          }),
+          },
         });
-        const data = await resp.json();
-        if (!data.ok) throw new Error(data.error || 'Bildgenerierung fehlgeschlagen');
         await appendVersionToActiveOrNewThread({
           userWish: wish.trim() || 'Leinwand-Erweiterung', compiledPrompt: effPrompt,
           negativePrompt: negativePrompt || undefined, exactTextInImage: exactTextInImage || undefined,
@@ -377,9 +391,8 @@ export function EaselPanel(props: EaselPanelProps) {
         if (!currentVersion) return;
         setXrayText('🔍 Analysiere Bildkomposition, Stil & Licht…');
         try {
-          const r = await fetch('/api/easel/analyze-image', { method: 'POST', headers: HEADERS, body: JSON.stringify({ mediaId: currentVersion.mediaId }) });
-          const j = await r.json();
-          setXrayText(j.analysis || j.prompt || j.error || 'Keine Analyse erhalten.');
+          const text = await analyzeImageUniversal(currentVersion.mediaId, currentVersion.previewUrl);
+          setXrayText(text);
         } catch { setXrayText('Analyse fehlgeschlagen.'); }
       }}
       onDownloadCurrent={async () => {
@@ -463,9 +476,8 @@ export function EaselPanel(props: EaselPanelProps) {
           <button type="button" disabled={busyEnhance || !wish.trim()} onClick={async () => {
             setBusyEnhance(true);
             try {
-              const r = await fetch('/api/easel/enhance-prompt', { method: 'POST', headers: HEADERS, body: JSON.stringify({ prompt: wish }) });
-              const j = await r.json();
-              if (j.enhancedPrompt) setWish(j.enhancedPrompt);
+              const nextPrompt = await enhancePromptUniversal(wish);
+              if (nextPrompt) setWish(nextPrompt);
             } finally { setBusyEnhance(false); }
           }} className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 flex items-center gap-1 disabled:opacity-40">
             <Wand2 className="w-3 h-3" /> {busyEnhance ? 'Veredle…' : 'KI-Drehbuch'}
@@ -490,6 +502,50 @@ export function EaselPanel(props: EaselPanelProps) {
         <Sparkles className="w-4 h-4" />
         {busyPaint ? 'Atelier malt dein Werk…' : uiMode === 'pro' && batchCount > 1 ? `${batchCount}× Varianten malen` : currentVersion && continueCurrent ? 'Änderung ins Bild malen' : 'Kunstwerk erschaffen'}
       </button>
+
+      {/* 1-Tipp Bild-KI Schnellwahl (Cloud unterwegs & Heim-GPU per IP) */}
+      <div className="flex items-center gap-1 flex-wrap text-[11px]">
+        <span className="text-gray-500 dark:text-gray-400 font-medium mr-0.5">Motor:</span>
+        {([
+          { id: 'gemini', label: '☁️ Gemini', defaultModel: 'gemini-2.5-flash-image' },
+          { id: 'openrouter', label: '🌐 OpenRouter', defaultModel: 'black-forest-labs/flux.2-pro' },
+          { id: 'openai', label: '🤖 OpenAI', defaultModel: 'gpt-image-1' },
+        ] as const).map((item) => {
+          const active = cfg.engineMode !== 'local' && cfg.cloudProvider === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() =>
+                patchCfg({
+                  engineMode: 'cloud',
+                  cloudProvider: item.id,
+                  cloudModel: cfg.cloudProvider === item.id ? cfg.cloudModel : item.defaultModel,
+                })
+              }
+              className={`px-2 py-0.5 rounded-lg border transition ${
+                active
+                  ? 'border-blue-500 bg-blue-500/15 font-bold text-blue-700 dark:text-blue-200'
+                  : 'border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900/50 text-gray-600 dark:text-gray-300'
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => patchCfg({ engineMode: 'local', localEnabled: true, uiMode: 'pro' })}
+          className={`px-2 py-0.5 rounded-lg border transition ${
+            cfg.engineMode === 'local'
+              ? 'border-emerald-500 bg-emerald-500/15 font-bold text-emerald-700 dark:text-emerald-200'
+              : 'border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900/50 text-gray-600 dark:text-gray-300'
+          }`}
+          title="Lokalen Bild-Server am Heim-PC (oder per Heim-/VPN-IP) nutzen"
+        >
+          🏠 Heim-GPU
+        </button>
+      </div>
 
       {/* Format & Qualitäts-Wahl */}
       <div className="space-y-1.5">
@@ -588,12 +644,8 @@ export function EaselPanel(props: EaselPanelProps) {
           onTestLocalConnection={async () => {
             setConnStatus('Prüfe Verbindung…');
             try {
-              const r = await fetch('/api/easel/test-connection', {
-                method: 'POST', headers: HEADERS,
-                body: JSON.stringify({ localProtocol: cfg.localProtocol, localUrl: resolveEffectiveEaselLocalUrl(cfg, props.activeHomeRouteUrl) }),
-              });
-              const j = await r.json();
-              setConnStatus(j.ok ? `✅ Erreichbar (${j.message || 'Bereit'})` : `❌ ${j.error || 'Nicht erreichbar'}`);
+              const tc = await testLocalEaselServerUniversal(cfg.localProtocol, resolveEffectiveEaselLocalUrl(cfg, props.activeHomeRouteUrl));
+              setConnStatus(tc.ok ? `✅ ${tc.message}` : `❌ ${tc.message}`);
             } catch { setConnStatus('❌ Verbindung fehlgeschlagen'); }
           }}
           connStatus={connStatus}

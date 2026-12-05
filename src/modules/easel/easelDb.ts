@@ -1,3 +1,4 @@
+import { hydrateEaselDbBlobUrls } from './easelRuntimeClient';
 import {
   type EaselArtworkThread,
   type EaselAspectRatio,
@@ -434,6 +435,27 @@ export function loadEaselEngineConfig(): EaselEngineConfig {
         typeof parsed.panelWidthPx === 'number' && parsed.panelWidthPx >= 380 && parsed.panelWidthPx <= 960
           ? Math.round(parsed.panelWidthPx)
           : defaults.panelWidthPx,
+      uiMode: parsed.uiMode === 'pro' || parsed.uiMode === 'simple' ? parsed.uiMode : defaults.uiMode,
+      workspaceLayout:
+        parsed.workspaceLayout === 'split' || parsed.workspaceLayout === 'backdrop'
+          ? parsed.workspaceLayout
+          : defaults.workspaceLayout,
+      resolutionTier:
+        parsed.resolutionTier === '1K' || parsed.resolutionTier === '2K' || parsed.resolutionTier === '4K'
+          ? parsed.resolutionTier
+          : defaults.resolutionTier,
+      stripExifBeforeUpload:
+        typeof parsed.stripExifBeforeUpload === 'boolean' ? parsed.stripExifBeforeUpload : defaults.stripExifBeforeUpload,
+      embedRecipeInPng:
+        typeof parsed.embedRecipeInPng === 'boolean' ? parsed.embedRecipeInPng : defaults.embedRecipeInPng,
+      storyboardSecondsPerSlide:
+        typeof parsed.storyboardSecondsPerSlide === 'number' ? parsed.storyboardSecondsPerSlide : defaults.storyboardSecondsPerSlide,
+      storyboardResolution:
+        parsed.storyboardResolution === '720p' || parsed.storyboardResolution === '1080p'
+          ? parsed.storyboardResolution
+          : defaults.storyboardResolution,
+      storyboardSubtitles:
+        typeof parsed.storyboardSubtitles === 'boolean' ? parsed.storyboardSubtitles : defaults.storyboardSubtitles,
     };
   } catch {
     return defaults;
@@ -592,7 +614,7 @@ export async function loadEaselDb(): Promise<EaselDatabase> {
     try {
       const localRaw = window.localStorage.getItem(EASEL_DB_FALLBACK_KEY);
       if (localRaw) {
-        const norm = normalizeEaselDb(JSON.parse(localRaw));
+        const norm = await hydrateEaselDbBlobUrls(normalizeEaselDb(JSON.parse(localRaw)));
         cachedEaselDb = norm;
         return norm;
       }

@@ -450,9 +450,28 @@ export async function prepareAttachmentsForSync(
         'application/octet-stream',
     };
 
-    if (att.mimeType.startsWith('image/') && att.dataBase64) {
+    let rawImgB64 = att.dataBase64;
+    const mediaRef = (att as { mediaRef?: string }).mediaRef;
+    if (att.mimeType.startsWith('image/') && !rawImgB64 && mediaRef && typeof window !== 'undefined') {
+      try {
+        const mr = await fetch(`/api/local-vault/v2/media/${encodeURIComponent(mediaRef)}`, {
+          headers: { 'X-Requested-With': 'Matrixel' },
+        });
+        if (mr.ok) {
+          const buf = new Uint8Array(await mr.arrayBuffer());
+          let bin = '';
+          for (let i = 0; i < buf.length; i += 8192) {
+            bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+          }
+          rawImgB64 = btoa(bin);
+        }
+      } catch {
+        // ignore offline/standalone
+      }
+    }
+    if (att.mimeType.startsWith('image/') && rawImgB64) {
       const compressed = await compressImageBase64ForSync(
-        att.dataBase64,
+        rawImgB64,
         att.mimeType,
         maxImageBase64Len
       );
