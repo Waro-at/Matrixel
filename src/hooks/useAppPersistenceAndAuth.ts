@@ -478,8 +478,9 @@ export function useAppPersistenceAndAuth({
             };
           });
 
-          conversationsRef.current = restored;
-          setConversations(restored);
+          const filteredRestored = restored.filter((c) => c.id !== '__matrixel_notes_todo_board_v1__');
+          conversationsRef.current = filteredRestored;
+          setConversations(filteredRestored);
 
           const targetActiveId =
             (() => { try { const id = window.localStorage.getItem("matrixel_last_active_chat_id_v1"); if (id === "__new__") return "__new__"; if (id && restored.some((c) => c.id === id)) return id; } catch {} return vault?.activeConvId && restored.some((c) => c.id === vault.activeConvId) ? vault.activeConvId : null; })() ??

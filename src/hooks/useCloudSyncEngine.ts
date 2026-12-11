@@ -1,5 +1,12 @@
 import { loadSingleChatFromVault, hydrateMessagesMediaForLlm } from '../services/localDiskVault';
 import { p2pSync } from '../services/p2pSync';
+import {
+  NOTES_TODO_CLOUD_SYNC_ID,
+  applyCloudNotesTodoBoardSnapshot,
+  exportNotesTodoBoardSnapshot,
+  isNotesTodoRemoteSyncInProgress,
+  subscribeNotesTodoChanges,
+} from '../services/notesTodoStorage';
 import React, { useEffect } from 'react';
 import { onIdTokenChanged, type User as FirebaseUser } from 'firebase/auth';
 import type {
@@ -441,9 +448,15 @@ export function useCloudSyncEngine({
 
   const applyCloudConversationMetaList = (
     uid: string,
-    cloudList: CloudConversationMeta[],
+    rawCloudList: CloudConversationMeta[],
     meta?: { fromCache?: boolean }
   ) => {
+    const boardCarrier = rawCloudList.find((c) => c.id === NOTES_TODO_CLOUD_SYNC_ID);
+    if (boardCarrier?.memory?.styleAndFacts && !isE2EELockedPlaceholder(boardCarrier.memory.styleAndFacts)) {
+      applyCloudNotesTodoBoardSnapshot(boardCarrier.memory.styleAndFacts);
+    }
+    const cloudList = rawCloudList.filter((c) => c.id !== NOTES_TODO_CLOUD_SYNC_ID);
+
     const activeProv = getSyncProvider();
     if (activeProv === 'none' || activeProv === 'p2p') return;
     const targetKey = `${activeProv}:${uid}`;
@@ -1394,6 +1407,69 @@ export function useCloudSyncEngine({
     e2eeConfigVersion,
   ]);
 
+
+
+  // Live-Cloud-Sync für das Notizen- & To-Do-Board (PC <-> Romanas Tablet über Supabase & Firebase)
+  useEffect(() => {
+    if (syncProvider === 'none' || syncProvider === 'p2p' || !cloudSyncEnabled) return;
+    if (!authReady || !cloudUser) return;
+    const uid = cloudUser.uid;
+
+    const pushNotesTodoBoardToCloud = (forceBumpTimestamp = false) => {
+      if (isNotesTodoRemoteSyncInProgress()) return;
+      const snap = exportNotesTodoBoardSnapshot();
+      if (!snap.categories || snap.categories.length === 0) return;
+      // Hat dieses Gerät die reichhaltige Master-To-Do (z.B. Walters PC mit erledigten Aufgaben / Beschreibungen),
+      // geben wir ihr beim Initial-Push Vorrang vor einem unvollständigen Test-Stand:
+      const masterCat = snap.categories.find((c) => c.id === 'cat_matrixel_master');
+      const hasRichMaster = Boolean(
+        masterCat &&
+          masterCat.todos.some((t) => t.done || Boolean(t.description))
+      );
+      const effectiveUpdatedAt = forceBumpTimestamp && hasRichMaster ? Date.now() : snap.updatedAt;
+      const payloadJson = JSON.stringify({
+        categories: snap.categories,
+        updatedAt: effectiveUpdatedAt,
+      });
+
+      scheduleDebouncedCloudTask(
+        `notes_todo_board:${uid}`,
+        600,
+        async () => {
+          await enqueueCloudWrite(async () => {
+            await saveConversationMemoryToCloud(
+              uid,
+              NOTES_TODO_CLOUD_SYNC_ID,
+              {
+                enabled: true,
+                windowSize: 10,
+                chunkSize: 16,
+                styleAndFacts: payloadJson,
+                summaryBlocks: [],
+                lastCompressedMsgIndex: 0,
+                updatedAt: effectiveUpdatedAt,
+              }
+            );
+          });
+        }
+      );
+    };
+
+    // Beim Start / Verbinden: Wenn dies der PC mit der Master-To-Do ist, einmal in die Cloud pushen
+    const initTimer = window.setTimeout(() => {
+      pushNotesTodoBoardToCloud(true);
+    }, 1800);
+
+    const unsubBoard = subscribeNotesTodoChanges(() => {
+      if (isNotesTodoRemoteSyncInProgress()) return;
+      pushNotesTodoBoardToCloud(false);
+    });
+
+    return () => {
+      window.clearTimeout(initTimer);
+      unsubBoard();
+    };
+  }, [authReady, cloudUser, syncProvider, cloudSyncEnabled]);
 
   return {
     ensureProtectedTurnMessagesForConv,

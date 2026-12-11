@@ -866,3 +866,66 @@ export function exportTodoToAndroidCalendar(todo: TodoItem, categoryName = 'Roma
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+
+
+export const NOTES_TODO_CLOUD_SYNC_ID = '__matrixel_notes_todo_board_v1__';
+const REMOTE_APPLY_EVENT = 'matrixel:notes-todo-remote-applied';
+let isApplyingRemoteSync = false;
+
+export function isNotesTodoRemoteSyncInProgress(): boolean {
+  return isApplyingRemoteSync;
+}
+
+/**
+ * Empfängt einen Board-Snapshot aus der Cloud (Supabase / Firebase) oder aus dem Server-Vault.
+ * Wenn der eingehende Snapshot neuer ist (incoming.updatedAt > local.updatedAt), wird er
+ * 1:1 übernommen (damit auch abgehakte/gelöschte Test-To-Dos sauber synchronisieren),
+ * während lokal neuere Kategorien erhalten bleiben.
+ */
+export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
+  if (typeof window === 'undefined' || !incoming) return false;
+  let parsedIncoming = incoming;
+  if (typeof incoming === 'string') {
+    const trimmed = incoming.trim();
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return false;
+    try {
+      parsedIncoming = JSON.parse(trimmed);
+    } catch {
+      return false;
+    }
+  }
+
+  const incomingState = extractBoardStateFromRaw(parsedIncoming);
+  if (!incomingState || incomingState.categories.length === 0) return false;
+
+  const localState = loadNotesTodoBoardState();
+  // Ignoriere ältere oder identische Cloud-Snapshots
+  if (incomingState.updatedAt <= localState.updatedAt) {
+    return false;
+  }
+
+  isApplyingRemoteSync = true;
+  try {
+    // Prüfe, ob lokal noch das unberührte Standard-Board liegt oder der Cloud-Stand neuer ist:
+    // Wir übernehmen die neueren Cloud-Kategorien 1:1 (inkl. Löschungen & Häkchen!)
+    // und hängen nur eventuell lokal komplett neu angelegte eigene Kategorien an.
+    const incomingIds = new Set(incomingState.categories.map((c) => c.id));
+    const extraLocalCats = localState.categories.filter((c) => !incomingIds.has(c.id));
+    const finalCategories = [...incomingState.categories, ...extraLocalCats];
+
+    const finalState: NotesTodoBoardState = {
+      categories: finalCategories,
+      updatedAt: incomingState.updatedAt,
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(finalState));
+    window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: finalState.categories }));
+    window.dispatchEvent(new CustomEvent(REMOTE_APPLY_EVENT, { detail: finalState }));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    setTimeout(() => {
+      isApplyingRemoteSync = false;
+    }, 150);
+  }
+}
