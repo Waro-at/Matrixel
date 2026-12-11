@@ -31,6 +31,16 @@
 
 **Matrixel OS** is an open-source, privacy-first, multi-provider AI workspace, code workbench, and encrypted multi-device conference system. It bridges **7 cloud AI providers** (Google Gemini, Anthropic Claude, OpenAI, Mistral, OpenRouter, etc.) with **local AI engines** (**Ollama**, **LM Studio** on your own GPU) while solving the two biggest problems of modern AI usage: **context amnesia** and **exploding token costs**.
 
+### 🖼️ Visual Tour (`v2.11.23-beta` Live Screenshots)
+
+| 🎨 **Easel Workbench (`EaselPanel` & 30 Style Recipes)** | 📋 **Organic Notes & To-Do Board + Alarm Bell (`🔔`)** |
+| :---: | :---: |
+| ![Easel Workbench](docs/screenshots/v2.11.23-easel-workbench-studio.png) | ![Notes & To-Do Board](docs/screenshots/v2.11.23-notes-todo-alarm-board.png) |
+| *Iterative Text/Img2Img studio, magenta inpainting, 3-role reference vault & collapsible Chat Blind.* | *Multi-tab journal board, `✨ AI Access` bridge, due-date alarm bell (`🔔`) & centered `↑ Show chat` pill.* |
+| ✒️ **Interactive Sketchpad & 10-Pearl Block Limiter** | ⚡ **9 UI Surface Designs & `-97%` Smart Image Compressor** |
+| ![Sketchpad & Pearl Chain](docs/screenshots/v2.11.23-sketchpad-pearl-chain.png) | ![Surface Designs & Image Compressor](docs/screenshots/v2.11.23-themes-image-compressor.png) |
+| *Freehand sketchpad above the 45% half-height Chat Blind + live Memory Block Limiter (`Alle..0`).* | *9 surface materials (Atelier, Crystal, Paper, Steampunk, Retro 95…) + 3-stage WebP compressor (`-97%`).* |
+
 ---
 
 ## 📊 Live Production Benchmark: The Symmetrical Twin Memory (`🧠`)
