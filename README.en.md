@@ -31,18 +31,6 @@
 
 **Matrixel OS** is an open-source, privacy-first, multi-provider AI workspace, code workbench, and encrypted multi-device conference system. It bridges **7 cloud AI providers** (Google Gemini, Anthropic Claude, OpenAI, Mistral, OpenRouter, etc.) with **local AI engines** (**Ollama**, **LM Studio** on your own GPU) while solving the two biggest problems of modern AI usage: **context amnesia** and **exploding token costs**.
 
-### 🖼️ Visual Tour (`v2.11.23-beta` Live Screenshots)
-
-| 🎨 **Easel Workbench (`EaselPanel` & 30 Style Recipes)** | 📋 **Organic Notes & To-Do Board + Alarm Bell (`🔔`)** |
-| :---: | :---: |
-| ![Easel Workbench](docs/screenshots/v2.11.23-easel-workbench-studio.png) | ![Notes & To-Do Board](docs/screenshots/v2.11.23-notes-todo-alarm-board.png) |
-| *Iterative Text/Img2Img studio, magenta inpainting, 3-role reference vault & collapsible Chat Blind.* | *Multi-tab journal board, `✨ AI Access` bridge, due-date alarm bell (`🔔`) & centered `↑ Show chat` pill.* |
-| ✒️ **Interactive Sketchpad & 10-Pearl Block Limiter** | ⚡ **9 UI Surface Designs & `-97%` Smart Image Compressor** |
-| ![Sketchpad & Pearl Chain](docs/screenshots/v2.11.23-sketchpad-pearl-chain.png) | ![Surface Designs & Image Compressor](docs/screenshots/v2.11.23-themes-image-compressor.png) |
-| *Freehand sketchpad above the 45% half-height Chat Blind + live Memory Block Limiter (`Alle..0`).* | *9 surface materials (Atelier, Crystal, Paper, Steampunk, Retro 95…) + 3-stage WebP compressor (`-97%`).* |
-
----
-
 ## 📊 Live Production Benchmark: The Symmetrical Twin Memory (`🧠`)
 
 Matrixel was not built for 10-message toy demos. It was forged inside a single continuous multi-AI conversation of **1,380+ messages** and develops its own source code through its integrated **Two-Chamber Workbench (`🔧`)**:
@@ -188,6 +176,15 @@ Matrixel transforms the workspace behind the conversation into a full creative a
   - **Tablet "Free Sheet" Mode (`Freies Blatt`)**: Hides all toolbars with 1 click for distraction-free drawing (leaving a floating mini-pill respecting Android `safe-area-inset-top`) and attaches finished sketches directly into the `ChatComposer` via `matrixel:composer-attach-file`.
 - **🪟 Collapsible Chat Blind (`chatSheet`)**: Fold the entire chat window down (`↓ Hide chat`) for an unobstructed studio view and pull it back up anytime via the centered floating pill (`↑ 💬 Show chat`).
 
+
+<p align="center">
+  <img src="docs/screenshots/v2.11.23-easel-workbench-studio.png" width="49%" alt="Easel Workbench Studio" />
+  <img src="docs/screenshots/v2.11.23-sketchpad-pearl-chain.png" width="49%" alt="Interactive Sketchpad & Chat Blind" />
+</p>
+<p align="center">
+  <sub><b>Left:</b> 🎨 <b>Easel Workbench</b> with 30 style recipes, 3-role reference vault, magenta contour inpainting & retouch bar. • <b>Right:</b> ✒️ <b>Interactive Sketchpad</b> above the 45% collapsible Chat Blind & Memory Block Limiter (<code>Alle..0</code>).</sub>
+</p>
+
 ---
 
 ## 📋 8. Organic Notes & To-Do Board, Bi-Directional AI Bridge (`🧠`), Alarm Bell (`🔔`) & Token Diet
@@ -201,6 +198,15 @@ Built directly into the top header (`📋`), the Notes & To-Do Board and `ChatCo
   - **Memory Block Limiter in the 10-Pearl Rail**: Cap injected long-term memory blocks (`Alle`, `10`, `5`, `3`, `0`) right inside `•••••○○○○○ 5▾`.
   - **0-Token Manual Switch (`?`)**: Keeps the 11-chapter manual (63 cards) at **0 tokens** during everyday chats and loads it only on demand via `?` (`[📖 ? ✕]` pill) or `@handbuch`.
   - **Lossless Single-Chat JSON Export & Import (`⋮`)**: Export or drag-and-drop individual chats including Vault-v2 images and 2-level memory blocks via the `⋮` menu next to `+ New Chat`.
+
+
+<p align="center">
+  <img src="docs/screenshots/v2.11.23-notes-todo-alarm-board.png" width="49%" alt="Organic Notes & To-Do Board with Alarm Bell" />
+  <img src="docs/screenshots/v2.11.23-themes-image-compressor.png" width="49%" alt="9 Surface Designs & Smart Image Compressor" />
+</p>
+<p align="center">
+  <sub><b>Left:</b> 📋 <b>Organic Notes & To-Do Board</b> with <code>✨ AI Access</code>, due-date alarm bell (<code>🔔</code>), collapsible info & centered <code>↑ Show chat</code> pill. • <b>Right:</b> ⚡ <b>9 UI Surface Designs</b> (Atelier, Crystal, Paper, Steampunk, Retro 95…) & live 3-stage WebP Image Compressor (<code>✓ -97%</code>).</sub>
+</p>
 
 ---
 

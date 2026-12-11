@@ -29,18 +29,6 @@
 - **⚡ Precision Token-Saving Controls, Audio & Single-Chat Backup**: **3-Stage WebP Image Compressor (`1C`, up to -89%)**, **Memory Block Limiter (`Alle..0`)** integrated into the 10-Pearl Rail (`•••••○○○○○ 5▾`), **0-Token Manual Switch (`?`)** with amber status pill (`[📖 ? ✕]`), lossless **Single-Chat JSON Export & Import (`⋮`)**, and 24 kHz WAV pre-buffering (`ttsService.ts`).
 ---
 
-### 🖼️ Visual Tour (`v2.11.23-beta` Live Screenshots)
-
-| 🎨 **Easel Workbench (`EaselPanel` & 30 Style Recipes)** | 📋 **Organic Notes & To-Do Board + Alarm Bell (`🔔`)** |
-| :---: | :---: |
-| ![Easel Workbench](docs/screenshots/v2.11.23-easel-workbench-studio.png) | ![Notes & To-Do Board](docs/screenshots/v2.11.23-notes-todo-alarm-board.png) |
-| *Iterative Text/Img2Img studio, magenta inpainting, 3-role reference vault & collapsible Chat Blind.* | *Multi-tab journal board, `✨ AI Access` bridge, due-date alarm bell (`🔔`) & centered `↑ Show chat` pill.* |
-| ✒️ **Interactive Sketchpad & 10-Pearl Block Limiter** | ⚡ **9 UI Surface Designs & `-97%` Smart Image Compressor** |
-| ![Sketchpad & Pearl Chain](docs/screenshots/v2.11.23-sketchpad-pearl-chain.png) | ![Surface Designs & Image Compressor](docs/screenshots/v2.11.23-themes-image-compressor.png) |
-| *Freehand sketchpad above the 45% half-height Chat Blind + live Memory Block Limiter (`Alle..0`).* | *9 surface materials (Atelier, Crystal, Paper, Steampunk, Retro 95…) + 3-stage WebP compressor (`-97%`).* |
-
----
-
 ## 📊 Live Production Benchmark: The Symmetrical Twin Memory (`🧠`)
 
 Matrixel was not built for 10-message toy demos. It was forged inside a single continuous multi-AI conversation of **1,380+ messages** and develops its own source code through its integrated **Two-Chamber Workbench (`🔧`)**:
@@ -186,6 +174,15 @@ Matrixel transforms the workspace behind the conversation into a full creative a
   - **Tablet "Free Sheet" Mode (`Freies Blatt`)**: Hides all toolbars with 1 click for distraction-free drawing (leaving a floating mini-pill respecting Android `safe-area-inset-top`) and attaches finished sketches directly into the `ChatComposer` via `matrixel:composer-attach-file`.
 - **🪟 Collapsible Chat Blind (`chatSheet`)**: Fold the entire chat window down (`↓ Hide chat`) for an unobstructed studio view and pull it back up anytime via the centered floating pill (`↑ 💬 Show chat`).
 
+
+<p align="center">
+  <img src="docs/screenshots/v2.11.23-easel-workbench-studio.png" width="49%" alt="Easel Workbench Studio" />
+  <img src="docs/screenshots/v2.11.23-sketchpad-pearl-chain.png" width="49%" alt="Interactive Sketchpad & Chat Blind" />
+</p>
+<p align="center">
+  <sub><b>Left:</b> 🎨 <b>Easel Workbench</b> with 30 style recipes, 3-role reference vault, magenta contour inpainting & retouch bar. • <b>Right:</b> ✒️ <b>Interactive Sketchpad</b> above the 45% collapsible Chat Blind & Memory Block Limiter (<code>Alle..0</code>).</sub>
+</p>
+
 ---
 
 ## 📋 8. Organic Notes & To-Do Board, Bi-Directional AI Bridge (`🧠`), Alarm Bell (`🔔`) & Token Diet
@@ -199,6 +196,15 @@ Built directly into the top header (`📋`), the Notes & To-Do Board and `ChatCo
   - **Memory Block Limiter in the 10-Pearl Rail**: Cap injected long-term memory blocks (`Alle`, `10`, `5`, `3`, `0`) right inside `•••••○○○○○ 5▾`.
   - **0-Token Manual Switch (`?`)**: Keeps the 11-chapter manual (63 cards) at **0 tokens** during everyday chats and loads it only on demand via `?` (`[📖 ? ✕]` pill) or `@handbuch`.
   - **Lossless Single-Chat JSON Export & Import (`⋮`)**: Export or drag-and-drop individual chats including Vault-v2 images and 2-level memory blocks via the `⋮` menu next to `+ New Chat`.
+
+
+<p align="center">
+  <img src="docs/screenshots/v2.11.23-notes-todo-alarm-board.png" width="49%" alt="Organic Notes & To-Do Board with Alarm Bell" />
+  <img src="docs/screenshots/v2.11.23-themes-image-compressor.png" width="49%" alt="9 Surface Designs & Smart Image Compressor" />
+</p>
+<p align="center">
+  <sub><b>Left:</b> 📋 <b>Organic Notes & To-Do Board</b> with <code>✨ AI Access</code>, due-date alarm bell (<code>🔔</code>), collapsible info & centered <code>↑ Show chat</code> pill. • <b>Right:</b> ⚡ <b>9 UI Surface Designs</b> (Atelier, Crystal, Paper, Steampunk, Retro 95…) & live 3-stage WebP Image Compressor (<code>✓ -97%</code>).</sub>
+</p>
 
 ---
 
@@ -231,18 +237,6 @@ npm run electron:build:win   # Build Windows Portable .exe
 - **📋 Organisches Notizen- & To-Do-Board + Android-Termin-Wecker (`🔔`)**: Vollflächige Journal-Bühne (`--lumina-*` Pastell-Farbwelten) mit 2-Etagen-To-Dos, Pinwand-Notizen, **`🧠 Für KI im Chat sichtbar`**-Schalter inkl. bidirektionaler `<board_action>`-Schreib-Brücke sowie **`🔔` Termin-Glocke** (Schnellwahl-Pillen, nativer Android-Kalender-Picker, sanfter Harfen-Weckton, Schlummer-Funktion `+15 Min.` / `+1 Std.` und 1-Klick-Export in den Android-Kalender).
 - **🛠️ Werkbank 2.0 (`wbOrchestrator` & `wbRepoGraph`)**: Vom Haupt-Chat entkoppelter Orchestrator mit **4-Gang-Schaltzentrale (`3E`)** (`🤖 Auto`-Kaskade · `🏠 Lokal 0 €` mit `qwen2.5-coder:14b` auf RX 9070 XT · `⚡ Turbo-Spar` · `🧠 Meister`), dynamischem Abhängigkeits-Graphen (`maxFiles=4`, 22-KB-Nachbar-Schranke, bis `-98 %` Token-Ersparnis), 3-Stufen-Fuzzy-Patcher mit Trockendock-Selbstheilung (`npx tsc --noEmit`), aufklappbarer **Grün/Rot-Diff-Ansicht (`3B`)** und **1-Klick-Rollback (`⏪`, `3A`)** mit Sicherheitsabfrage.
 - **⚡ Token-Spar-Werkzeuge, Audio-Pufferung & Einzel-Chat-Sicherung**: **3-Stufen-WebP-Bild-Komprimierer (`1C`, bis -89 %)**, **Gedächtnis-Block-Regler (`Alle..0`)** direkt in der 10er-Perlenkette (`•••••○○○○○ 5▾`), **0-Token-Handbuch-Schalter (`?`)** mit Bernstein-Warnpille (`[📖 ? ✕]`), verlustfreier **Einzel-Chat JSON-Export & -Import (`⋮` + Drag & Drop)** sowie 24-kHz-WAV-Vorlauf-Pufferung (`ttsService.ts`).
----
-
-### 🖼️ Visueller Rundgang (`v2.11.23-beta` Live-Screenshots)
-
-| 🎨 **Staffelei-Werkbank (`EaselPanel` & 30 Stil-Rezepte)** | 📋 **Organisches Notizen- & To-Do-Board + Termin-Glocke (`🔔`)** |
-| :---: | :---: |
-| ![Staffelei-Werkbank](docs/screenshots/v2.11.23-easel-workbench-studio.png) | ![Notizen- & To-Do-Board](docs/screenshots/v2.11.23-notes-todo-alarm-board.png) |
-| *Text/Img2Img-Atelier, Magenta-Inpainting, 3-Rollen-Referenz-Tresor & versenkbares Chat-Rollo.* | *Journal-Board mit `✨ KI hat Zugriff`, Termin-Glocke (`🔔`), Klapp-Infos & `↑ Chat einblenden`-Pille.* |
-| ✒️ **Interaktives Skizzenbrett & Perlenketten-Blockregler** | ⚡ **9 Oberflächen-Designs & `-97 %` Bild-Komprimierer** |
-| ![Skizzenbrett & Perlenkette](docs/screenshots/v2.11.23-sketchpad-pearl-chain.png) | ![Oberflächen-Designs & Bild-Komprimierer](docs/screenshots/v2.11.23-themes-image-compressor.png) |
-| *Skizzenbrett über dem halbhohen Chat-Rollo (45 %) + Gedächtnis-Block-Regler (`Alle..0`).* | *9 Oberflächen-Stile (Atelier, Kristall, Papier, Steampunk, Retro 95…) + 3-Stufen-WebP-Komprimierer (`-97 %`).* |
-
 ---
 
 ## 📊 Live-Benchmark: Das symmetrische Zwillings-Gedächtnis (`🧠`)
@@ -390,6 +384,15 @@ Matrixel verwandelt den Raum hinter dem Chat in ein vollwertiges Bild- und Zeich
   - **„Freies Blatt“-Vollbildmodus für Tablets**: Blendet mit 1 Klick alle Menüleisten aus (mit schwebender Mini-Werkzeugpille unterhalb der Android-Statusleiste) und übergibt fertige Skizzen per `matrixel:composer-attach-file` direkt als Bild-Anhang in das Chat-Eingabefeld.
 - **🪟 Versenkbares Chat-Rollo (`chatSheet`)**: Über `↓ Chat ausblenden` fährt der Chat wie ein Rollo nach unten für freie Sicht auf Staffelei, Skizzenbrett oder Notiz-Board und lässt sich über die mittig im freien Bereich zentrierte Pille `↑ 💬 Chat einblenden` jederzeit wieder hochziehen.
 
+
+<p align="center">
+  <img src="docs/screenshots/v2.11.23-easel-workbench-studio.png" width="49%" alt="Staffelei-Werkbank Atelier" />
+  <img src="docs/screenshots/v2.11.23-sketchpad-pearl-chain.png" width="49%" alt="Interaktives Skizzenbrett & Chat-Rollo" />
+</p>
+<p align="center">
+  <sub><b>Links:</b> 🎨 <b>Staffelei-Werkbank</b> mit 30 Stil-Rezepten, 3-Rollen-Referenz-Tresor, Magenta-Inpainting & Retusche-Leiste. • <b>Rechts:</b> ✒️ <b>Interaktives Skizzenbrett</b> über dem halbhohen Chat-Rollo (45 %) & Perlenketten-Blockregler (<code>Alle..0</code>).</sub>
+</p>
+
 ---
 
 ## 📋 8. Organisches Notizen- & To-Do-Board, KI-Schreib-Brücke (`🧠`), Termin-Wecker (`🔔`) & Token-Diät
@@ -403,6 +406,15 @@ Direkt über die Kopfleiste (`📋`) und das Eingabefeld (`ChatComposer`) erreic
   - **Gedächtnis-Block-Regler in der 10er-Perlenkette (`Favorit A`)**: Begrenzt die in den System-Prompt geladenen Gedächtnis-Blöcke (`Alle`, `10`, `5`, `3`, `0`) direkt über `•••••○○○○○ 5▾`.
   - **0-Token-Handbuch-Schalter (`?`)**: Das 11-Kapitel-Handbuch (63 Karten) verbraucht im Alltag **0 Tokens** und wird nur bei Bedarf per `?`-Schalter (`[📖 ? ✕]`-Warnpille) oder `@handbuch` zugeschaltet.
   - **Verlustfreier Einzel-Chat JSON-Export & -Import (`⋮`)**: Über das Drei-Punkte-Menü (`⋮`) neben `+ Neuer Chat` (oder per Drag & Drop) lassen sich einzelne Chats inkl. Vault-v2-Bildern und 2-Ebenen-Gedächtnis sichern und wiederherstellen.
+
+
+<p align="center">
+  <img src="docs/screenshots/v2.11.23-notes-todo-alarm-board.png" width="49%" alt="Organisches Notizen- & To-Do-Board mit Termin-Glocke" />
+  <img src="docs/screenshots/v2.11.23-themes-image-compressor.png" width="49%" alt="9 Oberflächen-Designs & Intelligenter Bild-Komprimierer" />
+</p>
+<p align="center">
+  <sub><b>Links:</b> 📋 <b>Organisches Notizen- & To-Do-Board</b> mit <code>✨ KI hat Zugriff</code>, Termin-Glocke (<code>🔔</code>), Klapp-Infos & zentrierter <code>↑ Chat einblenden</code>-Pille. • <b>Rechts:</b> ⚡ <b>9 Oberflächen-Designs</b> (Atelier, Kristall, Papier, Steampunk, Retro 95…) & Live-3-Stufen-WebP-Bild-Komprimierer (<code>✓ -97 %</code>).</sub>
+</p>
 
 ---
 
