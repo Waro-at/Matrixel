@@ -132,6 +132,7 @@ export interface ChatMessage {
   recalledRange?: RecalledRangeMetadata;
   isError?: boolean;
   isPrivateWhisper?: boolean;
+  hiddenWorkbenchHandoff?: boolean;
   aiRoleBadge?: string;
   thinking?: string;
   _rawEncryptedContent?: string;

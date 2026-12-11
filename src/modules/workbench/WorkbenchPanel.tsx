@@ -1,3 +1,4 @@
+import { getWorkbenchExecutionTier, setWorkbenchExecutionTier, subscribeWorkbenchExecutionTier, getWorkbenchTierModels, setWorkbenchTierModels, type WorkbenchExecutionTier, type WorkbenchTierModels } from './workbenchAgent';
 import { deleteWorkbenchProject } from './workbenchDb';
 import type { ConversationWorkbenchSettings } from '../../types/chat';
 import React, { useEffect, useRef, useState } from 'react';
@@ -155,7 +156,43 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   const [projects, setProjects] = useState<WorkbenchProjectMeta[]>([]);
   const [blockCount, setBlockCount] = useState<number>(0);
   const [fileCount, setFileCount] = useState<number>(0);
+  const [wbTier, setWbTier] = useState<WorkbenchExecutionTier>(() => getWorkbenchExecutionTier());
+  const [wbTierModels, setWbTierModelsState] = useState<WorkbenchTierModels>(() => getWorkbenchTierModels());
+  useEffect(() => {
+    return subscribeWorkbenchExecutionTier(() => {
+      setWbTier(getWorkbenchExecutionTier());
+      setWbTierModelsState(getWorkbenchTierModels());
+    });
+  }, []);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [expandedDiffKeys, setExpandedDiffKeys] = useState<Record<string, boolean>>({});
+  const [rollingBackCardId, setRollingBackCardId] = useState<string | null>(null);
+
+  const toggleDiffKey = (key: string) => {
+    setExpandedDiffKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleRollbackCard = async (card: any) => {
+    if (!card.fileSnapshots || card.fileSnapshots.length === 0) return;
+    setRollingBackCardId(card.id);
+    try {
+      for (const snap of card.fileSnapshots) {
+        if (snap.beforeContent !== null && snap.beforeContent !== undefined) {
+          await fetch('/api/local-project/write', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'matrixel' },
+            body: JSON.stringify({ filePath: snap.path, content: snap.beforeContent }),
+          });
+        }
+      }
+      card.rolledBack = true;
+      setExpandedDiffKeys((prev) => ({ ...prev }));
+    } catch (err) {
+      console.error('Rollback fehlgeschlagen:', err);
+    } finally {
+      setRollingBackCardId(null);
+    }
+  };
   const [hebammeActiveSpot, setHebammeActiveSpot] = useState<string | null>(null);
   useEffect(() => {
     const onSpot = (e: Event) => setHebammeActiveSpot((e as CustomEvent<string | null>).detail ?? null);
@@ -469,6 +506,18 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
           if (step.id === 'understanding') {
             return { ...c, understanding: step.detail || c.understanding };
           }
+          if (step.id === 'run-stats-preview' && step.detail) {
+            try {
+              const parsed = JSON.parse(step.detail);
+              return {
+                ...c,
+                runStats: parsed,
+                closingNote: parsed.closingNote || c.closingNote,
+                fileSnapshots: parsed.fileSnapshots || (c as any).fileSnapshots,
+                executionTierLabel: parsed.executionTierLabel || (c as any).executionTierLabel,
+              } as StoredRunCard;
+            } catch {}
+          }
           if (step.id === 'thinking') return { ...c, thinking: step.detail || c.thinking };
           const idx = c.steps.findIndex((s) => s.id === step.id);
           const nextSteps =
@@ -491,6 +540,8 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             closingNote: (res?.summaryText || '').trim(),
             zipArtifact: res?.zipArtifact || c.zipArtifact,
             runStats: (res as any)?.runStats || c.runStats,
+            fileSnapshots: (res as any)?.fileSnapshots || (c as any).fileSnapshots,
+            executionTierLabel: (res as any)?.executionTierLabel || (c as any).executionTierLabel,
             isFinished: true,
             ok: res ? res.ok !== false : true,
           };
@@ -523,10 +574,34 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
     }
   };
 
+  // wbScrollToLatestOnOpenEffect: Scrollt AUSSCHLIESSLICH den rechten Werkstatt-Chat (scrollRef) beim Öffnen & Kartenwechsel zum neuesten Eintrag unten
+  useEffect(() => {
+    if (!isOpen || cabinetOpen) return;
+    const scrollToBottom = () => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    };
+    const r1 = requestAnimationFrame(scrollToBottom);
+    const t1 = window.setTimeout(scrollToBottom, 80);
+    const t2 = window.setTimeout(scrollToBottom, 250);
+    return () => {
+      cancelAnimationFrame(r1);
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [isOpen, cabinetOpen, activeProjectId, cards.length]);
+
   useEffect(() => {
     if (!externalOrder || !externalOrder.id || externalOrder.id === lastExternalOrderIdRef.current) return;
+    const prevHandledId = window.sessionStorage.getItem('matrixel_last_ext_wb_order_id');
+    if (prevHandledId === String(externalOrder.id)) {
+      lastExternalOrderIdRef.current = externalOrder.id;
+      return;
+    }
     if (!isProjectLinked || isRunning) return;
     lastExternalOrderIdRef.current = externalOrder.id;
+    window.sessionStorage.setItem('matrixel_last_ext_wb_order_id', String(externalOrder.id));
     void executeStudioRun(externalOrder.requirement);
   }, [externalOrder, isProjectLinked, isRunning]);
 
@@ -625,18 +700,6 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 <Database className="w-4 h-4" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={toggleWbStageBackdrop}
-              title={wbStageBackdrop ? 'Auf klassische Seiten-Spalte umschalten' : 'Großes Skizzen- & Markier-Brett hinter dem Chat-Rollo öffnen'}
-              className={`hidden lg:inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold border transition ${
-                wbStageBackdrop
-                  ? 'border-[var(--lumina-accent)]/50 bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
-                  : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/5'
-              }`}
-            >
-              <span>{wbStageBackdrop ? '✏️ Bühne an' : '✏️ Skizzenbrett'}</span>
-            </button>
             <HebammeWindowHelpButton windowId="workbench" />
             <button
               type="button"
@@ -830,6 +893,147 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
       {/* Einstellungen */}
       {(settingsOpen || (hebammeActiveSpot !== null && hebammeActiveSpot.startsWith('wbp-opt-'))) && (
         <div className="p-3.5 border-b border-black/8 dark:border-white/8 bg-white dark:bg-[#1B1C1F] space-y-3 text-xs shrink-0">
+                    {/* 3E: 3-Stufen-Werkbank-Schaltung + 3 Modell-Auswahlfelder */}
+          <div className="rounded-2xl border border-purple-300/80 dark:border-purple-500/35 bg-purple-50/40 dark:bg-purple-950/20 p-3 space-y-2.5 mb-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-[#1F1F1F] dark:text-white">
+                ⚙️ Werkbank-Gang (3-Stufen & Auto-Fallback)
+              </span>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: 'rgba(124, 58, 237, 0.14)', color: '#6d28d9' }}>
+                {wbTier === 'auto' ? '🤖 Auto-Staffel aktiv' : wbTier === 'local' ? '🏠 Lokal aktiv' : wbTier === 'flash' ? '⚡ Turbo-Spar aktiv' : '🧠 Meister aktiv'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {([
+                { id: 'auto', label: '🤖 Auto (Staffel)', sub: 'Turbo-Spar ➔ Meister-Fallback' },
+                { id: 'local', label: '🏠 Lokal (0,00 €)', sub: 'Stufe 1 · Lokale GPU' },
+                { id: 'flash', label: '⚡ Turbo-Spar', sub: 'Stufe 2 · Schnell & günstig' },
+                { id: 'flagship', label: '🧠 Meister', sub: 'Stufe 3 · Flaggschiff-KI' },
+              ] as Array<{ id: WorkbenchExecutionTier; label: string; sub: string }>).map((item) => {
+                const active = wbTier === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setWorkbenchExecutionTier(item.id);
+                      setWbTier(item.id);
+                    }}
+                    className="p-0 rounded-xl text-left transition-all cursor-pointer overflow-hidden"
+                    style={{
+                      border: active ? '2px solid #7c3aed' : '1px solid rgba(124, 58, 237, 0.22)',
+                      boxShadow: active ? '0 2px 10px rgba(124, 58, 237, 0.22)' : 'none',
+                    }}
+                  >
+                    <div
+                      className="flex flex-col items-start px-2.5 py-1.5 w-full h-full"
+                      style={{
+                        backgroundColor: active ? 'rgba(124, 58, 237, 0.16)' : 'transparent',
+                      }}
+                    >
+                      <div className="flex items-center justify-between w-full gap-1">
+                        <span
+                          className="text-[11px] font-bold leading-tight"
+                          style={{ color: active ? '#5b21b6' : 'inherit' }}
+                        >
+                          {item.label}
+                        </span>
+                        {active && (
+                          <span
+                            className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full shrink-0"
+                            style={{ backgroundColor: '#7c3aed', color: '#ffffff' }}
+                          >
+                            ✓
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className="text-[9.5px] leading-tight mt-0.5 font-medium"
+                        style={{ color: active ? '#6d28d9' : '#6b7280' }}
+                      >
+                        {item.sub}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 3 Modell-Zuordnungen für Lokal, Turbo-Spar und Meister */}
+            <div className="space-y-1.5 pt-1.5 border-t border-purple-200/70 dark:border-white/10">
+              <div className="text-[10px] font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                Modelle für die 3 Gänge frei wählen:
+              </div>
+
+              {/* Stufe 1: Lokal */}
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shrink-0 w-28">
+                  🏠 Lokal (0 €):
+                </label>
+                <select
+                  value={wbTierModels.local}
+                  onChange={(e) => {
+                    const next = setWorkbenchTierModels({ local: e.target.value });
+                    setWbTierModelsState(next);
+                    if (wbTier === 'local') updateCfg({ modelOverride: e.target.value });
+                  }}
+                  className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-[#131314] text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3]"
+                >
+                  <option value="qwen2.5-coder:14b">Ollama · qwen2.5-coder:14b (Standard)</option>
+                  {availableModelOptions.map((opt) => (
+                    <option key={`loc-${opt.value}`} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Stufe 2: Turbo-Spar */}
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shrink-0 w-28">
+                  ⚡ Turbo-Spar:
+                </label>
+                <select
+                  value={wbTierModels.flash}
+                  onChange={(e) => {
+                    const next = setWorkbenchTierModels({ flash: e.target.value });
+                    setWbTierModelsState(next);
+                    if (wbTier === 'flash' || wbTier === 'auto') updateCfg({ modelOverride: e.target.value });
+                  }}
+                  className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-[#131314] text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3]"
+                >
+                  <option value="gemini-3.1-flash-lite">Gemini · gemini-3.1-flash-lite (Standard)</option>
+                  <option value="gemini-2.5-flash">Gemini · gemini-2.5-flash</option>
+                  {availableModelOptions.map((opt) => (
+                    <option key={`fl-${opt.value}`} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Stufe 3: Meister (Flaggschiff & Auto-Fallback) */}
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shrink-0 w-28">
+                  🧠 Meister:
+                </label>
+                <select
+                  value={wbTierModels.flagship}
+                  onChange={(e) => {
+                    const next = setWorkbenchTierModels({ flagship: e.target.value });
+                    setWbTierModelsState(next);
+                    if (wbTier === 'flagship') updateCfg({ modelOverride: e.target.value });
+                  }}
+                  className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-[#131314] text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3]"
+                >
+                  <option value="gemini-4-carbon">Gemini · gemini-4-carbon (Standard)</option>
+                  <option value="gemini-4-argon">Gemini · gemini-4-argon (Pro)</option>
+                  {availableModelOptions.map((opt) => (
+                    <option key={`flg-${opt.value}`} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
           <div data-hebamme-spot="wbp-opt-chatmodel" className="rounded-lg p-1 -mx-1">
             <div className="flex items-center justify-between gap-2 mb-1">
               <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.chatModelLabel')}</label>
@@ -1388,6 +1592,114 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                     </div>
                   )}
                 </div>
+
+                {/* 2b. wb-open-diff-rollback-bar: Offen sichtbare 3E Gang-Pille + 3B Grün/Rot-Diff + 3A 1-Klick-Rollback */}
+                {card.isFinished && (((card as any).executionTierLabel) || ((card as any).fileSnapshots && (card as any).fileSnapshots.length > 0)) && (
+                  <div className="rounded-xl border border-purple-500/25 bg-purple-500/[0.06] dark:bg-purple-500/[0.09] px-3 py-2 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(card as any).executionTierLabel && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold"
+                            style={{
+                              backgroundColor: 'rgba(124, 58, 237, 0.16)',
+                              color: '#7c3aed',
+                              border: '1px solid rgba(124, 58, 237, 0.32)',
+                            }}
+                          >
+                            ⚙️ {(card as any).executionTierLabel}
+                          </span>
+                        )}
+                        {(((card as any).fileSnapshots || []) as Array<{ path: string; diffLines?: string[] }>).map((snap) => {
+                          const dKey = `${card.id}::${snap.path}`;
+                          const isOpen = !!expandedDiffKeys[dKey];
+                          const hasDiff = Array.isArray(snap.diffLines) && snap.diffLines.length > 0;
+                          return (
+                            <button
+                              key={`diff-btn-${snap.path}`}
+                              type="button"
+                              onClick={() => {
+                                if (hasDiff) toggleDiffKey(dKey);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/14 hover:bg-emerald-500/24 text-emerald-800 dark:text-emerald-300 text-[10.5px] font-mono transition-colors cursor-pointer border border-emerald-500/30"
+                              title={hasDiff ? 'Klicken für Vorher/Nachher Grün/Rot-Diff' : snap.path}
+                            >
+                              <span>✓ {snap.path.split('/').pop()}</span>
+                              {hasDiff && (
+                                <span className="text-[10px] font-sans font-bold text-purple-700 dark:text-purple-300 ml-0.5">
+                                  {isOpen ? '▴ Diff schließen' : '▾ Grün/Rot-Diff'}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {(card as any).fileSnapshots && (card as any).fileSnapshots.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={(card as any).rolledBack || rollingBackCardId === card.id}
+                          onClick={() => {
+                            if (
+                              !window.confirm(
+                                '⏪ Sicherheits-Abfrage (Rollback):\n\nMöchtest du die Datei-Änderungen dieses Werkbank-Laufs wirklich auf den Vorher-Zustand zurücksetzen?'
+                              )
+                            ) {
+                              return;
+                            }
+                            void handleRollbackCard(card);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer border"
+                          style={{
+                            backgroundColor: (card as any).rolledBack ? 'rgba(16, 185, 129, 0.16)' : 'rgba(239, 68, 68, 0.14)',
+                            color: (card as any).rolledBack ? '#059669' : '#dc2626',
+                            borderColor: (card as any).rolledBack ? 'rgba(16, 185, 129, 0.38)' : 'rgba(239, 68, 68, 0.35)',
+                          }}
+                          title="Stellt den exakten Vorher-Zustand aller geänderten Dateien dieses Laufs per 1-Klick wieder her"
+                        >
+                          {rollingBackCardId === card.id
+                            ? '⏳ Setze zurück...'
+                            : (card as any).rolledBack
+                              ? '✓ Zurückgesetzt'
+                              : '⏪ Rückgängig (Rollback)'}
+                        </button>
+                      )}
+                    </div>
+
+                    {(((card as any).fileSnapshots || []) as Array<{ path: string; diffLines?: string[] }>).map((snap) => {
+                      const dKey = `${card.id}::${snap.path}`;
+                      if (!expandedDiffKeys[dKey]) return null;
+                      return (
+                        <div
+                          key={`diff-box-${snap.path}`}
+                          className="rounded-xl border border-black/20 dark:border-white/20 bg-white dark:bg-[#141518] p-2.5 text-[11px] font-mono overflow-x-auto max-h-64 overflow-y-auto space-y-1 shadow-xs"
+                        >
+                          <div className="flex items-center justify-between text-[10.5px] text-[#374151] dark:text-gray-300 pb-1.5 mb-1 border-b border-black/10 dark:border-white/10 font-sans">
+                            <span>🔍 Vorher / Nachher Code-Diff: <b className="text-[#111827] dark:text-white font-semibold">{snap.path}</b></span>
+                            <button type="button" onClick={() => toggleDiffKey(dKey)} className="text-[#4B5563] hover:text-black dark:text-gray-400 dark:hover:text-white px-1 font-bold">✕</button>
+                          </div>
+                          {(snap.diffLines || []).map((line, lIdx) => {
+                            const isAdd = line.startsWith('+');
+                            const isDel = line.startsWith('-');
+                            return (
+                              <div
+                                key={lIdx}
+                                className="px-2 py-1 rounded-md whitespace-pre font-semibold min-w-full w-max"
+                                style={{
+                                  backgroundColor: isAdd ? 'rgba(16, 185, 129, 0.22)' : isDel ? 'rgba(239, 68, 68, 0.22)' : 'transparent',
+                                  color: isAdd ? '#065f46' : isDel ? '#991b1b' : '#374151',
+                                  borderLeft: isAdd ? '3px solid #10b981' : isDel ? '3px solid #ef4444' : 'none',
+                                }}
+                              >
+                                {line}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {/* 3. Freundliches Abschlussfazit */}
                 {card.isFinished && card.closingNote && (

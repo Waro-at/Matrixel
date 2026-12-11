@@ -595,6 +595,35 @@ export function useConversationManager({
     downloadConversationMarkdown(conv.title, msgs);
   };
 
+  const handleExportConversationJson = async (id: string) => {
+    const conv = conversationsRef.current.find((c) => c.id === id);
+    if (!conv) return;
+    const hydratedList = await hydrateAllConversationsFromVaultForBackup([conv], {
+      includeMediaBase64: true,
+    });
+    const fullConv = hydratedList[0] ?? conv;
+    const payload = {
+      type: 'matrixel-single-chat',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      conversation: fullConv,
+    };
+    const safeTitle = (fullConv.title || 'chat')
+      .toLowerCase()
+      .replace(/[^a-z0-9äöüß_-]+/gi, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'chat';
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const filename = `matrixel-chat-${safeTitle}-${stamp}.json`;
+    await exportFileCrossPlatform(
+      filename,
+      JSON.stringify(payload, null, 2),
+      'application/json'
+    ).catch((err) => {
+      console.warn('Export single chat JSON failed:', err);
+    });
+  };
+
   const handleExportConversationPdf = async (id: string) => {
     const conv = conversationsRef.current.find((c) => c.id === id);
     if (!conv) return;
@@ -1008,12 +1037,89 @@ export function useConversationManager({
     });
   };
 
+  const importConversationsAsNewChats = async (
+    rawConvs: Conversation[],
+    targetCategory?: string
+  ) => {
+    if (!Array.isArray(rawConvs) || rawConvs.length === 0) return;
+    const now = Date.now();
+    const clonedNewConvs: Conversation[] = rawConvs.map((src, idx) => {
+      const freshId = `conv-imp-${now}-${idx}-${Math.random().toString(36).slice(2, 7)}`;
+      const rawMsgs = Array.isArray(src.messages) ? src.messages : [];
+      const clonedMsgs = rawMsgs.map((m, mIdx) => ({
+        ...m,
+        id: `msg-imp-${now}-${idx}-${mIdx}-${Math.random().toString(36).slice(2, 6)}`,
+      }));
+      return {
+        ...src,
+        id: freshId,
+        title: (src.title || 'Importierter Chat').trim(),
+        category: targetCategory !== undefined ? (targetCategory || undefined) : src.category,
+        archived: false,
+        updatedAt: now - idx,
+        messages: ensureMessageIndices(clonedMsgs),
+        messageCount: clonedMsgs.length,
+      };
+    });
+
+    const newActiveId = clonedNewConvs[0].id;
+    const mergedInput = [...clonedNewConvs, ...conversationsRef.current];
+    const ramSafeConvs = await persistImportedConversationsToVault(
+      mergedInput,
+      newActiveId,
+      loadGlobalMemory(),
+      settingsRef.current
+    );
+    conversationsRef.current = ramSafeConvs;
+    setConversations(ramSafeConvs);
+    setActiveConversationId(newActiveId);
+    if (cloudUser) {
+      const uid = cloudUser.uid;
+      enqueueCloudWrite(() =>
+        uploadLocalConversationsToCloud(uid, clonedNewConvs, new Set())
+      );
+    }
+  };
+
+  const handleImportSingleChatJSON = (file: File, targetCategory?: string) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      void (async () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}')) as {
+            type?: string;
+            conversation?: Conversation;
+            conversations?: Conversation[];
+            messages?: ChatMessage[];
+            title?: string;
+          };
+          let toImport: Conversation[] = [];
+          if (parsed.conversation && typeof parsed.conversation === 'object') {
+            toImport = [parsed.conversation];
+          } else if (Array.isArray(parsed.conversations) && parsed.conversations.length > 0) {
+            toImport = parsed.conversations;
+          } else if (Array.isArray(parsed.messages)) {
+            toImport = [parsed as unknown as Conversation];
+          }
+          if (toImport.length > 0) {
+            await importConversationsAsNewChats(toImport, targetCategory);
+          }
+        } catch (err) {
+          console.warn('Single chat JSON import failed:', err);
+        }
+      })();
+    };
+    reader.readAsText(file);
+  };
+
   const handleImportJSON = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
       void (async () => {
         try {
           const parsed = JSON.parse(String(reader.result || '{}')) as {
+            type?: string;
+            conversation?: Conversation;
             conversations?: Conversation[];
             profiles?: EngineProfile[];
             settings?: Partial<AppSettings>;
@@ -1021,6 +1127,12 @@ export function useConversationManager({
             globalMemory?: GlobalCrossChatMemory;
             workbenchProjects?: Record<string, unknown>;
           };
+          if (parsed.type === 'matrixel-single-chat' || (parsed.conversation && !Array.isArray(parsed.conversations))) {
+            if (parsed.conversation) {
+              await importConversationsAsNewChats([parsed.conversation]);
+            }
+            return;
+          }
           if (parsed.workbenchProjects && typeof parsed.workbenchProjects === 'object') {
             await importAllWorkbenchProjects(parsed.workbenchProjects);
           }
@@ -1079,7 +1191,9 @@ export function useConversationManager({
     handleBulkArchiveOlderThan,
     handleDuplicateConversation,
     handleExportConversation,
+    handleExportConversationJson,
     handleExportConversationPdf,
+    handleImportSingleChatJSON,
     handleExportMarkdown,
     handleQuoteMessage,
     handleDeleteMessages,

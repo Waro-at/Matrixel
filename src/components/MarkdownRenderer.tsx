@@ -1,12 +1,14 @@
 import { copyTextReliable } from '../utils/clipboardBridge';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
+  BookOpen,
   Brain,
   Check,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Code2,
   Copy,
   Download,
@@ -14,6 +16,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { useTranslation } from '../i18n/LanguageContext';
+import { applyAiBoardActionsFromResponse } from '../services/notesTodoStorage';
 
 interface MarkdownRendererProps {
   content: string;
@@ -27,6 +30,68 @@ interface ParsedContent {
   thinking: string | null;
   isThinkingOpen: boolean;
   answer: string;
+}
+
+interface ManualAuditData {
+  reason: string;
+  tokens: number;
+  sections: Array<{
+    title: string;
+    preview: string;
+    chars?: number;
+  }>;
+}
+
+function extractManualAudit(rawText: string): {
+  cleanContent: string;
+  audit: ManualAuditData | null;
+} {
+  if (!rawText || !/<manual_audit>/i.test(rawText)) {
+    return { cleanContent: rawText, audit: null };
+  }
+
+  // Optionales Konferenz-Rollenpräfix am Anfang erhalten, falls vorhanden
+  let rolePrefix = '';
+  let working = rawText;
+  const rolePrefixMatch = /^(\s*\[(?!\/?thought\b)[^\]]+\]:\s*)/i.exec(rawText);
+  if (rolePrefixMatch) {
+    rolePrefix = rolePrefixMatch[1];
+    working = rawText.slice(rolePrefix.length);
+  }
+
+  const auditRegex = /^\s*<manual_audit>\s*(\{[^\n]*?\})\s*<\/manual_audit>\s*/im;
+  const match = auditRegex.exec(working);
+  if (!match || match.index !== 0) {
+    return { cleanContent: rawText, audit: null };
+  }
+
+  let audit: ManualAuditData | null = null;
+  try {
+    const parsed = JSON.parse(match[1]) as Partial<ManualAuditData>;
+    if (parsed && typeof parsed === 'object') {
+      audit = {
+        reason: typeof parsed.reason === 'string' && parsed.reason.trim() ? parsed.reason.trim() : 'Handbuch-Abruf',
+        tokens: typeof parsed.tokens === 'number' && Number.isFinite(parsed.tokens) ? parsed.tokens : 0,
+        sections: Array.isArray(parsed.sections)
+          ? parsed.sections
+              .filter((s): s is { title: string; preview: string; chars?: number } => Boolean(s && typeof s.title === 'string'))
+              .map((s) => ({
+                title: s.title,
+                preview: typeof s.preview === 'string' ? s.preview : '',
+                chars: typeof s.chars === 'number' ? s.chars : undefined,
+              }))
+          : [],
+      };
+    }
+  } catch {
+    audit = null;
+  }
+
+  const stripped = working.slice(match[0].length);
+  return {
+    cleanContent: `${rolePrefix}${stripped}`,
+    audit,
+  };
 }
 
 
@@ -57,6 +122,41 @@ const CollapsibleDetailsSection: React.FC<{
     </div>
   );
 };
+
+function extractDisplayAndBoardActions(rawText: string): {
+  cleanContent: string;
+  closedActionCount: number;
+  hasOpenBoardActionTail: boolean;
+} {
+  if (!rawText || !/<board_action/i.test(rawText)) {
+    return { cleanContent: rawText, closedActionCount: 0, hasOpenBoardActionTail: false };
+  }
+
+  let closedActionCount = 0;
+  let working = rawText.replace(
+    /^\s*<board_action>\s*(\{[^\n]*?\})\s*<\/board_action>\s*$/gim,
+    () => {
+      closedActionCount += 1;
+      return '';
+    }
+  );
+
+  let hasOpenBoardActionTail = false;
+  const openIdx = working.search(/(?:^|\n)\s*<board_action\b[^\n`]*$/i);
+  if (openIdx >= 0) {
+    const tail = working.slice(openIdx);
+    if (!/<\/board_action>/i.test(tail)) {
+      hasOpenBoardActionTail = true;
+      working = working.slice(0, openIdx);
+    }
+  }
+
+  return {
+    cleanContent: working.replace(/\n{3,}/g, '\n\n').trim(),
+    closedActionCount,
+    hasOpenBoardActionTail,
+  };
+}
 
 function splitCollapsibleSections(text: string): Array<{ kind: 'md'; content: string } | { kind: 'details'; title: string; open: boolean; content: string }> {
   const re = /:::details(-open)?\[([^\]]*)\]\r?\n([\s\S]*?)\r?\n:::/g;
@@ -407,17 +507,109 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   onImageClick,
 }) => {
   const { t } = useTranslation();
-  const parsed = useMemo(() => splitThinkingBlocks(content), [content]);
+  const manualExtraction = useMemo(() => extractManualAudit(content), [content]);
+  const boardExtraction = useMemo(
+    () => extractDisplayAndBoardActions(manualExtraction.cleanContent),
+    [manualExtraction.cleanContent]
+  );
+  const parsed = useMemo(
+    () => splitThinkingBlocks(boardExtraction.cleanContent),
+    [boardExtraction.cleanContent]
+  );
   const [expanded, setExpanded] = useState(false);
+  const [manualAuditOpen, setManualAuditOpen] = useState(false);
+  const appliedSignatureRef = useRef<string | null>(null);
 
-  const onlyThinkingWithoutAnswer = !isStreaming && Boolean(parsed.thinking) && !parsed.answer.trim();
+  useEffect(() => {
+    if (
+      boardExtraction.closedActionCount > 0 &&
+      !boardExtraction.hasOpenBoardActionTail &&
+      appliedSignatureRef.current !== content
+    ) {
+      appliedSignatureRef.current = content;
+      applyAiBoardActionsFromResponse(content);
+    }
+  }, [
+    content,
+    boardExtraction.closedActionCount,
+    boardExtraction.hasOpenBoardActionTail,
+  ]);
+
+  const hasBoardBadge =
+    boardExtraction.closedActionCount > 0 || boardExtraction.hasOpenBoardActionTail;
+  const onlyThinkingWithoutAnswer =
+    !isStreaming && Boolean(parsed.thinking) && !parsed.answer.trim() && !hasBoardBadge;
   const isCloudModel = Boolean(
     modelLabel && (modelLabel.startsWith('gemini-') || modelLabel.includes(':'))
   );
   const showThinking = parsed.isThinkingOpen || expanded || onlyThinkingWithoutAnswer;
 
+  const manualAudit = manualExtraction.audit;
+  const manualSectionCount = manualAudit?.sections.length ?? 0;
+
   return (
     <div className="space-y-3">
+      {manualAudit && (
+        <div className="rounded-xl border border-indigo-500/25 dark:border-indigo-400/25 bg-indigo-500/[0.06] dark:bg-indigo-400/[0.08] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setManualAuditOpen((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left text-xs font-medium text-indigo-800 dark:text-indigo-200 hover:bg-indigo-500/10 dark:hover:bg-indigo-400/10 transition-colors"
+          >
+            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+              <BookOpen className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-300" />
+              <span className="truncate">
+                Matrixel-Handbuch konsultiert ({manualSectionCount}{' '}
+                {manualSectionCount === 1 ? 'Abschnitt' : 'Abschnitte'}
+                {manualAudit.tokens > 0 ? ` · ~${manualAudit.tokens} Tokens` : ''})
+              </span>
+            </span>
+            {manualAuditOpen ? (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-80" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
+            )}
+          </button>
+          {manualAuditOpen && (
+            <div className="px-3.5 pb-3 pt-2 border-t border-indigo-500/15 dark:border-indigo-400/15 space-y-2 text-xs text-neutral-700 dark:text-neutral-300">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-indigo-900/80 dark:text-indigo-200/90">
+                <span className="font-semibold">Auslöser:</span>
+                <span className="rounded-md bg-indigo-500/15 dark:bg-indigo-400/15 px-2 py-0.5 font-medium">
+                  {manualAudit.reason}
+                </span>
+              </div>
+              {manualAudit.sections.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+                    Geladene Handbuch-Abschnitte zur Qualitätsprüfung:
+                  </div>
+                  {manualAudit.sections.map((sec, idx) => (
+                    <div
+                      key={`${sec.title}-${idx}`}
+                      className="rounded-lg border border-black/8 dark:border-white/10 bg-white/70 dark:bg-black/25 px-2.5 py-2 space-y-1"
+                    >
+                      <div className="font-semibold text-neutral-800 dark:text-neutral-100 flex items-center justify-between gap-2">
+                        <span>{sec.title}</span>
+                        {typeof sec.chars === 'number' && (
+                          <span className="text-[10px] font-normal opacity-65 shrink-0">
+                            {sec.chars} Zeichen
+                          </span>
+                        )}
+                      </div>
+                      {sec.preview && (
+                        <p className="text-[11px] leading-relaxed text-neutral-600 dark:text-neutral-300">
+                          {sec.preview}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {!hideThinking && parsed.thinking && (
         <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#1E1F20] overflow-hidden">
           <button
@@ -454,6 +646,21 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       {!hideThinking && onlyThinkingWithoutAnswer && (
         <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300">
           {isCloudModel ? t('md.cloudNoAnswerHint') : t('md.localNoAnswerHint')}
+        </div>
+      )}
+
+      {hasBoardBadge && (
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+          <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            {boardExtraction.hasOpenBoardActionTail
+              ? 'Aktualisiere Notiz- & To-Do-Board …'
+              : `${boardExtraction.closedActionCount} ${
+                  boardExtraction.closedActionCount === 1
+                    ? 'Board-Eintrag aktualisiert'
+                    : 'Board-Einträge aktualisiert'
+                }`}
+          </span>
         </div>
       )}
 

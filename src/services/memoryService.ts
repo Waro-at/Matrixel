@@ -1787,6 +1787,9 @@ export function buildMemoryPayload(
     if (firstIdxInReal > 0 && realMessages[firstIdxInReal - 1]?.role === 'user') {
       uncoveredMessages = [realMessages[firstIdxInReal - 1], ...uncoveredMessages];
     }
+
+
+
   }
 
   const uncoveredIds = new Set(uncoveredMessages.map((m) => m.id));
@@ -1797,7 +1800,18 @@ export function buildMemoryPayload(
   );
   const exposedArchivedMessages = archiveAccessAllowed ? rawArchivedMessages : [];
 
-  if (!trimmedStyle && sortedBlocks.length === 0 && !hasGlobalMemory && !workbenchLiveSection) {
+  // Favorit A (Perlenkette): Begrenze die in den System-Prompt injizierten Gedächtnis-Blöcke
+  const userBlockLimit = getMemoryBlocksLimit();
+  const promptBlocks =
+    userBlockLimit === 'all'
+      ? sortedBlocks
+      : userBlockLimit === 0
+        ? []
+        : sortedBlocks.slice(-userBlockLimit);
+
+
+
+  if (!trimmedStyle && promptBlocks.length === 0 && !hasGlobalMemory && !workbenchLiveSection) {
     return {
       effectiveSystemPrompt: baseSystemPrompt,
       apiMessages: applyDocumentRetentionDiet(
@@ -1807,7 +1821,7 @@ export function buildMemoryPayload(
       ),
       archivedMessages: exposedArchivedMessages,
       memoryBlocksUsed: 0,
-      memoryBlocks: sortedBlocks,
+      memoryBlocks: promptBlocks,
       globalMemoryActive: false,
     };
   }
@@ -1839,7 +1853,7 @@ export function buildMemoryPayload(
     const lastUserMsg = [...uncoveredMessages].reverse().find((m) => m.role === 'user');
     const recall = selectProactiveRecallMessages(
       rawArchivedMessages,
-      sortedBlocks,
+      promptBlocks,
       lastUserMsg?.content ?? ''
     );
     if (recall.recalledMessages.length > 0 && uncoveredMessages.length > 0) {
@@ -1855,15 +1869,15 @@ export function buildMemoryPayload(
   if (hasGlobalMemory && globalMemorySection) {
     sections.push(globalMemorySection);
   }
-  if (trimmedStyle || sortedBlocks.length > 0) {
+  if (trimmedStyle || promptBlocks.length > 0) {
     sections.push(translateKey(lang, 'memory.payloadHeader'));
     if (trimmedStyle) {
       sections.push(translateKey(lang, 'memory.profileHeader'), trimmedStyle);
     }
-    if (sortedBlocks.length > 0) {
+    if (promptBlocks.length > 0) {
       sections.push(
         translateKey(lang, 'memory.blocksHeader'),
-        ...sortedBlocks.map((b) =>
+        ...promptBlocks.map((b) =>
           translateKey(lang, 'memory.blockLine', {
             from: b.fromMsgIndex,
             to: b.toMsgIndex,
@@ -1877,7 +1891,7 @@ export function buildMemoryPayload(
     }
     if (!archiveAccessAllowed) {
       sections.push(translateKey(lang, 'memory.archiveLockedLine'));
-    } else if (rawArchivedMessages.length > 0 || sortedBlocks.length > 0 || options?.hasRemoteArchivedMessages) {
+    } else if (rawArchivedMessages.length > 0 || promptBlocks.length > 0 || options?.hasRemoteArchivedMessages) {
       sections.push(
         translateKey(lang, 'memory.archiveOpenLine', {
           recent: DEFAULT_MEMORY_WINDOW,
@@ -1904,8 +1918,8 @@ export function buildMemoryPayload(
     archivedMessages: exposedArchivedMessages,
     recalledNotice,
     recalledRange,
-    memoryBlocksUsed: sortedBlocks.length,
-    memoryBlocks: sortedBlocks,
+    memoryBlocksUsed: promptBlocks.length,
+    memoryBlocks: promptBlocks,
     globalMemoryActive,
   };
 }
@@ -2191,4 +2205,40 @@ export async function mergeMemoryBlockGroup(params: {
     updatedAt: now,
     modelUsed: res.modelUsed,
   };
+}
+
+
+// === GEDÄCHTNIS-BLOCK-BEGRENZUNG (FAVORIT A: Perlenkette im ChatComposer) ===
+export type MemoryBlocksLimit = 'all' | 30 | 15 | 10 | 5 | 2 | 0;
+const MEMORY_BLOCKS_LIMIT_KEY = 'matrixel_memory_blocks_limit';
+const MEMORY_BLOCKS_LIMIT_EVENT = 'matrixel:memory-blocks-limit-changed';
+
+export function getMemoryBlocksLimit(): MemoryBlocksLimit {
+  if (typeof window === 'undefined') return 'all';
+  try {
+    const raw = localStorage.getItem(MEMORY_BLOCKS_LIMIT_KEY);
+    if (!raw || raw === 'all') return 'all';
+    const num = Number(raw);
+    if ([30, 15, 10, 5, 2, 0].includes(num)) return num as MemoryBlocksLimit;
+    return 'all';
+  } catch {
+    return 'all';
+  }
+}
+
+export function setMemoryBlocksLimit(limit: MemoryBlocksLimit): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(MEMORY_BLOCKS_LIMIT_KEY, String(limit));
+    window.dispatchEvent(new CustomEvent(MEMORY_BLOCKS_LIMIT_EVENT, { detail: { limit } }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function subscribeMemoryBlocksLimit(cb: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => cb();
+  window.addEventListener(MEMORY_BLOCKS_LIMIT_EVENT, handler);
+  return () => window.removeEventListener(MEMORY_BLOCKS_LIMIT_EVENT, handler);
 }

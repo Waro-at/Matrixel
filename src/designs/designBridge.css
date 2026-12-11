@@ -289,3 +289,17 @@ html[data-design="winxp"] .font-display {
 /* Code-Editor & Dateisystem-Bühne */
 .mx-code-stage { background: var(--mx-code-bg); border: var(--mx-border-width, 1px) solid var(--mx-card-border); border-radius: var(--mx-radius-card); }
 .mx-fs-tile, .mx-fs-folder { background: var(--mx-fs-tile-bg); border: var(--mx-border-width, 1px) solid var(--mx-fs-tile-border); border-radius: var(--mx-fs-tile-radius); box-shadow: var(--mx-fs-tile-shadow); }
+
+/* === FIX: AKTIVE AUSWAHL-RAHMEN IMMER SICHTBAR === */
+html [data-mx-modal="window"] button[aria-pressed="true"],
+html [data-mx-modal="window"] button[aria-selected="true"],
+html [data-mx-modal="window"] [class*="border-[var(--lumina-accent)]"],
+html [data-mx-modal="window"] [class*="ring-[var(--lumina-accent)]"],
+html [data-mx-modal="window"] button[style*="--lumina-accent"],
+html [data-mx-modal="window"] div[style*="--lumina-accent"],
+html [data-mx-panel="right"] button[aria-pressed="true"],
+html [data-mx-panel="right"] [class*="border-[var(--lumina-accent)]"] {
+  border: 2px solid var(--lumina-accent) !important;
+  background-color: color-mix(in srgb, var(--lumina-accent) 13%, var(--mx-card-bg, transparent)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lumina-accent) 24%, transparent) !important;
+}

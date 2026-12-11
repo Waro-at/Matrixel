@@ -29,6 +29,7 @@ import {
   Search,
   Settings,
   Trash2,
+  Upload,
   Wrench,
   X,
 } from 'lucide-react';
@@ -70,7 +71,9 @@ interface SidebarProps {
   onToggleArchiveConversation: (id: string) => void;
   onDuplicateConversation: (id: string) => void;
   onExportConversation: (id: string) => void;
+  onExportConversationJson?: (id: string) => void;
   onExportConversationPdf: (id: string) => void;
+  onImportSingleChatJson?: (file: File, targetCategory?: string) => void;
   onOpenArchive: () => void;
   activeProfile: EngineProfile;
   onOpenSettings: (tab?: 'engines' | 'behavior' | 'data' | 'conference') => void;
@@ -150,7 +153,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleArchiveConversation,
   onDuplicateConversation,
   onExportConversation,
+  onExportConversationJson,
   onExportConversationPdf,
+  onImportSingleChatJson,
   onOpenArchive,
   activeProfile,
   onOpenSettings,
@@ -277,8 +282,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
 
   const longPressTargetRef = React.useRef<
-    { kind: 'conv'; conv: Conversation } | { kind: 'category'; name: string } | null
+    { kind: 'conv'; conv: Conversation } | { kind: 'category'; name: string } | { kind: 'newchat' } | null
   >(null);
+  const singleChatImportInputRef = React.useRef<HTMLInputElement | null>(null);
+  const importTargetCategoryRef = React.useRef<string | undefined>(undefined);
+  const triggerSingleChatFilePicker = (targetCategory?: string) => {
+    importTargetCategoryRef.current = targetCategory;
+    if (singleChatImportInputRef.current) {
+      singleChatImportInputRef.current.value = '';
+      singleChatImportInputRef.current.click();
+    }
+  };
 
   useEffect(() => {
     try {
@@ -566,6 +580,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 icon: <FileText className="w-4 h-4" />,
                 onSelect: () => onExportConversationPdf(conv.id),
               },
+              ...(onExportConversationJson
+                ? [
+                    {
+                      id: 'export-json',
+                      label: 'Als Chat-Datei (.json) exportieren',
+                      icon: <Download className="w-4 h-4" />,
+                      onSelect: () => onExportConversationJson(conv.id),
+                    },
+                  ]
+                : []),
               {
                 id: 'export',
                 label: t('sidebar.exportMarkdownMenu'),
@@ -610,6 +634,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onCloseMobile();
             },
           },
+          ...(onImportSingleChatJson
+            ? [
+                {
+                  id: 'import-in-folder',
+                  label: 'Chat hierher importieren (.json)…',
+                  icon: <Upload className="w-4 h-4" />,
+                  onSelect: () => triggerSingleChatFilePicker(name),
+                },
+              ]
+            : []),
           {
             id: 'rename-folder',
             label: t('sidebar.renameFolderMenu'),
@@ -632,11 +666,50 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   };
 
+  const openNewChatMenu = (
+    x: number,
+    y: number,
+    mode: 'auto' | 'cursor' | 'sheet' = 'auto'
+  ) => {
+    setContextMenu({
+      state: {
+        x,
+        y,
+        mode,
+        title: t('sidebar.newChat'),
+        subtitle: 'Neuen Chat starten oder Datei importieren',
+        items: [
+          {
+            id: 'new-empty-chat',
+            label: t('sidebar.newChat'),
+            icon: <Plus className="w-4 h-4" />,
+            onSelect: () => {
+              onNewChat();
+              onCloseMobile();
+            },
+          },
+          ...(onImportSingleChatJson
+            ? [
+                {
+                  id: 'import-single-chat-json',
+                  label: 'Chat importieren (.json → Neuer Chat)…',
+                  icon: <Upload className="w-4 h-4" />,
+                  onSelect: () => triggerSingleChatFilePicker(undefined),
+                },
+              ]
+            : []),
+        ],
+      },
+    });
+  };
+
   const { handlers: longPressHandlers, consumeLongPress } = useTouchLongPress((point) => {
     const target = longPressTargetRef.current;
     if (!target) return;
     if (target.kind === 'conv') {
       openConversationMenu(target.conv, point.x, point.y, 'sheet');
+    } else if (target.kind === 'newchat') {
+      openNewChatMenu(point.x, point.y, 'sheet');
     } else {
       openCategoryMenu(target.name, point.x, point.y, 'sheet');
     }
@@ -872,19 +945,72 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      {/* New Chat Button */}
+      {/* New Chat Button (Linksklick: Neuer Chat · Rechtsklick / Long-Press: Kontextmenü mit Chat-Import) */}
       <div className="px-3 py-2 shrink-0">
-        <button data-hebamme-spot="main-sb-newchat"
-          type="button"
-          onClick={() => {
-            onNewChat();
-            onCloseMobile();
+        <input
+          ref={singleChatImportInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file && onImportSingleChatJson) {
+              onImportSingleChatJson(file, importTargetCategoryRef.current);
+              onCloseMobile();
+            }
+            e.target.value = '';
           }}
-          className="w-full min-h-[44px] flex items-center gap-2.5 rounded-2xl bg-[var(--lumina-accent-soft)] hover:bg-[var(--lumina-accent-soft-hover)] px-4 py-2.5 text-sm font-medium text-[var(--lumina-accent-soft-fg)] transition-colors whitespace-nowrap"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span>{t('sidebar.newChat')}</span>
-        </button>
+        />
+        <div className="group relative flex items-center">
+          <button data-hebamme-spot="main-sb-newchat"
+            type="button"
+            onClick={() => {
+              if (consumeLongPress()) return;
+              onNewChat();
+              onCloseMobile();
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              openNewChatMenu(e.clientX, e.clientY, 'cursor');
+            }}
+            onPointerDown={(e) => {
+              longPressTargetRef.current = { kind: 'newchat' };
+              longPressHandlers.onPointerDown(e);
+            }}
+            onPointerMove={longPressHandlers.onPointerMove}
+            onPointerUp={longPressHandlers.onPointerUp}
+            onPointerCancel={longPressHandlers.onPointerCancel}
+            title={`${t('sidebar.newChat')} (Rechtsklick: Chat-Datei .json importieren)`}
+            className="w-full min-h-[44px] flex items-center gap-2.5 rounded-2xl bg-[var(--lumina-accent-soft)] group-hover:bg-[var(--lumina-accent-soft-hover)] pl-4 pr-11 py-2.5 text-sm font-medium text-[var(--lumina-accent-soft-fg)] transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>{t('sidebar.newChat')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              openNewChatMenu(rect.right - 12, rect.bottom + 4, 'auto');
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              openNewChatMenu(e.clientX, e.clientY, 'cursor');
+            }}
+            className={`absolute right-1.5 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[var(--lumina-accent-soft-fg)] hover:bg-black/8 dark:hover:bg-white/12 transition-opacity ${
+              Boolean(contextMenu && !contextMenu.convId && !contextMenu.categoryName)
+                ? 'opacity-100'
+                : 'opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100'
+            }`}
+            title="Optionen & Chat-Datei (.json) importieren"
+            aria-label={t('sidebar.openMenuAria')}
+          >
+            <MoreVertical className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Search */}

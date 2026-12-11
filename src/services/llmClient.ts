@@ -213,7 +213,7 @@ export const GEMINI_CLOUD_MODELS: GeminiCloudModelOption[] = [
     tagline: 'modelTag.gemini-3.1-pro-preview',
   },
   {
-    id: 'gemini-2.5-pro',
+    id: 'gemini-3-flash-preview',
     name: 'Gemini 2.5 Pro',
     category: 'reasoning',
     roleLabel: 'modelRole.pro',
@@ -222,7 +222,7 @@ export const GEMINI_CLOUD_MODELS: GeminiCloudModelOption[] = [
     capabilities: ['modelCap.web', 'modelCap.pdfFiles', 'modelCap.thinking'],
     defaultThinkingMode: 'auto',
     requiresPaidKey: true,
-    tagline: 'modelTag.gemini-2.5-pro',
+    tagline: 'modelTag.gemini-3-flash-preview',
   },
   {
     id: 'gemini-2.5-flash',

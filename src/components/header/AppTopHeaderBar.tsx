@@ -7,6 +7,8 @@ import {
   Brain,
   Check,
   ChevronDown,
+  ChevronUp,
+  ClipboardList,
   Cloud,
   Cpu,
   Download,
@@ -17,6 +19,7 @@ import {
   Moon,
   Palette,
   PanelLeftOpen,
+  PenTool,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -147,6 +150,7 @@ import {
 } from '../../i18n/translations';
 import { HeaderModelPickerPopover } from './HeaderModelPickerPopover';
 import { HebammeWindowHelpButton } from '../../modules/hebamme/HebammeWindowHelpButton';
+import { getOpenTodoStats, subscribeNotesTodoChanges } from '../../services/notesTodoStorage';
 
 export interface AppTopHeaderBarProps {
   activeConvProjectId: any;
@@ -239,15 +243,65 @@ export interface AppTopHeaderBarProps {
   easelPanelOpen?: boolean;
   setEaselPanelOpen?: React.Dispatch<React.SetStateAction<boolean>>;
   easelVersionCount?: number;
+  isNotesOpen?: boolean;
+  activeBackdropStage?: 'whiteboard' | 'notes-todo';
+  onToggleNotes?: () => void;
 }
 
-export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activeMemory, activePaletteId, activeProfile, activeThinkingMode, appLockActive, baseDefaultProfile, chatParamSnapshot, chatParamsHighlightTimerRef, chatParamsHighlighted, chatParamsSectionRef, cloudCategoryFilter, cloudHealth, cloudUser, defaultAi, defaultAiToast, desktopSidebarCollapsed, e2eeActive, enabledModules, fetchingGeminiLive, formatCtxShortLocalized, formatProfileDisplayName, geminiConfigured, geminiLiveError, handleActivateLiveOrManualGeminiModel, handleChangeChatNumCtx, handleChangeChatTemperature, handleChangeThinkingMode, handleClearDefaultAi, handleExportMarkdown, handleLoadLiveGeminiModels, handleNewChat, handleResetChatParamsToDefault, handleSaveCurrentAsModelDefault, handleSelectEngineProfile, handleSelectModel, handleSelectNoAiMode, handleSetDefaultAi, handleToggleNoAiMode, handleWakeHomePc, isNoAiMode, isWorkbenchRunning, language, lastActiveAi, liveGeminiModels, localRouteVersion, locale, manualGeminiId, memoryError, modelPickerOpen, modelPickerRef, openSettings, setActiveConversationId, p2pDisconnectedAlert, p2pStatus, palettePickerOpen, palettePickerRef, profiles, savedDefaultToast, setChatParamSnapshot, setChatParamsHighlighted, setCloudCategoryFilter, setDesktopSidebarCollapsed, setIsAppLocked, setLiveGeminiModels, setManualGeminiId, setMemoryInspectorInitialTab, setMemoryModalOpen, setMobileMenuOpen, setModelPickerOpen, setPalettePickerOpen, setProfileModalOpen, setSettings, setShowManualGeminiInput, setWorkbenchPanelOpen, settings, showManualGeminiInput, simpleMode, syncProvider, t, toggleTheme, userProfile, wolButtonState, wolConfig, workbenchDbStats, workbenchPanelOpen, easelPanelOpen, setEaselPanelOpen, easelVersionCount }: AppTopHeaderBarProps) {
+export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activeMemory, activePaletteId, activeProfile, activeThinkingMode, appLockActive, baseDefaultProfile, chatParamSnapshot, chatParamsHighlightTimerRef, chatParamsHighlighted, chatParamsSectionRef, cloudCategoryFilter, cloudHealth, cloudUser, defaultAi, defaultAiToast, desktopSidebarCollapsed, e2eeActive, enabledModules, fetchingGeminiLive, formatCtxShortLocalized, formatProfileDisplayName, geminiConfigured, geminiLiveError, handleActivateLiveOrManualGeminiModel, handleChangeChatNumCtx, handleChangeChatTemperature, handleChangeThinkingMode, handleClearDefaultAi, handleExportMarkdown, handleLoadLiveGeminiModels, handleNewChat, handleResetChatParamsToDefault, handleSaveCurrentAsModelDefault, handleSelectEngineProfile, handleSelectModel, handleSelectNoAiMode, handleSetDefaultAi, handleToggleNoAiMode, handleWakeHomePc, isNoAiMode, isWorkbenchRunning, language, lastActiveAi, liveGeminiModels, localRouteVersion, locale, manualGeminiId, memoryError, modelPickerOpen, modelPickerRef, openSettings, setActiveConversationId, p2pDisconnectedAlert, p2pStatus, palettePickerOpen, palettePickerRef, profiles, savedDefaultToast, setChatParamSnapshot, setChatParamsHighlighted, setCloudCategoryFilter, setDesktopSidebarCollapsed, setIsAppLocked, setLiveGeminiModels, setManualGeminiId, setMemoryInspectorInitialTab, setMemoryModalOpen, setMobileMenuOpen, setModelPickerOpen, setPalettePickerOpen, setProfileModalOpen, setSettings, setShowManualGeminiInput, setWorkbenchPanelOpen, settings, showManualGeminiInput, simpleMode, syncProvider, t, toggleTheme, userProfile, wolButtonState, wolConfig, workbenchDbStats, workbenchPanelOpen, easelPanelOpen, setEaselPanelOpen, easelVersionCount, isNotesOpen, activeBackdropStage, onToggleNotes }: AppTopHeaderBarProps) {
   const [hebammeActiveSpot, setHebammeActiveSpot] = React.useState<string | null>(null);
+  const [isHeaderCollapsed, setIsHeaderCollapsed] = React.useState(false);
+  const [todoStats, setTodoStats] = React.useState(() => getOpenTodoStats());
+
+  React.useEffect(() => {
+    return subscribeNotesTodoChanges((cats) => {
+      setTodoStats(getOpenTodoStats(cats));
+    });
+  }, []);
+
   React.useEffect(() => {
     const onSpot = (e: Event) => setHebammeActiveSpot((e as CustomEvent<string | null>).detail ?? null);
     window.addEventListener('matrixel:hebamme-active-spot', onSpot);
     return () => window.removeEventListener('matrixel:hebamme-active-spot', onSpot);
   }, []);
+
+  React.useEffect(() => {
+    const onToggleHeader = (e: Event) => {
+      const detail = (e as CustomEvent<{ collapsed?: boolean } | undefined>).detail;
+      if (typeof detail?.collapsed === 'boolean') {
+        setIsHeaderCollapsed(detail.collapsed);
+      } else {
+        setIsHeaderCollapsed((prev) => !prev);
+      }
+    };
+    window.addEventListener('matrixel:toggle-top-header', onToggleHeader);
+    return () => window.removeEventListener('matrixel:toggle-top-header', onToggleHeader);
+  }, []);
+
+  if (isHeaderCollapsed) {
+    if (isNotesOpen) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setIsHeaderCollapsed(false);
+          window.dispatchEvent(new CustomEvent('matrixel:whiteboard-zen-mode', { detail: { active: false } }));
+        }}
+        style={
+          Capacitor.isNativePlatform()
+            ? { top: 'max(2.35rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))' }
+            : { top: 'max(0.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))' }
+        }
+        className={`fixed ${
+          Capacitor.isNativePlatform() ? 'top-9' : 'top-9 sm:top-3'
+        } right-3 z-50 flex items-center gap-1 px-3 py-1.5 rounded-full bg-[var(--lumina-surface)]/95 backdrop-blur-md border border-[var(--lumina-border)] text-xs font-medium text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-md transition-all`}
+        title="Oberes Menü & Seitenleisten einblenden"
+      >
+        <ChevronDown className="w-3.5 h-3.5" />
+        <span>Menü</span>
+      </button>
+    );
+  }
 
   return (
     <>
@@ -629,6 +683,61 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 )}
               </button>
             )}
+            {onToggleNotes && (
+              <button
+                data-hebamme-spot="main-hdr-notes"
+                type="button"
+                onClick={onToggleNotes}
+                className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center rounded-full px-2 sm:px-2.5 transition-colors ${
+                  isNotesOpen && activeBackdropStage !== 'notes-todo'
+                    ? 'text-[var(--lumina-accent-text)] bg-[var(--lumina-accent-soft)]/45'
+                    : 'text-[var(--lumina-accent-text)]/65 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
+                }`}
+                title="Skizzenblock & Notizleinwand"
+                aria-label="Skizzenblock & Notizleinwand"
+                aria-pressed={Boolean(isNotesOpen && activeBackdropStage !== 'notes-todo')}
+              >
+                <PenTool className="w-5 h-5 shrink-0" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent('matrixel:open-backdrop-stage', {
+                    detail: { stage: 'notes-todo' },
+                  })
+                )
+              }
+              className={`relative min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center rounded-full px-2 sm:px-2.5 transition-colors ${
+                isNotesOpen && activeBackdropStage === 'notes-todo'
+                  ? 'text-[var(--lumina-accent-text)] bg-[var(--lumina-accent-soft)]/45'
+                  : 'text-[var(--lumina-accent-text)]/70 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
+              }`}
+              title={
+                todoStats.openTotal > 0
+                  ? `Notizen & To-Do-Listen öffnen (${todoStats.openTotal} offene Aufgaben)`
+                  : 'Notizen & To-Do-Listen öffnen'
+              }
+              aria-label="Notizen & To-Do-Listen öffnen"
+              aria-pressed={Boolean(isNotesOpen && activeBackdropStage === 'notes-todo')}
+            >
+              <ClipboardList className="w-5 h-5 shrink-0" />
+              {todoStats.openTotal > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[var(--lumina-accent)] text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
+                  {todoStats.openTotal > 99 ? '99+' : todoStats.openTotal}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsHeaderCollapsed(true)}
+              className="p-2 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] hover:bg-[var(--lumina-accent-soft)]/45 rounded-xl transition-all"
+              title="Oberes Menü ausblenden"
+              aria-label="Oberes Menü ausblenden"
+            >
+              <ChevronUp className="w-4 h-4" />
+            </button>
             {(!simpleMode || hebammeActiveSpot === 'main-hdr-memory') && (
               <button data-hebamme-spot="main-hdr-memory"
                 type="button"

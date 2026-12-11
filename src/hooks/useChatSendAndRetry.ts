@@ -1123,7 +1123,22 @@ export function useChatSendAndRetry({
   };
 
 
+  const executeWorkbenchAutoReply = (convId: string, updatedConv: Conversation) => {
+    if (isNoAiMode || isGenerating) return;
+    const lastUser = [...updatedConv.messages].reverse().find((x) => x.role === 'user');
+    const aiMsgId = 'msg-' + Date.now() + '-wb-ai';
+    const aiPlaceholder: ChatMessage = { id: aiMsgId, role: 'assistant', content: '', createdAt: Date.now() };
+    activeStreamingMsgIdRef.current = aiMsgId;
+    if (lastUser) {
+      activeTurnRef.current = { conversationId: convId, userMessage: lastUser, assistantMessageId: aiMsgId };
+      protectedTurnUserMsgsRef.current.set(lastUser.id, { conversationId: convId, userMessage: lastUser, assistantMessageId: aiMsgId });
+    }
+    setConversations((prev) => prev.map((c) => (c.id === convId ? { ...updatedConv, messages: [...updatedConv.messages, aiPlaceholder] } : c)));
+    void runGeneration(convId, updatedConv.title, updatedConv.messages.filter((m) => m.type !== 'system_notice' && !m.isError), aiMsgId, lastUser ? { userMessageForTurn: lastUser } : undefined);
+  };
+
   return {
+    executeWorkbenchAutoReply,
     handleSend,
     handleSendWithVisionModel,
     handleRegenerate,

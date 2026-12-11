@@ -1,3 +1,6 @@
+import { isManualHelpActive, setManualHelpActive, subscribeManualHelpMode } from '../utils/systemManualMemory';
+import { compressImageFileForAi, getImageCompressionMode, setImageCompressionMode, subscribeImageCompressionMode, type ImageCompressionMode } from '../utils/imageCompressor';
+import { getMemoryBlocksLimit, setMemoryBlocksLimit, subscribeMemoryBlocksLimit, type MemoryBlocksLimit } from '../services/memoryService';
 import { nativeTranscribeAudio } from '../services/nativeCloudClient';
 import { loadComposerWarnerPrefs, subscribeComposerWarnerPrefs, type ComposerWarnerPrefs } from '../utils/composerWarners';
 import { getPearlThermalStatus, loadCacheCompressionPrefs, subscribeCacheStateChange, type CacheCompressionPrefs, type PearlThermalStatus } from '../utils/cacheManager';
@@ -759,6 +762,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   customCloudModels,
   onOpenMemoryInspector,
 }) => {
+  const [manualHelpOn, setManualHelpOn] = useState<boolean>(() => isManualHelpActive());
+  useEffect(() => subscribeManualHelpMode(setManualHelpOn), []);
   const { language, locale, t } = useTranslation();
   const offWord = t('composer.archiveOffBtn').split(/[:：]/).pop()?.trim() || 'AUS';
   const onWord = t('composer.archiveOnBtn').split(/[:：]/).pop()?.trim() || 'EIN';
@@ -855,6 +860,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         : 'opacity-55 text-zinc-500 dark:text-zinc-400 hover:opacity-90 hover:bg-black/5 dark:hover:bg-white/6'
     }`;
 
+  const [memoryBlocksLimit, setMemoryBlocksLimitState] = useState<MemoryBlocksLimit>(() => getMemoryBlocksLimit());
+  const [isMemoryLimitPopoverOpen, setIsMemoryLimitPopoverOpen] = useState<boolean>(false);
+  useEffect(() => {
+    return subscribeMemoryBlocksLimit(() => {
+      setMemoryBlocksLimitState(getMemoryBlocksLimit());
+    });
+  }, []);
   const [input, setInput] = useState(() => loadDraftText(conversationId));
   const lastConvIdRef = useRef<string | null>(conversationId);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -930,6 +942,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   }, [activeProfile.id]);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [imgCompMode, setImgCompMode] = useState<ImageCompressionMode>(() => getImageCompressionMode());
+  const [lastImgStats, setLastImgStats] = useState<string | null>(null);
+  useEffect(() => {
+    return subscribeImageCompressionMode((m) => setImgCompMode(m));
+  }, []);
   const selectionRangeRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
   const spellRequestIdRef = useRef(0);
   const electronSpellRef = useRef<{ word: string; suggestions: string[]; updatedAt: number } | null>(
@@ -1101,6 +1118,25 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     fileList: FileList | File[] | null,
     options?: { validateSupported?: boolean }
   ) => {
+    if (!fileList) return;
+    const rawArr: File[] = Array.from(fileList as Iterable<File>);
+    const compArr: File[] = [];
+    for (const fItem of rawArr) {
+      if (fItem instanceof File && fItem.type.startsWith('image/')) {
+        const cRes = await compressImageFileForAi(fItem);
+        compArr.push(cRes.file);
+        if (cRes.savedPercent > 0) {
+          const kb = Math.max(1, Math.round(cRes.compressedBytes / 1024));
+          setLastImgStats(`-${cRes.savedPercent}% (${kb} KB)`);
+        } else {
+          const kb = Math.max(1, Math.round(cRes.originalBytes / 1024));
+          setLastImgStats(`${cRes.mode === 'original' ? 'Original' : 'Optimal'} (${kb} KB)`);
+        }
+      } else if (fItem instanceof File) {
+        compArr.push(fItem);
+      }
+    }
+    fileList = compArr as unknown as FileList;
     if (!fileList) return;
     const incoming = Array.isArray(fileList) ? fileList : Array.from(fileList);
     if (incoming.length === 0) return;
@@ -2283,7 +2319,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           const showWeb = isDemoWarn || Boolean(warnerPrefs.web && webEnabled && !imageMode && activeCloudMeta?.category !== 'image' && (onChangeWebSearch || onToggleWeb));
           const showWb = isDemoWarn || Boolean(warnerPrefs.workbench && showWorkbenchSendButton && workbenchContextEnabled);
           const showThink = isDemoWarn || Boolean(warnerPrefs.thinking && activeProfile.provider === 'gemini' && !imageMode && activeCloudMeta?.category !== 'image' && activeCloudMeta?.supportsThinking && (effectiveThinkingSelection === 'medium' || effectiveThinkingSelection === 'high'));
-          if (!showArc && !showWeb && !showWb && !showThink) return null;
+          if (!showArc && !showWeb && !showWb && !showThink && !manualHelpOn) return null;
           const base = 'pointer-events-auto h-6 inline-flex items-center gap-1 rounded-full px-2 backdrop-blur-md bg-[var(--lumina-surface)] border border-[var(--lumina-accent)]/55 text-[var(--lumina-accent-text)] shadow-xs transition-all hover:scale-[1.04] active:scale-95 matrixel-conf-breathe';
           const thinkLvl = thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.shortLabel ?? effectiveThinkingSelection;
           return (
@@ -2298,6 +2334,17 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   <Globe className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
                 </button>
               )}
+                        {manualHelpOn && (
+                          <button
+                            type="button"
+                            onClick={() => setManualHelpActive(false)}
+                            title="Matrixel-Handbuch im Prompt aktiv – klicken zum Ausschalten"
+                            className={base}
+                          >
+                            <span className="text-xs font-extrabold leading-none">?</span>
+                            <X className="w-3 h-3 opacity-75" />
+                          </button>
+                        )}
               {showWb && (
                 <button type="button" onClick={() => { setWorkbenchContextEnabled(false); try { localStorage.setItem('matrixel_workbench_context_enabled', 'false'); } catch {} window.dispatchEvent(new CustomEvent('matrixel-workbench-context-change')); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })} className={base}>
                   <Wrench className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
@@ -2316,8 +2363,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           const hitStr = pearlStatus.cachedPct && pearlStatus.cachedPct > 0 ? ` · ⚡ ${pearlStatus.cachedPct}% Cache` : '';
           const tip = isCompressingMemory ? t('composer.cachePearlsCompressing') : pearlStatus.isWarm ? t('composer.cachePearlsWarm', { time: timeStr, lit: pearlStatus.litPearls, hit: hitStr }) : t('composer.cachePearlsCold', { hit: hitStr });
           return (
-            <button type="button" data-hebamme-spot="main-cmp-pearls" onClick={() => onOpenMemoryInspector?.()} title={tip} aria-label={tip} className="absolute top-0 -translate-y-1/2 right-5 sm:right-6 z-20 inline-flex items-center gap-1 rounded-full bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-2 py-0.5 shadow-2xs transition-all hover:border-[var(--lumina-accent)]/50 active:scale-95">
-              <span className="inline-flex items-center gap-[3px]" aria-hidden="true">
+            <div className="contents">
+      <button type="button" data-hebamme-spot="main-cmp-pearls" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsMemoryLimitPopoverOpen((v: boolean) => !v); }} title={tip} aria-label={tip} className="whitespace-nowrap absolute top-0 -translate-y-1/2 right-5 sm:right-6 z-20 inline-flex items-center gap-1 rounded-full bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-2 py-0.5 shadow-2xs transition-all hover:border-[var(--lumina-accent)]/50 active:scale-95">
+              <span className="whitespace-nowrap inline-flex items-center gap-[3px]" aria-hidden="true">
                 {Array.from({ length: pearlStatus.totalPearls }).map((_, idx) => {
                   const isLit = pearlStatus.isWarm && idx < pearlStatus.litPearls;
                   return (
@@ -2326,12 +2374,109 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 })}
               </span>
               {pearlStatus.isWarm && pearlStatus.cachedPct !== undefined && pearlStatus.cachedPct > 0 && (
-                <span className="ml-0.5 text-[9.5px] font-mono font-semibold tabular-nums leading-none text-[var(--lumina-accent-text)]">⚡{pearlStatus.cachedPct}%</span>
+                <span className="whitespace-nowrap ml-0.5 text-[9.5px] font-mono font-semibold tabular-nums leading-none text-[var(--lumina-accent-text)]">⚡{pearlStatus.cachedPct}%</span>
               )}
-            </button>
+            <span className="ml-1 text-[10px] font-bold tracking-tight whitespace-nowrap shrink-0">· {memoryBlocksLimit === 'all' ? 'Alle' : memoryBlocksLimit} ▾</span></button>
+      {isMemoryLimitPopoverOpen && (
+        <div
+          className="absolute right-4 -top-3 -translate-y-full z-[120] w-64 rounded-2xl p-3 shadow-2xl border bg-white/95 dark:bg-zinc-900/95 text-zinc-800 dark:text-zinc-100 border-purple-300/70 dark:border-purple-500/40 backdrop-blur-xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold text-purple-900 dark:text-purple-200">🧠 Gedächtnis-Blöcke im Prompt</span>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setIsMemoryLimitPopoverOpen(false); }}
+              className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-white px-1 font-bold"
+            >✕</button>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5 mb-2">
+            {(['all', 30, 15, 10, 5, 2, 0] as MemoryBlocksLimit[]).map((opt) => {
+              const active = memoryBlocksLimit === opt;
+              return (
+                <button
+                  key={String(opt)}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMemoryBlocksLimit(opt);
+                    setMemoryBlocksLimitState(opt);
+                  }}
+                  className={
+                    active
+                      ? "px-2 py-1 rounded-xl text-[11px] font-bold transition-all border bg-purple-600 text-white border-purple-700 shadow-sm"
+                      : "px-2 py-1 rounded-xl text-[11px] font-semibold transition-all border bg-purple-50/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border-purple-200 dark:border-zinc-700 hover:bg-purple-100 dark:hover:bg-zinc-700"
+                  }
+                >
+                  {opt === 'all' ? 'Alle' : opt}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[10px] text-zinc-600 dark:text-zinc-300 mb-2.5 leading-snug">
+            {memoryBlocksLimit === 'all'
+              ? 'Alle komprimierten Langzeit-Blöcke werden mitgesendet.'
+              : memoryBlocksLimit === 0
+                ? '0 alte Blöcke (nur Stil-Profil & Kurzzeit-Fenster – maximale Token-Ersparnis).'
+                : `Nur die neuesten ${memoryBlocksLimit} Gedächtnis-Blöcke werden mitgesendet.`}
+          </p>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsMemoryLimitPopoverOpen(false);
+              onOpenMemoryInspector?.();
+            }}
+            className="w-full py-1.5 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border border-purple-300 dark:border-zinc-700 bg-purple-50/60 dark:bg-zinc-800/80 text-purple-900 dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-zinc-700 transition-colors"
+          >
+            <span>🧠 Gedächtnis-Inspektor öffnen…</span>
+          </button>
+        </div>
+      )}
+    </div>
           );
         })()}
-        {attachments.length > 0 && (
+              {attachments.some((a) => (a.mimeType || '').startsWith('image/')) && (
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pl-2.5 pr-32 py-1 mt-1.5 mb-1.5 rounded-xl bg-purple-500/10 border border-purple-500/25 text-[10px]">
+          <div className="flex items-center gap-1.5">
+            <span className="font-bold text-purple-800 dark:text-purple-200">🖼️ Bild-Komprimierer:</span>
+            {lastImgStats && (
+              <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 font-bold">
+                ✓ {lastImgStats}
+              </span>
+            )}
+          </div>
+          <div className="inline-flex items-center gap-1">
+            {([
+              { id: 'ai-optimal', label: '⚡ KI-Optimal (1600px)', tip: '90% kleinere Datei bei 100% Text-Lesbarkeit für KI' },
+              { id: 'ultra-save', label: '🪶 Spar (1024px)', tip: 'Maximale Ersparnis für schnelle Übersichten' },
+              { id: 'original', label: '💎 Original', tip: 'Unkomprimierte Originaldatei für nächsten Anhang' },
+            ] as Array<{ id: ImageCompressionMode; label: string; tip: string }>).map((m) => {
+              const active = imgCompMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  title={m.tip}
+                  onClick={() => {
+                    setImageCompressionMode(m.id);
+                    setImgCompMode(m.id);
+                  }}
+                  className="px-2 py-0.5 rounded-lg font-bold transition-all cursor-pointer"
+                  style={{
+                    backgroundColor: active ? '#7c3aed' : 'rgba(255,255,255,0.75)',
+                    color: active ? '#ffffff' : '#374151',
+                    border: active ? '1px solid #6d28d9' : '1px solid rgba(124,58,237,0.25)',
+                  }}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 px-4 pt-3.5">
             {attachments.map((att) => {
               const effectiveBytes = !att.sendOriginalQuality && att.compactSizeBytes ? att.compactSizeBytes : att.sizeBytes;
@@ -2575,6 +2720,22 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 ) : (
                   <VolumeX className="w-4 h-4 shrink-0 opacity-75" />
                 )}
+              </button>
+            )}
+
+            {!simpleMode && !isNoAiMode && (
+              <button
+                type="button"
+                onClick={() => setManualHelpActive(!manualHelpOn)}
+                className={getUnifiedSwitchClass(manualHelpOn) + ' justify-center min-w-[40px]'}
+                title={
+                  manualHelpOn
+                    ? 'Matrixel-Handbuch im Prompt ist AKTIV (klicken zum Ausschalten)'
+                    : 'Matrixel-Handbuch für gezielte App-Fragen zuschalten (?)'
+                }
+                aria-pressed={manualHelpOn}
+              >
+                <span className="text-[15px] font-bold leading-none select-none">?</span>
               </button>
             )}
 

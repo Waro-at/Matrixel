@@ -17,6 +17,7 @@ import {
 } from './modules/hebamme/hebammeService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { installGlobalFlightRecorder, logFlightEvent } from './utils/flightRecorder';
+import './services/notesTodoStorage';
 import { fetchAttachmentFromCloudVaultSupabase } from './services/supabaseChatSync';
 import {
   Ban,
@@ -264,6 +265,7 @@ import {
 import { mapFirebaseUserToCloudUser, STORAGE_KEYS, loadDeviceChatConfigs, saveDeviceChatConfigs, DEFAULT_SETTINGS, safeLoadJSON, makeTitleFromPrompt, buildDraftConfigFromDefaultAi, NO_AI_PROFILE, isNoAiConfig, LAST_ACTIVE_AI_KEYS } from './app/appConfigHelpers';
 import type { DeviceChatConfig, DraftChatConfig } from './app/appConfigHelpers';
 import { AppTopHeaderBar } from './components/header/AppTopHeaderBar';
+import { NotesTodoBoardModal } from './components/NotesTodoBoardModal';
 import { ConferenceStatusBar } from './components/header/ConferenceStatusBar';
 import { AppModalsHost, LazyWorkbenchPane } from './components/modals/AppModalsAndWorkbench';
 import { useAppPersistenceAndAuth } from './hooks/useAppPersistenceAndAuth';
@@ -1835,7 +1837,9 @@ export default function App() {
     handleBulkArchiveOlderThan,
     handleDuplicateConversation,
     handleExportConversation,
+    handleExportConversationJson,
     handleExportConversationPdf,
+    handleImportSingleChatJSON,
     handleExportMarkdown,
     handleQuoteMessage,
     handleDeleteMessages,
@@ -1953,6 +1957,44 @@ export default function App() {
   });
   const [chatSheetCollapsed, setChatSheetCollapsed] = useState(false);
   const [chatSheetHeightPct, setChatSheetHeightPct] = useState(54);
+  const prevChatSheetCollapsedRef = useRef(chatSheetCollapsed);
+  const [isNotesOpen, setIsNotesOpen] = useState(false);
+  const [activeBackdropStage, setActiveBackdropStage] = useState<'whiteboard' | 'notes-todo'>('whiteboard');
+  const zenRestoreLayoutRef = useRef<{
+    desktopSidebarCollapsed: boolean;
+    workbenchPanelOpen: boolean;
+    chatSheetCollapsed: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const wasCollapsed = prevChatSheetCollapsedRef.current;
+    prevChatSheetCollapsedRef.current = chatSheetCollapsed;
+    if (wasCollapsed && !chatSheetCollapsed && isNearBottomRef.current) {
+      scrollContainerToBottom('auto');
+      const raf1 = window.requestAnimationFrame(() => {
+        scrollContainerToBottom('auto');
+        window.requestAnimationFrame(() => {
+          scrollContainerToBottom('auto');
+        });
+      });
+      return () => window.cancelAnimationFrame(raf1);
+    }
+  }, [chatSheetCollapsed]);
+
+  const handleAttachNotesToChat = ({ file, dataUrl, noteText }: { file: File; dataUrl: string; noteText: string }) => {
+    setChatSheetCollapsed(false);
+    window.dispatchEvent(
+      new CustomEvent('matrixel:composer-attach-file', {
+        detail: {
+          file,
+          dataUrl,
+          appendText: noteText,
+        },
+      })
+    );
+    setIsNotesOpen(false);
+  };
+
   useEffect(() => {
     const onEaselLayout = (ev: Event) => {
       const mode = (ev as CustomEvent<string>).detail;
@@ -1982,8 +2024,96 @@ export default function App() {
     window.addEventListener('matrixel:workbench-layout', onWbLayout);
     return () => window.removeEventListener('matrixel:workbench-layout', onWbLayout);
   }, []);
-  const isWorkbenchBackdropActive = workbenchPanelOpen && Boolean(enabledModules.workbench) && workbenchBackdropMode && !easelPanelOpen;
+  const isRightDockOpen = (workbenchPanelOpen && Boolean(enabledModules.workbench)) || (easelPanelOpen && Boolean(enabledModules.easel));
+  const isWorkbenchBackdropActive =
+    Boolean(
+      isNotesOpen ||
+        chatSheetCollapsed ||
+        (workbenchPanelOpen && Boolean(enabledModules.workbench) && workbenchBackdropMode)
+    ) && !easelPanelOpen;
   const isEaselBackdropActive = (easelPanelOpen && Boolean(enabledModules.easel) && easelBackdropMode) || isWorkbenchBackdropActive;
+
+  const applyChatSheetMode = (mode: 'full' | 'mid' | 'min') => {
+    if (mode === 'full') {
+      setIsNotesOpen(false);
+      setChatSheetCollapsed(false);
+    } else if (mode === 'mid') {
+      setIsNotesOpen(true);
+      setChatSheetCollapsed(false);
+      setChatSheetHeightPct((h) => (h < 38 || h > 72 ? 52 : h));
+    } else {
+      setIsNotesOpen(true);
+      setChatSheetCollapsed(true);
+    }
+  };
+
+  useEffect(() => {
+    const onOpenBackdropStage = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ stage?: 'whiteboard' | 'notes-todo' } | undefined>).detail;
+      const stage = detail?.stage;
+      if (stage !== 'whiteboard' && stage !== 'notes-todo') return;
+
+      const isCurrentlyFull = !isWorkbenchBackdropActive || (!chatSheetCollapsed && chatSheetHeightPct >= 98 && !isNotesOpen);
+      if (isNotesOpen && activeBackdropStage === stage && !isCurrentlyFull) {
+        applyChatSheetMode('full');
+      } else {
+        if (easelPanelOpen) setEaselPanelOpen(false);
+        setActiveBackdropStage(stage);
+        setIsNotesOpen(true);
+        if (isCurrentlyFull) {
+          applyChatSheetMode('min');
+        }
+      }
+    };
+    window.addEventListener('matrixel:open-backdrop-stage', onOpenBackdropStage);
+    return () => window.removeEventListener('matrixel:open-backdrop-stage', onOpenBackdropStage);
+  }, [activeBackdropStage, isWorkbenchBackdropActive, chatSheetCollapsed, chatSheetHeightPct, isNotesOpen, easelPanelOpen]);
+
+  // Wenn das Chat-Rollo im Skizzenblock-Modus aktiv genutzt oder versenkt wird,
+  // merken wir uns isNotesOpen = true, damit das Schließen der rechten Werkbank den Skizzenblock + Rollo nicht verschwinden lässt.
+  useEffect(() => {
+    if (isWorkbenchBackdropActive && (chatSheetCollapsed || chatSheetHeightPct < 98) && !isNotesOpen) {
+      setIsNotesOpen(true);
+    }
+  }, [isWorkbenchBackdropActive, chatSheetCollapsed, chatSheetHeightPct, isNotesOpen]);
+
+  const liveZenStateRef = useRef({
+    desktopSidebarCollapsed,
+    workbenchPanelOpen,
+    chatSheetCollapsed,
+  });
+  liveZenStateRef.current = {
+    desktopSidebarCollapsed,
+    workbenchPanelOpen,
+    chatSheetCollapsed,
+  };
+
+  useEffect(() => {
+    const onWhiteboardZenMode = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ active?: boolean } | undefined>).detail;
+      if (detail?.active) {
+        zenRestoreLayoutRef.current = {
+          desktopSidebarCollapsed: liveZenStateRef.current.desktopSidebarCollapsed,
+          workbenchPanelOpen: liveZenStateRef.current.workbenchPanelOpen,
+          chatSheetCollapsed: liveZenStateRef.current.chatSheetCollapsed,
+        };
+        setIsNotesOpen(true);
+        setChatSheetCollapsed(true);
+        setDesktopSidebarCollapsed(true);
+        setMobileMenuOpen(false);
+        setWorkbenchPanelOpen(false);
+      } else {
+        const snapshot = zenRestoreLayoutRef.current;
+        if (snapshot) {
+          setDesktopSidebarCollapsed(snapshot.desktopSidebarCollapsed);
+          setWorkbenchPanelOpen(snapshot.workbenchPanelOpen);
+          zenRestoreLayoutRef.current = null;
+        }
+      }
+    };
+    window.addEventListener('matrixel:whiteboard-zen-mode', onWhiteboardZenMode);
+    return () => window.removeEventListener('matrixel:whiteboard-zen-mode', onWhiteboardZenMode);
+  }, []);
   const [easelVersionCount, setEaselVersionCount] = useState(0);
   const [pendingEaselImport, setPendingEaselImport] = useState<ExternalEaselImportPayload | null>(null);
 
@@ -2239,7 +2369,9 @@ export default function App() {
         onTogglePinConversation={handleTogglePinConversation}
         onDuplicateConversation={(id) => void handleDuplicateConversation(id)}
         onExportConversation={(id) => void handleExportConversation(id)}
+        onExportConversationJson={(id) => void handleExportConversationJson(id)}
         onExportConversationPdf={(id) => void handleExportConversationPdf(id)}
+        onImportSingleChatJson={(file, targetCategory) => handleImportSingleChatJSON(file, targetCategory)}
         onToggleArchiveConversation={handleToggleArchiveConversation}
         onOpenArchive={() => setArchiveOpen(true)}
         activeProfile={activeProfile}
@@ -2362,6 +2494,20 @@ export default function App() {
           easelPanelOpen={easelPanelOpen}
           setEaselPanelOpen={setEaselPanelOpen}
           easelVersionCount={easelVersionCount}
+          isNotesOpen={isNotesOpen}
+          activeBackdropStage={activeBackdropStage}
+          onToggleNotes={() => {
+            if (isNotesOpen && activeBackdropStage === 'whiteboard' && (chatSheetCollapsed || chatSheetHeightPct < 98)) {
+              applyChatSheetMode('full');
+            } else {
+              if (easelPanelOpen) setEaselPanelOpen(false);
+              setActiveBackdropStage('whiteboard');
+              setIsNotesOpen(true);
+              if (!chatSheetCollapsed && chatSheetHeightPct >= 98) {
+                applyChatSheetMode('min');
+              }
+            }
+          }}
         />
         <ConferenceStatusBar
           activeConversation={activeConversation}
@@ -2380,23 +2526,34 @@ export default function App() {
         {/* Split-Screen Workspace: Left Conversation Chat + Right Live Workbench / Backdrop Atelier */}
         <div data-mx-layer="chat-roller" className="mx-chat-roller flex flex-1 min-h-0 overflow-hidden relative">
           {isWorkbenchBackdropActive && (
-            <div className="absolute inset-0 right-0 lg:right-[395px] z-10">
-              <WorkbenchWhiteboardStage
-                onSendToChatReady={() => {
-                  setChatSheetCollapsed(false);
-                  setChatSheetHeightPct((h) => (h < 45 ? 56 : h));
-                }}
-              />
+            <div className={`absolute inset-0 right-0 ${isRightDockOpen ? "md:right-[400px] lg:right-[440px] xl:right-[470px]" : ""} z-10`}>
+              {activeBackdropStage === 'notes-todo' ? (
+                <NotesTodoBoardModal
+                  isOpen={true}
+                  embeddedStage={true}
+                  onRequestChatSheet={applyChatSheetMode}
+                  onClose={() => {
+                    applyChatSheetMode('full');
+                  }}
+                />
+              ) : (
+                <WorkbenchWhiteboardStage
+                  onSendToChatReady={() => {
+                    setChatSheetCollapsed(false);
+                    setChatSheetHeightPct((h) => (h < 45 ? 56 : h));
+                  }}
+                />
+              )}
             </div>
           )}
           {/* Schwebender runder ↑ Knopf unten über dem großen Bild, wenn der Chat versenkt ist */}
           {isEaselBackdropActive && chatSheetCollapsed && (
-            <div className="absolute bottom-2 right-3 lg:right-[410px] z-30 flex items-center gap-2">
+            <div className={`absolute bottom-3 left-0 right-0 ${isRightDockOpen ? "md:right-[400px] lg:right-[440px] xl:right-[470px]" : ""} z-30 flex items-center justify-center gap-2 pointer-events-none`}>
               <button
                 type="button"
                 onClick={() => setChatSheetCollapsed(false)}
                 title="Chat übers Bild hochholen"
-                className="group flex items-center gap-2.5 rounded-full bg-white text-slate-900 pl-2 pr-4 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.55)] border border-gray-200 hover:scale-105 transition font-bold text-xs"
+                className="pointer-events-auto group flex items-center gap-2.5 rounded-full bg-white text-slate-900 pl-2 pr-4 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.55)] border border-gray-200 hover:scale-105 transition font-bold text-xs"
               >
                 <span className="w-8 h-8 rounded-full bg-slate-100 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center text-base font-black shadow-inner transition">
                   ↑
@@ -2413,7 +2570,7 @@ export default function App() {
                 ? 'flex flex-1 flex-col min-w-0 min-h-0'
                 : chatSheetCollapsed
                   ? 'pointer-events-none opacity-0 fixed -bottom-full left-0 w-0 h-0 overflow-hidden'
-                  : 'absolute bottom-0 left-0 right-0 lg:right-[395px] z-20 flex flex-col min-w-0 min-h-0 rounded-t-3xl border-t border-x border-white/30 dark:border-gray-700/80 easel-frosted-chat backdrop-blur-xl shadow-[0_-18px_50px_rgba(0,0,0,0.5)]'
+                  : `absolute bottom-0 left-0 right-0 ${isRightDockOpen ? "md:right-[400px] lg:right-[440px] xl:right-[470px]" : ""} z-20 flex flex-col min-w-0 min-h-0 rounded-t-3xl border-t border-x border-white/30 dark:border-gray-700/80 easel-frosted-chat backdrop-blur-xl shadow-[0_-18px_50px_rgba(0,0,0,0.5)]`
             }
           >
             {/* Zieh-Griff & weiße runde ↑ / ↓ Buttons am oberen Rand des Milchglas-Chats */}
@@ -2427,6 +2584,9 @@ export default function App() {
                   const onMove = (me: PointerEvent) => {
                     const deltaPct = ((startY - me.clientY) / vh) * 100;
                     const next = Math.max(18, Math.min(100, Math.round(startH + deltaPct)));
+                    if (!easelPanelOpen) {
+                      setIsNotesOpen(true);
+                    }
                     if (next <= 20) {
                       setChatSheetCollapsed(true);
                     } else {
@@ -2443,7 +2603,13 @@ export default function App() {
                 className="shrink-0 flex items-center justify-between px-4 py-1.5 cursor-ns-resize select-none border-b border-gray-200/60 dark:border-gray-800/70 bg-white/50 dark:bg-gray-900/50 rounded-t-3xl"
               >
                 <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                  💬 {isWorkbenchBackdropActive ? 'Chat über Werkbank-Skizzenbrett' : 'Chat über Atelier-Leinwand'} · Griff ziehen ({chatSheetHeightPct}%)
+                  💬{' '}
+                  {isWorkbenchBackdropActive
+                    ? activeBackdropStage === 'notes-todo'
+                      ? 'Chat über Notizen & To-Do-Board'
+                      : 'Chat über Werkbank-Skizzenbrett'
+                    : 'Chat über Atelier-Leinwand'}{' '}
+                  · Griff ziehen ({chatSheetHeightPct}%)
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -2456,8 +2622,11 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setChatSheetCollapsed(true)}
-                    title="Chat nach unten versenken (freie Sicht aufs Kunstwerk!)"
+                    onClick={() => {
+                      if (!easelPanelOpen) setIsNotesOpen(true);
+                      setChatSheetCollapsed(true);
+                    }}
+                    title="Chat nach unten versenken (freie Sicht aufs Blatt / Kunstwerk!)"
                     className="w-7 h-7 rounded-full bg-white text-slate-900 shadow-md border border-gray-200 hover:bg-amber-50 flex items-center justify-center font-black text-sm transition"
                   >
                     ↓
@@ -2470,6 +2639,7 @@ export default function App() {
           ref={mainScrollRef}
           onScroll={(e) => {
             const el = e.currentTarget;
+            if (el.clientHeight < 120) return;
             const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
             isNearBottomRef.current = distanceToBottom < 140;
           }}
@@ -2949,7 +3119,7 @@ export default function App() {
         </footer>
           </div>
 
-          <LazyWorkbenchPane
+          <div className="wb-right-dock-wrap ml-auto relative z-30 h-full flex shrink-0"><LazyWorkbenchPane
             activeConvProjectId={activeConvProjectId}
             activeConversation={activeConversation}
             activeProfile={activeProfile}
@@ -2983,7 +3153,7 @@ export default function App() {
             workbenchAutoWrite={workbenchAutoWrite}
             workbenchModelOptions={workbenchModelOptions}
             workbenchPanelOpen={workbenchPanelOpen}
-          />
+          /></div>
           <LazyEaselPane
             isOpen={easelPanelOpen}
             enabled={Boolean(enabledModules.easel)}

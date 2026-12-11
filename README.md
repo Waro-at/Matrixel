@@ -1,3 +1,22 @@
+> 🚧 **Projekt-Status: Active Development / Public Beta (`v2.11.23-beta`)**
+> **Hinweis:** Matrixel OS befindet sich aktuell im intensiven Architektur- und Feature-Ausbau (*Work in Progress*). Die öffentliche Live-Demo unter `matrixel.org` ist während dieser Umbauphase bewusst deaktiviert. Quellcode, lokale Installation und Werkbank-Module werden laufend aktualisiert.
+
+## 🚀 Neu in `v2.11.23-beta` (Aktueller Ausbau-Stand)
+
+* **🎨 Staffelei-Werkbank (`EaselPanel`):** Integriertes KI-Atelier hinter dem versenkbaren Chat-Rollo für Text-zu-Bild, Img2Img, Seed-Fixierung, 30 Stil-Rezepte, 3-Rollen-Referenz-Tresor (`Figur` / `Stil` / `Skizze` mit Vault-v2 SHA-256-Deduplizierung) und Magenta-Kontur-Inpainting.
+* **✒️ Skizzenbrett (`WorkbenchWhiteboardStage`):** Vollflächiges Freihand-Zeichenbrett unter dem Chat-Rollo mit hintergrundschonendem Radierer (`destination-out`), 1:1 Pixel-Synchronisation (`ResizeObserver`), `Freies Blatt`-Tablet-Modus und 1-Klick-Übergabe als Bild-Anhang in den Chat.
+* **📋 Organisches Notizen- & To-Do-Board (`NotesTodoBoardModal`):** Pastell-Journal hinter dem Chat-Rollo mit 2-Etagen-To-Dos, Pinwand-Kärtchen, beidseitiger KI-Schreib-Brücke (`✨ KI hat Zugriff` / `<board_action>`) sowie **🔔 Termin-Glocke** mit Datum/Uhrzeit, sanftem Harfen-Weckton, Android-Benachrichtigung, Schlummer-Funktion (`+15 Min.` / `+1 Std.`) und 1-Klick Android-Kalender-Export.
+* **🛠️ Werkbank 2.0 (`wbOrchestrator` & `wbRepoGraph`):**
+  * **4-Gang-Schaltzentrale (Etappe 3E):** `🤖 Auto` (Kaskade mit Auto-Fallback), `🏠 Lokal` (z. B. `qwen2.5-coder:14b` auf RX 9070 XT), `⚡ Turbo-Spar` und `🧠 Meister`.
+  * **Chirurgen-Diät & Modularitäts-Wächter:** On-Demand-Abhängigkeitsgraph (`maxFiles=4`, 22-KB-Nachbar-Schranke, ~85 % Token-Reduktion) und automatische Trockendock-Prüfung (`npx tsc --noEmit`).
+  * **Transparenz & Sicherheit (Etappen 3A & 3B):** Aufklappbare **Grün/Rot-Diff-Ansicht** pro Datei und **1-Klick-Rollback** (mit Sicherheitsabfrage) direkt auf der Werkbank-Karte.
+* **⚡ Token-Spar-Werkzeuge im `ChatComposer`:**
+  * **Etappe 1C:** Intelligenter **3-Stufen-Bild-Komprimierer** (`⚡ KI-Optimal 1600px`, `🪶 Spar 1024px`, `💎 Original` – bis zu 89 % weniger Base64-Ballast).
+  * **Favorit A:** **Gedächtnis-Block-Regler (`Alle..0`)** direkt in der 10er-Perlenkette (`•••••○○○○○ 5▾`).
+  * **0-Token-Handbuch-Schalter (`?`):** Das 11-Kapitel-Handbuch (63 Karten) verbraucht im Alltag 0 Tokens und wird nur bei Bedarf per `?`-Schalter (`[? ×]`-Pille) oder `@handbuch` zugeschaltet.
+
+---
+
 <div align="center">
   <img src="docs/screenshots/matrixel-logo.png" alt="Matrixel Logo" width="150" />
   <h1>🦉 Matrixel OS v2.10.1 • Workbench & World Edition 🦊</h1>

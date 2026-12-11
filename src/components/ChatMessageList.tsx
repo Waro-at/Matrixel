@@ -870,6 +870,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   const lastDomExpandAtRef = useRef<number>(0);
   const userScrollingFlagRef = useRef<boolean>(false);
   const prevScrollTopRef = useRef<number>(0);
+  const wasNearBottomBeforeCollapseRef = useRef<boolean>(true);
+  const lastObservedHeightRef = useRef<number>(0);
 
   useLayoutEffect(() => {
     const container =
@@ -911,9 +913,47 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       return;
     }
 
+    if (lastObservedHeightRef.current === 0 && container.clientHeight > 0) {
+      lastObservedHeightRef.current = container.clientHeight;
+    }
+
     const updateVisibility = () => {
+      const currentHeight = container.clientHeight;
+      const prevHeight = lastObservedHeightRef.current;
+
+      // Wenn das Chat-Rollo versenkt war (< 80px) und wieder aufgezogen wird (>= 80px)
+      if (prevHeight < 80 && currentHeight >= 80) {
+        lastObservedHeightRef.current = currentHeight;
+        if (wasNearBottomBeforeCollapseRef.current) {
+          container.scrollTop = container.scrollHeight;
+          window.requestAnimationFrame(() => {
+            container.scrollTop = container.scrollHeight;
+            prevScrollTopRef.current = container.scrollTop;
+            prevScrollHeightRef.current = container.scrollHeight;
+          });
+        }
+        return;
+      }
+
+      // Während das Rollo weiter hochgezogen wird und der Nutzer zuvor unten war, unten halten
+      if (
+        prevHeight >= 80 &&
+        currentHeight > prevHeight &&
+        wasNearBottomBeforeCollapseRef.current
+      ) {
+        container.scrollTop = container.scrollHeight;
+      }
+
+      lastObservedHeightRef.current = currentHeight;
+
+      // Im minimierten Rollo-Zustand (< 120px) den Scroll-Status nicht fälschlich überschreiben
+      if (currentHeight < 120) {
+        return;
+      }
+
       const distanceToBottom =
-        container.scrollHeight - container.scrollTop - container.clientHeight;
+        container.scrollHeight - container.scrollTop - currentHeight;
+      wasNearBottomBeforeCollapseRef.current = distanceToBottom < 140;
       setShowScrollToBottom((prev) => (prev ? distanceToBottom > 120 : distanceToBottom > 200));
       setShowScrollToMessageTop(container.scrollTop > 80);
 
@@ -1013,6 +1053,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   };
 
   const handleScrollToBottomClick = () => {
+    wasNearBottomBeforeCollapseRef.current = true;
     if (onScrollToBottom) {
       onScrollToBottom();
       return;

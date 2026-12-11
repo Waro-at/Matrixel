@@ -59,6 +59,8 @@ export interface WorkbenchTaskExecutionResult {
   summaryForMainChat: string;
   rawAgentResponse: string;
   error?: string;
+  fileSnapshots?: Array<{ path: string; beforeContent: string | null; afterContent: string; diffLines: string[] }>;
+  executionTierLabel?: string;
 }
 
 const STOPWORDS = new Set([
@@ -160,7 +162,7 @@ export function extractDistilledRequirement(params: {
   if (targetAssistantMessage) {
     const fullClean = stripThinking(targetAssistantMessage.content);
     // Wenn die KI-Nachricht einen expliziten "Werkbank-Auftrag"-Block enthält, NUR diesen sauber übergeben!
-    const explicitOrderMatch = fullClean.match(/(?:^|\n)#{1,4}\s*(?:🔧\s*|🛠️\s*)?Werkbank-Auftrag[\s\S]*$/i);
+    const explicitOrderMatch = fullClean.match(/(?:^|\n)#{1,4}\s*(?:🔧\s*|🛠️\s*|🔍\s*|📡\s*)?(?:Werkbank-(?:Auftrag|Lese-Auftrag|Anfrage|Röntgen)|Quellcode-Anfrage)[\s\S]*$/i);
     if (explicitOrderMatch) {
       const onlyOrder = explicitOrderMatch[0].trim().slice(0, 18000);
       return cleanExplicitInstruction
@@ -695,7 +697,7 @@ async function runMemoryCompassSelection(params: {
 
   try {
     await streamChatCompletion({
-      profile: { ...profile, temperature: 0.1 },
+      profile: { ...profile, temperature: 0.1, numCtx: Math.max(profile.numCtx ?? 0, 32768) },
       model,
       messages: [
         {
@@ -890,7 +892,7 @@ function buildWorkbenchSystemPrompt(params: {
   const seenFilePaths = new Set<string>();
   const selectedBlocks = [];
   for (const block of orderedBlocks) {
-    if (selectedBlocks.length >= 90) break;
+    if (selectedBlocks.length >= 145) break;
     const linkedFiles = block.linkedSourceIds.map((sid) => getSourceById(db, sid)).filter((s): s is WorkbenchSourceRecord => Boolean(s));
     if (block.blockType === 'INITIAL_SCAN' && linkedFiles.length === 1 && seenFilePaths.has(linkedFiles[0].filePath)) continue;
     for (const lf of linkedFiles) seenFilePaths.add(lf.filePath);
@@ -899,7 +901,7 @@ function buildWorkbenchSystemPrompt(params: {
   selectedBlocks.sort((a, b) => a.block.blockId - b.block.blockId);
   const tocLines: string[] = selectedBlocks.map(({ block, linkedFiles }) => {
     const srcTag = linkedFiles.map((lf) => `${lf.sourceId} (${lf.filePath} v${lf.version}${lf.isLatest ? '*' : ''})`).join(', ');
-    return `[#${block.blockId} | ${block.blockType}] ${block.title}${srcTag ? ` -> ${srcTag}` : ''}: ${block.summary.replace(/\s+/g, ' ').slice(0, 220)}`;
+    return `[#${block.blockId} | ${block.blockType}] ${block.title}${srcTag ? ` -> ${srcTag}` : ''}: ${block.summary.replace(/\s+/g, ' ').slice(0, 720)}`;
   });
 
   const openedSections = openedSources.map((src, idx) => {
@@ -1110,9 +1112,16 @@ export function parseWorkbenchFileBlocks(
   const results: WorkbenchProposedFileChange[] = [];
   let idx = 0;
 
-  // 1. Parse surgical === PATCH: pfad === ... === END_PATCH === blocks
+  // Helper: strip accidental leading/trailing ```lang fences inside SEARCH/REPLACE hunks (common in 14B coder models)
+  const stripInnerHunkFence = (txt: string): string => {
+    let s = txt.replace(/^\s*```[a-zA-Z0-9_-]*\r?\n/, '');
+    s = s.replace(/\r?\n```\s*$/, '');
+    return s;
+  };
+
+  // 1. Parse surgical === PATCH: pfad === (or ### PATCH: pfad) blocks
   const patchBlockRegex =
-    /===\s*PATCH:\s*([^\r\n=]+?)\s*===\s*\r?\n([\s\S]*?)(?=(?:\r?\n===\s*END[_ ]PATCH\s*===)|(?:\r?\n===\s*(?:PATCH|FILE):)|$)/gi;
+    /(?:===|###)\s*PATCH:\s*([^\r\n=]+?)(?:\s*===)?\s*\r?\n([\s\S]*?)(?=(?:\r?\n===\s*END[_ ]PATCH\s*===)|(?:\r?\n(?:===|###)\s*(?:PATCH|FILE):)|$)/gi;
 
   let patchMatch: RegExpExecArray | null;
   while ((patchMatch = patchBlockRegex.exec(rawText)) !== null) {
@@ -1124,13 +1133,13 @@ export function parseWorkbenchFileBlocks(
     }
 
     const hunkRegex =
-      /<<<SEARCH\r?\n([\s\S]*?)\r?\n===\r?\n([\s\S]*?)(?:\r?\n)?>>>REPLACE/g;
+      /<{3,7}\s*SEARCH\r?\n([\s\S]*?)\r?\n={3,7}\r?\n([\s\S]*?)(?:\r?\n)?>>+>\s*(?:REPLACE)?/g;
     const hunks: Array<{ search: string; replace: string }> = [];
     let hunkMatch: RegExpExecArray | null;
     while ((hunkMatch = hunkRegex.exec(patchBody)) !== null) {
       hunks.push({
-        search: hunkMatch[1],
-        replace: hunkMatch[2],
+        search: stripInnerHunkFence(hunkMatch[1]),
+        replace: stripInnerHunkFence(hunkMatch[2]),
       });
     }
 
@@ -1503,6 +1512,49 @@ export interface WorkbenchRunStats {
   stenoBlocksCount: number;
 }
 
+/**
+ * Erkennt natürlichsprachliche Quellcode-Anfragen / Lese-Aufträge an die Werkbank
+ * (mit oder ohne Röntgen-/Lese-Stichwort), damit die Werkbank-KI exakt die gewünschten
+ * Codezeilen an den Haupt-Chat liefert, ohne Dateien zu verändern.
+ */
+function detectNaturalCodeDeliveryIntent(reqText: string): boolean {
+  const t = reqText.trim();
+  if (!t) return false;
+  // Explizite Überschriften / Marker
+  if (/(?:werkbank-lese-auftrag|quellcode-anfrage|werkbank-röntgen|nur\s+auslesen|keine\s+datei(?:en)?\s+ändern|ohne\s+(?:etwas|was|dateien?)\s+zu\s+ändern|nichts\s+ändern)/i.test(t)) {
+    return true;
+  }
+  // Natürliche Bitten um Codezeilen / Funktionen / Stellen (sofern kein klarer Umbau-Befehl überwiegt)
+  const asksForCodeDelivery =
+    /(?:liefer(?:e|n|t)?\s+(?:mir|uns|dem\s+chat)?[^.\n]{0,50}(?:code|zeilen|quellcode|funktion|stelle|ausschnitt)|zeig(?:e)?\s+(?:mir|uns)\s+(?:bitte\s+)?(?:die\s+)?(?:zeilen?|codezeilen|funktion|stelle|quellcode|inhalt)|gib\s+(?:mir|uns)\s+(?:bitte\s+)?[^.\n]{0,40}(?:zeilen?|code|quellcode|funktion|aus)|wo\s+(?:steht|sitzt|befindet\s+sich|wird)\b|wie\s+sieht\s+[^?\n]{2,60}\s+aus\??|suche\s+in\s+[^.\n]{2,60}\s+nach)/i.test(t);
+  const explicitBuildVerb =
+    /\b(?:baue\s+ein|implementiere|füge\s+hinzu|ersetze\s+in|repariere\s+jetzt|ändere\s+die\s+datei|speichere\s+in)\b/i.test(t);
+  return asksForCodeDelivery && !explicitBuildVerb;
+}
+
+function extractExplicitlyMentionedSources(
+  db: WorkbenchDatabase,
+  reqText: string
+): WorkbenchSourceRecord[] {
+  const latest = db.sources.filter((s) => s.isLatest);
+  const hits: WorkbenchSourceRecord[] = [];
+  const seen = new Set<string>();
+  const pathTokens = Array.from(
+    reqText.matchAll(/([a-zA-Z0-9_./-]+\.(?:tsx?|jsx?|cjs|mjs|js|css|json|md|html))/g)
+  ).map((m) => m[1].replace(/^`|`$/g, '').trim());
+  for (const tok of pathTokens) {
+    const low = tok.toLowerCase();
+    const exact =
+      latest.find((s) => s.filePath.toLowerCase() === low) ||
+      latest.find((s) => s.filePath.toLowerCase().endsWith('/' + low) || s.filePath.toLowerCase().endsWith(low));
+    if (exact && !seen.has(exact.sourceId)) {
+      seen.add(exact.sourceId);
+      hits.push(exact);
+    }
+  }
+  return hits;
+}
+
 function isPlausibleRepoPath(fp: string): boolean {
   if (!fp || fp.length < 3 || fp.length > 160) return false;
   if (/[:*?"<>|\r\n]/.test(fp) || /\s{2,}/.test(fp)) return false;
@@ -1541,6 +1593,17 @@ export async function executeWorkbenchTask(params: {
     signal,
     onProgress,
   } = params;
+
+  const useLegacyV1 = Boolean((globalThis as Record<string, unknown>).__MATRIXEL_WB_V1__);
+  if (!useLegacyV1) {
+    const { runWorkbenchV2Orchestrator } = await import('./v2/wbOrchestrator');
+    return runWorkbenchV2Orchestrator(params, {
+      applyProposedChangesToWorkbench,
+      detectNaturalCodeDeliveryIntent,
+      stripWorkbenchThinking,
+      getWorkbenchAgentSettings,
+    });
+  }
 
   const trimmedReq = requirement.trim();
   const now = Date.now();
@@ -1634,7 +1697,8 @@ export async function executeWorkbenchTask(params: {
       status: 'running',
     });
 
-    const compass = await runMemoryCompassSelection({
+    const _skipCmp = extractExplicitlyMentionedSources(db, trimmedReq).length > 0 && (detectNaturalCodeDeliveryIntent(trimmedReq) || profile.provider === "ollama" || profile.provider === "openai-compatible");
+    const compass = _skipCmp ? { mode: detectNaturalCodeDeliveryIntent(trimmedReq) ? ("inquiry" as const) : ("build" as const), files: [], globalSearchTerms: [] } : await runMemoryCompassSelection({
       db,
       requirement: trimmedReq,
       profile,
@@ -1653,10 +1717,25 @@ export async function executeWorkbenchTask(params: {
       latestByPath.set(s.filePath, s);
     }
 
+    const naturalCodeInquiry = detectNaturalCodeDeliveryIntent(trimmedReq);
+    const explicitMentionedSources = extractExplicitlyMentionedSources(db, trimmedReq);
+    const isLocalModelRun = profile.provider === 'ollama' || profile.provider === 'openai-compatible';
+
     const mergedOpened: WorkbenchSourceRecord[] = [];
     const seenSourceIds = new Set<string>();
 
-    if (compass && compass.files.length > 0) {
+    for (const exSrc of explicitMentionedSources) {
+      if (!seenSourceIds.has(exSrc.sourceId)) {
+        seenSourceIds.add(exSrc.sourceId);
+        mergedOpened.push(exSrc);
+      }
+    }
+
+    // Bei lokalen Modellen oder reinen Quellcode-Anfragen mit explizit genannten Dateinamen KEINEN unnötigen 6-Dateien-Beifang laden!
+    const restrictToExplicitFiles =
+      explicitMentionedSources.length > 0 && (naturalCodeInquiry || isLocalModelRun);
+
+    if (!restrictToExplicitFiles && compass && compass.files.length > 0) {
       for (const fpPlan of compass.files) {
         const exact =
           latestByPath.get(fpPlan.filePath) ||
@@ -1671,8 +1750,14 @@ export async function executeWorkbenchTask(params: {
       }
     }
 
+    const maxAutoFiles = restrictToExplicitFiles
+      ? explicitMentionedSources.length
+      : isLocalModelRun
+        ? 3
+        : 7;
+
     for (const fb of fallbackResolved.openedSources) {
-      if (mergedOpened.length >= 7) break;
+      if (mergedOpened.length >= maxAutoFiles) break;
       if (!seenSourceIds.has(fb.sourceId)) {
         seenSourceIds.add(fb.sourceId);
         mergedOpened.push(fb);
@@ -1714,35 +1799,87 @@ export async function executeWorkbenchTask(params: {
 - AKTIVE NUTZERSPRACHE: ${activeLang}. Schreibe Arbeitsplan, Überlegungen (<think>) und Ergebnis-Checkliste durchgehend auf ${activeLang}!
 - ZEITBUDGET DIESER ETAPPE: Maximal ${maxRunMinutes}:00 min (geordneter Abschluss ab ${wrapUpMinutes}:00 min). Falls der Auftrag größer ist, stelle alles Begonnene vor Minute ${wrapUpMinutes} kompilierbar fertig, hake Erledigtes mit "- ✅ " ab und liste den Rest unter "### Offen für Anlauf 2:" auf!`;
 
-    const styleInstruction = isDetailedMode
-      ? `\n\nWICHTIGE AUSGABE-REGELN (MODUS „AUSFÜHRLICH“):
-1. Wiederhole NIEMALS den Auftragstext des Nutzers.
-2. VOR den Code-Blöcken: Kurzer nummerierter Arbeitsplan (2–5 Punkte), was du jetzt angehst.
-3. Gib danach die === PATCH: dateipfad === oder === FILE: dateipfad === Blöcke aus.
-4. PFLICHT NACH DEM LETZTEN CODE-BLOCK – ERGEBNIS-CHECKLISTE IN VERGANGENHEITSFORM:
-   Schreibe nach dem letzten Code-Block IMMER eine ehrliche Ergebnis-Bilanz über ALLE Teilwünsche des Auftrags in der VERGANGENHEITSFORM (was erledigt WURDE – niemals Zukunftsform „Ich werde / Ich erweitere“!):
-   - Beginne jeden erledigten Punkt mit "- ✅ " (z. B. "- ✅ Direkte Android-Galerie-Speicherung in exportFile.ts eingebaut.").
-   - Beginne jeden Punkt, der NICHT umgesetzt werden konnte oder offen blieb, ehrlich mit "- ❌ " inklusive kurzem Grund!`
-      : `\n\nWICHTIGE AUSGABE-REGELN (MODUS „EINFACH“ – KLARE MENSCHENSPRACHE OHNE FACHCHINESISCH):
-1. Wiederhole NIEMALS den Auftragstext des Nutzers!
-2. VOR den Code-Blöcken: Kurzer nummerierter Vorab-Plan (2–5 Punkte) ohne Dateipfade.
-3. Gib direkt danach ohne Zwischenkommentar deine === PATCH: dateipfad === oder === FILE: dateipfad === Blöcke aus.
-4. PFLICHT NACH DEM LETZTEN CODE-BLOCK – ERGEBNIS-CHECKLISTE IN VERGANGENHEITSFORM:
-   Schreibe nach dem letzten Code-Block IMMER eine klare, allgemeinverständliche Ergebnis-Checkliste über ALLE Punkte des Auftrags in der VERGANGENHEITSFORM (was tatsächlich gemacht WURDE – NIEMALS Zukunftsform wie „Ich erweitere / Ich baue“!):
-   - Jeder erfolgreich erledigte Punkt startet auf einer eigenen Zeile mit "- ✅ " (ohne Dateipfade/Variablennamen, z. B.: "- ✅ Bilder landen beim Tippen auf Speichern jetzt direkt in der Android-Galerie.").
-   - Jeder Punkt, der NICHT geklappt hat oder ausgelassen werden musste, startet ehrlich mit "- ❌ " plus kurzem verständlichem Grund!`;
-
+    const styleInstruction = "\n\nWICHTIGE AUSGABE-REGELN:\n1. ALLERERSTER SCHRITT (BEVOR du nachblätterst oder Code ausgibst!): Schreibe sofort in 1–2 kurzen Sätzen in eigenen Worten, WELCHEN AUFTRAG du verstanden hast (das Ziel, NICHT deine technischen Schritte!).\n2. Gib danach deine === PATCH: dateipfad === Blöcke aus.\n3. Am Ende ehrliche Checkliste in Vergangenheitsform mit - ✅ oder - ❌.\n";
     notifyLocalModelSlotClaimed(profile.provider, model, '__workbench__');
-    const isInquiryIntent = compass?.mode === 'inquiry';
-    const systemPrompt = buildWorkbenchSystemPrompt({ db, orderedBlocks: orderedLatestBlocks, openedSources, requirementText: trimmedReq, compassPlanMap, globalSearchTerms: compass?.globalSearchTerms || [], isInquiryMode: isInquiryIntent }) + languageAndTimeRule + styleInstruction;
+    const isInquiryIntent = naturalCodeInquiry || compass?.mode === 'inquiry';
+    const inquiryDeliveryInstruction = "\n\nREGELN QUELLCODE-LIEFERUNG (TURBO-ZEIGER-MODUS):\n1. Schreibe ZUERST in 1–2 Sätzen in eigenen Worten, welchen Auftrag du verstanden hast!\n2. Ändere KEINE Dateien!\n3. Schreibe danach === AUSKUNFT === und tippe NIEMALS lange Codeblöcke selbst ab! Gib stattdessen für jede gefundene Stelle nur 1 kurzen Erklärsatz und exakt den Zeiger:\n=== ZEIGE: exakter/dateipfad.ts:StartZeile-EndZeile ===\n(Das System fügt dort automatisch in 0,001 s die echten Originalzeilen ein! Maximal 15 Zeilen Text insgesamt ausgeben!)";
+    const systemPrompt =
+      buildWorkbenchSystemPrompt({
+        db,
+        orderedBlocks: orderedLatestBlocks,
+        openedSources,
+        requirementText: trimmedReq,
+        compassPlanMap,
+        globalSearchTerms: compass?.globalSearchTerms || [],
+        isInquiryMode: isInquiryIntent,
+      }) +
+      languageAndTimeRule +
+      (isInquiryIntent ? inquiryDeliveryInstruction : styleInstruction);
+    const _stopWords = new Set(["bitte","liefere","zeigen","zeig","suche","alles","datei","dateien","zeile","zeilen","zeilennummern","original","originalzeilen","ohne","aenderung","änderung","quellcode","anfrage","architekt","haupt","chat","damit","prüfen","pruefen","kann","werden","wird","oder","sowie","rund","kontext","stellen","allen","alle","verwendet","vorkommen","projekt","werkbank","auskunft","read","search","patch"]);
+    const _backtickTerms: string[] = [];
+    const _btRe = /\x60([^\x60\n]{2,80})\x60|"([^"\n]{3,80})"/g;
+    let _bm: RegExpExecArray | null;
+    while ((_bm = _btRe.exec(trimmedReq)) !== null) {
+      const raw = (_bm[1] || _bm[2] || "").trim();
+      if (raw && !raw.includes("/") && !raw.startsWith("===")) _backtickTerms.push(raw);
+    }
+    const _camelTerms = (trimmedReq.match(/\b[a-zA-Z_$][a-zA-Z0-9_$]{3,}\b/g) || []).filter((w) => !_stopWords.has(w.toLowerCase()) && (/[A-Z_]/.test(w) || w.length >= 6));
+    const _houndTerms = Array.from(new Set([..._backtickTerms, ..._camelTerms])).slice(0, 18);
+    const _rangeRe = /\b(\d{1,5})\s*[-–]\s*(\d{1,5})\b/g;
+    const _explicitRanges: Array<[number, number]> = [];
+    let _rm: RegExpExecArray | null;
+    while ((_rm = _rangeRe.exec(trimmedReq)) !== null) {
+      const a = parseInt(_rm[1], 10), b = parseInt(_rm[2], 10);
+      if (a > 0 && b >= a && b - a <= 900) _explicitRanges.push([a, b]);
+    }
+    if (isInquiryIntent && explicitMentionedSources.length === 0 && _houndTerms.length > 0) {
+      const scored = Array.from(latestByPath.values()).map((cand) => {
+        let score = 0;
+        const low = cand.rawCode.toLowerCase();
+        for (const ht of _houndTerms) {
+          if (cand.rawCode.includes(ht)) score += _backtickTerms.includes(ht) ? 8 : 3;
+          else if (low.includes(ht.toLowerCase())) score += 1;
+        }
+        return { cand, score };
+      }).filter((x) => x.score >= 3).sort((a, b) => b.score - a.score).slice(0, 5);
+      if (scored.length > 0) {
+        openedSources.length = 0;
+        openedSourceIds.length = 0;
+        for (const sc of scored) { openedSources.push(sc.cand); openedSourceIds.push(sc.cand.sourceId); }
+      }
+    }
+    const _buildHoundView = (src: WorkbenchSourceRecord, maxChars: number): { full: boolean; text: string } => {
+      const lines = src.rawCode.split(/\r?\n/);
+      const fullNum = lines.map((ln, i) => (i + 1) + ": " + ln).join("\n");
+      if (fullNum.length <= maxChars) return { full: true, text: fullNum };
+      const spans: Array<[number, number]> = [..._explicitRanges];
+      const terms = _houndTerms.length > 0 ? _houndTerms : (compass?.globalSearchTerms || []);
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i];
+        const lnLow = ln.toLowerCase();
+        if (terms.some((t) => ln.includes(t) || (t.length >= 5 && lnLow.includes(t.toLowerCase())))) {
+          spans.push([Math.max(1, i + 1 - 24), Math.min(lines.length, i + 1 + 28)]);
+        }
+      }
+      if (spans.length === 0) {
+        return { full: false, text: buildtargetedWindowForSource(src, trimmedReq, compassPlanMap?.get(src.filePath), compass?.globalSearchTerms || []).slice(0, maxChars) };
+      }
+      spans.sort((a, b) => a[0] - b[0]);
+      const merged: Array<[number, number]> = [spans[0]];
+      for (let k = 1; k < spans.length; k++) {
+        const last = merged[merged.length - 1];
+        if (spans[k][0] <= last[1] + 4) last[1] = Math.max(last[1], spans[k][1]);
+        else merged.push(spans[k]);
+      }
+      const chunks = merged.map(([s, e]) => "// --- Fundstelle Zeilen " + s + "–" + e + " von " + lines.length + " ---\n" + lines.slice(s - 1, e).map((ln, idx) => (s + idx) + ": " + ln).join("\n"));
+      return { full: false, text: chunks.join("\n\n").slice(0, maxChars) };
+    };
     const openedFilesPayload = openedSources.map((src, idx) => {
-      const maxCharsForSource = src.lineCount > 450 ? 34_000 : idx === 0 ? 34_000 : 22_000;
-      const fullNumbered = src.rawCode.split(/\r?\n/).map((line, lineIdx) => `${lineIdx + 1}: ${line}`).join('\n');
-      const fitsFull = fullNumbered.length <= maxCharsForSource;
-      const header = `### ${src.sourceId}: ${src.filePath} (v${src.version}, ${src.lineCount} Zeilen, ${fitsFull ? 'Vollständig' : 'Gezieltes Zeilen-Fenster'}, isLatest=true)`;
-      const codeView = fitsFull ? fullNumbered : buildtargetedWindowForSource(src, trimmedReq, compassPlanMap?.get(src.filePath), compass?.globalSearchTerms || []).slice(0, maxCharsForSource);
-      return `${header}\n\`\`\`\n${codeView}\n\`\`\``;
-    }).join('\n\n');
+      const maxCharsForSource = isInquiryIntent ? (openedSources.length === 1 ? 62_000 : Math.max(12_000, Math.floor(54_000 / openedSources.length))) : (src.lineCount > 450 ? 34_000 : idx === 0 ? 34_000 : 22_000);
+      const hv = _buildHoundView(src, maxCharsForSource);
+      const header = "### " + src.sourceId + ": " + src.filePath + " (v" + src.version + ", " + src.lineCount + " Zeilen, " + (hv.full ? "Vollständig" : "Alle Spürhund-Fundstellen 1–" + src.lineCount) + ", isLatest=true)";
+      return header + "\n\x60\x60\x60\n" + hv.text + "\n\x60\x60\x60";
+    }).join("\n\n");
     const initialUserPayload = [
       openedFilesPayload ? `=== AUTOMATISCH AUFGESCHLAGENE QUELLDATEIEN (${openedSources.length} aktuelle Dateien mit Zeilennummern) ===\n\n${openedFilesPayload}` : '=== KEINE QUELLDATEIEN AUTOMATISCH AUFGESCHLAGEN ===',
       isInquiryIntent ? '\n=== MODUS: REINE AUSKUNFT / DIAGNOSE (KEINE DATEI-ÄNDERUNG) ===' : '',
@@ -1776,10 +1913,25 @@ export async function executeWorkbenchTask(params: {
 
     const runAgentTurn = async (turnIndex: number) => {
       latestVisibleLen = 0;
+      const isLocalEngine = profile.provider === 'ollama' || profile.provider === 'openai-compatible';
+      const effectiveWbProfile = isLocalEngine
+        ? { ...profile, numCtx: Math.max(profile.numCtx ?? 0, 32768), temperature: Math.min(profile.temperature ?? 0.2, 0.2) }
+        : profile;
+      const localModeHint = isInquiryIntent ? "\n\n[TURBO-REGEL: 1) Zuerst 1-2 Sätze Verstandener Auftrag! 2) Keine Datei ändern! 3) Schreibe === AUSKUNFT === und tippe KEINEN Code ab, sondern gib NUR Zeiger aus: === ZEIGE: dateipfad:vonZeile-bisZeile ===. Sei in unter 25 Zeilen fertig!]" : "\n\n[1) Schreibe ZUERST 1-2 Sätze, welchen Auftrag du verstanden hast! 2) Änderungen OHNE Markdown-Fences nur als:\n=== PATCH: pfad ===\n<<<SEARCH\n(Original OHNE Zeilennummern)\n===\n(Neu)\n>>>REPLACE\n=== END_PATCH ===]";
+      const turnsForTurn = isLocalEngine && conversationTurns.length > 0
+        ? conversationTurns.map((m, idx) =>
+            idx === conversationTurns.length - 1 && m.role === 'user'
+              ? {
+                  ...m,
+                  content: m.content + localModeHint,
+                }
+              : m
+          )
+        : conversationTurns;
       await streamChatCompletion({
-        profile,
+        profile: effectiveWbProfile,
         model,
-        messages: conversationTurns,
+        messages: turnsForTurn,
         allowArchiveAccess: false,
         systemPrompt,
         thinkingLevel: effectiveThinking,
@@ -1797,9 +1949,9 @@ export async function executeWorkbenchTask(params: {
               lastUiUpdateAt = tNow;
               const liveTh = extractWorkbenchThinking(accText);
               if (liveTh) onProgress?.({ id: 'thinking', label: 'Gedanken', detail: liveTh.slice(-4000), status: 'running' });
-              const firstBlockMatch = noThinkLive.search(/===\s*(?:PATCH|FILE|READ|SEARCH):/i);
-              const introPlan = (firstBlockMatch >= 0 ? noThinkLive.slice(0, firstBlockMatch) : noThinkLive).trim();
-              if (introPlan && !introPlan.startsWith('=== AUSKUNFT ===')) {
+              const firstBlockMatch = noThinkLive.search(/===\s*(?:PATCH|FILE|READ|SEARCH):|===\s*AUSKUNFT\s*===/i);
+              const introPlan = (firstBlockMatch >= 0 ? noThinkLive.slice(0, firstBlockMatch) : noThinkLive).replace(/^(?:===+\s*)+|(?:\s*=+)+$/g, '').trim();
+              if (introPlan.length >= 8 && !/^(?:AUSKUNFT|PATCH|FILE|READ|SEARCH)\b/i.test(introPlan)) {
                 onProgress?.({
                   id: 'understanding',
                   label: turnIndex > 0 ? 'Aktualisierter Plan nach Nachblättern' : 'Verständnis-Plan',
@@ -1925,8 +2077,9 @@ export async function executeWorkbenchTask(params: {
     }
 
     const noThinkFull = stripWorkbenchThinking(finalAgentText);
-    const firstCodeIdx = noThinkFull.search(/===\s*(?:PATCH|FILE):/i);
-    const understandingText = (firstCodeIdx >= 0 ? noThinkFull.slice(0, firstCodeIdx) : noThinkFull).trim();
+    const firstCodeIdx = noThinkFull.search(/===\s*(?:PATCH|FILE):|===\s*AUSKUNFT\s*===/i);
+    const rawUnd = (firstCodeIdx >= 0 ? noThinkFull.slice(0, firstCodeIdx) : noThinkFull).replace(/^(?:===+\s*)+|(?:\s*=+)+$/g, '').trim();
+    const understandingText = rawUnd.length >= 8 ? rawUnd : (isInquiryIntent ? ('Quellcode- & Inhaltsverzeichnis-Auswertung für ' + (openedSources.map((s) => s.filePath.split('/').pop()).join(', ') || 'Projekt') + ' durchgeführt.') : 'Code-Änderungen für ' + (openedSources.map((s) => s.filePath.split('/').pop()).join(', ') || 'Projekt') + ' ausgearbeitet.');
     if (understandingText) {
       onProgress?.({
         id: 'understanding',
@@ -1936,7 +2089,7 @@ export async function executeWorkbenchTask(params: {
       });
     }
 
-    let proposedChanges = parseWorkbenchFileBlocks(finalAgentText, db);
+    let proposedChanges = isInquiryIntent ? [] : parseWorkbenchFileBlocks(finalAgentText, db);
 
     // 1x Automatische Selbst-Reparatur, falls ein Patch an einer abweichenden Suchstelle abgelehnt wurde
     if (
@@ -2073,7 +2226,7 @@ export async function executeWorkbenchTask(params: {
       }
     }
 
-    if (autoWrite && validProposedChanges.length > 0) {
+    if (autoWrite && !isInquiryIntent && validProposedChanges.length > 0) {
       for (const chg of validProposedChanges) {
         onProgress?.({
           id: `file-${chg.filePath}`,
@@ -2293,11 +2446,57 @@ export async function executeWorkbenchTask(params: {
           ? `Sicherheitsschutz hat eine Änderung gestoppt: ${rejectedChanges.map((r) => r.error || r.filePath).join('; ')}`
           : 'Prüfung abgeschlossen.');
 
-    const cleanFullAnswer = noThinkAfterRepair.replace(/^\s*===\s*AUSKUNFT\s*===\s*/i, '').trim();
-    const isPureInquiryResult =
-      appliedFiles.length === 0 &&
-      proposedChanges.length === 0 &&
-      (isInquiryIntent || /^\s*===\s*AUSKUNFT\s*===/i.test(noThinkAfterRepair));
+    const _am = /===\s*AUSKUNFT\s*===/i.exec(noThinkAfterRepair);
+    let _rawAns = (_am ? noThinkAfterRepair.slice(_am.index + _am[0].length) : noThinkAfterRepair).trim();
+    const isPureInquiryResult = appliedFiles.length === 0 && proposedChanges.length === 0 && (isInquiryIntent || Boolean(_am));
+    if (isPureInquiryResult) {
+      const _idxCards: string[] = [];
+      const _seenCardSrc = new Set<string>();
+      for (const os of openedSources) {
+        const latestBlk = orderedLatestBlocks.find((b) => b.linkedSourceIds.includes(os.sourceId));
+        if (latestBlk && !_seenCardSrc.has(os.filePath)) {
+          _seenCardSrc.add(os.filePath);
+          _idxCards.push("- **" + os.filePath + "** (#" + latestBlk.blockId + "): " + latestBlk.summary.replace(/\s+/g, " ").slice(0, 650));
+        }
+      }
+      if (_idxCards.length > 0) {
+        _rawAns = "#### 🗺️ Werkbank-Gedächtnis-Index (Symbole & Zeilen)\n" + _idxCards.join("\n") + "\n\n" + _rawAns;
+      }
+      _rawAns = _rawAns.replace(/===\s*ZEIGE:\s*([^:=\n]+?):(\d{1,5})\s*[-–]\s*(\d{1,5})\s*===/gi, (_m, rawPath, sStr, eStr) => {
+        const cleanP = String(rawPath).trim().replace(/^\x60|\x60$/g, "");
+        const src = openedSources.find((x) => x.filePath === cleanP || x.filePath.endsWith(cleanP)) || Array.from(latestByPath.values()).find((x) => x.filePath === cleanP || x.filePath.endsWith(cleanP));
+        if (!src) return "*(Datei nicht gefunden: " + cleanP + ")*";
+        const lines = src.rawCode.split(/\r?\n/);
+        const s = Math.max(1, parseInt(sStr, 10));
+        const e = Math.min(lines.length, Math.max(s, parseInt(eStr, 10)));
+        const body = lines.slice(s - 1, e).map((ln, idx) => (s + idx) + ": " + ln).join("\n");
+        return "#### 📄 " + src.filePath + " (Zeilen " + s + "–" + e + ")\n\x60\x60\x60tsx\n" + body + "\n\x60\x60\x60";
+      });
+    }
+    if (isPureInquiryResult && openedSources.length > 0) {
+      let correctedCount = 0;
+      let activeSrc: WorkbenchSourceRecord | undefined = openedSources[0];
+      _rawAns = _rawAns.split(/\r?\n/).map((outLine) => {
+        for (const s of openedSources) {
+          if (outLine.includes(s.filePath) || outLine.includes(s.filePath.split("/").pop() || "__none__")) activeSrc = s;
+        }
+        const lm = /^(\s*)(\d{1,5}):\s?(.*)$/.exec(outLine);
+        if (!lm || !activeSrc) return outLine;
+        const lnNo = parseInt(lm[2], 10);
+        const srcLines = activeSrc.rawCode.split(/\r?\n/);
+        if (lnNo < 1 || lnNo > srcLines.length) return outLine;
+        const realLine = srcLines[lnNo - 1];
+        if (realLine.trim() !== lm[3].trim()) {
+          correctedCount++;
+          return lm[1] + lnNo + ": " + realLine;
+        }
+        return lm[1] + lnNo + ": " + realLine;
+      }).join("\n");
+      if (correctedCount > 0) {
+        _rawAns += "\n\n*(🛡️ Echtheits-Wächter: " + correctedCount + " abweichende KI-Zeile(n) automatisch durch 100 % echte Originalzeilen von der Festplatte ersetzt!)*";
+      }
+    }
+    const cleanFullAnswer = _rawAns;
 
     if (isPureInquiryResult) {
       onProgress?.({
@@ -2459,4 +2658,84 @@ export function saveWorkbenchAgentSettings(next: Partial<WorkbenchAgentSettings>
   const m = { ...getWorkbenchAgentSettings(), ...next };
   try { if (typeof window !== 'undefined') window.localStorage.setItem(WORKBENCH_SETTINGS_KEY, JSON.stringify(m)); } catch {}
   return m;
+}
+
+
+// === 3E: 3-STUFEN-WERKBANK (Lokal / Turbo-Spar / Meister + Auto-Fallback) ===
+export type WorkbenchExecutionTier = 'auto' | 'local' | 'flash' | 'flagship';
+const WB_TIER_KEY = 'matrixel_workbench_execution_tier_v1';
+const WB_TIER_EVENT = 'matrixel:workbench-tier-changed';
+
+export function getWorkbenchExecutionTier(): WorkbenchExecutionTier {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const raw = window.localStorage.getItem(WB_TIER_KEY);
+    if (raw === 'local' || raw === 'flash' || raw === 'flagship' || raw === 'auto') {
+      return raw;
+    }
+    return 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function setWorkbenchExecutionTier(tier: WorkbenchExecutionTier): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(WB_TIER_KEY, tier);
+    window.dispatchEvent(new CustomEvent(WB_TIER_EVENT, { detail: { tier } }));
+  } catch {
+    // ignore
+  }
+}
+
+export function subscribeWorkbenchExecutionTier(cb: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => cb();
+  window.addEventListener(WB_TIER_EVENT, handler);
+  return () => window.removeEventListener(WB_TIER_EVENT, handler);
+}
+
+
+export interface WorkbenchTierModels {
+  local: string;
+  flash: string;
+  flagship: string;
+}
+
+const WB_TIER_MODELS_KEY = 'matrixel_workbench_tier_models_v1';
+
+export function getWorkbenchTierModels(): WorkbenchTierModels {
+  const defaults: WorkbenchTierModels = {
+    local: 'qwen2.5-coder:14b',
+    flash: 'gemini-3.1-flash-lite',
+    flagship: 'gemini-4-carbon',
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(WB_TIER_MODELS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      local: typeof parsed.local === 'string' && parsed.local ? parsed.local : defaults.local,
+      flash: typeof parsed.flash === 'string' && parsed.flash ? parsed.flash : defaults.flash,
+      flagship: typeof parsed.flagship === 'string' && parsed.flagship ? parsed.flagship : defaults.flagship,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function setWorkbenchTierModels(next: Partial<WorkbenchTierModels>): WorkbenchTierModels {
+  const current = getWorkbenchTierModels();
+  const updated: WorkbenchTierModels = { ...current, ...next };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(WB_TIER_MODELS_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent(WB_TIER_EVENT, { detail: { tierModels: updated } }));
+    } catch {
+      // ignore
+    }
+  }
+  return updated;
 }

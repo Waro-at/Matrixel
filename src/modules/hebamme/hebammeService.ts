@@ -1,5 +1,10 @@
 import type { ChatMessage } from '../../types/chat';
-import { SYSTEM_MANUAL_CARDS, SYSTEM_MANUAL_TOC_BLOCK } from './systemManualMemory.generated';
+import { SYSTEM_MANUAL_TOC_BLOCK } from './systemManualMemory.generated';
+import {
+  inspectManualAugmentation,
+  stripManualAuditTag,
+  type LiveManualUiState,
+} from '../../utils/systemManualMemory';
 
 export { SYSTEM_MANUAL_TOC_BLOCK };
 
@@ -56,8 +61,14 @@ const IP_TAG_RE = /\[ip:(https?:\/\/[^\]\s]{4,100})\]/gi;
 
 export function stripHebammeTags(text: string): string {
   if (!text) return text;
-  if (!/\[(?:tür|tuer|wahl|ip):/i.test(text) && !text.toLowerCase().includes('[willkommen-karte]')) return text;
-  return text
+  const withoutManualAudit = stripManualAuditTag(text);
+  if (
+    !/\[(?:tür|tuer|wahl|ip):/i.test(withoutManualAudit) &&
+    !withoutManualAudit.toLowerCase().includes('[willkommen-karte]')
+  ) {
+    return withoutManualAudit;
+  }
+  return withoutManualAudit
     .replace(/\[willkommen-karte\]/gi, '')
     .replace(DOOR_TAG_RE, '')
     .replace(WAHL_TAG_RE, '')
@@ -145,76 +156,24 @@ export function triggerChoicePrompt(choiceText: string): void {
 export function augmentMessagesWithSystemManual(
   apiMessages: ChatMessage[],
   latestUserText: string,
-  liveUiState: {
-    simpleMode: boolean;
-    autoSpeak: boolean;
-    workbenchEnabled: boolean;
-    conferenceEnabled: boolean;
-  }
+  liveUiState: LiveManualUiState,
+  historyForContext?: ChatMessage[]
 ): ChatMessage[] {
-  const rawTrim = (latestUserText || '').trim();
-  const q = rawTrim.toLowerCase();
-  if (!q || apiMessages.length === 0) return apiMessages;
-  // Reine Terminal-Skripte, Diagnose-Logs oder riesige Text-Dumps nicht mit Handbuch-Karten aufblähen:
-  if (
-    rawTrim.length > 650 ||
-    /^(?:run\b|node\s|cat\s*<<|===\s*\d+\.|▶\s|npx\s)/.test(rawTrim) ||
-    rawTrim.includes('child_process') ||
-    rawTrim.includes('/tmp/')
-  ) {
+  if (!latestUserText || apiMessages.length === 0) return apiMessages;
+  const inspection = inspectManualAugmentation(latestUserText, {
+    history: historyForContext ?? apiMessages,
+    liveUiState,
+  });
+  if (!inspection.triggered || !inspection.augmentationText) {
     return apiMessages;
   }
-
-  const hasLocalIp = /\b(?:192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.|localhost|11434)\b/i.test(q);
-  const isMatrixelQuestion =
-    hasLocalIp ||
-    /matrixel|handbuch|wie funktioniert|wo finde|wie stelle|wie verbinde|wie klappt|wie baue|erzähl mir mehr|anderes thema|gedächtnis|perlenkette|perlen|inspektor|bilder-diät|über-gedächtnis|werkbank|werkstatt|projekt-schrank|zeitmaschine|konferenz|besuchszimmer|raum-code|p2p|ollama|heim-grafikkarte|heim-pc|tailscale|netbird|wake-on-lan|tresor|e2ee|app-sperre|vorlesen|stimme|audio-begrüßung|einfach-ansicht|voll-modus|schriftgröße|zoom|farbwelt|staffelei/i.test(
-      q
-    );
-
-  if (!isMatrixelQuestion) return apiMessages;
-
-  const qWords = q
-    .replace(/[^a-zäöüß0-9\s-]/gi, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 3);
-
-  const scored = SYSTEM_MANUAL_CARDS.map((card) => {
-    let score = 0;
-    const hay = (card.chapter + ' ' + card.title + ' ' + card.keywords.join(' ')).toLowerCase();
-    for (const w of qWords) {
-      if (hay.includes(w)) score += 3;
-      else if (card.content.toLowerCase().includes(w)) score += 1;
-    }
-    if (hasLocalIp && card.chapter.toLowerCase().includes('kapitel 5')) score += 12;
-    if (/gedächtnis|perlen|cache|inspektor|diät/.test(q) && card.chapter.toLowerCase().includes('kapitel 2')) score += 8;
-    if (/werkbank|werkstatt|code|programm/.test(q) && card.chapter.toLowerCase().includes('kapitel 3')) score += 8;
-    if (/konferenz|raum|mehreren geräten|familie|luna/.test(q) && card.chapter.toLowerCase().includes('kapitel 7')) score += 8;
-    if (/vorlesen|stimme|hebamme|mikrofon/.test(q) && card.chapter.toLowerCase().includes('kapitel 10')) score += 8;
-    return { card, score };
-  })
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
-
-  const picked = scored.length > 0 ? scored.map((s) => s.card) : SYSTEM_MANUAL_CARDS.slice(0, 2);
-
-  const liveStatusLine = `[Aktueller Matrixel-Zustand beim Nutzer: Oberfläche=${
-    liveUiState.simpleMode ? 'Einfach-Ansicht (reduziert)' : 'Voll-Modus (alle Reiter sichtbar)'
-  } | Vorlesen(🔊)=${liveUiState.autoSpeak ? 'EIN' : 'AUS'} | Modul Werkbank=${
-    liveUiState.workbenchEnabled ? 'EIN' : 'AUS'
-  } | Modul Konferenz=${liveUiState.conferenceEnabled ? 'EIN' : 'AUS'}]`;
-
-  const appendix =
-    `\n\n${liveStatusLine}\n[Ungekürzte Original-Abschnitte aus dem Matrixel-System-Gedächtnis zu dieser Frage:]\n` +
-    picked.map((c) => `--- ${c.title} ---\n${c.content.slice(0, 9500)}`).join('\n\n');
 
   const cloned = [...apiMessages];
   for (let i = cloned.length - 1; i >= 0; i--) {
     if (cloned[i]?.role === 'user') {
       cloned[i] = {
         ...cloned[i]!,
-        content: (cloned[i]!.content || '') + appendix,
+        content: (cloned[i]!.content || '') + inspection.augmentationText,
       };
       break;
     }

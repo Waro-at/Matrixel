@@ -1,8 +1,10 @@
 import { loadEnabledModules } from '../modules/moduleRegistry';
 import {
-  augmentMessagesWithSystemManual,
-  SYSTEM_MANUAL_TOC_BLOCK,
-} from '../modules/hebamme/hebammeService';
+  formatManualAuditTag,
+  getSystemManualBasePrompt,
+  inspectManualAugmentation,
+  isManualModeEnabled,
+} from '../utils/systemManualMemory';
 import {
   applyConferencePerspectiveMirroring,
   buildConferenceDirectorBriefing,
@@ -343,6 +345,42 @@ export function useRunGeneration({
     }
 
     const preserveBaseOffsetForRun = hasUnloadedCloudHistory(convAtStart);
+    const latestUserPromptForManual =
+      turnUserMessage?.content ||
+      [...workingHistoryForRequest].reverse().find((m) => m.role === 'user')?.content ||
+      '';
+    const enabledModsForManual = loadEnabledModules();
+    const manualInspection = options?.isVisionHelper
+      ? {
+          triggered: false,
+          triggerReason: '',
+          sections: [],
+          estimatedTokens: 0,
+          augmentationText: '',
+        }
+      : inspectManualAugmentation(latestUserPromptForManual, {
+          history: workingHistoryForRequest.slice(0, -1),
+          liveUiState: {
+            simpleMode: settingsRef.current.uiMode === 'simple',
+            autoSpeak: Boolean(settingsRef.current.autoSpeak),
+            workbenchEnabled: Boolean(enabledModsForManual.workbench),
+            conferenceEnabled: Boolean(enabledModsForManual.conference),
+          },
+        });
+    const manualAuditPrefix = manualInspection.triggered
+      ? `${formatManualAuditTag(manualInspection)}\n`
+      : '';
+
+    const { buildActiveNotesTodoPromptBlock, applyAiBoardActionsFromResponse } = await import('../services/notesTodoStorage');
+    const activeNotesTodoBlock = buildActiveNotesTodoPromptBlock();
+    const baseSystemParts = [settingsRef.current.systemPrompt];
+    if (manualInspection.triggered) {
+      baseSystemParts.push(getSystemManualBasePrompt());
+    }
+    if (activeNotesTodoBlock) {
+      baseSystemParts.push(activeNotesTodoBlock);
+    }
+    const baseSystemPromptWithNotes = baseSystemParts.filter(Boolean).join('\n\n');
     let {
       effectiveSystemPrompt,
       apiMessages,
@@ -353,7 +391,7 @@ export function useRunGeneration({
       memoryBlocks,
     } = buildMemoryPayload(
       workingHistoryForRequest,
-      `${settingsRef.current.systemPrompt}\n\n${SYSTEM_MANUAL_TOC_BLOCK}`,
+      baseSystemPromptWithNotes,
       convMemory,
       {
         allowProactiveRecall: archiveAllowedForRun,
@@ -612,16 +650,27 @@ export function useRunGeneration({
       ? `${effectiveSystemPrompt}\n\n${webDepthDirective}`
       : effectiveSystemPrompt;
 
-    const manualAugmentedMessages = augmentMessagesWithSystemManual(
-      apiMessages,
-      turnUserMessage?.content || apiMessages[apiMessages.length - 1]?.content || '',
-      {
-        simpleMode: settingsRef.current.uiMode === 'simple',
-        autoSpeak: Boolean(settingsRef.current.autoSpeak),
-        workbenchEnabled: Boolean(loadEnabledModules().workbench),
-        conferenceEnabled: Boolean(loadEnabledModules().conference),
+    const manualModeActiveForRun = isManualModeEnabled();
+    const manualAugmentedMessages = (() => {
+      if (
+        (!manualInspection.triggered && !manualModeActiveForRun) ||
+        !manualInspection.augmentationText ||
+        apiMessages.length === 0
+      ) {
+        return apiMessages;
       }
-    );
+      const cloned = [...apiMessages];
+      for (let i = cloned.length - 1; i >= 0; i--) {
+        if (cloned[i]?.role === 'user') {
+          cloned[i] = {
+            ...cloned[i]!,
+            content: (cloned[i]!.content || '') + manualInspection.augmentationText,
+          };
+          break;
+        }
+      }
+      return cloned;
+    })();
 
     await streamChatCompletion({
       profile: targetProfile,
@@ -733,11 +782,15 @@ export function useRunGeneration({
         },
         onToken: (accumulatedText) => {
           const sanitizedText = stripLeadingAssistantPrefixes(accumulatedText);
+          const displayStreamText =
+            manualAuditPrefix && !sanitizedText.trimStart().startsWith('<manual_audit>')
+              ? `${manualAuditPrefix}${sanitizedText}`
+              : sanitizedText;
           const nowTok = Date.now();
           const applyTokenUpdate = (c: Conversation): Conversation => {
             if (c.id !== conversationId) return c;
             const mapped = c.messages.map((m) =>
-              m.id === assistantMessageId ? { ...m, content: sanitizedText } : m
+              m.id === assistantMessageId ? { ...m, content: displayStreamText } : m
             );
             const safeguarded = ensureProtectedTurnMessagesForConv(c, mapped, {
               userMessage: turnUserMessage,
@@ -775,7 +828,10 @@ export function useRunGeneration({
           );
 
           const rawFinalText = stripLeadingAssistantPrefixes(
-            finalText || existingAssistant?.content || ''
+            (finalText || existingAssistant?.content || '').replace(
+              /^\s*<manual_audit>\s*\{[^\n]*?\}\s*<\/manual_audit>\s*/i,
+              ''
+            )
           );
           const hasAnyOutput = Boolean(
             rawFinalText.trim() || (finalAtts && finalAtts.length > 0)
@@ -827,10 +883,30 @@ export function useRunGeneration({
             return;
           }
 
-          const opens = (rawFinalText.match(/<think>/g) ?? []).length;
-          const closes = (rawFinalText.match(/<\/think>/g) ?? []).length;
+          const boardActionResult = applyAiBoardActionsFromResponse(rawFinalText);
+          const hadBoardTags = boardActionResult.cleanedText !== rawFinalText;
+          const textAfterBoardActions =
+            hadBoardTags || boardActionResult.appliedCount > 0
+              ? boardActionResult.cleanedText ||
+                (boardActionResult.appliedCount > 0
+                  ? `✅ ${boardActionResult.appliedCount} ${
+                      boardActionResult.appliedCount === 1
+                        ? 'Board-Eintrag aktualisiert'
+                        : 'Board-Einträge aktualisiert'
+                    }`
+                  : '')
+              : rawFinalText;
+
+          const opens = (textAfterBoardActions.match(/<think>/g) ?? []).length;
+          const closes = (textAfterBoardActions.match(/<\/think>/g) ?? []).length;
+          const balancedContent =
+            wasAborted && opens > closes
+              ? `${textAfterBoardActions}\n</think>`
+              : textAfterBoardActions;
           const completedContent =
-            wasAborted && opens > closes ? `${rawFinalText}\n</think>` : rawFinalText;
+            manualAuditPrefix && !balancedContent.trimStart().startsWith('<manual_audit>')
+              ? `${manualAuditPrefix}${balancedContent}`
+              : balancedContent;
 
           const enrichedMetrics = {
             ...(metrics ?? {}),

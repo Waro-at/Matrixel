@@ -1,0 +1,868 @@
+export interface TodoItem {
+  id: string;
+  text: string;
+  description?: string;
+  done: boolean;
+  important?: boolean;
+  dueAt?: number;
+  notifiedAt?: number;
+  snoozedUntil?: number;
+  createdAt: number;
+}
+
+export type NoteCardColor = 'default' | 'rose' | 'sage' | 'lavender' | 'amber' | 'sky';
+
+export interface NoteCard {
+  id: string;
+  title: string;
+  content: string;
+  pinned?: boolean;
+  color?: NoteCardColor;
+  updatedAt: number;
+}
+
+export interface NotesTodoCategory {
+  id: string;
+  name: string;
+  icon: string;
+  aiVisible: boolean;
+  todos: TodoItem[];
+  notes: NoteCard[];
+}
+
+export interface NotesTodoBoardState {
+  categories: NotesTodoCategory[];
+  updatedAt: number;
+}
+
+export interface NotesTodoQuickAddDetail {
+  categoryId?: string;
+  todos?: string[];
+  noteTitle?: string;
+  noteContent?: string;
+  noteColor?: NoteCardColor;
+}
+
+const STORAGE_KEY = 'matrixel_notes_todo_board_v1';
+const UPDATE_EVENT = 'matrixel:notes-todo-updated';
+const QUICK_ADD_EVENTS = ['matrixel:notes-todo-quick-add', 'matrixel:notes-todo-add'];
+
+function makeId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+const MASTER_ROADMAP_TODOS: string[] = [
+  '1A: Im Skizzenbrett markieren an jedem Chat-Bild',
+  '1B: Aktuelle Ansicht aufnehmen im Skizzenbrett',
+  '2A: Einzelne KI-Antwort als PDF/MD exportieren',
+  '2B: 1-Klick Tabellen-Export (CSV/Excel)',
+  '2C: Live-Mermaid-Diagramme im Chat',
+  '2D: Lokaler PDF-Text-Extraktor beim Anhang',
+  '3A: 1-Klick-Rollback auf der Werkbank-Karte',
+  '3B: Aufklappbare Grün/Rot-Diff-Ansicht in der Werkbank',
+  '3C: Atomarer Batch-Write',
+  '3D: Visueller UI-Inspektor',
+  '4A: Live-VRAM-Monitor + 1-Klick Entladen',
+  '4B: Natives Ollama Function-Calling',
+  '4C: Striktes JSON-Schema für Ollama',
+  '5A: Lokale Vektor-Schatzsuche',
+  '5B: Ollama Fill-in-the-Middle',
+];
+
+export function createDefaultNotesTodoCategories(): NotesTodoCategory[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'cat_romana_default',
+      name: 'Romanas Notizen & To-Dos',
+      icon: '🌸',
+      aiVisible: true,
+      todos: [
+        {
+          id: 'todo_romana_1',
+          text: 'Eigenes Wunsch-Design mit der KI ausprobieren ✨',
+          done: false,
+          important: true,
+          createdAt: now - 2000,
+        },
+        {
+          id: 'todo_romana_2',
+          text: 'Wichtige Gedanken & Termine hier anpinnen',
+          done: false,
+          important: false,
+          createdAt: now - 1000,
+        },
+      ],
+      notes: [
+        {
+          id: 'note_romana_welcome',
+          title: 'Willkommen auf deiner persönlichen Pinwand!',
+          content:
+            'Hier kannst du jederzeit Aufgaben abhaken und freie Notizen festhalten. Solange oben rechts „✨ KI hat Zugriff“ eingeschaltet ist, kennt die KI im Chat deine Liste live – nichts geht verloren!',
+          pinned: true,
+          color: 'rose',
+          updatedAt: now,
+        },
+      ],
+    },
+    {
+      id: 'cat_business_ideas',
+      name: 'Beratung & Ideen',
+      icon: '💼',
+      aiVisible: false,
+      todos: [],
+      notes: [],
+    },
+    {
+      id: 'cat_matrixel_master',
+      name: 'Matrixel Master-To-Do',
+      icon: '🛠️',
+      aiVisible: true,
+      todos: MASTER_ROADMAP_TODOS.map((text, idx) => ({
+        id: `todo_master_${idx + 1}`,
+        text,
+        done: false,
+        important: idx < 2,
+        createdAt: now - (MASTER_ROADMAP_TODOS.length - idx) * 100,
+      })),
+      notes: [
+        {
+          id: 'note_master_info',
+          title: 'Matrixel Ausbau-Fahrplan (Etappen 1A – 5B)',
+          content:
+            'Diese Liste ist für die KI im Chat sichtbar. Du kannst im Gespräch einfach sagen: „Lass uns als Nächstes Punkt 2C aus der Master-To-Do umsetzen!“',
+          pinned: true,
+          color: 'lavender',
+          updatedAt: now,
+        },
+      ],
+    },
+  ];
+}
+
+function sanitizeCategory(raw: unknown): NotesTodoCategory | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : makeId('cat');
+  const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'Liste';
+  const icon = typeof obj.icon === 'string' && obj.icon.trim() ? obj.icon.trim() : '📋';
+  const aiVisible = Boolean(obj.aiVisible);
+
+  const todos: TodoItem[] = Array.isArray(obj.todos)
+    ? obj.todos
+        .map((t): TodoItem | null => {
+          if (!t || typeof t !== 'object') return null;
+          const item = t as Record<string, unknown>;
+          const text = typeof item.text === 'string' ? item.text.trim() : '';
+          if (!text) return null;
+          const description =
+            typeof item.description === 'string' && item.description.trim()
+              ? item.description.trim()
+              : undefined;
+          return {
+            id: typeof item.id === 'string' && item.id ? item.id : makeId('todo'),
+            text,
+            ...(description ? { description } : {}),
+            done: Boolean(item.done),
+            important: Boolean(item.important),
+            ...(typeof item.dueAt === 'number' && Number.isFinite(item.dueAt) ? { dueAt: item.dueAt } : {}),
+            ...(typeof item.notifiedAt === 'number' && Number.isFinite(item.notifiedAt) ? { notifiedAt: item.notifiedAt } : {}),
+            ...(typeof item.snoozedUntil === 'number' && Number.isFinite(item.snoozedUntil) ? { snoozedUntil: item.snoozedUntil } : {}),
+            createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+          };
+        })
+        .filter((x): x is TodoItem => x !== null)
+    : [];
+
+  const validColors: NoteCardColor[] = ['default', 'rose', 'sage', 'lavender', 'amber', 'sky'];
+  const notes: NoteCard[] = Array.isArray(obj.notes)
+    ? obj.notes
+        .map((n): NoteCard | null => {
+          if (!n || typeof n !== 'object') return null;
+          const card = n as Record<string, unknown>;
+          const title = typeof card.title === 'string' ? card.title : '';
+          const content = typeof card.content === 'string' ? card.content : '';
+          if (!title.trim() && !content.trim()) return null;
+          const rawColor = typeof card.color === 'string' ? (card.color as NoteCardColor) : undefined;
+          const color = rawColor && validColors.includes(rawColor) ? rawColor : 'default';
+          return {
+            id: typeof card.id === 'string' && card.id ? card.id : makeId('note'),
+            title: title.trim() || 'Notiz',
+            content,
+            pinned: Boolean(card.pinned),
+            color,
+            updatedAt: typeof card.updatedAt === 'number' ? card.updatedAt : Date.now(),
+          };
+        })
+        .filter((x): x is NoteCard => x !== null)
+    : [];
+
+  return { id, name, icon, aiVisible, todos, notes };
+}
+
+function extractBoardStateFromRaw(parsed: unknown): NotesTodoBoardState | null {
+  if (!parsed) return null;
+  let rawCategories: unknown[] | null = null;
+  let updatedAt = 0;
+
+  if (Array.isArray(parsed)) {
+    rawCategories = parsed;
+    updatedAt = 0;
+  } else if (typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.categories)) {
+      rawCategories = obj.categories;
+      updatedAt = typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0;
+    }
+  }
+
+  if (!rawCategories || rawCategories.length === 0) return null;
+  const cleaned = rawCategories
+    .map((item) => sanitizeCategory(item))
+    .filter((c): c is NotesTodoCategory => c !== null);
+  if (cleaned.length === 0) return null;
+
+  if (!updatedAt) {
+    let maxTs = 0;
+    for (const cat of cleaned) {
+      for (const t of cat.todos) {
+        if (t.createdAt > maxTs) maxTs = t.createdAt;
+      }
+      for (const n of cat.notes) {
+        if (n.updatedAt > maxTs) maxTs = n.updatedAt;
+      }
+    }
+    updatedAt = maxTs || Date.now();
+  }
+
+  return { categories: cleaned, updatedAt };
+}
+
+export function loadNotesTodoBoardState(): NotesTodoBoardState {
+  if (typeof window === 'undefined') {
+    return { categories: createDefaultNotesTodoCategories(), updatedAt: Date.now() };
+  }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const initial: NotesTodoBoardState = {
+        categories: createDefaultNotesTodoCategories(),
+        updatedAt: Date.now(),
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+      return initial;
+    }
+    const parsed = JSON.parse(raw);
+    const extracted = extractBoardStateFromRaw(parsed);
+    if (!extracted) {
+      const initial: NotesTodoBoardState = {
+        categories: createDefaultNotesTodoCategories(),
+        updatedAt: Date.now(),
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+      return initial;
+    }
+    return extracted;
+  } catch {
+    return { categories: createDefaultNotesTodoCategories(), updatedAt: Date.now() };
+  }
+}
+
+export function saveNotesTodoBoardState(state: NotesTodoBoardState): void {
+  if (typeof window === 'undefined') return;
+  const nextState: NotesTodoBoardState = {
+    categories: state.categories,
+    updatedAt: Date.now(),
+  };
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+    window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: nextState.categories }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadNotesTodoCategories(): NotesTodoCategory[] {
+  return loadNotesTodoBoardState().categories;
+}
+
+export function saveNotesTodoCategories(categories: NotesTodoCategory[]): void {
+  saveNotesTodoBoardState({ categories, updatedAt: Date.now() });
+}
+
+export function exportNotesTodoBoardSnapshot(): NotesTodoBoardState {
+  const current = loadNotesTodoBoardState();
+  return {
+    updatedAt: current.updatedAt,
+    categories: current.categories.map((cat) => ({
+      ...cat,
+      todos: cat.todos.map((t) => ({ ...t })),
+      notes: cat.notes.map((n) => ({ ...n })),
+    })),
+  };
+}
+
+export function mergeOrRestoreNotesTodoBoard(incoming: unknown): boolean {
+  if (typeof window === 'undefined') return false;
+  let parsedIncoming = incoming;
+  if (typeof incoming === 'string') {
+    try {
+      parsedIncoming = JSON.parse(incoming);
+    } catch {
+      return false;
+    }
+  }
+
+  const incomingState = extractBoardStateFromRaw(parsedIncoming);
+  if (!incomingState) return false;
+
+  const localState = loadNotesTodoBoardState();
+  const incomingIsNewer = incomingState.updatedAt >= localState.updatedAt;
+
+  const localCatById = new Map<string, NotesTodoCategory>();
+  for (const cat of localState.categories) {
+    localCatById.set(cat.id, cat);
+  }
+
+  const mergedCategories: NotesTodoCategory[] = [];
+  const seenCatIds = new Set<string>();
+
+  const mergeTwoCategories = (
+    localCat: NotesTodoCategory,
+    remoteCat: NotesTodoCategory
+  ): NotesTodoCategory => {
+    // Merge Todos by ID & createdAt
+    const todoMap = new Map<string, TodoItem>();
+    for (const t of localCat.todos) {
+      todoMap.set(t.id, { ...t });
+    }
+    for (const rt of remoteCat.todos) {
+      const lt = todoMap.get(rt.id);
+      if (!lt) {
+        todoMap.set(rt.id, { ...rt });
+      } else {
+        const preferRemote = incomingIsNewer || rt.createdAt > lt.createdAt;
+        const mergedDescription = preferRemote
+          ? rt.description ?? lt.description
+          : lt.description ?? rt.description;
+        todoMap.set(rt.id, {
+          id: lt.id,
+          text: preferRemote ? rt.text : lt.text,
+          ...(mergedDescription ? { description: mergedDescription } : {}),
+          done: preferRemote ? rt.done : lt.done,
+          important: preferRemote ? rt.important : lt.important,
+          dueAt: preferRemote ? (rt.dueAt ?? lt.dueAt) : (lt.dueAt ?? rt.dueAt),
+          notifiedAt: preferRemote ? (rt.notifiedAt ?? lt.notifiedAt) : (lt.notifiedAt ?? rt.notifiedAt),
+          snoozedUntil: preferRemote ? (rt.snoozedUntil ?? lt.snoozedUntil) : (lt.snoozedUntil ?? rt.snoozedUntil),
+          createdAt: Math.max(lt.createdAt, rt.createdAt),
+        });
+      }
+    }
+    const mergedTodos = Array.from(todoMap.values()).sort((a, b) => b.createdAt - a.createdAt);
+
+    // Merge Notes by ID & updatedAt
+    const noteMap = new Map<string, NoteCard>();
+    for (const n of localCat.notes) {
+      noteMap.set(n.id, { ...n });
+    }
+    for (const rn of remoteCat.notes) {
+      const ln = noteMap.get(rn.id);
+      if (!ln) {
+        noteMap.set(rn.id, { ...rn });
+      } else if (rn.updatedAt > ln.updatedAt || (rn.updatedAt === ln.updatedAt && incomingIsNewer)) {
+        noteMap.set(rn.id, { ...rn });
+      }
+    }
+    const mergedNotes = Array.from(noteMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+
+    return {
+      id: localCat.id,
+      name: incomingIsNewer ? remoteCat.name : localCat.name,
+      icon: incomingIsNewer ? remoteCat.icon : localCat.icon,
+      aiVisible: incomingIsNewer ? remoteCat.aiVisible : localCat.aiVisible,
+      todos: mergedTodos,
+      notes: mergedNotes,
+    };
+  };
+
+  // Keep local category order first, merging matching incoming categories
+  for (const localCat of localState.categories) {
+    const matchingRemote = incomingState.categories.find((rc) => rc.id === localCat.id);
+    seenCatIds.add(localCat.id);
+    if (matchingRemote) {
+      mergedCategories.push(mergeTwoCategories(localCat, matchingRemote));
+    } else {
+      mergedCategories.push({
+        ...localCat,
+        todos: localCat.todos.map((t) => ({ ...t })),
+        notes: localCat.notes.map((n) => ({ ...n })),
+      });
+    }
+  }
+
+  // Append any new categories from incoming snapshot
+  for (const remoteCat of incomingState.categories) {
+    if (!seenCatIds.has(remoteCat.id)) {
+      seenCatIds.add(remoteCat.id);
+      mergedCategories.push({
+        ...remoteCat,
+        todos: remoteCat.todos.map((t) => ({ ...t })),
+        notes: remoteCat.notes.map((n) => ({ ...n })),
+      });
+    }
+  }
+
+  if (mergedCategories.length === 0) return false;
+
+  const finalState: NotesTodoBoardState = {
+    categories: mergedCategories,
+    updatedAt: Math.max(Date.now(), localState.updatedAt, incomingState.updatedAt),
+  };
+
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(finalState));
+    window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: finalState.categories }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeNotesTodoChanges(
+  listener: (categories: NotesTodoCategory[]) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const onCustomUpdate = () => {
+    listener(loadNotesTodoCategories());
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === STORAGE_KEY) {
+      listener(loadNotesTodoCategories());
+    }
+  };
+  window.addEventListener(UPDATE_EVENT, onCustomUpdate);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(UPDATE_EVENT, onCustomUpdate);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+export function getOpenTodoStats(categories?: NotesTodoCategory[]): {
+  openTotal: number;
+  openImportant: number;
+  aiVisibleLists: number;
+} {
+  const list = categories ?? loadNotesTodoCategories();
+  let openTotal = 0;
+  let openImportant = 0;
+  let aiVisibleLists = 0;
+
+  for (const cat of list) {
+    if (cat.aiVisible) aiVisibleLists += 1;
+    for (const todo of cat.todos) {
+      if (!todo.done) {
+        openTotal += 1;
+        if (todo.important) openImportant += 1;
+      }
+    }
+  }
+  return { openTotal, openImportant, aiVisibleLists };
+}
+
+export function buildActiveNotesTodoPromptBlock(): string {
+  const categories = loadNotesTodoCategories();
+  const visible = categories.filter((c) => c.aiVisible);
+  if (visible.length === 0) return '';
+
+  const sections: string[] = [];
+  for (const cat of visible) {
+    const openTodos = cat.todos.filter((t) => !t.done);
+    const doneTodos = cat.todos.filter((t) => t.done);
+    const sortedNotes = [...cat.notes].sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      return b.updatedAt - a.updatedAt;
+    });
+
+    if (openTodos.length === 0 && doneTodos.length === 0 && sortedNotes.length === 0) {
+      sections.push(`### ${cat.icon} ${cat.name}\n(Aktuell leer)`);
+      continue;
+    }
+
+    const lines: string[] = [`### ${cat.icon} ${cat.name}`];
+    if (openTodos.length > 0) {
+      lines.push('Offene Aufgaben (To-Dos):');
+      for (const t of openTodos) {
+        const dueLabel = t.dueAt ? ` ⏰ [Termin: ${new Date(t.dueAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}]` : '';
+        lines.push(`- [ ] ${t.important ? '⭐ ' : ''}${t.text}${dueLabel}${t.description ? ` — [Kurzbeschreibung: ${t.description}]` : ''}`);
+      }
+    }
+    if (doneTodos.length > 0) {
+      lines.push(`Erledigte Aufgaben (${doneTodos.length}):`);
+      for (const t of doneTodos.slice(0, 15)) {
+        lines.push(`- [x] ${t.text}`);
+      }
+      if (doneTodos.length > 15) {
+        lines.push(`- ... (+${doneTodos.length - 15} weitere erledigt)`);
+      }
+    }
+    if (sortedNotes.length > 0) {
+      lines.push('Notizen auf der Pinwand:');
+      for (const n of sortedNotes) {
+        const cleanBody = n.content.trim().replace(/\n{3,}/g, '\n\n');
+        lines.push(`- ${n.pinned ? '📌 ' : ''}**${n.title}**: ${cleanBody}`);
+      }
+    }
+    sections.push(lines.join('\n'));
+  }
+
+  if (sections.length === 0) return '';
+
+  return [
+    '=== AKTIVES NOTIZ- & TO-DO-BOARD (LIVE-KONTEXT DES NUTZERS) ===',
+    'Die folgenden Listen wurden vom Nutzer ausdrücklich mit „🧠 Für KI im Chat sichtbar“ freigegeben. Beziehe sie bei Rückfragen zu Aufgaben, Plänen, Roadmap-Punkten oder Notizen direkt mit ein:',
+    '',
+    sections.join('\n\n'),
+    '[KI-SCHREIB-ZUGRIFF AUF FREIGEGEBENE LISTEN:]\nWenn der Nutzer dich bittet, in einer der oben sichtbaren Listen Aufgaben zu ergänzen, Kurzbeschreibungen zu hinterlegen, Aufgaben abzuhaken oder Notizen zu speichern, gib am Ende deiner Antwort für jede Änderung einen Tag im folgenden Format aus:\n<board_action>{"type":"update_todo","categoryName":"Matrixel Master-To-Do","matchText":"1A:","description":"Kurzbeschreibung"}</board_action>\nUnterstützte Typen: "update_todo" (categoryName, matchText, text?, description?, done?, important?, dueAt? als ISO-String z.B. "2026-12-12T15:00" oder null zum Löschen), "add_todo" (categoryName, text, description?, important?, dueAt? als ISO-String z.B. "2026-12-12T15:00"), "add_note" (categoryName, title, content, color?).\n=== ENDE NOTIZ- & TO-DO-BOARD ===',
+  ].join('\n');
+}
+
+export const buildActiveNotesTodoContext = buildActiveNotesTodoPromptBlock;
+
+export function quickAddToNotesTodoBoard(detail: NotesTodoQuickAddDetail): void {
+  if (!detail) return;
+  const categories = loadNotesTodoCategories();
+  if (categories.length === 0) return;
+
+  const targetIdx = detail.categoryId
+    ? categories.findIndex((c) => c.id === detail.categoryId)
+    : 0;
+  const idx = targetIdx >= 0 ? targetIdx : 0;
+  const target = categories[idx];
+  const now = Date.now();
+
+  const addedTodos: TodoItem[] = (detail.todos ?? [])
+    .map((txt) => (typeof txt === 'string' ? txt.trim() : ''))
+    .filter(Boolean)
+    .map((text, i) => ({
+      id: makeId('todo'),
+      text,
+      done: false,
+      important: false,
+      createdAt: now + i,
+    }));
+
+  const hasNote =
+    (typeof detail.noteTitle === 'string' && detail.noteTitle.trim().length > 0) ||
+    (typeof detail.noteContent === 'string' && detail.noteContent.trim().length > 0);
+
+  const addedNote: NoteCard | null = hasNote
+    ? {
+        id: makeId('note'),
+        title: (detail.noteTitle || '').trim() || 'Notiz aus Chat',
+        content: (detail.noteContent || '').trim(),
+        pinned: false,
+        color: detail.noteColor ?? 'default',
+        updatedAt: now,
+      }
+    : null;
+
+  if (addedTodos.length === 0 && !addedNote) return;
+
+  const updatedCategory: NotesTodoCategory = {
+    ...target,
+    todos: [...addedTodos, ...target.todos],
+    notes: addedNote ? [addedNote, ...target.notes] : target.notes,
+  };
+
+  const next = categories.map((c, i) => (i === idx ? updatedCategory : c));
+  saveNotesTodoCategories(next);
+}
+
+let quickAddListenerInstalled = false;
+
+export function addNoteCard(
+  categoryId: string,
+  title: string,
+  content: string,
+  color: NoteCardColor = 'default'
+): NoteCard | null {
+  const categories = loadNotesTodoCategories();
+  const idx = categories.findIndex((c) => c.id === categoryId);
+  if (idx < 0) return null;
+  const created: NoteCard = {
+    id: makeId('note'),
+    title: title.trim() || 'Neue Notiz',
+    content,
+    pinned: false,
+    color,
+    updatedAt: Date.now(),
+  };
+  const next = categories.map((c, i) =>
+    i === idx ? { ...c, notes: [created, ...c.notes] } : c
+  );
+  saveNotesTodoCategories(next);
+  return created;
+}
+
+export function updateNoteCard(
+  categoryId: string,
+  noteId: string,
+  patch: Partial<Pick<NoteCard, 'title' | 'content' | 'pinned' | 'color'>>
+): NoteCard | null {
+  const categories = loadNotesTodoCategories();
+  const idx = categories.findIndex((c) => c.id === categoryId);
+  if (idx < 0) return null;
+  let updatedCard: NoteCard | null = null;
+  const next = categories.map((c, i) => {
+    if (i !== idx) return c;
+    return {
+      ...c,
+      notes: c.notes.map((n) => {
+        if (n.id !== noteId) return n;
+        updatedCard = {
+          ...n,
+          ...patch,
+          title: patch.title !== undefined ? patch.title.trim() || 'Notiz' : n.title,
+          color: patch.color !== undefined ? patch.color : n.color ?? 'default',
+          updatedAt: Date.now(),
+        };
+        return updatedCard;
+      }),
+    };
+  });
+  if (updatedCard) {
+    saveNotesTodoCategories(next);
+  }
+  return updatedCard;
+}
+
+export function ensureNotesTodoQuickAddListener(): void {
+  if (typeof window === 'undefined' || quickAddListenerInstalled) return;
+  quickAddListenerInstalled = true;
+  const handler = (ev: Event) => {
+    const detail = (ev as CustomEvent<NotesTodoQuickAddDetail>).detail;
+    if (detail) {
+      quickAddToNotesTodoBoard(detail);
+    }
+  };
+  for (const evtName of QUICK_ADD_EVENTS) {
+    window.addEventListener(evtName, handler);
+  }
+}
+
+ensureNotesTodoQuickAddListener();
+
+export function applyAiBoardActionsFromResponse(rawText: string): {
+  cleanedText: string;
+  appliedCount: number;
+} {
+  if (!rawText || !rawText.includes('<board_action>')) {
+    return { cleanedText: rawText, appliedCount: 0 };
+  }
+  const regex = /^\s*<board_action>\s*(\{[^\n]*?\})\s*<\/board_action>\s*$/gim;
+  const categories = loadNotesTodoCategories();
+  let appliedCount = 0;
+
+  const cleanedText = rawText.replace(regex, (_full, jsonStr) => {
+    try {
+      const action = JSON.parse(String(jsonStr).trim()) as {
+        type?: 'update_todo' | 'add_todo' | 'add_note';
+        categoryId?: string;
+        categoryName?: string;
+        matchText?: string;
+        text?: string;
+        description?: string;
+        done?: boolean;
+        important?: boolean;
+        dueAt?: string | number | null;
+        title?: string;
+        content?: string;
+        color?: NoteCardColor;
+      };
+      const targetCat =
+        categories.find(
+          (c) =>
+            c.aiVisible &&
+            ((action.categoryId && c.id === action.categoryId) ||
+              (action.categoryName &&
+                c.name.toLowerCase().includes(action.categoryName.toLowerCase())))
+        ) || categories.find((c) => c.aiVisible);
+
+      if (!targetCat) return '';
+
+      if (action.type === 'update_todo' && action.matchText) {
+        const needle = action.matchText.toLowerCase().trim();
+        const todo = targetCat.todos.find((t) =>
+          t.text.toLowerCase().includes(needle)
+        );
+        if (todo) {
+          if (typeof action.text === 'string' && action.text.trim()) {
+            todo.text = action.text.trim();
+          }
+          if (typeof action.description === 'string') {
+            todo.description = action.description.trim() || undefined;
+          }
+          if (typeof action.done === 'boolean') {
+            todo.done = action.done;
+          }
+          if (typeof action.important === 'boolean') {
+            todo.important = action.important;
+          }
+          if (action.dueAt !== undefined) {
+            if (action.dueAt === null || action.dueAt === '') {
+              delete todo.dueAt;
+              delete todo.notifiedAt;
+              delete todo.snoozedUntil;
+            } else {
+              const parsedTs = typeof action.dueAt === 'number' ? action.dueAt : Date.parse(String(action.dueAt));
+              if (Number.isFinite(parsedTs)) {
+                todo.dueAt = parsedTs;
+                delete todo.notifiedAt;
+                delete todo.snoozedUntil;
+              }
+            }
+          }
+          appliedCount++;
+        }
+      } else if (action.type === 'add_todo' && action.text) {
+        targetCat.todos.unshift({
+          id: 'todo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          text: action.text.trim(),
+          description: action.description?.trim() || undefined,
+          done: false,
+          important: Boolean(action.important),
+          ...(action.dueAt && Number.isFinite(typeof action.dueAt === 'number' ? action.dueAt : Date.parse(String(action.dueAt)))
+            ? { dueAt: typeof action.dueAt === 'number' ? action.dueAt : Date.parse(String(action.dueAt)) }
+            : {}),
+          createdAt: Date.now(),
+        });
+        appliedCount++;
+      } else if (action.type === 'add_note' && (action.title || action.content)) {
+        targetCat.notes.unshift({
+          id: 'note_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          title: (action.title || 'Notiz').trim(),
+          content: (action.content || '').trim(),
+          pinned: false,
+          color: action.color || 'default',
+          updatedAt: Date.now(),
+        });
+        appliedCount++;
+      }
+    } catch (err) {
+      console.warn('Failed to parse <board_action>:', err);
+    }
+    return '';
+  }).trim();
+
+  if (appliedCount > 0) {
+    saveNotesTodoCategories(categories);
+  }
+  return { cleanedText, appliedCount };
+}
+
+
+export function formatTodoDueBadge(dueAt?: number, snoozedUntil?: number): {
+  label: string;
+  isOverdue: boolean;
+  isToday: boolean;
+  effectiveTs: number;
+} | null {
+  const effectiveTs = snoozedUntil && snoozedUntil > (dueAt || 0) ? snoozedUntil : dueAt;
+  if (!effectiveTs || !Number.isFinite(effectiveTs)) return null;
+  const now = Date.now();
+  const d = new Date(effectiveTs);
+  const nowDate = new Date(now);
+  const isToday =
+    d.getFullYear() === nowDate.getFullYear() &&
+    d.getMonth() === nowDate.getMonth() &&
+    d.getDate() === nowDate.getDate();
+
+  const tomorrowDate = new Date(nowDate);
+  tomorrowDate.setDate(nowDate.getDate() + 1);
+  const isTomorrow =
+    d.getFullYear() === tomorrowDate.getFullYear() &&
+    d.getMonth() === tomorrowDate.getMonth() &&
+    d.getDate() === tomorrowDate.getDate();
+
+  const timeStr = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  let dayStr = d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+  if (isToday) dayStr = 'Heute';
+  else if (isTomorrow) dayStr = 'Morgen';
+
+  const isOverdue = effectiveTs <= now;
+  return {
+    label: `${dayStr} · ${timeStr}`,
+    isOverdue,
+    isToday,
+    effectiveTs,
+  };
+}
+
+export function playGentleReminderChime(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // Sanfter C-Dur-Harfen-Akkord (C5 - E5 - G5 - C6)
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.14);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + idx * 0.14 + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + idx * 0.14 + 1.1);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.14);
+      osc.stop(ctx.currentTime + idx * 0.14 + 1.15);
+    });
+  } catch {
+    // AudioContext evtl. noch nicht entsperrt
+  }
+}
+
+export function exportTodoToAndroidCalendar(todo: TodoItem, categoryName = 'Romanas Notizen & To-Dos'): void {
+  const startTs = todo.snoozedUntil && todo.snoozedUntil > (todo.dueAt || 0) ? todo.snoozedUntil : (todo.dueAt || Date.now() + 3600_000);
+  const endTs = startTs + 30 * 60_000;
+  const toIcsDate = (ts: number) => new Date(ts).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const summary = todo.text.replace(/[\r\n]+/g, ' ').trim();
+  const desc = (todo.description || `Erinnerung aus Matrixel (${categoryName})`).replace(/[\r\n]+/g, ' ').trim();
+
+  const icsContent = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Matrixel//Romanas Planer//DE',
+    'BEGIN:VEVENT',
+    `UID:${todo.id}@matrixel.local`,
+    `DTSTAMP:${toIcsDate(Date.now())}`,
+    `DTSTART:${toIcsDate(startTs)}`,
+    `DTEND:${toIcsDate(endTs)}`,
+    `SUMMARY:🌸 ${summary}`,
+    `DESCRIPTION:${desc}`,
+    'BEGIN:VALARM',
+    'TRIGGER:-PT10M',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:Erinnerung: ${summary}`,
+    'END:VALARM',
+    'BEGIN:VALARM',
+    'TRIGGER:PT0M',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:Jetzt fällig: ${summary}`,
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `erinnerung-${todo.id.slice(0, 8)}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}

@@ -48,7 +48,7 @@ export function EaselPortfolioHeaderBar(p: Props) {
       {/* Einheitlicher Matrixel-Studio-Container-Kopf (Geschwister-Look zur Werkbank) */}
       <div className="-mx-3 -mt-3 px-3.5 py-2 border-b border-black/8 dark:border-white/8 bg-white/90 dark:bg-[#18191B]/95 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
             <div className="w-7 h-7 rounded-lg bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] flex items-center justify-center shrink-0">
               <EaselIcon className="w-4 h-4" />
             </div>
@@ -56,7 +56,7 @@ export function EaselPortfolioHeaderBar(p: Props) {
               value={p.activePortfolioId}
               onChange={(e) => p.onSelectPortfolio(e.target.value)}
               title="Aktive Mappe im Atelier wechseln"
-              className="rounded-lg bg-transparent hover:bg-black/5 dark:hover:bg-white/5 px-1.5 py-1 text-[13px] font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] max-w-[175px] truncate focus:outline-none cursor-pointer"
+              className="min-w-0 flex-1 max-w-[135px] sm:max-w-[175px] rounded-lg bg-transparent hover:bg-black/5 dark:hover:bg-white/5 px-1.5 py-1 text-[13px] font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate focus:outline-none cursor-pointer"
             >
               {p.portfolios.map((pf) => (
                 <option key={pf.id} value={pf.id} className="bg-white dark:bg-[#1E1F22] text-[#1F1F1F] dark:text-[#E3E3E3]">

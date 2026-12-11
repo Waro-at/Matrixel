@@ -1925,6 +1925,8 @@ Ob Sie Matrixel OS nutzen, um in Ruhe Briefe zu formulieren, mit Ihrer Familie g
 
 Soll ich dieses gesamte Handbuch jetzt direkt als fertige, sauber durchformatierte Datei **`HANDBUCH_MATRIXEL.md`** über die Werkbank in dein Projekt schreiben lassen – oder möchtest du es vorher noch irgendwo ergänzen?
 
+# KAPITEL 9: Praxis-Schulung Werkbank – Schritt für Schritt zum eigenen Programm
+
 ## 9.1 Vorbereitung: Die Werkbank öffnen & richtig einstellen (Einmal vor dem Start)
 
 Bevor Sie den ersten Bauauftrag geben, prüfen Sie in 30 Sekunden diese drei Grundeinstellungen:
@@ -2101,3 +2103,135 @@ Oben rechts im **Hauptfenster** (neben `⚙️`), im **Gedächtnis-Inspektor (`�
 
 1. **`🎧 Führung starten`:** Führt Schritt für Schritt mit sanft pulsierendem grünen Rahmen und natürlicher Sprachausgabe (inkl. lokalem 0-Cent-WAV-Cache) durch alle Bereiche und Schalter des jeweiligen Fensters. Normalerweise ausgeblendete Spezial-Symbole (wie Kosten-Warnpillen, Staffelei, Werkbank-Sendepfeil oder Konferenz-Regie) blenden sich zur Anschauung kurz live ein und stellen danach automatisch den Originalzustand wieder her.
 2. **`🔍 Feld-Info anzeigen`:** Umrahmt alle verfügbaren Elemente grün gestrichelt – ein direkter Klick auf ein beliebiges Symbol oder eine Kachel öffnet sofort dessen Sprechblase mit Vorlese-Option (ein erneuter Klick auf `?` oder `✕` beendet den Modus sofort).
+
+
+---
+
+# KAPITEL 11: NEUERUNGEN STAND v2.11.23 – STAFFELEI-WERKBANK, SKIZZENBRETT, NOTIZEN- & TO-DO-BOARD (INKL. 🔔 ERINNERUNGEN), SPAR-WERKZEUGE & WERKBANK 2.0
+
+Dieses Kapitel dokumentiert alle neuen Kreativ-, Organisations-, Spar- und Entwickler-Module von Matrixel OS (Stand v2.11.23) mit ihren exakten deutschen Bildschirmbezeichnungen.
+
+---
+
+## 11.1 Die `🎨 Staffelei-Werkbank` (`EaselPanel`) & das versenkbare Chat-Rollo (`↑ 💬 Chat einblenden`)
+
+* **WO findet man sie?**
+  Oben in der Haupt-Kopfzeile über das **Staffelei-/Paletten-Symbol (`🎨`)** (sobald das Staffelei-Modul in den Einstellungen aktiviert ist). Die Staffelei öffnet sich als große visuelle Kreativ-Bühne direkt hinter dem beweglichen **Chat-Rollo**.
+* **WAS macht sie genau?**
+  Die **Staffelei-Werkbank** ist Ihr integriertes KI-Atelier für Bildgenerierung und präzise Bildbearbeitung:
+  1. **Text-zu-Bild & Bild-zu-Bild (`Img2Img`):** Erzeugt neue Kunstwerke, Fotos und Illustrationen aus Textbeschreibungen oder entwickelt bestehende Vorlagen gezielt weiter.
+  2. **Seed-Fixierung:** Hält den Zufalls-Startwert (`Seed`) fest, damit Sie Figuren, Lichtstimmungen oder Kompositionen über mehrere Durchgänge hinweg reproduzierbar verfeinern können.
+  3. **30 kuratierte Stil-Rezepte:** Fertige, per 1-Klick zuschaltbare Stil-Vorlagen (von Fotorealismus, Kino-Look und Aquarell über Anime und Ölmalerei bis zu 3D-Render und Skizzen-Stilen).
+  4. **3-Rollen-Referenz-Tresor (`Figur` / `Stil` / `Skizze`):** Sie können Referenzbilder gezielt mit einer festen Rolle hinterlegen – als **`Figur`** (für Charakter-Konsistenz), als **`Stil`** (für Farb- und Pinsel-Vorbild) oder als **`Skizze`** (für Kompositions- und Linienvorgabe). Alle Medien werden per SHA-256-Deduplizierung platzsparend im **Vault v2** verwaltet.
+  5. **Inpainting via Magenta-Kontur-Zielerfassung:** Markieren Sie direkt auf dem Bild mit einer leuchtenden Magenta-Kontur exakt den Bereich, den die Bild-KI verändern oder korrigieren soll, während der Rest des Bildes unangetastet bleibt.
+* **WIE funktioniert das Zusammenspiel mit dem Chat-Rollo (`chatSheet`)?**
+  * Sobald eine Hintergrund-Bühne (Staffelei, Skizzenbrett oder Notizen- & To-Do-Board) aktiv ist, liegt der Chat als verschiebbares **Chat-Rollo** darüber.
+  * Sie können das Chat-Rollo am oberen Griff stufenlos ziehen, auf **`Chat halbhoch`** stellen oder über **`↗ Freie Ansicht`** ganz nach unten versenken.
+  * Ist das Chat-Rollo versenkt, schwebt unten exakt mittig im freien Bühnenbereich (links neben einer evtl. geöffneten Werkbank) die runde Pille **`↑ 💬 Chat einblenden`**, mit der Sie das Gespräch per 1-Klick wieder über die Bühne holen.
+
+---
+
+## 11.2 Das `✒️ Skizzenbrett` (`WorkbenchWhiteboardStage`) – Freihand-Zeichnen, Hintergrund-Schonung & Tablet-Vollbild
+
+* **WO findet man es?**
+  Direkt oben in der Haupt-Kopfzeile über das **Füller-Symbol (`✒️`)** im ruhigen Kosmos-Nacht-Design (ohne störenden Rahmen). Das Skizzenbrett öffnet sich als vollflächige Zeichenbühne hinter dem Chat-Rollo.
+* **WAS macht es genau?**
+  Ein präzises digitales Zeichen- und Markup-Brett für Skizzen, UI-Entwürfe, Handschrift-Notizen und Bild-Markierungen:
+  * **Stift, Farben & Stärken mit 1:1 Pixel-Synchronisation:** Ein eingebauter `ResizeObserver` garantiert, dass Ihre Zeichnung beim Ein- und Ausblenden von Leisten oder beim Drehen des Tablets niemals verzerrt wird.
+  * **Intelligenter Radierer (`destination-out`):** Der Radierer löscht ausschließlich Ihre gezeichneten Stiftlinien – ein darunterliegendes Hintergrundbild oder das Hilfsraster bleibt beim Radieren zu **100 % unversehrt**!
+  * **`Freies Blatt`-Modus (1-Klick Vollbild für Tablets & PC):** Blendet mit einem Klick die Haupt-Kopfzeile und alle Seitenleisten aus, damit Sie das gesamte Display als freies Zeichenblatt nutzen können. Eine schwebende Mini-Pille oben (mit Sicherheitsabstand unterhalb der Android-Statusleiste) holt die Menüs jederzeit zurück.
+* **WIE übergibt man eine Skizze an den Chat? (Schritt für Schritt)**
+  1. Klicken Sie oben in der Kopfzeile auf das Füller-Symbol (**`✒️`**).
+  2. Zeichnen Sie Ihre Skizze oder markieren Sie Stellen auf einer Vorlage.
+  3. Klicken Sie oben rechts im Skizzenbrett auf **`In Chat einfügen`**.
+  4. Die Skizze wird sofort als Bild-Anhang unten in das Chat-Eingabefeld (`ChatComposer`) gelegt – ohne sofort loszuschicken –, sodass Sie in Ruhe Ihre Anweisung dazu schreiben können.
+
+---
+
+## 11.3 Das `📋 Notizen- & To-Do-Board` (`NotesTodoBoardModal`), KI-Schreibzugriff & 🔔 Termin-Erinnerungen
+
+* **WO findet man es?**
+  Oben in der Haupt-Kopfzeile über das **Klemmbrett-/Listen-Symbol (`📋`)**. Es liegt als vollflächiges, organisches Journal (mit sanften Rundungen `rounded-3xl` und Pastell-Farbwelten in Rose, Salbei, Lavendel, Bernstein und Himmelblau) direkt hinter dem Chat-Rollo.
+* **WAS macht es genau?**
+  Es vereint Ihre persönlichen **To-Do-Listen (`Meine Gedanken & Aufgaben`)** und eine freie **Notiz-Pinwand (`Notiz-Kärtchen & Pinwand`)** und verknüpft sie auf Wunsch direkt mit Ihrer KI:
+  1. **Eigene Listen-Reiter:** Wechseln Sie oben zwischen Ihren Listen (z. B. *`🌸 Romanas Notizen & To-Dos`*, *`💡 Beratung & Ideen`*, *`🛠️ Matrixel Master-To-Do`*) oder legen Sie über **`+ Neue Liste`** beliebige weitere Listen an.
+  2. **2-Etagen-To-Dos mit Prioritäts-Stern (`⭐`) & Detail-Beschreibung (`Info ▾`):** Jede Aufgabe besitzt eine runde Checkbox zum Abhaken, einen Prioritäts-Stern und eine aufklappbare zweite Etage (**`Info ▾`**) für ausführliche Beschreibungen (inkl. Schnellknöpfen für **`Alle aufklappen`**, **`Erledigte ausblenden`** und **`Aufräumen`**).
+  3. **Notiz-Kärtchen & Pinwand (`+ Neues Kärtchen`):** Freie Notizkarten mit Überschrift, mehrzeiligem Inhalt, Pastell-Farbwahl, Anpinn-Funktion und eigenem Suchfeld (**`Suchen…`**).
+  4. **Die Pille `✨ KI hat Zugriff` (`🧠 Für KI im Chat sichtbar`) & die KI-Schreib-Brücke (`<board_action>`):**
+     * Schalten Sie oben links in einer Liste die grüne Pille **`✨ KI hat Zugriff`** ein, wird diese Liste live in das Bewusstsein der Chat-KI eingespeist.
+     * **Beidseitige Steuerung:** Sie können im normalen Gespräch sagen: *„Lass uns Punkt 2C aus der Master-To-Do umsetzen“* oder *„Trag bitte auf meiner Liste einen neuen Punkt mit Beschreibung ein und hake den alten ab!“* – die KI ändert, ergänzt und hakt Aufgaben und Notizen vollautomatisch für Sie ab!
+  5. **🔔 Erinnerungen mit Datum & Uhrzeit (+ Android-Benachrichtigung, Harfen-Weckton, Schlummer-Funktion & Kalender-Export):**
+     * **WO:** Rechts an jedem einzelnen To-Do-Eintrag sitzt ein eigenes **Glocken-Symbol (`🔔`)**.
+     * **WIE stellt man eine Erinnerung ein? (Schritt für Schritt)**
+       1. Klicken Sie an einer Aufgabe auf die **Termin-Glocke (`🔔`)**.
+       2. Wählen Sie entweder eine der **Schnellwahl-Pillen** (*`Heute 18:00`*, *`Morgen 09:00`*, *`+1 Std.`*, *`Nächste Woche`*) oder stellen Sie über das native **Android-/System-Kalender- und Uhrenrad** jedes gewünschte Datum und jede Uhrzeit ein.
+       3. **Was passiert bei Fälligkeit?** Sobald der Termin erreicht ist, spielt Matrixel einen sanften, mehrstimmigen **Harfen-Weckton**, sendet eine **Android-/System-Benachrichtigung** und blendet oben ein leuchtendes **Erinnerungs-Banner** ein.
+       4. **Schlummer-Funktion (`Snooze`):** Direkt im Banner oder an der Aufgabe können Sie per 1-Klick um **`💤 +15 Min.`** oder **`💤 +1 Std.`** schlummern oder den Termin bestätigen.
+       5. **1-Klick Export in den Android-Handy-Kalender (`📅 In Kalender`):** Im Glocken-Menü übergeben Sie den Termin samt Titel und Beschreibung mit einem Tipp direkt in Ihren nativen Android-/Google-Kalender (oder als `.ics`-Kalenderdatei).
+
+---
+
+## 11.4 Spar- & Präzisions-Werkzeuge im Eingabefeld (`ChatComposer`)
+
+Direkt rund um das Chat-Eingabefeld (`ChatComposer`) helfen Ihnen drei neue Werkzeuge, bis zu 90 % Tokens und Kosten einzusparen:
+
+### 1. Der `🖼️ Bild-Komprimierer` mit 3-Stufen-Schalter (Etappe 1C)
+* **WO:** Erscheint automatisch als Leiste **`🖼️ Bild-Komprimierer`** direkt über Ihren Bild-Anhängen im Eingabefeld, sobald Sie ein Foto oder einen Screenshot anhängen. Zeigt sofort die erzielte Größe und Ersparnis an (z. B. **`✓ Optimal (19 KB)`** / **`-89 %`**).
+* **WAS & WIE (Die 3 Stufen):**
+  * **`⚡ KI-Optimal (1600px)` (Standard):** Wandelt Bilder lokal per HTML5-Canvas in schlankes WebP (max. 1600px) um. Spart rund 85–90 % Datenvolumen und Base64-Tokens, während Text und UI-Details für Vision-KIs gestochen scharf bleiben.
+  * **`🪶 Spar (1024px)` (Ultra-Spar):** Komprimiert auf max. 1024px für minimale Datenmenge – ideal unterwegs oder für lokale Modelle mit kleinerem VRAM.
+  * **`💎 Original`:** Überträgt die Bilddatei völlig unverändert im Originalzustand.
+
+### 2. Der Gedächtnis-Block-Regler direkt in der `10er-Perlenkette` (Favorit A: `•••••○○○○○ 5▾`)
+* **WO:** Oben rechts auf der Rahmenkante des Chat-Eingabefeldes an der **`10er-Perlenkette`**.
+* **WAS & WIE:**
+  * Ein Klick auf die Perlenkette öffnet das Auswahl-Menü **`🧠 Gedächtnis-Blöcke im Prompt`**.
+  * Dort begrenzen Sie per 1-Klick, wie viele der neuesten Langzeit-Gedächtnisblöcke (Ebene 2) bei der nächsten Nachricht mitgeschickt werden: **`Alle`**, **`10`**, **`5`**, **`3`**, **`2`**, **`1`** oder **`0`** (*Nur Kurzzeit-Fenster*).
+  * Neben den Perlen zeigt eine kleine Zahl (z. B. **`5▾`**) jederzeit das aktuell gewählte Limit an.
+
+### 3. Der `?`-Handbuch-Schalter & die System-Pille `[? ×]` (0-Token-Alltagsbetrieb)
+* **WO:** In der unteren Werkzeugleiste des Chat-Eingabefeldes **exakt zwischen dem Lautsprecher-Symbol (`🔇`/`🔊`) und dem Archiv-Buch (`📖`)**.
+* **WAS & WIE:**
+  * **Im Alltag (`AUS`):** Das Matrixel-Handbuch verbraucht im normalen Alltagsbetrieb **0 Tokens**. Der `?`-Schalter besitzt im Ruhezustand keinen störenden Hintergrund-Kreis, sondern zeigt nur beim Darüberfahren mit der Maus denselben sanften Hover-Effekt wie das Lautsprecher-Symbol.
+  * **Bei Fragen zu Matrixel (`EIN`):** Klicken Sie auf das **`?`** (oder tippen Sie `@handbuch` bzw. `/hilfe` in Ihre Nachricht). Das **`?`** färbt sich in Ihrer System-Akzentfarbe, und oben links auf der Rahmenkante des Eingabefeldes erscheint direkt neben **`[🌐 ×]`** und **`[🧠 ×]`** die atem-pulsierende System-Pille **`[? ×]`**.
+  * Solange **`?`** aktiv ist, schlägt die KI gezielt in diesem Handbuch nach und zeigt über ihrer Antwort transparent die Prüf-Pille **`📖 Matrixel-Handbuch konsultiert…`** an. Ein Klick auf **`[? ×]`** oder erneut auf **`?`** schaltet den Handbuch-Kontext sofort wieder auf 0 Tokens ab.
+
+---
+
+## 11.5 Werkbank 2.0 (`wbOrchestrator`): 4-Gang-Schaltzentrale (3E), Chirurgen-Diät, Grün/Rot-Diff (3B) & 1-Klick-Rollback (3A)
+
+Die rechte **`Werkbank`** (`🔧`) verfügt in Werkbank 2.0 über eine hochautomatisierte 4-Gang-Schaltzentrale und chirurgische Sicherheits-Werkzeuge:
+
+1. **Die 4-Gang-Schaltzentrale (Etappe 3E: `🤖 Auto`, `🏠 Lokal`, `⚡ Turbo-Spar`, `🧠 Meister`)**
+   * **WO:** Im Einstellungs-Menü (`⚙️`) der rechten Werkbank-Spalte sowie als sichtbare **Gang-Pille** (z. B. **`⚙️ Auto (Turbo-Spar)`**) direkt unter jeder fertigen Werkbank-Karte.
+   * **WAS machen die 4 Gänge?**
+     * **`🤖 Auto` (Standard):** Intelligente Kaskade mit Auto-Fallback – beginnt sparsam im Lokal-/Turbo-Spar-Gang und schaltet bei komplexen Mehrdatei-Patches oder Trockendock-Fehlern vollautomatisch bis zum Meister-Modell hoch.
+     * **`🏠 Lokal`:** Führt den Auftrag komplett kostenlos (`0,00 €`) auf Ihrer lokalen Heim-Grafikkarte aus (z. B. `qwen2.5-coder:14b` auf der RX 9070 XT).
+     * **`⚡ Turbo-Spar`:** Nutzt ein schnelles, extrem günstiges Cloud-Flash-Modell (z. B. `gemini-3.1-flash-lite`) für gezielte Routine-Patches.
+     * **`🧠 Meister`:** Nutzt direkt Ihr stärkstes Architektur-Modell (z. B. `gemini-4-carbon` / `argon`) für anspruchsvolle Umbauten.
+   * Für jede der drei Stufen (`Lokal`, `Turbo-Spar`, `Meister`) können Sie in den Werkbank-Optionen ein eigenes Wunsch-Modell per Dropdown festlegen.
+
+2. **Chirurgen-Diät (`maxFiles=4` & 22-KB-Nachbar-Schranke), SIGILL-Schutz & Modularitäts-Wächter**
+   * **Chirurgen-Diät:** Der Abhängigkeits-Graph (`wbRepoGraph`) lädt bei genannten Zieldateien nur die Kerndateien plus maximal 1 kleinen Nachbarn (unter 22 KB), um Riesen-Imports zu vermeiden und rund **85 % Input-Tokens** einzusparen.
+   * **Modularitäts-Wächter:** Warnt die Werkbank-KI bei großen Dateien (> 600 Zeilen), neue Funktionen sauber in eigene Module auszulagern.
+   * **SIGILL-Bremse & Intelligenter Auto-Scroll:** Gedrosselte UI-Updates (`450 ms`) verhindern Browser-Renderer-Überlastungen bei langen Streams, während die Werkbank-Liste bei neuen Schritten sanft zum aktuellen Eintrag mitscrollt.
+
+3. **Aufklappbare Grün/Rot-Diff-Ansicht (Etappe 3B: `▾ Dateiname · Grün/Rot-Diff`)**
+   * Direkt unter jeder fertigen Werkbank-Karte erscheint neben der Gang-Pille für jede bearbeitete Datei eine Pille **`▾ Dateiname · Grün/Rot-Diff`**.
+   * Ein Klick darauf klappt den präzisen Code-Vergleich (beschränkt auf die tatsächlich geänderten Code-Hunks in voller Kastenbreite) auf: **Rot (`-`)** zeigt entfernte Zeilen, **Grün (`+`)** zeigt neu eingefügte Zeilen.
+
+4. **Abgesicherter 1-Klick-Rollback (Etappe 3A: `⏪ Rückgängig (Rollback)`)**
+   * Direkt unter der Werkbank-Karte sitzt der rote Knopf **`⏪ Rückgängig (Rollback)`**.
+   * **Mit Sicherheitsabfrage:** Ein Klick darauf öffnet zuerst einen Bestätigungs-Dialog (*„⏪ Sicherheits-Abfrage (Rollback): Möchtest du die Datei-Änderungen dieses Werkbank-Laufs wirklich auf den Vorher-Zustand zurücksetzen?“*).
+   * Nach Ihrer Bestätigung setzt Matrixel alle geänderten Dateien dieses Laufs atomar auf ihren exakten Vorher-Zustand zurück und markiert die Karte grün als **`✓ Zurückgesetzt`**.
+
+---
+
+## 11.6 Verlustfreier Einzel-Chat JSON-Export & -Import (`⋮` neben `+ Neuer Chat`)
+
+* **WO findet man es?**
+  * **Exportieren:** In der linken Seitenleiste im Kontextmenü (`⋮` / Rechtsklick) jedes einzelnen Chats über **`Als JSON (verlustfrei inkl. Gedächtnis & Bilder) exportieren`**.
+  * **Importieren:** Oben in der linken Seitenleiste direkt rechts am **`+ Neuer Chat`**-Button (beim Darüberfahren mit der Maus erscheint rechts im Button das senkrechte Drei-Punkte-Symbol **`⋮`** zum Importieren) oder einfach per **Drag & Drop** einer `.json`-Chatdatei auf die Seitenleiste.
+* **WAS macht es genau?**
+  Sichert einen einzelnen Chat zu 100 % verlustfrei als `.json`-Datei – inklusive aller Nachrichten, aller eingebetteten Vault-v2-Bilder (als Base64), des kompletten 2-Ebenen-Langzeitgedächtnisses, des System-Prompts und der Modell-Zuordnung. Beim Import erhält der Chat automatisch eine neue, geschützte ID (`conv-imp-...`), sodass niemals ein bestehender Chat überschrieben wird.
+

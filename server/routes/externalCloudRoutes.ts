@@ -300,11 +300,28 @@ export function registerExternalCloudRoutes(app: Express): void {
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
+    req.socket?.setTimeout?.(0);
+    res.socket?.setTimeout?.(0);
     res.flushHeaders?.();
 
     const abortController = new AbortController();
+    let lastSseWriteAt = Date.now();
+    const sseHeartbeat = setInterval(() => {
+      if (abortController.signal.aborted || res.writableEnded) {
+        clearInterval(sseHeartbeat);
+        return;
+      }
+      if (Date.now() - lastSseWriteAt >= 10_000) {
+        lastSseWriteAt = Date.now();
+        res.write(`: keep-alive ${lastSseWriteAt}\n\n`);
+      }
+    }, 12_000);
+    const stopSseHeartbeat = () => clearInterval(sseHeartbeat);
+    res.once('finish', stopSseHeartbeat);
     res.on('close', () => {
+      stopSseHeartbeat();
       if (!res.writableEnded) {
         abortController.abort();
       }
@@ -312,6 +329,7 @@ export function registerExternalCloudRoutes(app: Express): void {
 
     const writeSse = (payload: Record<string, unknown>) => {
       if (!abortController.signal.aborted && !res.writableEnded) {
+        lastSseWriteAt = Date.now();
         res.write(`data: ${JSON.stringify(payload)}\n\n`);
       }
     };

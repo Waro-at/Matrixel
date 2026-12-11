@@ -134,9 +134,18 @@ export const EaselLocalServerCard: React.FC<EaselLocalServerCardProps> = ({
               type="text"
               value={cfg.localUrl}
               onChange={(e) => update({ localUrl: e.target.value })}
-              placeholder={cfg.localProtocol === 'comfyui' ? 'http://localhost:8188' : 'http://localhost:7860'}
+              placeholder={
+                cfg.localProtocol === 'comfyui'
+                  ? 'http://localhost:8188'
+                  : 'http://localhost:7860'
+              }
               className="w-full min-h-[40px] rounded-xl bg-white dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
             />
+            {cfg.localProtocol === 'openai-images' && (
+              <p className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] px-1">
+                {t('easel.settings.serverUrlLabel')} · {t('settings.engines.localPresets')}
+              </p>
+            )}
           </div>
 
           <label className="flex items-start gap-2.5 cursor-pointer select-none text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3]">
