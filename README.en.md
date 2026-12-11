@@ -1,6 +1,6 @@
 <div align="center">
   <img src="docs/screenshots/matrixel-logo.png" alt="Matrixel Logo" width="150" />
-  <h1>🦉 Matrixel OS v2.10.1 • Workbench & World Edition 🦊</h1>
+  <h1>🦉 Matrixel OS v2.11.23-beta • Workbench & World Edition 🦊</h1>
   <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-97.0% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
   <p>
     <img src="https://img.shields.io/badge/Version-2.10.1%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.10.1" />
@@ -18,21 +18,12 @@
 
 ---
 
-### 🆕 What's New in v2.10.1
-- **🗄️ LocalVault v2 Streaming Engine (-99.5% Cold-Start RAM):** Complete architectural leap from monolithic state blobs to an indexed 3-pillar vault (`/v2/index`, per-chat records & SHA-256 deduplicated on-demand media streaming). Startup index footprint drops from **139.3 MB to 0.6 MB**, eliminating browser out-of-memory crashes even past **1,500+ messages and hundreds of high-res photos**.
-- **🦉 Interactive `?` Spotlight Guide & Bilingual Offline Voice (`DE` + `EN`):** Every window, tab, and toolbar now features a contextual **`?` guide** with two modes — **Guided Spotlight Tour** (breathing emerald focus frames with live UI previews) and **1-Tap Field Info** — backed by **258 pre-built offline MP3 voice explanations** in German and English at **0.00 ¢ runtime API cost**, localized across all **13 UI languages**.
-- **👑 Conference Room Governance, `🔒` Private Whisper Shield & `@Mention` Etiquette:** Crowned hosts can moderate guest AIs or remove participants directly from the breathing conference status bar. Switch your own AI live between **Public in Room**, **`@Name` On-Call Only**, and **`🔒` Private Whisper Assistant** (strictly isolated on your own device with zero P2P leak), backed by anti-stall P2P heartbeat & ACK priority.
-- **📦 Project-Open Package Forge & Unified `🎨` Theme Switcher:** Build portable **Linux `.AppImage`**, **Android `.apk`**, **Windows `.exe`**, or milestone ZIP packages for any docked Workbench project, and switch **System / Light / Dark** plus 5 accent color worlds live from the top-right `🎨` palette menu.
-- *(From v2.8.x)* - **⚡ Live Thermal Cache Gauge (10-Pearl Composer Rail) & Up to -95% Prefix-Cache Savings:** Ten glowing pearls right on the top border of the chat input visualize your **real provider RAM/VRAM cache pulse** in real time. Coupled directly to live provider telemetry (`cached_tokens` across Gemini, Claude, OpenAI, OpenRouter & DeepSeek) and your local **Ollama GPU slot (`keep_alive`)**: compression pauses automatically while the cache is hot (*Thermal Compression*) so your prefix stays frozen at up to **90–95% token discount**, and condenses cleanly once cooled down!
-- **🖼️ Multimodal Rolling Cache & Zero-Warning Modular Engine (`315ms` Build):** Automatic `cache_control: ephemeral` rolling breakpoints for image-heavy Claude/OpenRouter threads, **-85% smaller i18n startup bundle** via on-demand language chunks (1,482 verified keys across 13 languages), and a modularized architecture with zero TypeScript or bundler warnings.
-- **📱 Smooth UI Zoom (85%–160%), Two-Finger Pinch & Android Daily Driver Pack:** Crisp root-level scaling slider (`A− / A+`) in both Simple and Full views, natural two-finger pinch-to-zoom on touchscreens, native Android microphone & `ClipboardManager` bridges, plus automatic mobile layout protection (`≥ 640 px`) for the Code Workbench.
-- **🔭 Telescope Memory (~75% Compaction) & Cross-Chat Workbench Sync (PC ↔ Tablet):** Clone massive 1,000+ message chats in 1 click, condense hundreds of memory blocks by **~75%** into crisp chapter summaries inside the `🧠` Inspector, and continue effortlessly in a fresh chat with zero amnesia. Dock **the exact same Workbench memory (`🔧`) across multiple independent chats** and seamlessly continue developing between **Tablet and PC** via compressed E2EE Cloud Sync!
-- **🌍 13-Language Native JSON Architecture & Clean Watchmaker UI:** 1,482 build-verified translation keys across 13 languages, sleek icon-first composer with riding smoked-glass tool pills, live cent cost display, and 1-tap E2EE image fetch across devices.
-- **📄 Native Document Forge (`create_document`):** On-device generation of formatted DIN-A4 **PDFs** (headings, lists, pagination & full umlaut typography), Excel-ready **CSV** tables, Markdown, JSON & HTML across Gemini, OpenRouter, OpenAI & Mistral.
-- **🎨 Universal Image Stream & 1-Tap Android Bridge:** Native rendering for OpenRouter & Gemini image models (`Flux`, `Imagen`, `Seedream`) plus 1-tap direct saving into `Pictures/Matrixel` & `Downloads/Matrixel` without share-sheet friction.
-- **🛠️ Dockable Multi-Project Workbench & Safety Boat:** Per-chat project workspaces, semantic AI Compass + Marathon multi-round code reader, surgical patch guard, live reasoning view & 1-click Emergency Instance (`Port 3001`).
-- **🩺 400+ Cloud Models & Health Radar:** Uncapped OpenRouter live catalog with instant tag filters (`🆓 Free`, `⚡ Budget`, `🧠 Pro`, `🎨 Image`) and proactive model health warnings.
-
+### 🆕 What's New in v2.11.23-beta
+- **🎨 Easel Workbench (`EaselPanel.tsx`) & Vault v2**: Full AI image studio behind the collapsible Chat Blind featuring **Text-to-Image & Img2Img**, **Seed locking**, **30 curated style recipes**, a **3-Role Reference Vault** (*Character / Style / Sketch*), **Magenta-contour target inpainting**, and **Vault v2** (`SHA-256` deduplicated IndexedDB image storage).
+- **✒️ Interactive Sketchpad (`WorkbenchWhiteboardStage.tsx`) & Collapsible Chat Blind**: Quick-access pen icon (`✒️`) in the top header, background-preserving eraser (`destination-out`), tablet **Free Sheet fullscreen mode** with floating mini-pill, 1-click sketch attachment to `ChatComposer`, and a collapsible **Chat Blind** (`↓ Hide chat` / `↑ 💬 Show chat`).
+- **📋 Organic Notes & To-Do Board + Android Alarm Bell (`🔔`)**: Full-stage journal board (`--lumina-*` pastel themes) with 2-tier tasks, pinboard notes, **`🧠 Visible to AI in chat`** switch with live `<board_action>` AI write bridge, and **`🔔` due-date reminders** (quick-pick pills, native Android date/time wheel, harp chime, `+15m`/`+1h` snooze, and 1-click `.ics` Calendar export).
+- **🛠️ Workbench 2.0 (`wbOrchestrator` & `wbRepoGraph`)**: Fully decoupled code engine with **4-Gear Transmission (`3E`)** (`🤖 Auto` cascade · `🏠 Local 0 €` with `qwen2.5-coder:14b` on RX 9070 XT · `⚡ Turbo-Eco` · `🧠 Master`), on-demand dependency graph (`maxFiles=4`, 22 KB neighbor cap, up to `-98%` token reduction), 3-stage fuzzy patcher with dry-dock `npx tsc --noEmit` self-healing, collapsible **Green/Red Diff view (`3B`)**, and **1-click Rollback (`⏪`, `3A`)** with safety confirmation.
+- **⚡ Precision Token-Saving Controls, Audio & Single-Chat Backup**: **3-Stage WebP Image Compressor (`1C`, up to -89%)**, **Memory Block Limiter (`Alle..0`)** integrated into the 10-Pearl Rail (`•••••○○○○○ 5▾`), **0-Token Manual Switch (`?`)** with amber status pill (`[📖 ? ✕]`), lossless **Single-Chat JSON Export & Import (`⋮`)**, and 24 kHz WAV pre-buffering (`ttsService.ts`).
 ---
 <a id="english-version"></a>
 
@@ -88,6 +79,7 @@ Traditional AI coding tools fail when planning, brainstorming, and 80,000 lines 
 * **☁️ One Shared Workbench Memory Across Multiple Chats — Seamlessly on Tablet & PC:** Your workbench memory is never trapped inside a single chat! Link **any number of topic-specific chats** to the **same `🔧` project workbench** in 1 click, and sync the entire compressed code & steno vault **end-to-end encrypted (`AES-256-GCM`)** between **Tablet and PC**—plan on the couch and continue building seamlessly at your desk.
 
 ![Matrixel Two-Chamber Workbench Split-Screen](docs/screenshots/06-workbench-split-screen.png)
+- **⚙️ Workbench 2.0 (`wbOrchestrator`, `wbRepoGraph` & `wbPatchEngine`)**: Fully decoupled via dynamic imports with SSE heartbeat and 450ms SIGILL throttle. Features a **4-Gear Transmission (`3E`)** (**`🤖 Auto` Cascade**, **`🏠 Local 0 €`** with `qwen2.5-coder:14b` on RX 9070 XT, **`⚡ Turbo-Eco`**, **`🧠 Master`**), an on-demand dependency graph (`maxFiles=4`, 22 KB neighbor cap, Modularity Guard for files `> 600` lines), 3-stage fuzzy patching with dry-dock `npx tsc --noEmit` self-healing, a collapsible **Green/Red Diff view (`3B`)**, and **1-click Rollback (`⏪`, `3A`)** with safety confirmation.
 
 ---
 
@@ -169,6 +161,36 @@ Matrixel grows organically with your hardware setup:
 
 * **4-Stage Web Research (`Off / Fast / Thorough / Deep`):** Extracts full article texts and runs an agentic search loop (even empowering local Ollama models like Gemma 4 12B with live web knowledge).
 * **Rich Context Menu & Clipboard Integration:** Right-click support for native OS spellcheck suggestions, instant quoting, `Ctrl+V` / drag-and-drop image & file pasting, and 1-click PDF export.
+
+---
+
+## 🎨 7. Visual Studio Stages: Easel Workbench (`🎨`), Interactive Sketchpad (`✒️`) & Collapsible Chat Blind
+
+Matrixel transforms the workspace behind the conversation into a full creative and architectural studio without losing chat context:
+- **🎨 Easel Workbench (`EaselPanel.tsx` & Vault v2)**:
+  - **Text-to-Image & Img2Img Studio**: Dedicated visual workbench with **Seed fixation** for reproducible characters and **30 curated 1-click style recipes**.
+  - **3-Role Reference Vault**: Assign reference images explicitly as **Character/Figure**, **Style Reference**, or **Sketch/Structure**.
+  - **Magenta-Contour Target Inpainting**: Mark exact regions directly on an image using the magenta contour brush to regenerate or edit specific details.
+  - **Vault v2 Storage**: Uses `SHA-256` content-addressable deduplication in IndexedDB so high-resolution artwork never bloats local storage.
+- **✒️ Interactive Sketchpad (`WorkbenchWhiteboardStage.tsx`)**:
+  - Accessible anytime via the fountain-pen icon (`✒️`) in the top header bar.
+  - Draw freehand strokes, arrows, frames, and text overlays; the smart eraser uses `globalCompositeOperation = 'destination-out'` to erase only your ink while preserving background images and grids.
+  - **Tablet "Free Sheet" Mode (`Freies Blatt`)**: Hides all toolbars with 1 click for distraction-free drawing (leaving a floating mini-pill respecting Android `safe-area-inset-top`) and attaches finished sketches directly into the `ChatComposer` via `matrixel:composer-attach-file`.
+- **🪟 Collapsible Chat Blind (`chatSheet`)**: Fold the entire chat window down (`↓ Hide chat`) for an unobstructed studio view and pull it back up anytime via the centered floating pill (`↑ 💬 Show chat`).
+
+---
+
+## 📋 8. Organic Notes & To-Do Board, Bi-Directional AI Bridge (`🧠`), Alarm Bell (`🔔`) & Token Diet
+
+Built directly into the top header (`📋`), the Notes & To-Do Board and `ChatComposer` precision tools combine personal organization with extreme token efficiency:
+- **📋 Organic Journal Board (`NotesTodoBoardModal.tsx`)**: Full-stage board behind the Chat Blind with pastel journal themes (`rose`, `sage`, `lavender`, `amber`, `sky`), multi-tab categories, pinboard sticky notes, and 2-tier tasks with importance stars (`⭐`) and collapsible descriptions.
+- **🔔 Due-Date Reminders & Android Alarm Bell**: Every task features a reminder bell (`🔔`) with quick-pick pills (*+1h*, *Today 18:00*, *Tomorrow 09:00*) and a native Android `datetime-local` wheel. Includes status pills (pastel = future, amber = today, pulsing rose = overdue), a Web-Audio harp chime, snooze (`+15m` / `+1h`), and 1-click `.ics` Android/Google Calendar export.
+- **🧠 Selective AI Visibility & `<board_action>` Write Bridge**: Toggle **`✨ Visible to AI in chat`** per category. The AI reads unlocked boards in real time and can create tasks, add descriptions, check off items, or schedule reminders automatically via idempotent `<board_action>` tags.
+- **⚡ Precision Token-Saving Controls & Lossless Single-Chat JSON Backup**:
+  - **3-Stage Image Compressor (`1C`)**: HTML5 Canvas WebP compression in the attachment bar (`⚡ AI-Optimal 1600px`, `🪶 Ultra-Eco 1024px`, `💎 Original` — saving up to **89%** Base64 payload).
+  - **Memory Block Limiter in the 10-Pearl Rail**: Cap injected long-term memory blocks (`Alle`, `10`, `5`, `3`, `0`) right inside `•••••○○○○○ 5▾`.
+  - **0-Token Manual Switch (`?`)**: Keeps the 11-chapter manual (63 cards) at **0 tokens** during everyday chats and loads it only on demand via `?` (`[📖 ? ✕]` pill) or `@handbuch`.
+  - **Lossless Single-Chat JSON Export & Import (`⋮`)**: Export or drag-and-drop individual chats including Vault-v2 images and 2-level memory blocks via the `⋮` menu next to `+ New Chat`.
 
 ---
 
