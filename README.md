@@ -29,6 +29,18 @@
 - **⚡ Precision Token-Saving Controls, Audio & Single-Chat Backup**: **3-Stage WebP Image Compressor (`1C`, up to -89%)**, **Memory Block Limiter (`Alle..0`)** integrated into the 10-Pearl Rail (`•••••○○○○○ 5▾`), **0-Token Manual Switch (`?`)** with amber status pill (`[📖 ? ✕]`), lossless **Single-Chat JSON Export & Import (`⋮`)**, and 24 kHz WAV pre-buffering (`ttsService.ts`).
 ---
 
+### 🖼️ Visual Tour (`v2.11.23-beta` Live Screenshots)
+
+| 🎨 **Easel Workbench (`EaselPanel` & 30 Style Recipes)** | 📋 **Organic Notes & To-Do Board + Alarm Bell (`🔔`)** |
+| :---: | :---: |
+| ![Easel Workbench](docs/screenshots/v2.11.23-easel-workbench-studio.png) | ![Notes & To-Do Board](docs/screenshots/v2.11.23-notes-todo-alarm-board.png) |
+| *Iterative Text/Img2Img studio, magenta inpainting, 3-role reference vault & collapsible Chat Blind.* | *Multi-tab journal board, `✨ AI Access` bridge, due-date alarm bell (`🔔`) & centered `↑ Show chat` pill.* |
+| ✒️ **Interactive Sketchpad & 10-Pearl Block Limiter** | ⚡ **9 UI Surface Designs & `-97%` Smart Image Compressor** |
+| ![Sketchpad & Pearl Chain](docs/screenshots/v2.11.23-sketchpad-pearl-chain.png) | ![Surface Designs & Image Compressor](docs/screenshots/v2.11.23-themes-image-compressor.png) |
+| *Freehand sketchpad above the 45% half-height Chat Blind + live Memory Block Limiter (`Alle..0`).* | *9 surface materials (Atelier, Crystal, Paper, Steampunk, Retro 95…) + 3-stage WebP compressor (`-97%`).* |
+
+---
+
 ## 📊 Live Production Benchmark: The Symmetrical Twin Memory (`🧠`)
 
 Matrixel was not built for 10-message toy demos. It was forged inside a single continuous multi-AI conversation of **1,380+ messages** and develops its own source code through its integrated **Two-Chamber Workbench (`🔧`)**:
@@ -219,6 +231,18 @@ npm run electron:build:win   # Build Windows Portable .exe
 - **📋 Organisches Notizen- & To-Do-Board + Android-Termin-Wecker (`🔔`)**: Vollflächige Journal-Bühne (`--lumina-*` Pastell-Farbwelten) mit 2-Etagen-To-Dos, Pinwand-Notizen, **`🧠 Für KI im Chat sichtbar`**-Schalter inkl. bidirektionaler `<board_action>`-Schreib-Brücke sowie **`🔔` Termin-Glocke** (Schnellwahl-Pillen, nativer Android-Kalender-Picker, sanfter Harfen-Weckton, Schlummer-Funktion `+15 Min.` / `+1 Std.` und 1-Klick-Export in den Android-Kalender).
 - **🛠️ Werkbank 2.0 (`wbOrchestrator` & `wbRepoGraph`)**: Vom Haupt-Chat entkoppelter Orchestrator mit **4-Gang-Schaltzentrale (`3E`)** (`🤖 Auto`-Kaskade · `🏠 Lokal 0 €` mit `qwen2.5-coder:14b` auf RX 9070 XT · `⚡ Turbo-Spar` · `🧠 Meister`), dynamischem Abhängigkeits-Graphen (`maxFiles=4`, 22-KB-Nachbar-Schranke, bis `-98 %` Token-Ersparnis), 3-Stufen-Fuzzy-Patcher mit Trockendock-Selbstheilung (`npx tsc --noEmit`), aufklappbarer **Grün/Rot-Diff-Ansicht (`3B`)** und **1-Klick-Rollback (`⏪`, `3A`)** mit Sicherheitsabfrage.
 - **⚡ Token-Spar-Werkzeuge, Audio-Pufferung & Einzel-Chat-Sicherung**: **3-Stufen-WebP-Bild-Komprimierer (`1C`, bis -89 %)**, **Gedächtnis-Block-Regler (`Alle..0`)** direkt in der 10er-Perlenkette (`•••••○○○○○ 5▾`), **0-Token-Handbuch-Schalter (`?`)** mit Bernstein-Warnpille (`[📖 ? ✕]`), verlustfreier **Einzel-Chat JSON-Export & -Import (`⋮` + Drag & Drop)** sowie 24-kHz-WAV-Vorlauf-Pufferung (`ttsService.ts`).
+---
+
+### 🖼️ Visueller Rundgang (`v2.11.23-beta` Live-Screenshots)
+
+| 🎨 **Staffelei-Werkbank (`EaselPanel` & 30 Stil-Rezepte)** | 📋 **Organisches Notizen- & To-Do-Board + Termin-Glocke (`🔔`)** |
+| :---: | :---: |
+| ![Staffelei-Werkbank](docs/screenshots/v2.11.23-easel-workbench-studio.png) | ![Notizen- & To-Do-Board](docs/screenshots/v2.11.23-notes-todo-alarm-board.png) |
+| *Text/Img2Img-Atelier, Magenta-Inpainting, 3-Rollen-Referenz-Tresor & versenkbares Chat-Rollo.* | *Journal-Board mit `✨ KI hat Zugriff`, Termin-Glocke (`🔔`), Klapp-Infos & `↑ Chat einblenden`-Pille.* |
+| ✒️ **Interaktives Skizzenbrett & Perlenketten-Blockregler** | ⚡ **9 Oberflächen-Designs & `-97 %` Bild-Komprimierer** |
+| ![Skizzenbrett & Perlenkette](docs/screenshots/v2.11.23-sketchpad-pearl-chain.png) | ![Oberflächen-Designs & Bild-Komprimierer](docs/screenshots/v2.11.23-themes-image-compressor.png) |
+| *Skizzenbrett über dem halbhohen Chat-Rollo (45 %) + Gedächtnis-Block-Regler (`Alle..0`).* | *9 Oberflächen-Stile (Atelier, Kristall, Papier, Steampunk, Retro 95…) + 3-Stufen-WebP-Komprimierer (`-97 %`).* |
+
 ---
 
 ## 📊 Live-Benchmark: Das symmetrische Zwillings-Gedächtnis (`🧠`)
