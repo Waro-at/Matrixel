@@ -11,7 +11,6 @@ def main():
     client_y = float(data.get("clientY", 0))
     vw = int(round(float(data.get("vw", 1280))))
     vh = int(round(float(data.get("vh", 800))))
-    dpr = float(data.get("dpr", 1.0))
 
     display = Gdk.Display.get_default()
     root_win = Gdk.get_default_root_window()
@@ -26,10 +25,6 @@ def main():
     else:
         _, root_x, root_y, _ = root_win.get_pointer()
 
-    scale = root_win.get_scale_factor()
-    eff_dpr = dpr if dpr >= 1.0 else 1.0
-
-    # Berechne die exakte linke obere Ecke (0,0) des Browser-Viewports auf dem Monitor
     if client_x > 0 and client_y > 0:
         x0 = int(round(root_x - client_x))
         y0 = int(round(root_y - client_y))
@@ -56,8 +51,8 @@ def main():
     b64 = base64.b64encode(buf).decode("ascii")
     print(json.dumps({
         "ok": True,
-        "width": w,
-        "height": h,
+        "width": pixbuf.get_width(),
+        "height": pixbuf.get_height(),
         "dataUrl": f"data:image/png;base64,{b64}"
     }))
 

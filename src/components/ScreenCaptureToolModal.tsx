@@ -314,8 +314,10 @@ async function grabTrueHardwareFramebuffer(clientX: number, clientY: number): Pr
     }
   } catch {}
 
-  // 2. Auf Linux-PC: Echter Gdk/X11-GPU-Framebuffer via Vite/Local-Endpoint
+  // 2. Auf Linux-PC: Echter Gdk/X11-GPU-Framebuffer (mit 700ms Timeout, damit der Button NIEMALS blockiert!)
   try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 700);
     const resp = await fetch('/api/native-viewport-capture', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -326,7 +328,9 @@ async function grabTrueHardwareFramebuffer(clientX: number, clientY: number): Pr
         vh: window.innerHeight,
         dpr: window.devicePixelRatio || 1,
       }),
+      signal: ctrl.signal,
     });
+    clearTimeout(timer);
     if (resp.ok) {
       const data = await resp.json();
       if (data?.ok && data?.dataUrl) {
@@ -367,8 +371,7 @@ async function cropAndEncodeSnapshot(
       ? Math.min(img.naturalHeight - sy, Math.max(1, Math.round(crop.h * scaleY)))
       : img.naturalHeight;
 
-  // Bei "Kompakt" niedrigere Auflösung (0.7x) + JPG, bei "Original" 100% Original-Pixel + PNG!
-  const resFactor = quality === 'original' ? 1.0 : 0.7;
+  const resFactor = quality === 'original' ? 1.0 : 0.68;
   const outW = Math.max(1, Math.round(sw * resFactor));
   const outH = Math.max(1, Math.round(sh * resFactor));
 
@@ -411,11 +414,10 @@ export const ScreenCaptureToolModal: React.FC = () => {
         setFrozenSnapshotUrl(null);
         return;
       }
-      // Sofort (BEVOR das Overlay gerendert wird!) den echten GPU-Framebuffer abgreifen!
-      const hwSnap = await grabTrueHardwareFramebuffer(
-        Number(detail.clientX || 0),
-        Number(detail.clientY || 0)
-      );
+      const cx = Number(detail.clientX || 0);
+      const cy = Number(detail.clientY || 0);
+      // 1. Hardware-Framebuffer vor dem Einblenden der Leiste abgreifen (max 700ms, meist 15ms)
+      const hwSnap = await grabTrueHardwareFramebuffer(cx, cy);
       setFrozenSnapshotUrl(hwSnap);
       setSelection(null);
       setDragStart(null);
@@ -498,6 +500,8 @@ export const ScreenCaptureToolModal: React.FC = () => {
     }
   };
 
+  const hasValidSelection = Boolean(selection && selection.w > 12 && selection.h > 12);
+
   return (
     <div
       ref={overlayRef}
@@ -505,7 +509,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className="fixed inset-0 z-[99980] select-none cursor-crosshair"
+      className="fixed inset-0 z-[99998] cursor-crosshair select-none"
       style={
         frozenSnapshotUrl
           ? {
@@ -513,131 +517,158 @@ export const ScreenCaptureToolModal: React.FC = () => {
               backgroundSize: '100% 100%',
               backgroundRepeat: 'no-repeat',
             }
-          : { backgroundColor: 'rgba(15, 23, 42, 0.22)' }
+          : { backgroundColor: 'rgba(15, 23, 42, 0.18)' }
       }
     >
-      {selection && selection.w > 4 && selection.h > 4 && (
-        <div
-          className="fixed border-2 border-sky-400 bg-sky-400/10 pointer-events-none shadow-lg"
-          style={{
-            left: selection.x,
-            top: selection.y,
-            width: selection.w,
-            height: selection.h,
-          }}
-        >
-          <span className="absolute -top-6 left-0 rounded bg-sky-600 px-1.5 py-0.5 text-[11px] font-mono text-white shadow">
-            {Math.round(selection.w)} × {Math.round(selection.h)} px ({quality === 'original' ? 'PNG Original' : 'JPG Kompakt'})
-          </span>
-        </div>
-      )}
+      {/* Leichte Abdunklung über dem eingefrorenen Bild, damit das Auswahl-Rechteck leuchtet */}
+      <div className="pointer-events-none fixed inset-0 bg-slate-950/15" />
 
+      {/* Edle, einzeilige Matrixel-Milchglas-Pille oben mittig */}
       <div
         data-capture-toolbar="true"
-        className="fixed top-3 left-1/2 -translate-x-1/2 z-[99990] flex flex-wrap items-center gap-2 rounded-2xl border border-slate-700 bg-slate-900/95 px-3.5 py-2 text-xs text-white shadow-2xl backdrop-blur-md cursor-default"
+        onPointerDown={(e) => e.stopPropagation()}
+        className="fixed top-3 left-1/2 -translate-x-1/2 z-[99999] flex flex-nowrap items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-slate-100 shadow-[0_12px_40px_rgba(15,23,42,0.28)] border border-slate-200/90 dark:border-slate-700/80 backdrop-blur-xl text-xs whitespace-nowrap max-w-[96vw] overflow-x-auto"
       >
-        <span className="font-semibold text-sky-400">📸 Screenshot:</span>
+        <span className="inline-flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200 pl-1">
+          <span className="text-sm">📸</span>
+          <span className="hidden sm:inline">Screenshot</span>
+        </span>
 
-        <div className="inline-flex rounded-lg border border-slate-700 bg-slate-800/90 p-0.5">
+        {/* Segmented Control: Kompakt vs. Original */}
+        <div
+          className="inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200/80 dark:border-slate-700"
+          title="Kompakt = kleinere Auflösung (JPG) | Original = 100% volle Auflösung (PNG)"
+        >
           <button
             type="button"
             onClick={() => setQuality('compact')}
-            className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
-              quality === 'compact' ? 'bg-sky-600 text-white shadow' : 'text-slate-300 hover:text-white'
+            className={`px-2.5 py-1 rounded-full font-semibold transition-all ${
+              quality === 'compact'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
-            title="Kompaktes JPG (1x Auflösung) – ideal und schnell für den Chat"
           >
-            ⚡ Kompakt (JPG)
+            ⚡ Kompakt
           </button>
           <button
             type="button"
             onClick={() => setQuality('original')}
-            className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
-              quality === 'original' ? 'bg-indigo-600 text-white shadow' : 'text-slate-300 hover:text-white'
+            className={`px-2.5 py-1 rounded-full font-semibold transition-all ${
+              quality === 'original'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
-            title="Original-Auflösung (2x HD PNG)"
           >
-            💎 Original (PNG)
+            💎 Original
           </button>
         </div>
 
-        <span className="text-slate-600">|</span>
+        <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
 
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => executeCapture('chat', true)}
-          className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1.5 font-medium transition"
-          title="Gesamtes Fenster fotografieren und in den Chat einfügen"
-        >
-          🖼️ Ganzes Fenster → Chat
-        </button>
-
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => executeCapture('sketchpad', true)}
-          className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1.5 font-medium transition"
-          title="Gesamtes Fenster auf dem Skizzenbrett öffnen"
-        >
-          ✏️ → Skizzenbrett
-        </button>
-
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => executeCapture('save', true)}
-          className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1.5 font-medium transition"
-          title="Gesamtes Fenster als Bilddatei (.jpg / .png) speichern"
-        >
-          💾 Speichern
-        </button>
-
-        <span className="text-slate-600">|</span>
-        <span className="text-[11px] text-slate-300">
-          {selection && selection.w > 12
-            ? `✂️ Auswahl (${Math.round(selection.w)}×${Math.round(selection.h)}):`
-            : '✂️ Oder Rechteck ziehen'}
-        </span>
-
-        {selection && selection.w > 12 && selection.h > 12 && (
+        {!hasValidSelection ? (
           <>
             <button
               type="button"
               disabled={busy}
-              onClick={() => executeCapture('chat', false)}
-              className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 font-semibold transition"
+              onClick={() => executeCapture('chat', true)}
+              className="px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-sm transition flex items-center gap-1.5"
             >
-              💬 Auswahl → Chat
+              <span>💬</span>
+              <span>Ganzes Fenster → Chat</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => executeCapture('sketchpad', true)}
+              className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5"
+            >
+              <span>✏️</span>
+              <span>→ Skizzenbrett</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => executeCapture('save', true)}
+              className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5"
+            >
+              <span>💾</span>
+              <span>Speichern</span>
+            </button>
+            <span className="hidden md:inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-400 pl-1">
+              ✂️ oder Rahmen ziehen
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono text-[11px]">
+              {Math.round(selection!.w)}×{Math.round(selection!.h)} px
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => executeCapture('chat', false)}
+              className="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm transition flex items-center gap-1.5"
+            >
+              <span>💬</span>
+              <span>Auswahl → Chat</span>
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => executeCapture('sketchpad', false)}
-              className="rounded-lg bg-amber-600 hover:bg-amber-500 px-2.5 py-1.5 font-semibold transition"
+              className="px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-sm transition flex items-center gap-1.5"
             >
-              ✏️ Auswahl → Skizzenbrett
+              <span>✏️</span>
+              <span>→ Skizzenbrett</span>
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => executeCapture('save', false)}
-              className="rounded-lg bg-sky-600 hover:bg-sky-500 px-2.5 py-1.5 font-semibold transition"
+              className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5"
             >
-              💾 Auswahl speichern
+              <span>💾</span>
+              <span>Speichern</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelection(null)}
+              className="px-2.5 py-1 rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              title="Auswahl aufheben"
+            >
+              ↺
             </button>
           </>
         )}
 
         <button
           type="button"
-          onClick={() => setActive(false)}
-          className="ml-1 rounded-lg bg-rose-600/80 hover:bg-rose-600 px-2 py-1.5 font-bold"
+          onClick={() => {
+            if (document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
+            }
+            setActive(false);
+            setFrozenSnapshotUrl(null);
+          }}
+          className="ml-1 w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-500 text-rose-600 hover:text-white dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white flex items-center justify-center font-bold transition"
           title="Schließen (Esc)"
         >
           ✕
         </button>
       </div>
+
+      {/* Auswahl-Rechteck */}
+      {selection && selection.w > 4 && selection.h > 4 && (
+        <div
+          className="pointer-events-none fixed border-2 border-emerald-400 bg-white/5 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] rounded-xl"
+          style={{
+            left: selection.x,
+            top: selection.y,
+            width: selection.w,
+            height: selection.h,
+          }}
+        />
+      )}
     </div>
   );
 };

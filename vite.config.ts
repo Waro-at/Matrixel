@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -24,8 +25,7 @@ export default defineConfig(() => {
             req.on('data', (chunk: any) => { body += chunk; });
             req.on('end', () => {
               try {
-                const { spawnSync } = require('child_process');
-                const proc = spawnSync('python3', ['scripts/capture-linux-viewport.py'], {
+                                const proc = spawnSync('python3', ['scripts/capture-linux-viewport.py'], {
                   input: body,
                   encoding: 'utf-8',
                   timeout: 4000,
