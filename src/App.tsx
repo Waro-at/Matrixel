@@ -1,4 +1,5 @@
 import { UiInspectorOverlay } from './components/UiInspectorOverlay';
+import { ScreenCaptureToolModal } from './components/ScreenCaptureToolModal';
 import { saveEnabledModules } from './modules/moduleRegistry';
 import { LazyEaselPane } from './components/modals/AppModalsAndWorkbench';
 import { WorkbenchWhiteboardStage } from './modules/workbench/WorkbenchWhiteboardStage';
@@ -3314,6 +3315,7 @@ export default function App() {
             geminiConfigured={true}
           />
           <UiInspectorOverlay />
+      <ScreenCaptureToolModal />
     </div>
   );
 }
