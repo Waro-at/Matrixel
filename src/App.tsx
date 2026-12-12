@@ -2534,8 +2534,9 @@ export default function App() {
 
         {/* Split-Screen Workspace: Left Conversation Chat + Right Live Workbench / Backdrop Atelier */}
         <div data-mx-layer="chat-roller" className="mx-chat-roller flex flex-1 min-h-0 overflow-hidden relative">
+          <div className="flex flex-1 flex-col min-w-0 min-h-0 relative overflow-hidden">
           {isWorkbenchBackdropActive && (
-            <div className={`absolute inset-0 right-0 ${isRightDockOpen ? "sm:right-[395px] md:right-[400px] lg:right-[405px]" : ""} z-10`}>
+            <div className={`absolute inset-0 right-0 ${(easelPanelOpen && Boolean(enabledModules.easel)) ? "sm:right-[395px] md:right-[400px] lg:right-[405px]" : ""} z-10`}>
               {activeBackdropStage === 'notes-todo' ? (
                 <NotesTodoBoardModal
                   isOpen={true}
@@ -2557,7 +2558,7 @@ export default function App() {
           )}
           {/* Schwebender runder ↑ Knopf unten über dem großen Bild, wenn der Chat versenkt ist */}
           {isEaselBackdropActive && chatSheetCollapsed && (
-            <div className={`absolute bottom-3 left-0 right-0 ${isRightDockOpen ? "sm:right-[395px] md:right-[400px] lg:right-[405px]" : ""} z-30 flex items-center justify-center gap-2 pointer-events-none`}>
+            <div className={`absolute bottom-3 left-0 right-0 ${(easelPanelOpen && Boolean(enabledModules.easel)) ? "sm:right-[395px] md:right-[400px] lg:right-[405px]" : ""} z-30 flex items-center justify-center gap-2 pointer-events-none`}>
               <button
                 type="button"
                 onClick={() => setChatSheetCollapsed(false)}
@@ -2579,7 +2580,7 @@ export default function App() {
                 ? 'flex flex-1 flex-col min-w-0 min-h-0'
                 : chatSheetCollapsed
                   ? 'pointer-events-none opacity-0 fixed -bottom-full left-0 w-0 h-0 overflow-hidden'
-                  : `absolute bottom-0 left-0 right-0 ${isRightDockOpen ? "sm:right-[395px] md:right-[400px] lg:right-[405px]" : ""} z-20 flex flex-col min-w-0 min-h-0 rounded-t-3xl border-t border-x border-white/30 dark:border-gray-700/80 easel-frosted-chat backdrop-blur-xl shadow-[0_-18px_50px_rgba(0,0,0,0.5)]`
+                  : `absolute bottom-0 left-0 right-0 ${(easelPanelOpen && Boolean(enabledModules.easel)) ? "sm:right-[395px] md:right-[400px] lg:right-[405px]" : ""} z-20 flex flex-col min-w-0 min-h-0 rounded-t-3xl border-t border-x border-white/30 dark:border-gray-700/80 easel-frosted-chat backdrop-blur-xl shadow-[0_-18px_50px_rgba(0,0,0,0.5)]`
             }
           >
             {/* Zieh-Griff & weiße runde ↑ / ↓ Buttons am oberen Rand des Milchglas-Chats */}
@@ -3127,8 +3128,9 @@ export default function App() {
           />
         </footer>
           </div>
+          </div>
 
-          <div className="wb-right-dock-wrap ml-auto relative z-30 h-full flex shrink-0"><LazyWorkbenchPane
+          <div className="wb-right-dock-wrap relative z-30 h-full flex shrink-0"><LazyWorkbenchPane
             activeConvProjectId={activeConvProjectId}
             activeConversation={activeConversation}
             activeProfile={activeProfile}
