@@ -527,14 +527,9 @@ export const ScreenCaptureToolModal: React.FC = () => {
       <div
         data-capture-toolbar="true"
         onPointerDown={(e) => e.stopPropagation()}
-        className="fixed top-3 left-1/2 -translate-x-1/2 z-[99999] flex flex-nowrap items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-slate-100 shadow-[0_12px_40px_rgba(15,23,42,0.28)] border border-slate-200/90 dark:border-slate-700/80 backdrop-blur-xl text-xs whitespace-nowrap max-w-[96vw] overflow-x-auto"
+        className="fixed top-3 left-1/2 -translate-x-1/2 z-[99999] flex flex-nowrap items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-slate-100 shadow-[0_12px_40px_rgba(15,23,42,0.28)] border border-slate-200/90 dark:border-slate-700/80 backdrop-blur-xl text-xs whitespace-nowrap max-w-[98vw] overflow-x-auto"
       >
-        <span className="inline-flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200 pl-1">
-          <span className="text-sm">📸</span>
-          <span className="hidden sm:inline">Screenshot</span>
-        </span>
-
-        {/* Segmented Control: Kompakt vs. Original */}
+        {/* Zone 1: Qualität (Kompakt = Standard) */}
         <div
           className="inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200/80 dark:border-slate-700"
           title="Kompakt = kleinere Auflösung (JPG) | Original = 100% volle Auflösung (PNG)"
@@ -563,83 +558,72 @@ export const ScreenCaptureToolModal: React.FC = () => {
           </button>
         </div>
 
-        <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
+        <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
 
+        {/* Zone 2: Aktiver Bereich (Ganzes Fenster vs. Gezogener Rahmen) */}
         {!hasValidSelection ? (
-          <>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => executeCapture('chat', true)}
-              className="px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-sm transition flex items-center gap-1.5"
-            >
-              <span>🖼️</span>
-              <span>Ganzes Fenster</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => executeCapture('sketchpad', true)}
-              className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5"
-            >
-              <span>✏️</span>
-              <span>→ Skizzenbrett</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => executeCapture('save', true)}
-              className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5"
-            >
-              <span>💾</span>
-              <span>Speichern</span>
-            </button>
-            <span className="hidden md:inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-400 pl-1">
-              ✂️ oder Rahmen ziehen
+          <div
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50/90 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70 font-semibold"
+            title="Aktuell wird das ganze Fenster aufgenommen. Ziehe mit der Maus einen Rahmen auf dem Bildschirm, wenn du nur einen Ausschnitt möchtest."
+          >
+            <span>🖼️</span>
+            <span>Ganzes Fenster</span>
+            <span className="text-[11px] font-normal text-indigo-500/90 dark:text-indigo-300/80">
+              (oder Rahmen ziehen ✂️)
             </span>
-          </>
+          </div>
         ) : (
-          <>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono text-[11px]">
-              {Math.round(selection!.w)}×{Math.round(selection!.h)} px
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold">
+            <span>✂️</span>
+            <span>
+              Ausschnitt ({Math.round(selection!.w)}×{Math.round(selection!.h)})
             </span>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => executeCapture('chat', false)}
-              className="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm transition flex items-center gap-1.5"
-            >
-              <span>💬</span>
-              <span>Auswahl → Chat</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => executeCapture('sketchpad', false)}
-              className="px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-sm transition flex items-center gap-1.5"
-            >
-              <span>✏️</span>
-              <span>→ Skizzenbrett</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => executeCapture('save', false)}
-              className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5"
-            >
-              <span>💾</span>
-              <span>Speichern</span>
-            </button>
             <button
               type="button"
               onClick={() => setSelection(null)}
-              className="px-2.5 py-1 rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-              title="Auswahl aufheben"
+              className="ml-0.5 px-1.5 py-0.5 rounded-full bg-emerald-200/70 hover:bg-emerald-300 dark:bg-emerald-800 dark:hover:bg-emerald-700 text-emerald-900 dark:text-emerald-100 text-[10px] font-bold transition"
+              title="Rahmen aufheben und wieder das ganze Fenster wählen"
             >
-              ↺
+              ↺ Ganzes Fenster
             </button>
-          </>
+          </div>
         )}
+
+        <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+        {/* Zone 3: Wohin senden? (Immer dieselben 3 glasklaren Aktions-Buttons!) */}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => executeCapture('chat', !hasValidSelection)}
+          className="px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-sm transition flex items-center gap-1.5"
+          title={hasValidSelection ? 'Gezogenen Ausschnitt in den Chat einfügen' : 'Ganzes Fenster in den Chat einfügen'}
+        >
+          <span>💬</span>
+          <span>In den Chat</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => executeCapture('sketchpad', !hasValidSelection)}
+          className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5"
+          title={hasValidSelection ? 'Gezogenen Ausschnitt im Skizzenbrett öffnen' : 'Ganzes Fenster im Skizzenbrett öffnen'}
+        >
+          <span>✏️</span>
+          <span>Ins Skizzenbrett</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => executeCapture('save', !hasValidSelection)}
+          className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5"
+          title={hasValidSelection ? 'Gezogenen Ausschnitt als Bilddatei speichern' : 'Ganzes Fenster als Bilddatei speichern'}
+        >
+          <span>💾</span>
+          <span>Speichern</span>
+        </button>
 
         <button
           type="button"
@@ -650,7 +634,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
             setActive(false);
             setFrozenSnapshotUrl(null);
           }}
-          className="ml-1 w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-500 text-rose-600 hover:text-white dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white flex items-center justify-center font-bold transition"
+          className="ml-0.5 w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-500 text-rose-600 hover:text-white dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white flex items-center justify-center font-bold transition"
           title="Schließen (Esc)"
         >
           ✕
