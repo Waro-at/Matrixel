@@ -77,7 +77,8 @@ export function EaselPanel(props: EaselPanelProps) {
   const [cfgScale, setCfgScale] = useState(7);
   const [customSteps, setCustomSteps] = useState(24);
   const [manualSeed, setManualSeed] = useState('');
-  const [batchCount, setBatchCount] = useState<1 | 2 | 4>(1);
+  const [batchCount, setBatchCount] = useState<1 | 2 | 4 | 8 | 10>(1);
+  const [batchStepInfo, setBatchStepInfo] = useState<string | null>(null);
   const [negativePrompt, setNegativePrompt] = useState('');
   const [exactTextInImage, setExactTextInImage] = useState('');
   const [inSceneMaterial, setInSceneMaterial] = useState('');
@@ -118,8 +119,16 @@ export function EaselPanel(props: EaselPanelProps) {
     }
   };
 
+  const dbRef = useRef<EaselDatabase | null>(null);
   useEffect(() => {
-    void loadEaselDb().then(setDb);
+    dbRef.current = db;
+  }, [db]);
+
+  useEffect(() => {
+    void loadEaselDb().then((loaded) => {
+      dbRef.current = loaded;
+      setDb(loaded);
+    });
     return subscribeEaselConfigChange(setCfg);
   }, []);
 
@@ -128,6 +137,7 @@ export function EaselPanel(props: EaselPanelProps) {
   }, [props.isOpen, layout]);
 
   const persistDb = async (next: EaselDatabase) => {
+    dbRef.current = next;
     setDb(next);
     await saveEaselDb(next);
   };
@@ -158,24 +168,29 @@ export function EaselPanel(props: EaselPanelProps) {
   };
 
   const appendVersionToActiveOrNewThread = async (entry: Omit<EaselVersionEntry, 'version' | 'id' | 'createdAt'>, forceNew = false) => {
-    if (!db) return;
+    const curDb = dbRef.current || db;
+    if (!curDb) return;
+    const curActiveThread = curDb.activeThreadId
+      ? curDb.threads.find((t) => t.id === curDb.activeThreadId) || null
+      : null;
     const now = Date.now();
-    if (!forceNew && activeThread) {
-      const nextVer = (activeThread.versions[activeThread.versions.length - 1]?.version || 0) + 1;
-      const vEntry: EaselVersionEntry = { ...entry, version: nextVer, id: `ver-${now}-${nextVer}`, createdAt: now };
-      const nextThreads = db.threads.map((t) =>
-        t.id === activeThread.id ? { ...t, versions: [...t.versions, vEntry], activeVersion: nextVer, updatedAt: now } : t
+    const randSuffix = Math.random().toString(36).slice(2, 6);
+    if (!forceNew && curActiveThread) {
+      const nextVer = (curActiveThread.versions[curActiveThread.versions.length - 1]?.version || 0) + 1;
+      const vEntry: EaselVersionEntry = { ...entry, version: nextVer, id: `ver-${now}-${nextVer}-${randSuffix}`, createdAt: now };
+      const nextThreads = curDb.threads.map((t) =>
+        t.id === curActiveThread.id ? { ...t, versions: [...t.versions, vEntry], activeVersion: nextVer, updatedAt: now } : t
       );
-      await persistDb({ ...db, threads: nextThreads });
+      await persistDb({ ...curDb, threads: nextThreads });
     } else {
-      const code = `IMG-${String(db.threads.length + 1).padStart(4, '0')}`;
-      const vEntry: EaselVersionEntry = { ...entry, version: 1, id: `ver-${now}-1`, createdAt: now };
+      const code = `IMG-${String(curDb.threads.length + 1).padStart(4, '0')}`;
+      const vEntry: EaselVersionEntry = { ...entry, version: 1, id: `ver-${now}-1-${randSuffix}`, createdAt: now };
       const nThread: EaselArtworkThread = {
-        id: `th-${now}`, code, portfolioId: db.activePortfolioId,
+        id: `th-${now}-${randSuffix}`, code, portfolioId: curDb.activePortfolioId,
         title: entry.userWish.slice(0, 48) || 'Neues Kunstwerk',
         lockedSeed: null, versions: [vEntry], activeVersion: 1, createdAt: now, updatedAt: now,
       };
-      await persistDb({ ...db, threads: [nThread, ...db.threads], activeThreadId: nThread.id });
+      await persistDb({ ...curDb, threads: [nThread, ...curDb.threads], activeThreadId: nThread.id });
     }
   };
 
@@ -272,9 +287,10 @@ export function EaselPanel(props: EaselPanelProps) {
 
       const effPrompt = overrideOutpaint ? (wish.trim() || 'Seamlessly extend the natural environment, sky, lighting and scenery outward') : compileFullPrompt();
       const effLocalUrl = resolveEffectiveEaselLocalUrl(cfg, props.activeHomeRouteUrl);
-      const runs = uiMode === 'pro' && !overrideOutpaint ? batchCount : 1;
+      const runs = !overrideOutpaint ? batchCount : 1;
 
       for (let r = 0; r < runs; r++) {
+        if (runs > 1) setBatchStepInfo(`${r + 1}/${runs}`);
         const baseSeed = activeThread?.lockedSeed ?? (manualSeed ? Number(manualSeed) : undefined);
         const seedForRun = typeof baseSeed === 'number' ? baseSeed + r : undefined;
         const refCardsSelected = (db?.referenceCards || []).filter((c) => selectedRefIds.includes(c.id) && c.mediaId);
@@ -327,7 +343,7 @@ export function EaselPanel(props: EaselPanelProps) {
         }, !continueCurrent && !overrideOutpaint && r > 0);
       }
     } catch (e: any) { setErrorMsg(e?.message || 'Fehler beim Malen'); }
-    finally { setBusyPaint(false); }
+    finally { setBusyPaint(false); setBatchStepInfo(null); }
   };
 
   if (!props.isOpen || !db) return null;
@@ -652,7 +668,7 @@ export function EaselPanel(props: EaselPanelProps) {
       <button type="button" disabled={busyPaint} onClick={() => void handleGenerate()}
         className="easel-magic-btn w-full py-2.5 rounded-xl font-bold text-sm shadow-lg hover:brightness-110 disabled:opacity-50 flex items-center justify-center gap-2 transition">
         <Sparkles className="w-4 h-4" />
-        {busyPaint ? 'Atelier malt dein Werk…' : batchCount > 1 ? `${batchCount}× Varianten malen` : currentVersion && continueCurrent ? 'Änderung ins Bild malen' : 'Kunstwerk erschaffen'}
+        {busyPaint ? (batchStepInfo ? `Atelier malt Serie (${batchStepInfo})…` : 'Atelier malt dein Werk…') : batchCount > 1 ? `${batchCount}× Varianten in Serie malen` : currentVersion && continueCurrent ? 'Änderung ins Bild malen' : 'Kunstwerk erschaffen'}
       </button>
 
       {/* Format + Auflösung (1K/2K/4K) + Varianten sichtbar beisammen */}
@@ -687,7 +703,7 @@ export function EaselPanel(props: EaselPanelProps) {
           </div>
 
           <div className="inline-flex items-center gap-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5 font-semibold" title="Anzahl Varianten pro Durchgang">
-            {([1, 2, 4] as const).map((cnt) => (
+            {([1, 2, 4, 8, 10] as const).map((cnt) => (
               <button
                 key={cnt}
                 type="button"
