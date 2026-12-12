@@ -867,20 +867,240 @@ export function exportTodoToAndroidCalendar(todo: TodoItem, categoryName = 'Roma
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-
 export const NOTES_TODO_CLOUD_SYNC_ID = '__matrixel_notes_todo_board_v1__';
 const REMOTE_APPLY_EVENT = 'matrixel:notes-todo-remote-applied';
+const ROMANA_TABLET_SYNC_SEED_KEY = 'matrixel_romana_tablet_seed_2026_12_12_v1';
 let isApplyingRemoteSync = false;
+let lastAppliedCloudHash = '';
 
 export function isNotesTodoRemoteSyncInProgress(): boolean {
   return isApplyingRemoteSync;
 }
 
+const normBoardText = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+
 /**
- * Empfängt einen Board-Snapshot aus der Cloud (Supabase / Firebase) oder aus dem Server-Vault.
- * Wenn der eingehende Snapshot neuer ist (incoming.updatedAt > local.updatedAt), wird er
- * 1:1 übernommen (damit auch abgehakte/gelöschte Test-To-Dos sauber synchronisieren),
- * während lokal neuere Kategorien erhalten bleiben.
+ * Stellt sicher, dass Romanas Tablet-Einträge vom 12.12.2026 (13 neue Tablet-Bugs/Wünsche,
+ * Aro-Geschirr, WARO 1, GLÜCK-Notiz, Raspberry-Pi-Sync & Kategorie "Romanas Matrixel-Ideen & Funde")
+ * verlustfrei im lokalen Board vorhanden sind und Duplikate bereinigt werden.
+ */
+export function ensureRomanaTabletItemsMerged(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.localStorage.getItem(ROMANA_TABLET_SYNC_SEED_KEY) === 'done') {
+      return false;
+    }
+    const state = loadNotesTodoBoardState();
+    let changed = false;
+    const now = Date.now();
+
+    // 1. Kategorie: Romanas Notizen & To-Dos
+    let romanaCat = state.categories.find(
+      (c) => c.id === 'cat_romana_default' || c.name.toLowerCase().includes('romana')
+    );
+    if (romanaCat) {
+      const romanaTodosToAdd = [
+        {
+          id: 'todo_romana_fressnapf_aro',
+          text: 'Fressnapf',
+          description: 'Aro ein leuchtendes Geschirr kaufen',
+          done: false,
+          important: true,
+          createdAt: now - 5000,
+        },
+        {
+          id: 'todo_romana_raspi_supabase',
+          text: 'Raspberry Pi als Sync-Server für Supabase',
+          description: 'Raspberry Pi als lokaler Brückenkopf/Relay nutzen, um die Synchronisation von Matrixel-Daten zwischen Tablet und Supabase-Cloud zu ermöglichen.',
+          done: false,
+          important: false,
+          createdAt: now - 4000,
+        },
+        {
+          id: 'todo_romana_raspi_private',
+          text: 'Raspberry Pi als privater Sync-Server für unterwegs',
+          description: 'Raspberry Pi als lokaler Brückenkopf/Relay nutzen, um die Synchronisation von Matrixel-Daten zwischen Tablet und einem eigenen (statt Cloud-basierten) Server zu ermöglichen.',
+          done: false,
+          important: false,
+          createdAt: now - 3000,
+        },
+        {
+          id: 'todo_romana_fiat500_waro1',
+          text: 'Unser Fiat 500: Kennzeichen ändern auf WARO 1',
+          done: true,
+          important: true,
+          createdAt: now - 6000,
+        },
+      ];
+
+      // Duplikate in Romanas Liste bereinigen + fehlende ergänzen
+      const seenTexts = new Set<string>();
+      const dedupedTodos: TodoItem[] = [];
+      for (const t of romanaCat.todos) {
+        const key = normBoardText(t.text);
+        if (!seenTexts.has(key)) {
+          seenTexts.add(key);
+          dedupedTodos.push(t);
+        } else {
+          changed = true;
+        }
+      }
+      for (const rt of romanaTodosToAdd) {
+        const key = normBoardText(rt.text);
+        if (!seenTexts.has(key)) {
+          seenTexts.add(key);
+          dedupedTodos.unshift(rt);
+          changed = true;
+        }
+      }
+      romanaCat.todos = dedupedTodos;
+
+      const hasGlueck = romanaCat.notes.some((n) => normBoardText(n.title) === normBoardText('GLÜCK'));
+      if (!hasGlueck) {
+        romanaCat.notes.unshift({
+          id: 'note_romana_glueck_love',
+          title: 'GLÜCK',
+          content: 'Jeden Tag die Liebe mehren!\nHauptsache Luft und Liebe 💘',
+          pinned: true,
+          color: 'rose',
+          updatedAt: now,
+        });
+        changed = true;
+      }
+    }
+
+    // 2. Kategorie: Matrixel Master-To-Do (Romanas 13 Tablet-Funde & Wünsche)
+    const masterCat = state.categories.find(
+      (c) => c.id === 'cat_matrixel_master' || c.name.toLowerCase().includes('master')
+    );
+    if (masterCat) {
+      const tabletMasterTodos: Array<{ text: string; description: string; important: boolean }> = [
+        {
+          text: 'Tablet-Bug: Büroklammer (Anhang) lässt sich ohne Bildauswahl nicht verlassen',
+          description: 'Tippt man am Tablet auf die Büroklammer für Anhänge, gibt es keinen Weg, ohne Auswahl eines Bildes sauber zurück in den Chat zu kommen.',
+          important: true,
+        },
+        {
+          text: 'Wunsch: Reihenfolge von To-Dos & Notizen manuell ändern',
+          description: 'Im To-Do- und Notiz-Board die Reihenfolge von Aufgaben und Notizen frei verschiebbar/sortierbar machen (z. B. per Touch-Drag oder Hoch/Runter-Pfeilen).',
+          important: true,
+        },
+        {
+          text: 'Wunsch: Schnell-Leeren-Button (✕) für Prompt-Eingabefelder',
+          description: 'Ein 1-Tipp-Button zum schnellen Leeren des Prompt-Eingabefelds (Atelier & Chat), da Markieren und Löschen am Tablet ohne Tastatur umständlich ist.',
+          important: true,
+        },
+        {
+          text: "Tablet-Bug: Veraltetes 'Datei speichern / Teilen'-Fenster entfernen",
+          description: "Beim Bildspeichern öffnet sich noch das alte 'Datei speichern / Teilen'-Modal parallel zum Direkt-Speichern (löst auch den doppelten .png.jpg-Fehler aus). Altes Fenster komplett entfernen.",
+          important: true,
+        },
+        {
+          text: 'Tablet-Bug: Text markieren/kopieren in Nachrichten nicht möglich',
+          description: "Beim Gedrückthalten auf KI-Text öffnet sich sofort das Kontext-Menü ('Auswahl kopieren' ausgegraut) und blockiert die normale Android-Textauswahl im Chat.",
+          important: true,
+        },
+        {
+          text: '⭐ Tablet-Bug: Weiße Schrift auf weißem Hintergrund (Atelier & Chat umbenennen)',
+          description: 'Im hellen Design sind manche Texte weiß auf weißem Hintergrund und dadurch unsichtbar – tritt sowohl im Atelier als auch im Eingabefeld beim Umbenennen eines Chats auf (globale Kontrast-/Input-Farben im Light-Mode prüfen).',
+          important: true,
+        },
+        {
+          text: '✨ Tablet/Layout: Skizzenblock parallel zum Atelier unter dem Roller-Chat erlauben',
+          description: 'Wenn im Atelier die Hauptbühne ausgeblendet ist, soll man im Mittelteil unter dem Roller-Chat parallel den Skizzenblock einblenden können (aktuell geht nur entweder Atelier oder Skizzenblock).',
+          important: true,
+        },
+        {
+          text: '🐛 Tablet-Bug: Download-Button im Atelier (zwischen Auge & Mülleimer) reagiert nicht',
+          description: 'In der Versionsleiste im Atelier (unter v97/v98/v99 zwischen Auge-Icon und Mülleimer-Icon) reagiert der Speichern/Download-Button auf dem Tablet nicht.',
+          important: true,
+        },
+        {
+          text: '🐛 Tablet-Bug: Roller-Chat im Atelier überlappt rechte Atelier-Seitenleiste',
+          description: "Im Modus 'Chat über Atelier-Leinwand (100%)' ragt der Chat am Tablet rechts über den linken Rand der Atelier-Seitenleiste und schneidet dort Textfelder und Buttons (z. B. 1:1, 1K) ab.",
+          important: true,
+        },
+        {
+          text: '🐛 Tablet-Bug: Einfügen aus Zwischenablage ohne Tastatur nicht möglich',
+          description: "Clipboard-Button zeigt am Tablet 'Zugriff auf Zwischenablage blockiert. Bitte Strg+V verwenden'. Ohne Hardware-Tastatur am Tablet unbrauchbar -> Touch-freundliches Einfügefeld / nativen Android-Clipboard-Zugriff einbauen.",
+          important: true,
+        },
+        {
+          text: '🐛 Tablet-Bug: Chat-Bild speichern zeigt 3 widersprüchliche Meldungen (.png.jpg)',
+          description: "Beim Speichern eines Bildes im Chat speichert es zwar, zeigt aber gleichzeitig 'In Galerie gespeichert' und Fehler-Toast 'Failed to build unique file .../1362.png.jpg' (doppelter Aufruf / doppelte Dateiendung .png.jpg auf Android).",
+          important: true,
+        },
+        {
+          text: "🐛 Tablet-Bug: Skizzenbrett 'In den Chat' schneidet rechten Rand ab",
+          description: 'Beim Export einer Zeichnung aus dem Skizzenbrett in den Chat wird auf dem Tablet rechts ein Teil der Zeichenfläche abgeschnitten (Canvas-DPI/Ausschnitt-Berechnung prüfen).',
+          important: true,
+        },
+        {
+          text: 'Serie von 10-20 Profilbildern für den Chat erstellen (Atelier-Test)',
+          description: 'Serie von 10-20 Profilbildern für den Chat erstellen (Status: 19 von 20 Profilbildern konzipiert, Profilbild-Serie in Arbeit)',
+          important: false,
+        },
+      ];
+
+      const existingMasterTexts = new Set(masterCat.todos.map((t) => normBoardText(t.text)));
+      const newMasterItems: TodoItem[] = [];
+      tabletMasterTodos.forEach((item, idx) => {
+        const key = normBoardText(item.text);
+        if (!existingMasterTexts.has(key)) {
+          existingMasterTexts.add(key);
+          newMasterItems.push({
+            id: `todo_romana_tab_${idx + 1}`,
+            text: item.text,
+            description: item.description,
+            done: false,
+            important: item.important,
+            createdAt: now - idx * 100,
+          });
+          changed = true;
+        }
+      });
+      if (newMasterItems.length > 0) {
+        masterCat.todos = [...newMasterItems, ...masterCat.todos];
+      }
+    }
+
+    // 3. Kategorie: Romanas Matrixel-Ideen & Funde
+    const hasIdeasCat = state.categories.some(
+      (c) => normBoardText(c.name).includes('matrixelideen') || normBoardText(c.name).includes('ideenfunde')
+    );
+    if (!hasIdeasCat) {
+      state.categories.push({
+        id: 'cat_romana_ideas_finds',
+        name: 'Romanas Matrixel-Ideen & Funde',
+        icon: '💡',
+        aiVisible: true,
+        todos: [],
+        notes: [],
+      });
+      changed = true;
+    }
+
+    window.localStorage.setItem(ROMANA_TABLET_SYNC_SEED_KEY, 'done');
+    if (changed) {
+      const nextState: NotesTodoBoardState = {
+        categories: state.categories,
+        updatedAt: Date.now(),
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+      window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: nextState.categories }));
+    }
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Intelligenter 2-Wege-Smart-Merge zwischen Cloud-Snapshot (z. B. Romanas Tablet)
+ * und lokalem Board (z. B. Walters PC):
+ * - Keine Kategorie geht verloren (neue Listen werden immer ergänzt).
+ * - Innerhalb bestehender Kategorien werden neue To-Dos & Notizen beider Geräte zusammengeführt,
+ *   ohne dass ein Gerät die neuen Einträge des anderen überschreibt.
  */
 export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
   if (typeof window === 'undefined' || !incoming) return false;
@@ -898,24 +1118,87 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
   const incomingState = extractBoardStateFromRaw(parsedIncoming);
   if (!incomingState || incomingState.categories.length === 0) return false;
 
+  const incomingHash = JSON.stringify(incomingState.categories);
+  if (incomingHash === lastAppliedCloudHash) return false;
+
   const localState = loadNotesTodoBoardState();
-  // Ignoriere ältere oder identische Cloud-Snapshots
-  if (incomingState.updatedAt <= localState.updatedAt) {
+  const localHash = JSON.stringify(localState.categories);
+  if (incomingHash === localHash) {
+    lastAppliedCloudHash = incomingHash;
+    return false;
+  }
+
+  const incomingIsNewer = incomingState.updatedAt >= localState.updatedAt;
+  const mergedCategories: NotesTodoCategory[] = [];
+  const handledLocalIds = new Set<string>();
+
+  for (const incCat of incomingState.categories) {
+    const localCat = localState.categories.find(
+      (c) => c.id === incCat.id || normBoardText(c.name) === normBoardText(incCat.name)
+    );
+
+    if (!localCat) {
+      mergedCategories.push(incCat);
+      continue;
+    }
+
+    handledLocalIds.add(localCat.id);
+    const primaryCat = incomingIsNewer ? incCat : localCat;
+    const secondaryCat = incomingIsNewer ? localCat : incCat;
+
+    // To-Dos zusammenführen + deduplizieren nach Text/ID
+    const seenIds = new Set<string>();
+    const seenTexts = new Set<string>();
+    const combinedTodos: TodoItem[] = [];
+
+    for (const t of [...primaryCat.todos, ...secondaryCat.todos]) {
+      const tKey = normBoardText(t.text);
+      if (!seenIds.has(t.id) && !seenTexts.has(tKey)) {
+        seenIds.add(t.id);
+        seenTexts.add(tKey);
+        combinedTodos.push(t);
+      }
+    }
+
+    // Notizen zusammenführen
+    const seenNoteIds = new Set<string>();
+    const seenNoteTitles = new Set<string>();
+    const combinedNotes: NoteCard[] = [];
+    for (const n of [...primaryCat.notes, ...secondaryCat.notes]) {
+      const nKey = normBoardText(n.title + '_' + n.content);
+      if (!seenNoteIds.has(n.id) && !seenNoteTitles.has(nKey)) {
+        seenNoteIds.add(n.id);
+        seenNoteTitles.add(nKey);
+        combinedNotes.push(n);
+      }
+    }
+
+    mergedCategories.push({
+      ...primaryCat,
+      id: localCat.id,
+      aiVisible: Boolean(primaryCat.aiVisible || secondaryCat.aiVisible),
+      todos: combinedTodos,
+      notes: combinedNotes,
+    });
+  }
+
+  for (const locCat of localState.categories) {
+    if (!handledLocalIds.has(locCat.id)) {
+      mergedCategories.push(locCat);
+    }
+  }
+
+  const mergedHash = JSON.stringify(mergedCategories);
+  lastAppliedCloudHash = mergedHash;
+  if (mergedHash === localHash) {
     return false;
   }
 
   isApplyingRemoteSync = true;
   try {
-    // Prüfe, ob lokal noch das unberührte Standard-Board liegt oder der Cloud-Stand neuer ist:
-    // Wir übernehmen die neueren Cloud-Kategorien 1:1 (inkl. Löschungen & Häkchen!)
-    // und hängen nur eventuell lokal komplett neu angelegte eigene Kategorien an.
-    const incomingIds = new Set(incomingState.categories.map((c) => c.id));
-    const extraLocalCats = localState.categories.filter((c) => !incomingIds.has(c.id));
-    const finalCategories = [...incomingState.categories, ...extraLocalCats];
-
     const finalState: NotesTodoBoardState = {
-      categories: finalCategories,
-      updatedAt: incomingState.updatedAt,
+      categories: mergedCategories,
+      updatedAt: Math.max(incomingState.updatedAt, localState.updatedAt, Date.now()),
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(finalState));
     window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: finalState.categories }));
@@ -926,6 +1209,12 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
   } finally {
     setTimeout(() => {
       isApplyingRemoteSync = false;
-    }, 150);
+    }, 200);
   }
+}
+
+if (typeof window !== 'undefined') {
+  setTimeout(() => {
+    ensureRomanaTabletItemsMerged();
+  }, 50);
 }

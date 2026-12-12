@@ -5,6 +5,7 @@ import {
   applyCloudNotesTodoBoardSnapshot,
   exportNotesTodoBoardSnapshot,
   isNotesTodoRemoteSyncInProgress,
+  ensureRomanaTabletItemsMerged,
   subscribeNotesTodoChanges,
 } from '../services/notesTodoStorage';
 import React, { useEffect } from 'react';
@@ -1411,22 +1412,28 @@ export function useCloudSyncEngine({
 
   // Live-Cloud-Sync für das Notizen- & To-Do-Board (PC <-> Romanas Tablet über Supabase & Firebase)
   useEffect(() => {
+    ensureRomanaTabletItemsMerged();
     if (syncProvider === 'none' || syncProvider === 'p2p' || !cloudSyncEnabled) return;
     if (!authReady || !cloudUser) return;
     const uid = cloudUser.uid;
 
-    const pushNotesTodoBoardToCloud = (forceBumpTimestamp = false) => {
+    const pullNotesTodoBoardFromCloud = async () => {
+      try {
+        const list = await fetchConversationsOnce(uid);
+        const carrier = list.find((c) => c.id === NOTES_TODO_CLOUD_SYNC_ID);
+        if (carrier?.memory?.styleAndFacts && !isE2EELockedPlaceholder(carrier.memory.styleAndFacts)) {
+          applyCloudNotesTodoBoardSnapshot(carrier.memory.styleAndFacts);
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    const pushNotesTodoBoardToCloud = () => {
       if (isNotesTodoRemoteSyncInProgress()) return;
       const snap = exportNotesTodoBoardSnapshot();
       if (!snap.categories || snap.categories.length === 0) return;
-      // Hat dieses Gerät die reichhaltige Master-To-Do (z.B. Walters PC mit erledigten Aufgaben / Beschreibungen),
-      // geben wir ihr beim Initial-Push Vorrang vor einem unvollständigen Test-Stand:
-      const masterCat = snap.categories.find((c) => c.id === 'cat_matrixel_master');
-      const hasRichMaster = Boolean(
-        masterCat &&
-          masterCat.todos.some((t) => t.done || Boolean(t.description))
-      );
-      const effectiveUpdatedAt = forceBumpTimestamp && hasRichMaster ? Date.now() : snap.updatedAt;
+      const effectiveUpdatedAt = snap.updatedAt || Date.now();
       const payloadJson = JSON.stringify({
         categories: snap.categories,
         updatedAt: effectiveUpdatedAt,
@@ -1434,7 +1441,7 @@ export function useCloudSyncEngine({
 
       scheduleDebouncedCloudTask(
         `notes_todo_board:${uid}`,
-        600,
+        500,
         async () => {
           await enqueueCloudWrite(async () => {
             await saveConversationMemoryToCloud(
@@ -1455,18 +1462,30 @@ export function useCloudSyncEngine({
       );
     };
 
-    // Beim Start / Verbinden: Wenn dies der PC mit der Master-To-Do ist, einmal in die Cloud pushen
-    const initTimer = window.setTimeout(() => {
-      pushNotesTodoBoardToCloud(true);
-    }, 1800);
+    // Zuerst aus der Cloud ziehen (Smart-Merge), dann zusammengeführten Stand synchron halten
+    void pullNotesTodoBoardFromCloud().then(() => {
+      pushNotesTodoBoardToCloud();
+    });
+
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void pullNotesTodoBoardFromCloud();
+      }
+    }, 15000);
+
+    const onFocus = () => {
+      void pullNotesTodoBoardFromCloud();
+    };
+    window.addEventListener('focus', onFocus);
 
     const unsubBoard = subscribeNotesTodoChanges(() => {
       if (isNotesTodoRemoteSyncInProgress()) return;
-      pushNotesTodoBoardToCloud(false);
+      pushNotesTodoBoardToCloud();
     });
 
     return () => {
-      window.clearTimeout(initTimer);
+      window.clearInterval(pollInterval);
+      window.removeEventListener('focus', onFocus);
       unsubBoard();
     };
   }, [authReady, cloudUser, syncProvider, cloudSyncEnabled]);
