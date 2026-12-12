@@ -1,3 +1,4 @@
+import { renderMermaidToSvg } from '../utils/mermaidSvgRenderer';
 import { getVaultMediaSyncUrl } from '../services/localDiskVault';
 import { ensureEaselMediaBlobUrl, getCachedEaselMediaBlobUrl } from '../modules/easel/easelRuntimeClient';
 import { HebammeMessageActions } from '../modules/hebamme/HebammeMessageActions';
@@ -27,6 +28,7 @@ import {
   ImageDown,
   Loader2,
   MoreVertical,
+  PenTool,
   Printer,
   Quote,
   RefreshCw,
@@ -1100,6 +1102,60 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       }
     } catch {
       // Ignore clipboard failure
+    }
+  };
+
+  const extractMermaidBlocksFromText = (text: string): string[] => {
+    if (!text || !text.includes('```mermaid')) return [];
+    const blocks: string[] = [];
+    const re = /```mermaid\s*([\s\S]*?)```/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      if (m[1] && m[1].trim()) blocks.push(m[1].trim());
+    }
+    return blocks;
+  };
+
+  const handleSaveMermaidSvgAsPng = async (svgMarkup: string, toWhiteboard = false) => {
+    try {
+      const svgBlob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(svgBlob);
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('SVG load error'));
+        img.src = url;
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(800, img.naturalWidth || 900);
+      canvas.height = Math.max(400, img.naturalHeight || 500);
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      }
+      URL.revokeObjectURL(url);
+      const pngBlob = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), 'image/png'));
+      if (!pngBlob) return;
+      if (toWhiteboard) {
+        const file = new File([pngBlob], `diagramm-${Date.now()}.png`, { type: 'image/png' });
+        window.dispatchEvent(new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'whiteboard' } }));
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } }));
+        }, 140);
+      } else {
+        const pngUrl = URL.createObjectURL(pngBlob);
+        const a = document.createElement('a');
+        a.href = pngUrl;
+        a.download = `Matrixel-Diagramm-${Date.now()}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.setTimeout(() => URL.revokeObjectURL(pngUrl), 2000);
+      }
+    } catch (err) {
+      console.warn('Mermaid PNG Export fehlgeschlagen:', err);
     }
   };
 
@@ -2783,6 +2839,44 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                   !msg.isError &&
                   (msg.content || (msg.attachments && msg.attachments.length > 0)) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {(() => {
+                      const mBlocks = extractMermaidBlocksFromText(msg.content || '');
+                      if (mBlocks.length === 0) return null;
+                      return (
+                        <div className="mt-3 mb-2 space-y-3">
+                          {mBlocks.map((mCode, mIdx) => {
+                            const svgHtml = renderMermaidToSvg(mCode);
+                            if (!svgHtml) return null;
+                            return (
+                              <div key={`merm-${mIdx}`} className="rounded-2xl border border-emerald-500/30 bg-slate-900/95 p-3 shadow-lg">
+                                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                  <span className="text-xs font-bold text-emerald-400">📊 Live-Flussdiagramm (Etappe 2C)</span>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleSaveMermaidSvgAsPng(svgHtml, false)}
+                                      className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 text-white px-2.5 py-1 text-xs font-semibold transition"
+                                    >
+                                      <Download className="w-3.5 h-3.5 text-emerald-300" />
+                                      <span>Als PNG</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleSaveMermaidSvgAsPng(svgHtml, true)}
+                                      className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 px-2.5 py-1 text-xs font-semibold transition"
+                                    >
+                                      <PenTool className="w-3.5 h-3.5" />
+                                      <span>Skizzenbrett</span>
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="overflow-x-auto" dangerouslySetInnerHTML={{ __html: svgHtml }} />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                     <div className="flex items-center gap-1">
                       <button
                         type="button"

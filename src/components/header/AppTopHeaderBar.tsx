@@ -1,3 +1,4 @@
+import { OllamaVramStatusBadge } from '../OllamaVramStatusBadge';
 import React from 'react';
 import { EaselIcon } from '../EaselIcon';
 import { buildAllAssistantModelGroups, checkMemoryHealthWarning, checkVisionTargetWarning, humanizeModelError, isEmbeddingOnlyModel } from '../../utils/modelHealth';
@@ -723,6 +724,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             >
               <Crosshair className="w-5 h-5 shrink-0" />
             </button>
+            <OllamaVramStatusBadge baseUrl={activeProfile?.baseUrl} />
             <button
               type="button"
               onClick={() =>
