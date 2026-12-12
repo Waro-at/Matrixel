@@ -1205,6 +1205,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       void handleFilesRef.current([file], { validateSupported: false });
       window.setTimeout(() => textareaRef.current?.focus(), 80);
     };
+    const onInsertText = (e: Event) => {
+      const addText = (e as CustomEvent<{ text?: string }>).detail?.text;
+      if (addText) {
+        setInput((prev: string) => (prev ? `${prev.trimEnd()} ${addText}` : addText));
+      }
+    };
+    window.addEventListener('matrixel:composer-insert-text', onInsertText);
     window.addEventListener('matrixel:composer-attach-file', onExternalAttach);
     return () => window.removeEventListener('matrixel:composer-attach-file', onExternalAttach);
   }, []);

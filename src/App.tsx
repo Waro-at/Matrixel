@@ -1,3 +1,4 @@
+import { UiInspectorOverlay } from './components/UiInspectorOverlay';
 import { saveEnabledModules } from './modules/moduleRegistry';
 import { LazyEaselPane } from './components/modals/AppModalsAndWorkbench';
 import { WorkbenchWhiteboardStage } from './modules/workbench/WorkbenchWhiteboardStage';
@@ -3310,6 +3311,7 @@ export default function App() {
             conferenceModuleEnabled={Boolean(enabledModules.conference)}
             geminiConfigured={true}
           />
+          <UiInspectorOverlay />
     </div>
   );
 }

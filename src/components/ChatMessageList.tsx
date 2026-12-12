@@ -1103,6 +1103,72 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     }
   };
 
+  const handleSendImageToWhiteboard = async (srcUrl: string, name?: string) => {
+    try {
+      const resp = await fetch(srcUrl);
+      const blob = await resp.blob();
+      const file = new File([blob], name || `chat-bild-${Date.now()}.png`, { type: blob.type || 'image/png' });
+      window.dispatchEvent(new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'whiteboard' } }));
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } }));
+      }, 140);
+    } catch (err) {
+      console.warn('Konnte Bild nicht ans Skizzenbrett übergeben:', err);
+    }
+  };
+
+  const handleExportSingleMessageMd = (msg: ChatMessage) => {
+    const content = (msg.content || '').trim();
+    if (!content) return;
+    const stamp = new Date(msg.createdAt || Date.now()).toISOString().slice(0, 16).replace('T', '_').replace(/:/g, '-');
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Matrixel-Antwort-${stamp}.md`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+
+  const handleExportSingleMessagePdf = (msg: ChatMessage) => {
+    const content = (msg.content || '').trim();
+    if (!content) return;
+    const win = window.open('', '_blank', 'width=900,height=750');
+    if (!win) return;
+    const escaped = content
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const sender = msg.senderName || msg.modelLabel || 'Matrixel KI';
+    const dateStr = new Date(msg.createdAt || Date.now()).toLocaleString('de-DE');
+    win.document.write(`<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <title>Matrixel Antwort – ${sender}</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; color: #1e293b; max-width: 780px; margin: 32px auto; padding: 0 20px; line-height: 1.6; }
+    .hdr { border-bottom: 2px solid #cbd5e1; padding-bottom: 12px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: baseline; }
+    .title { font-size: 18px; font-weight: 700; color: #0f172a; }
+    .meta { font-size: 12px; color: #64748b; }
+    pre { white-space: pre-wrap; word-wrap: break-word; font-family: inherit; font-size: 14px; margin: 0; }
+    @media print { .no-print { display: none; } body { margin: 12mm; } }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div class="title">🦉 ${sender}</div>
+    <div class="meta">${dateStr}</div>
+  </div>
+  <pre>${escaped}</pre>
+  <script>window.onload = () => { setTimeout(() => { window.print(); }, 250); };</script>
+</body>
+</html>`);
+    win.document.close();
+  };
+
   const handleCopy = async (msg: ChatMessage) => {
     await copyPlainText(msg.content, msg.id);
   };
@@ -2672,6 +2738,29 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                             : t('messageList.copyMessage')}
                         </span>
                       </button>
+
+                      {msg.role === 'assistant' && !msg.isError && msg.content.trim().length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleExportSingleMessagePdf(msg)}
+                            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
+                            title="Diese Antwort als PDF drucken / speichern (Etappe 2A)"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">PDF</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExportSingleMessageMd(msg)}
+                            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
+                            title="Diese Antwort als Markdown (.md) speichern (Etappe 2A)"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">MD</span>
+                          </button>
+                        </>
+                      )}
 
                       {canSpeak && msg.content.trim().length > 0 && (
                         <button

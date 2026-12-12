@@ -19,6 +19,7 @@ import {
   Moon,
   Palette,
   PanelLeftOpen,
+  Crosshair,
   PenTool,
   Plus,
   RefreshCw,
@@ -713,6 +714,15 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 <PenTool className="w-5 h-5 shrink-0" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('matrixel:toggle-ui-inspector'))}
+              className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center rounded-full px-2 sm:px-2.5 transition-colors text-[var(--lumina-accent-text)]/70 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45"
+              title="🎯 Bauteil- & Quellcode-Inspektor (.tsx-Datei + Screenshot für Fehlermeldungen)"
+              aria-label="Bauteil- & Quellcode-Inspektor"
+            >
+              <Crosshair className="w-5 h-5 shrink-0" />
+            </button>
             <button
               type="button"
               onClick={() =>
