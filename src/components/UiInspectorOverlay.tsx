@@ -184,7 +184,7 @@ export async function renderUiDiagnosticSnapshotBlob(info: InspectedTargetInfo |
       }
     }
 
-    for (let i = 0; i < el.childNodes.length; i++) {
+    if (el.children.length === 0) for (let i = 0; i < el.childNodes.length; i++) {
       const node = el.childNodes[i];
       if (node.nodeType === Node.TEXT_NODE) {
         const txt = (node.textContent || '').replace(/\s+/g, ' ').trim();

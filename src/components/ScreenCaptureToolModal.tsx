@@ -34,27 +34,6 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-function getEffectiveZOrder(el: HTMLElement): number {
-  let cur: HTMLElement | null = el;
-  let score = 0;
-  let depth = 0;
-  while (cur && cur !== document.body) {
-    const cs = window.getComputedStyle(cur);
-    const z = parseInt(cs.zIndex || '0', 10);
-    if (!Number.isNaN(z) && z !== 0) {
-      score += z * 1000;
-    }
-    if (cs.position === 'fixed' || cs.position === 'sticky') {
-      score += 50000;
-    } else if (cs.position === 'absolute') {
-      score += 5000;
-    }
-    cur = cur.parentElement;
-    depth++;
-  }
-  return score + depth;
-}
-
 async function renderCleanWindowCanvas(
   crop?: SelectionRect | null,
   quality: CaptureQualityMode = 'compact'
@@ -64,8 +43,6 @@ async function renderCleanWindowCanvas(
   const dpr =
     quality === 'original'
       ? Math.min(window.devicePixelRatio || 1, 2)
-      : vw > 1600
-      ? 0.85
       : 1;
 
   const fullCanvas = document.createElement('canvas');
@@ -99,45 +76,21 @@ async function renderCleanWindowCanvas(
     ctx.closePath();
   };
 
-  // Overlay kurz unsichtbar machen für sauberes elementFromPoint-Sampling
-  const overlayEl = document.querySelector('[data-screen-capture-overlay]') as HTMLElement | null;
-  if (overlayEl) overlayEl.style.pointerEvents = 'none';
-
-  const rawEls = Array.from(document.body.querySelectorAll('*')) as HTMLElement[];
-  const visibleItems: Array<{ el: HTMLElement; r: DOMRect; cs: CSSStyleDeclaration; zScore: number; area: number; idx: number }> = [];
-
-  for (let idx = 0; idx < rawEls.length; idx++) {
-    const el = rawEls[idx];
-    if (el.closest('[data-screen-capture-overlay]') || el.closest('[data-ui-inspector-overlay]')) continue;
+  // Zeichne in sauberer DOM-Reihenfolge (exakt wie in UiInspectorOverlay, aber OHNE dass Vollbild-Modals andere Kärtchen weiß übermalen)
+  const all = Array.from(document.body.querySelectorAll('*')) as HTMLElement[];
+  for (const el of all) {
+    if (
+      el.closest('[data-screen-capture-overlay]') ||
+      el.closest('[data-ui-inspector-overlay]') ||
+      el.closest('[data-inspector-overlay]')
+    ) {
+      continue;
+    }
     const r = el.getBoundingClientRect();
     if (r.width <= 1 || r.height <= 1 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
     const cs = window.getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0) continue;
 
-    visibleItems.push({
-      el,
-      r,
-      cs,
-      zScore: getEffectiveZOrder(el),
-      area: r.width * r.height,
-      idx,
-    });
-  }
-
-  if (overlayEl) overlayEl.style.pointerEvents = '';
-
-  // Sortierung: Zuerst niedrigere Z-Layer, innerhalb desselben Z-Layers große Hintergrundflächen ZUERST
-  // und kleinere Kärtchen/Buttons/Texte IMMER OBENAUF!
-  visibleItems.sort((a, b) => {
-    const zDiff = Math.floor(a.zScore / 1000) - Math.floor(b.zScore / 1000);
-    if (zDiff !== 0) return zDiff;
-    if (a.el.contains(b.el)) return -1;
-    if (b.el.contains(a.el)) return 1;
-    return a.idx - b.idx;
-  });
-
-  for (const item of visibleItems) {
-    const { el, r, cs } = item;
     const radius = parseFloat(cs.borderTopLeftRadius || '0') || 0;
     const bg = cs.backgroundColor;
     const bgImg = cs.backgroundImage;
@@ -192,41 +145,44 @@ async function renderCleanWindowCanvas(
       }
     }
 
-    for (let i = 0; i < el.childNodes.length; i++) {
-      const node = el.childNodes[i];
-      if (node.nodeType === Node.TEXT_NODE) {
-        const txt = (node.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!txt) continue;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(r.left, r.top, r.width, r.height);
-        ctx.clip();
-        ctx.fillStyle = cs.color || (isDark ? '#e5e7eb' : '#1f2937');
-        const fontSize = Math.min(20, Math.max(9, parseFloat(cs.fontSize || '12')));
-        ctx.font = `${cs.fontWeight || '400'} ${fontSize}px sans-serif`;
-        ctx.textBaseline = 'top';
-        const padL = Math.min(24, parseFloat(cs.paddingLeft || '0') || 2);
-        const padT = Math.min(20, parseFloat(cs.paddingTop || '0') || 2);
-        const maxW = Math.max(20, r.width - padL - 4);
-        const words = txt.split(' ');
-        let line = '';
-        let yPos = r.top + padT;
-        const lineH = fontSize * 1.3;
-        for (const w of words) {
-          const testLine = line ? `${line} ${w}` : w;
-          if (ctx.measureText(testLine).width > maxW && line) {
-            ctx.fillText(line, r.left + padL, yPos);
-            line = w;
-            yPos += lineH;
-            if (yPos > r.bottom - 2) break;
-          } else {
-            line = testLine;
+    // Text nur zeichnen, wenn es ein direktes Text-Blatt ist (verhindert doppelten Text)
+    if (el.children.length === 0) {
+      for (let i = 0; i < el.childNodes.length; i++) {
+        const node = el.childNodes[i];
+        if (node.nodeType === Node.TEXT_NODE) {
+          const txt = (node.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!txt) continue;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(r.left, r.top, r.width, r.height);
+          ctx.clip();
+          ctx.fillStyle = cs.color || (isDark ? '#e5e7eb' : '#1f2937');
+          const fontSize = Math.min(20, Math.max(9, parseFloat(cs.fontSize || '12')));
+          ctx.font = `${cs.fontWeight || '400'} ${fontSize}px sans-serif`;
+          ctx.textBaseline = 'top';
+          const padL = Math.min(24, parseFloat(cs.paddingLeft || '0') || 2);
+          const padT = Math.min(20, parseFloat(cs.paddingTop || '0') || 2);
+          const maxW = Math.max(20, r.width - padL - 4);
+          const words = txt.split(' ');
+          let line = '';
+          let yPos = r.top + padT;
+          const lineH = fontSize * 1.3;
+          for (const w of words) {
+            const testLine = line ? `${line} ${w}` : w;
+            if (ctx.measureText(testLine).width > maxW && line) {
+              ctx.fillText(line, r.left + padL, yPos);
+              line = w;
+              yPos += lineH;
+              if (yPos > r.bottom - 2) break;
+            } else {
+              line = testLine;
+            }
           }
+          if (line && yPos <= r.bottom) {
+            ctx.fillText(line, r.left + padL, yPos);
+          }
+          ctx.restore();
         }
-        if (line && yPos <= r.bottom) {
-          ctx.fillText(line, r.left + padL, yPos);
-        }
-        ctx.restore();
       }
     }
   }
@@ -234,8 +190,8 @@ async function renderCleanWindowCanvas(
   let outCanvas = fullCanvas;
   if (crop && crop.w > 12 && crop.h > 12) {
     outCanvas = document.createElement('canvas');
-    outCanvas.width = Math.round(crop.w * dpr);
-    outCanvas.height = Math.round(crop.h * dpr);
+    outCanvas.width = Math.max(1, Math.round(crop.w * dpr));
+    outCanvas.height = Math.max(1, Math.round(crop.h * dpr));
     const outCtx = outCanvas.getContext('2d');
     if (outCtx) {
       outCtx.drawImage(
@@ -246,15 +202,16 @@ async function renderCleanWindowCanvas(
         Math.round(crop.h * dpr),
         0,
         0,
-        Math.round(crop.w * dpr),
-        Math.round(crop.h * dpr)
+        outCanvas.width,
+        outCanvas.height
       );
     }
   }
 
-  const mime = quality === 'original' ? 'image/png' : 'image/webp';
-  const ext = quality === 'original' ? 'png' : 'webp';
-  const qVal = quality === 'original' ? undefined : 0.86;
+  // Echtes PNG für Original und echtes JPG für Kompakt (KEIN .webp mehr!)
+  const mime = quality === 'original' ? 'image/png' : 'image/jpeg';
+  const ext = quality === 'original' ? 'png' : 'jpg';
+  const qVal = quality === 'original' ? undefined : 0.88;
 
   const blob = await new Promise<Blob | null>((resolve) => {
     outCanvas.toBlob((b) => resolve(b), mime, qVal);
@@ -272,6 +229,9 @@ export const ScreenCaptureToolModal: React.FC = () => {
 
   useEffect(() => {
     const handleToggle = () => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       setActive((prev) => {
         const next = !prev;
         if (next) {
@@ -282,7 +242,12 @@ export const ScreenCaptureToolModal: React.FC = () => {
       });
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && active) setActive(false);
+      if (e.key === 'Escape' && active) {
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        setActive(false);
+      }
     };
     window.addEventListener('matrixel:toggle-screen-capture', handleToggle);
     window.addEventListener('keydown', handleKey);
@@ -323,17 +288,28 @@ export const ScreenCaptureToolModal: React.FC = () => {
       if (target === 'save') {
         await saveCapturedImageBlob(blob, fileName);
       } else if (target === 'chat') {
+        const dataUrl = await blobToDataUrl(blob);
         const file = new File([blob], fileName, { type: mime });
         window.dispatchEvent(
           new CustomEvent('matrixel:ui-inspector-to-chat', {
-            detail: { file, note: '' },
+            detail: {
+              file,
+              dataUrl,
+              fileName,
+              summaryText: '',
+              note: '',
+            },
           })
         );
       } else if (target === 'sketchpad') {
         const dataUrl = await blobToDataUrl(blob);
         window.dispatchEvent(
           new CustomEvent('matrixel:ui-inspector-to-whiteboard', {
-            detail: { dataUrl, title: fileName },
+            detail: {
+              dataUrl,
+              fileName,
+              title: fileName,
+            },
           })
         );
       }
@@ -364,7 +340,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
           }}
         >
           <span className="absolute -top-6 left-0 rounded bg-sky-600 px-1.5 py-0.5 text-[11px] font-mono text-white shadow">
-            {Math.round(selection.w)} × {Math.round(selection.h)} px ({quality === 'original' ? 'Original HD' : 'Kompakt'})
+            {Math.round(selection.w)} × {Math.round(selection.h)} px ({quality === 'original' ? 'PNG Original' : 'JPG Kompakt'})
           </span>
         </div>
       )}
@@ -382,9 +358,9 @@ export const ScreenCaptureToolModal: React.FC = () => {
             className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
               quality === 'compact' ? 'bg-sky-600 text-white shadow' : 'text-slate-300 hover:text-white'
             }`}
-            title="Niedrigere Spar-Auflösung (WebP) – ideal und schnell für den Chat"
+            title="Kompaktes JPG (1x Auflösung) – ideal und schnell für den Chat"
           >
-            ⚡ Kompakt
+            ⚡ Kompakt (JPG)
           </button>
           <button
             type="button"
@@ -392,9 +368,9 @@ export const ScreenCaptureToolModal: React.FC = () => {
             className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
               quality === 'original' ? 'bg-indigo-600 text-white shadow' : 'text-slate-300 hover:text-white'
             }`}
-            title="Volle Original-Auflösung (2x HD PNG)"
+            title="Original-Auflösung (2x HD PNG)"
           >
-            💎 Original
+            💎 Original (PNG)
           </button>
         </div>
 
@@ -425,7 +401,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
           disabled={busy}
           onClick={() => executeCapture('save', true)}
           className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1.5 font-medium transition"
-          title="Gesamtes Fenster als Bilddatei speichern"
+          title="Gesamtes Fenster als Bilddatei (.jpg / .png) speichern"
         >
           💾 Speichern
         </button>

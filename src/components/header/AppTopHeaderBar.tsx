@@ -719,22 +719,28 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               <>
                 <button
                   type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent('matrixel:toggle-screen-capture'))}
-                  className="p-2 rounded-full transition-all duration-200 text-[var(--lumina-accent-text)]/65 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45"
-                  title="Screenshot aufnehmen (Ganzes Fenster oder Rechteck-Auswahl · Kompakt / Original)"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    window.dispatchEvent(new CustomEvent('matrixel:toggle-screen-capture'));
+                  }}
+                  className="p-2 rounded-full transition-all duration-200 text-[var(--lumina-accent)] hover:bg-[var(--lumina-accent)]/15 focus:outline-none focus-visible:outline-none focus:ring-0"
+                  title="Screenshot aufnehmen (Ganzes Fenster oder Rechteck-Auswahl · Kompakt JPG / Original PNG)"
                 >
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2.1} viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                     <circle cx="12" cy="13" r="3.2" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent('matrixel:toggle-ui-inspector'))}
-                  className="p-2 rounded-full transition-all duration-200 text-[var(--lumina-accent-text)]/65 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    window.dispatchEvent(new CustomEvent('matrixel:toggle-ui-inspector'));
+                  }}
+                  className="p-2 rounded-full transition-all duration-200 text-[var(--lumina-accent)] hover:bg-[var(--lumina-accent)]/15 focus:outline-none focus-visible:outline-none focus:ring-0"
                   title="Bauteil- & Quellcode-Inspektor (.tsx-Datei + Diagnose-Screenshot für die KI)"
                 >
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2.1} viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="7" strokeLinecap="round" strokeLinejoin="round" />
                     <circle cx="12" cy="12" r="2" strokeLinecap="round" strokeLinejoin="round" />
                     <path strokeLinecap="round" strokeLinejoin="round" d="M12 2v3m0 14v3M2 12h3m14 0h3" />
