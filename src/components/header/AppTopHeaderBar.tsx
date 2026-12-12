@@ -715,7 +715,17 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 <PenTool className="w-5 h-5 shrink-0" />
               </button>
             )}
-            <button
+            {enabledModules.inspector !== false && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('matrixel:toggle-screen-capture'))}
+                  className="inline-flex items-center justify-center rounded-lg border px-2 py-1 text-xs font-medium transition-colors border-[var(--lumina-border)] bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] hover:border-sky-500/40"
+                  title="📸 Screenshot aufnehmen (Ganzes Fenster oder Rechteck-Auswahl · Kompakt / Original)"
+                >
+                  <span>📸</span>
+                </button>
+                <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('matrixel:toggle-ui-inspector'))}
               className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center rounded-full px-2 sm:px-2.5 transition-colors text-[var(--lumina-accent-text)]/70 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45"
@@ -724,6 +734,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             >
               <Crosshair className="w-5 h-5 shrink-0" />
             </button>
+              </>
+            )}
             <OllamaVramStatusBadge baseUrl={activeProfile?.baseUrl} />
             <button
               type="button"
