@@ -56,6 +56,34 @@ function getAncestorClipRect(el: HTMLElement, vw: number, vh: number): { left: n
   return { left, top, right, bottom };
 }
 
+async function drawSvgElementToCanvas(ctx: CanvasRenderingContext2D, svgEl: SVGSVGElement, r: DOMRect, color: string): Promise<void> {
+  try {
+    const clone = svgEl.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('width', String(Math.max(1, Math.round(r.width))));
+    clone.setAttribute('height', String(Math.max(1, Math.round(r.height))));
+    clone.style.color = color;
+    const xml = new XMLSerializer().serializeToString(clone).replace(/currentColor/g, color || '#475569');
+    const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    await new Promise<void>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          ctx.drawImage(img, r.left, r.top, r.width, r.height);
+        } catch {}
+        URL.revokeObjectURL(url);
+        resolve();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve();
+      };
+      img.src = url;
+    });
+  } catch {}
+}
+
 async function renderCleanWindowCanvas(
   crop?: SelectionRect | null,
   quality: CaptureQualityMode = 'compact'
@@ -140,7 +168,24 @@ async function renderCleanWindowCanvas(
       ctx.stroke();
     }
 
-    if (el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0) {
+    // Tailwind ring-2 (box-shadow Ring wie beim ausgewählten Farbpunkt) zeichnen
+    if (cs.boxShadow && cs.boxShadow !== 'none' && cs.boxShadow.includes('0px 0px 0px')) {
+      const mRing = cs.boxShadow.match(/(rgba?\([^)]+\))\s+0px\s+0px\s+0px\s+([0-9.]+)px/);
+      if (mRing) {
+        const ringW = parseFloat(mRing[2] || '2');
+        if (ringW > 0 && ringW <= 4) {
+          ctx.strokeStyle = mRing[1];
+          ctx.lineWidth = ringW;
+          roundRectPath(r.left - ringW / 2, r.top - ringW / 2, r.width + ringW, r.height + ringW, radius + ringW / 2);
+          ctx.stroke();
+        }
+      }
+    }
+
+    if (el instanceof SVGSVGElement) {
+      await drawSvgElementToCanvas(ctx, el, r, cs.color || (isDark ? '#e5e7eb' : '#334155'));
+      continue;
+    } else if (el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0) {
       try {
         ctx.save();
         roundRectPath(r.left, r.top, r.width, r.height, radius);
@@ -161,52 +206,68 @@ async function renderCleanWindowCanvas(
         roundRectPath(r.left + 2, r.top + 2, Math.max(0, r.width - 4), Math.max(0, r.height - 4), radius);
         ctx.clip();
         ctx.fillStyle = (el as HTMLInputElement).value ? (cs.color || '#1e293b') : '#94a3b8';
-        const fSize = Math.min(15, Math.max(10, parseFloat(cs.fontSize || '12')));
-        ctx.font = `${cs.fontWeight || '400'} ${fSize}px sans-serif`;
+        const fSize = Math.min(16, Math.max(10, parseFloat(cs.fontSize || '12')));
+        const fFam = cs.fontFamily || 'sans-serif';
+        ctx.font = `${cs.fontWeight || '400'} ${fSize}px ${fFam}`;
         ctx.textBaseline = 'middle';
         ctx.fillText(val.slice(0, 90), r.left + 10, r.top + r.height / 2);
         ctx.restore();
       }
     }
 
-    // Text nur zeichnen, wenn es ein direktes Text-Blatt ist (verhindert doppelten Text)
-    if (el.children.length === 0) {
-      for (let i = 0; i < el.childNodes.length; i++) {
-        const node = el.childNodes[i];
-        if (node.nodeType === Node.TEXT_NODE) {
-          const txt = (node.textContent || '').replace(/\s+/g, ' ').trim();
-          if (!txt) continue;
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(r.left, r.top, r.width, r.height);
-          ctx.clip();
-          ctx.fillStyle = cs.color || (isDark ? '#e5e7eb' : '#1f2937');
-          const fontSize = Math.min(20, Math.max(9, parseFloat(cs.fontSize || '12')));
-          ctx.font = `${cs.fontWeight || '400'} ${fontSize}px sans-serif`;
-          ctx.textBaseline = 'top';
-          const padL = Math.min(24, parseFloat(cs.paddingLeft || '0') || 2);
-          const padT = Math.min(20, parseFloat(cs.paddingTop || '0') || 2);
-          const maxW = Math.max(20, r.width - padL - 4);
-          const words = txt.split(' ');
+    // Text mit echten Zeilenumbrüchen (\n), echter Schriftart und großzügigem Clip-Rand (damit das K in GLÜCK nicht angeschnitten wird)
+    for (let i = 0; i < el.childNodes.length; i++) {
+      const node = el.childNodes[i];
+      if (node.nodeType === Node.TEXT_NODE) {
+        const rawText = node.textContent || '';
+        if (!rawText.trim()) continue;
+        // Wenn das Element keine echten Zeilenumbrüche (pre-line / pre-wrap) hat, Whitespace normalisieren, sonst \n behalten!
+        const keepNewlines = cs.whiteSpace.includes('pre');
+        const paragraphs = keepNewlines
+          ? rawText.split('\n').map((p) => p.replace(/[ \t]+/g, ' ').trim())
+          : [rawText.replace(/\s+/g, ' ').trim()];
+
+        ctx.save();
+        ctx.beginPath();
+        // +6px horizontaler Spielraum verhindert, dass der letzte Buchstabe (wie das K in GLÜCK) durch Subpixel-Breitenunterschiede angeschnitten wird
+        ctx.rect(r.left - 2, r.top - 2, r.width + 8, r.height + 6);
+        ctx.clip();
+        ctx.fillStyle = cs.color || (isDark ? '#e5e7eb' : '#1f2937');
+        const fontSize = Math.min(24, Math.max(9, parseFloat(cs.fontSize || '13')));
+        const fontFamily = cs.fontFamily || 'sans-serif';
+        ctx.font = `${cs.fontWeight || '400'} ${fontSize}px ${fontFamily}`;
+        ctx.textBaseline = 'top';
+        const padL = Math.min(28, parseFloat(cs.paddingLeft || '0') || 0);
+        const padT = Math.min(24, parseFloat(cs.paddingTop || '0') || 0);
+        const maxW = Math.max(24, r.width - padL + 4);
+        const rawLineH = parseFloat(cs.lineHeight || '0');
+        const lineH = rawLineH > fontSize ? rawLineH : fontSize * 1.42;
+        let yPos = r.top + padT + Math.max(0, (lineH - fontSize) * 0.35);
+
+        for (const para of paragraphs) {
+          if (!para) {
+            yPos += lineH;
+            continue;
+          }
+          const words = para.split(' ');
           let line = '';
-          let yPos = r.top + padT;
-          const lineH = fontSize * 1.3;
           for (const w of words) {
             const testLine = line ? `${line} ${w}` : w;
             if (ctx.measureText(testLine).width > maxW && line) {
               ctx.fillText(line, r.left + padL, yPos);
               line = w;
               yPos += lineH;
-              if (yPos > r.bottom - 2) break;
+              if (yPos > r.bottom + 2) break;
             } else {
               line = testLine;
             }
           }
-          if (line && yPos <= r.bottom) {
+          if (line && yPos <= r.bottom + 2) {
             ctx.fillText(line, r.left + padL, yPos);
+            yPos += lineH;
           }
-          ctx.restore();
         }
+        ctx.restore();
       }
     }
   }
