@@ -278,8 +278,19 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
     return () => window.removeEventListener('matrixel:toggle-top-header', onToggleHeader);
   }, []);
 
+  React.useEffect(() => {
+    if (!isHeaderCollapsed) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setIsHeaderCollapsed(false);
+        window.dispatchEvent(new CustomEvent('matrixel:whiteboard-zen-mode', { detail: { active: false } }));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isHeaderCollapsed]);
+
   if (isHeaderCollapsed) {
-    if (isNotesOpen) return null;
     return (
       <button
         type="button"
@@ -294,11 +305,13 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
         }
         className={`fixed ${
           Capacitor.isNativePlatform() ? 'top-9' : 'top-9 sm:top-3'
-        } right-3 z-50 flex items-center gap-1 px-3 py-1.5 rounded-full bg-[var(--lumina-surface)]/95 backdrop-blur-md border border-[var(--lumina-border)] text-xs font-medium text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-md transition-all`}
-        title="Oberes Menü & Seitenleisten einblenden"
+        } ${
+          easelPanelOpen || workbenchPanelOpen ? 'right-[415px]' : 'right-3'
+        } z-[90] flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--lumina-surface)]/95 backdrop-blur-md border border-[var(--lumina-accent)]/50 text-xs font-bold text-[var(--lumina-text)] hover:scale-105 shadow-lg transition-all`}
+        title="Oberes Menü & Kopfleiste wieder einblenden (Esc)"
       >
-        <ChevronDown className="w-3.5 h-3.5" />
-        <span>Menü</span>
+        <ChevronDown className="w-4 h-4 text-[var(--lumina-accent)]" />
+        <span>Obere Leiste einblenden</span>
       </button>
     );
   }

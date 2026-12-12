@@ -523,7 +523,7 @@ export function buildActiveNotesTodoPromptBlock(): string {
     'Die folgenden Listen wurden vom Nutzer ausdrücklich mit „🧠 Für KI im Chat sichtbar“ freigegeben. Beziehe sie bei Rückfragen zu Aufgaben, Plänen, Roadmap-Punkten oder Notizen direkt mit ein:',
     '',
     sections.join('\n\n'),
-    '[KI-SCHREIB-ZUGRIFF AUF FREIGEGEBENE LISTEN:]\nWenn der Nutzer dich bittet, in einer der oben sichtbaren Listen Aufgaben zu ergänzen, Kurzbeschreibungen zu hinterlegen, Aufgaben abzuhaken oder Notizen zu speichern, gib am Ende deiner Antwort für jede Änderung einen Tag im folgenden Format aus:\n<board_action>{"type":"update_todo","categoryName":"Matrixel Master-To-Do","matchText":"1A:","description":"Kurzbeschreibung"}</board_action>\nUnterstützte Typen: "update_todo" (categoryName, matchText, text?, description?, done?, important?, dueAt? als ISO-String z.B. "2026-12-12T15:00" oder null zum Löschen), "add_todo" (categoryName, text, description?, important?, dueAt? als ISO-String z.B. "2026-12-12T15:00"), "add_note" (categoryName, title, content, color?).\n=== ENDE NOTIZ- & TO-DO-BOARD ===',
+    '[KI-SCHREIB-ZUGRIFF AUF FREIGEGEBENE LISTEN:]\nWenn der Nutzer dich ausdrücklich bittet, in einer der oben sichtbaren Listen Aufgaben zu ergänzen, zu ändern, zu verschieben, zu löschen oder Notizen zu speichern, gib am Ende deiner Antwort für jede Änderung genau EINEN Tag im folgenden Format aus (ACHTUNG: Gib exakt den gewünschten Listennamen in "categoryName" an! Verwechsle niemals persönliche Listen wie "Romanas Notizen & To-Dos" mit Projekt-Listen wie "Romanas Matrixel-Ideen & Funde" oder "Matrixel Master-To-Do"!):\n<board_action>{"type":"update_todo","categoryName":"Matrixel Master-To-Do","matchText":"1A:","description":"Kurzbeschreibung"}</board_action>\nUnterstützte Typen:\n- "add_todo" (categoryName, text, description?, important?, dueAt? als ISO-String)\n- "update_todo" (categoryName, matchText, text?, description?, done?, important?, dueAt?)\n- "delete_todo" (categoryName, matchText)\n- "move_todo" (fromCategoryName, toCategoryName, matchText)\n- "add_note" (categoryName, title, content, color?)\n- "delete_note" (categoryName, matchTitle)\n=== ENDE NOTIZ- & TO-DO-BOARD ===',
   ].join('\n');
 }
 
@@ -667,10 +667,13 @@ export function applyAiBoardActionsFromResponse(rawText: string): {
   const cleanedText = rawText.replace(regex, (_full, jsonStr) => {
     try {
       const action = JSON.parse(String(jsonStr).trim()) as {
-        type?: 'update_todo' | 'add_todo' | 'add_note';
+        type?: 'update_todo' | 'add_todo' | 'add_note' | 'delete_todo' | 'move_todo' | 'delete_note';
         categoryId?: string;
         categoryName?: string;
+        fromCategoryName?: string;
+        toCategoryName?: string;
         matchText?: string;
+        matchTitle?: string;
         text?: string;
         description?: string;
         done?: boolean;
@@ -680,16 +683,67 @@ export function applyAiBoardActionsFromResponse(rawText: string): {
         content?: string;
         color?: NoteCardColor;
       };
+
+      const findCategorySmart = (nameOrId?: string) => {
+        if (!nameOrId) return undefined;
+        const q = nameOrId.toLowerCase().trim();
+        const qNorm = normBoardText(q);
+        // 1. Exakter Treffer
+        const exact = categories.find((c) => c.aiVisible && (c.id === nameOrId || c.name.toLowerCase().trim() === q || normBoardText(c.name) === qNorm));
+        if (exact) return exact;
+        // 2. Spezifischer Treffer (z.B. "ideen" oder "funde" darf nicht auf "Romanas Notizen & To-Dos" matchen, nur weil beide "Romana" enthalten!)
+        if (q.includes('idee') || q.includes('fund')) {
+          const ideasCat = categories.find((c) => c.aiVisible && (c.name.toLowerCase().includes('idee') || c.name.toLowerCase().includes('fund')));
+          if (ideasCat) return ideasCat;
+        }
+        if (q.includes('master')) {
+          const masterCat = categories.find((c) => c.aiVisible && c.name.toLowerCase().includes('master'));
+          if (masterCat) return masterCat;
+        }
+        return categories.find((c) => c.aiVisible && (c.name.toLowerCase().includes(q) || q.includes(c.name.toLowerCase())));
+      };
+
+      if (action.type === 'move_todo' && action.matchText) {
+        const needle = action.matchText.toLowerCase().trim();
+        const fromCat = findCategorySmart(action.fromCategoryName || action.categoryName) || categories.find((c) => c.aiVisible && c.todos.some((t) => t.text.toLowerCase().includes(needle)));
+        const toCat = findCategorySmart(action.toCategoryName);
+        if (fromCat && toCat && fromCat.id !== toCat.id) {
+          const idx = fromCat.todos.findIndex((t) => t.text.toLowerCase().includes(needle));
+          if (idx >= 0) {
+            const [moved] = fromCat.todos.splice(idx, 1);
+            if (!toCat.todos.some((t) => normBoardText(t.text) === normBoardText(moved.text))) {
+              toCat.todos.unshift(moved);
+            }
+            appliedCount++;
+          }
+        }
+        return '';
+      }
+
       const targetCat =
-        categories.find(
-          (c) =>
-            c.aiVisible &&
-            ((action.categoryId && c.id === action.categoryId) ||
-              (action.categoryName &&
-                c.name.toLowerCase().includes(action.categoryName.toLowerCase())))
-        ) || categories.find((c) => c.aiVisible);
+        findCategorySmart(action.categoryId || action.categoryName) ||
+        (action.matchText
+          ? categories.find((c) => c.aiVisible && c.todos.some((t) => t.text.toLowerCase().includes(action.matchText!.toLowerCase().trim())))
+          : undefined) ||
+        categories.find((c) => c.aiVisible);
 
       if (!targetCat) return '';
+
+      if (action.type === 'delete_todo' && action.matchText) {
+        const needle = action.matchText.toLowerCase().trim();
+        const beforeLen = targetCat.todos.length;
+        targetCat.todos = targetCat.todos.filter((t) => !t.text.toLowerCase().includes(needle));
+        if (targetCat.todos.length < beforeLen) appliedCount++;
+        return '';
+      }
+
+      if (action.type === 'delete_note' && (action.matchTitle || action.matchText)) {
+        const needle = (action.matchTitle || action.matchText || '').toLowerCase().trim();
+        const beforeLen = targetCat.notes.length;
+        targetCat.notes = targetCat.notes.filter((n) => !n.title.toLowerCase().includes(needle));
+        if (targetCat.notes.length < beforeLen) appliedCount++;
+        return '';
+      }
 
       if (action.type === 'update_todo' && action.matchText) {
         const needle = action.matchText.toLowerCase().trim();
@@ -726,6 +780,14 @@ export function applyAiBoardActionsFromResponse(rawText: string): {
           appliedCount++;
         }
       } else if (action.type === 'add_todo' && action.text) {
+        const cleanText = action.text.trim();
+        const existingTodo = targetCat.todos.find((t) => normBoardText(t.text) === normBoardText(cleanText));
+        if (existingTodo) {
+          if (action.description?.trim()) existingTodo.description = action.description.trim();
+          if (typeof action.important === 'boolean') existingTodo.important = action.important;
+          appliedCount++;
+          return '';
+        }
         targetCat.todos.unshift({
           id: 'todo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
           text: action.text.trim(),
@@ -739,6 +801,14 @@ export function applyAiBoardActionsFromResponse(rawText: string): {
         });
         appliedCount++;
       } else if (action.type === 'add_note' && (action.title || action.content)) {
+        const cleanTitle = (action.title || 'Notiz').trim();
+        const existingNote = targetCat.notes.find((n) => normBoardText(n.title) === normBoardText(cleanTitle));
+        if (existingNote) {
+          if (action.content?.trim()) existingNote.content = action.content.trim();
+          existingNote.updatedAt = Date.now();
+          appliedCount++;
+          return '';
+        }
         targetCat.notes.unshift({
           id: 'note_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
           title: (action.title || 'Notiz').trim(),
@@ -869,7 +939,7 @@ export function exportTodoToAndroidCalendar(todo: TodoItem, categoryName = 'Roma
 
 export const NOTES_TODO_CLOUD_SYNC_ID = '__matrixel_notes_todo_board_v1__';
 const REMOTE_APPLY_EVENT = 'matrixel:notes-todo-remote-applied';
-const ROMANA_TABLET_SYNC_SEED_KEY = 'matrixel_romana_tablet_seed_2026_12_12_v1';
+const ROMANA_TABLET_SYNC_SEED_KEY = 'matrixel_romana_tablet_seed_2026_12_12_v2';
 let isApplyingRemoteSync = false;
 let lastAppliedCloudHash = '';
 
@@ -1064,18 +1134,86 @@ export function ensureRomanaTabletItemsMerged(): boolean {
       }
     }
 
-    // 3. Kategorie: Romanas Matrixel-Ideen & Funde
-    const hasIdeasCat = state.categories.some(
+    // 3. Kategorie: Romanas Matrixel-Ideen & Funde (inkl. Romanas Einträgen vom Tablet)
+    let ideasCat = state.categories.find(
       (c) => normBoardText(c.name).includes('matrixelideen') || normBoardText(c.name).includes('ideenfunde')
     );
-    if (!hasIdeasCat) {
-      state.categories.push({
+    if (!ideasCat) {
+      ideasCat = {
         id: 'cat_romana_ideas_finds',
         name: 'Romanas Matrixel-Ideen & Funde',
         icon: '💡',
         aiVisible: true,
         todos: [],
         notes: [],
+      };
+      state.categories.push(ideasCat);
+      changed = true;
+    }
+    const romanaIdeasTodos: Array<{ text: string; description: string; important: boolean; done?: boolean }> = [
+      {
+        text: 'Board-Zugriff: Schutz gegen falsche Listen-Auswahl & Halluzinationen bei kleinen KIs',
+        description: 'Exaktes Listen-Matching in applyAiBoardActionsFromResponse eingebaut (verhindert, dass kleine Modelle wie Flash Lite versehentlich in Romanas persönliche Liste schreiben, weil beide den Namen Romana enthalten).',
+        important: true,
+        done: true,
+      },
+      {
+        text: 'KI-Verhalten: Ungefragte Bild- & Datei-Generierung bei kleinen Modellen verhindern',
+        description: 'Kleine Modelle wie Flash Lite sollen generate_image oder create_document nur aufrufen, wenn der Nutzer ausdrücklich ein Bild oder eine Datei verlangt.',
+        important: true,
+        done: false,
+      },
+      {
+        text: 'Board-Verbesserung: KI-Befehl zum Löschen/Verschieben von To-Dos & Duplikat-Schutz',
+        description: 'Befehle delete_todo, delete_note und move_todo sowie automatischer Duplikat-Schutz in notesTodoStorage.ts implementiert.',
+        important: true,
+        done: true,
+      },
+      {
+        text: 'Idee: Lokales KI-Upscaling für Bilder einbauen',
+        description: 'Bilder im Atelier oder Chat per 1-Klick lokal auf der RX 9070 XT hochskalieren / schärfen (Upscaling).',
+        important: true,
+        done: false,
+      },
+      {
+        text: 'Idee: Raspberry Pi als privater Sync-Server für unterwegs',
+        description: 'Raspberry Pi als lokaler Brückenkopf/Relay nutzen, um die Synchronisation von Matrixel-Daten zwischen Tablet und einem eigenen Server zu ermöglichen.',
+        important: true,
+        done: false,
+      },
+      {
+        text: 'Idee: Raspberry Pi als lokaler Sync-Brückenkopf für Supabase',
+        description: 'Raspberry Pi als lokaler Brückenkopf/Relay nutzen, um die Synchronisation von Matrixel-Daten zwischen Tablet und Supabase-Cloud zu ermöglichen.',
+        important: false,
+        done: false,
+      },
+    ];
+    const existingIdeaTexts = new Set(ideasCat.todos.map((t) => normBoardText(t.text)));
+    romanaIdeasTodos.forEach((item, idx) => {
+      const key = normBoardText(item.text);
+      if (!existingIdeaTexts.has(key)) {
+        existingIdeaTexts.add(key);
+        ideasCat!.todos.push({
+          id: `todo_romana_idea_${idx + 1}`,
+          text: item.text,
+          description: item.description,
+          done: Boolean(item.done),
+          important: item.important,
+          createdAt: now - idx * 100,
+        });
+        changed = true;
+      }
+    });
+    const flashNoteTitle = 'Analyse: Warum Flash Lite falsch eingetragen & Bilder generiert hat';
+    if (!ideasCat.notes.some((n) => normBoardText(n.title) === normBoardText(flashNoteTitle))) {
+      ideasCat.notes.unshift({
+        id: 'note_romana_flash_lite_analysis',
+        title: flashNoteTitle,
+        content:
+          "1. Falsche Liste: Flash Lite hat im <board_action>-Befehl dreimal den falschen Listennamen ('Romanas Notizen & To-Dos' statt 'Romanas Matrixel-Ideen & Funde') verwendet und beim letzten Mal den Befehl ganz vergessen.\n2. Löschen/Verschieben fehlt in Matrixel: KIs können aktuell nur hinzufügen (add_todo/add_note) und ändern (update_todo), haben aber noch keinen Befehl zum Löschen (delete_todo) oder Verschieben (move_todo).\n3. Ungefragte Bilder & Dateien: Kleinere Modelle wie Flash Lite neigen zu Werkzeug-Übereifer und rufen bei Stichworten wie 'Bild/Upscaling' oder 'Liste' ungefragt generate_image oder create_document auf.",
+        pinned: true,
+        color: 'amber',
+        updatedAt: now,
       });
       changed = true;
     }
