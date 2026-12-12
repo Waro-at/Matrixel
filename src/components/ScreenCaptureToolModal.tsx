@@ -573,8 +573,8 @@ export const ScreenCaptureToolModal: React.FC = () => {
               onClick={() => executeCapture('chat', true)}
               className="px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-sm transition flex items-center gap-1.5"
             >
-              <span>💬</span>
-              <span>Ganzes Fenster → Chat</span>
+              <span>🖼️</span>
+              <span>Ganzes Fenster</span>
             </button>
             <button
               type="button"
