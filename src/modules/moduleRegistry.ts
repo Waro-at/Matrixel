@@ -1,11 +1,12 @@
 import { isNativeApp } from '../services/secureKeyStore';
 
-export type MatrixelModuleId = 'conference' | 'workbench' | 'easel';
+export type MatrixelModuleId = 'conference' | 'workbench' | 'easel' | 'inspector';
 
 export interface EnabledModulesState {
   conference: boolean;
   workbench: boolean;
   easel: boolean;
+  inspector: boolean;
 }
 
 export interface MatrixelModuleMetadata { id: MatrixelModuleId; icon: string; nameKey: string; descriptionKey: string; platformBadgeKey: string; hasDedicatedDb?: boolean; }
@@ -17,6 +18,7 @@ export const MATRIXEL_MODULES: ReadonlyArray<MatrixelModuleMetadata> = [
   { id: 'conference', icon: '🤝', nameKey: 'module.conference.name', descriptionKey: 'module.conference.description', platformBadgeKey: 'module.conference.platformBadge', hasDedicatedDb: false },
   { id: 'workbench', icon: '🛠️', nameKey: 'module.workbench.name', descriptionKey: 'module.workbench.description', platformBadgeKey: 'module.workbench.platformBadge', hasDedicatedDb: true },
   { id: 'easel', icon: '🎨', nameKey: 'module.easel.name', descriptionKey: 'module.easel.description', platformBadgeKey: 'module.easel.platformBadge', hasDedicatedDb: true },
+  { id: 'inspector', icon: '🎯', nameKey: 'module.inspector.name', descriptionKey: 'module.inspector.description', platformBadgeKey: 'module.inspector.platformBadge', hasDedicatedDb: false },
 ];
 
 function isCompactPhoneViewport(): boolean {
@@ -35,6 +37,7 @@ export function getDefaultEnabledModules(): EnabledModulesState {
     conference: true,
     workbench: !isCompactPhoneViewport(),
     easel: true,
+    inspector: !isNativeApp(),
   };
 }
 
@@ -53,6 +56,8 @@ export function loadEnabledModules(): EnabledModulesState {
         typeof parsed.workbench === 'boolean' ? parsed.workbench : defaults.workbench,
       easel:
         typeof parsed.easel === 'boolean' ? parsed.easel : defaults.easel,
+      inspector:
+        typeof parsed.inspector === 'boolean' ? parsed.inspector : defaults.inspector,
     };
   } catch {
     return defaults;
@@ -64,6 +69,7 @@ export function saveEnabledModules(next: EnabledModulesState): EnabledModulesSta
     conference: Boolean(next.conference),
     workbench: Boolean(next.workbench),
     easel: Boolean(next.easel),
+    inspector: Boolean(next.inspector),
   };
   if (typeof window !== 'undefined') {
     try {
