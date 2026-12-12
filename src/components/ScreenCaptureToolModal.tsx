@@ -34,6 +34,28 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+function getAncestorClipRect(el: HTMLElement, vw: number, vh: number): { left: number; top: number; right: number; bottom: number } | null {
+  let left = 0;
+  let top = 0;
+  let right = vw;
+  let bottom = vh;
+  let cur: HTMLElement | null = el.parentElement;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const cs = window.getComputedStyle(cur);
+    const ov = `${cs.overflow} ${cs.overflowX} ${cs.overflowY}`;
+    if (ov.includes('hidden') || ov.includes('auto') || ov.includes('scroll') || ov.includes('clip')) {
+      const cr = cur.getBoundingClientRect();
+      left = Math.max(left, cr.left);
+      top = Math.max(top, cr.top);
+      right = Math.min(right, cr.right);
+      bottom = Math.min(bottom, cr.bottom);
+      if (right <= left || bottom <= top) return null;
+    }
+    cur = cur.parentElement;
+  }
+  return { left, top, right, bottom };
+}
+
 async function renderCleanWindowCanvas(
   crop?: SelectionRect | null,
   quality: CaptureQualityMode = 'compact'
@@ -90,6 +112,8 @@ async function renderCleanWindowCanvas(
     if (r.width <= 1 || r.height <= 1 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
     const cs = window.getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0) continue;
+    const clipBox = getAncestorClipRect(el, vw, vh);
+    if (!clipBox || r.right <= clipBox.left || r.left >= clipBox.right || r.bottom <= clipBox.top || r.top >= clipBox.bottom) continue;
 
     const radius = parseFloat(cs.borderTopLeftRadius || '0') || 0;
     const bg = cs.backgroundColor;
