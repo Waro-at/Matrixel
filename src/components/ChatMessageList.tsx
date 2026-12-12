@@ -1108,10 +1108,17 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   const extractMermaidBlocksFromText = (text: string): string[] => {
     if (!text || !text.includes('```mermaid')) return [];
     const blocks: string[] = [];
-    const re = /```mermaid\s*([\s\S]*?)```/gi;
+    const re = /(?:^|\n)```mermaid[ \t]*\r?\n([\s\S]*?)\r?\n```(?=\r?\n|$)/gi;
     let m: RegExpExecArray | null;
     while ((m = re.exec(text)) !== null) {
-      if (m[1] && m[1].trim()) blocks.push(m[1].trim());
+      const candidate = (m[1] || '').trim();
+      if (
+        candidate &&
+        /^(graph|flowchart)\s+(TD|TB|BT|RL|LR)\b/i.test(candidate) &&
+        !candidate.includes('const ')
+      ) {
+        blocks.push(candidate);
+      }
     }
     return blocks;
   };

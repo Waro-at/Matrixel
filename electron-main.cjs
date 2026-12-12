@@ -137,6 +137,12 @@ function createWindow() {
   });
 }
 
+// Linux Mint 21/22 & Ubuntu 24.04 AppImage Fix: AppArmor blockiert Chromium-Sandbox ohne --no-sandbox
+try {
+  app.commandLine.appendSwitch('no-sandbox');
+  app.commandLine.appendSwitch('disable-gpu-sandbox');
+} catch (_e) {}
+
 app.whenReady().then(createWindow);
 
 app.on('window-all-closed', () => {
