@@ -677,7 +677,7 @@ export function useRunGeneration({
       model: activeUsedModel,
       messages: manualAugmentedMessages,
       archivedMessages,
-      memoryBlocks,
+      memoryBlocks: convMemory?.summaryBlocks?.length ? convMemory.summaryBlocks : memoryBlocks,
       allowArchiveAccess: archiveAllowedForRun,
       onLoadArchiveMessages:
         archiveAllowedForRun && hasUnloadedCloudHistory(convAtStart)

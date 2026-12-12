@@ -214,28 +214,22 @@ public class MatrixelMediaPlugin extends Plugin {
             }
         });
     }
-}
 
     @PluginMethod
     public void readText(final PluginCall call) {
-        if (getActivity() == null) {
-            call.reject("Keine Activity");
-            return;
-        }
         getActivity().runOnUiThread(() -> {
             try {
+                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
                 String text = "";
-                ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
-                    CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(getContext());
+                if (clipboard != null && clipboard.hasPrimaryClip() && clipboard.getPrimaryClip() != null && clipboard.getPrimaryClip().getItemCount() > 0) {
+                    CharSequence cs = clipboard.getPrimaryClip().getItemAt(0).coerceToText(getContext());
                     if (cs != null) text = cs.toString();
                 }
                 JSObject ret = new JSObject();
-                ret.put("ok", true);
                 ret.put("text", text);
                 call.resolve(ret);
-            } catch (Exception e) {
-                call.reject(e.getMessage());
+            } catch (Exception ex) {
+                call.reject("Clipboard-Fehler: " + ex.getMessage(), ex);
             }
         });
     }

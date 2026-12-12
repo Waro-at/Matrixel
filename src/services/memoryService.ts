@@ -1374,7 +1374,7 @@ export function resolveArchiveRecallRequest(
   sortedBlocks: MemorySummaryBlock[],
   args?: Record<string, unknown>
 ): LocalRecallToolResolution {
-  if (archivedMessages.length === 0) {
+  if (archivedMessages.length === 0 && sortedBlocks.length === 0) {
     return {
       found: false,
       reasonLabel: 'Keine Archivdaten',
@@ -1513,6 +1513,45 @@ export function resolveArchiveRecallRequest(
         (a) => `Msg ${m.msgIndex ?? '?'}: ${a.name || 'Datei'} (${a.mimeType})`
       )
     );
+    if (sortedBlocks.length > 0) {
+      let matchedBlocks = sortedBlocks;
+      if (rawFrom !== undefined || rawTo !== undefined) {
+        const lo = rawFrom ?? 1;
+        const hi = rawTo ?? lo + 50;
+        const rangeHits = sortedBlocks.filter((b) => b.toMsgIndex >= lo && b.fromMsgIndex <= hi);
+        if (rangeHits.length > 0) matchedBlocks = rangeHits;
+      } else if (rawQuery || rawFilename) {
+        const q = (rawQuery || rawFilename).toLowerCase();
+        const kw = extractSearchKeywords(q);
+        const needles = kw.length > 0 ? kw : q.split(/\s+/).filter((w) => w.length >= 3);
+        const hits = sortedBlocks.filter((b) => {
+          const hay = (b.text || '').toLowerCase();
+          return needles.some((n) => hay.includes(n));
+        });
+        if (hits.length > 0) matchedBlocks = hits;
+      } else if (rawLastCount !== undefined) {
+        matchedBlocks = sortedBlocks.slice(-Math.max(1, Math.min(10, rawLastCount)));
+      }
+      const bFrom = Math.min(...matchedBlocks.map((b) => b.fromMsgIndex));
+      const bTo = Math.max(...matchedBlocks.map((b) => b.toMsgIndex));
+      const totalMsgsInBlocks = matchedBlocks.reduce((acc, b) => acc + Math.max(1, b.toMsgIndex - b.fromMsgIndex + 1), 0);
+      const bReason = reasonLabel || `Msg ${bFrom}–${bTo} (${matchedBlocks.length} Gedächtnis-Blöcke)`;
+      const bTranscript = matchedBlocks
+        .map((b) => `• Block Msg ${b.fromMsgIndex}–${b.toMsgIndex}: ${b.text.trim()}`)
+        .join('\n\n');
+      return {
+        found: true,
+        reasonLabel: bReason,
+        transcript: bTranscript,
+        recalledRange: {
+          count: totalMsgsInBlocks,
+          fromMsgIndex: bFrom,
+          toMsgIndex: bTo,
+          reason: bReason,
+        },
+      };
+    }
+
     return {
       found: false,
       reasonLabel: 'Verlauf-Übersicht',
