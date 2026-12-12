@@ -492,7 +492,25 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
     const rect = box.getBoundingClientRect();
     const w = Math.max(1, Math.round(rect.width) || box.clientWidth || 1200);
     const h = Math.max(1, Math.round(rect.height) || box.clientHeight || 800);
-    if (!forExport && (canvas.width !== w || canvas.height !== h)) {
+    if (forExport) {
+      let maxContentX = w;
+      let maxContentY = h;
+      for (const el of elements) {
+        for (const pt of el.points) {
+          if (pt.x + 48 > maxContentX) maxContentX = Math.ceil(pt.x + 48);
+          if (pt.y + 48 > maxContentY) maxContentY = Math.ceil(pt.y + 48);
+        }
+      }
+      const bgl = bgLayout || bgLayoutRef.current;
+      if (bgImage && bgl) {
+        if (bgl.x + bgl.width + 32 > maxContentX) maxContentX = Math.ceil(bgl.x + bgl.width + 32);
+        if (bgl.y + bgl.height + 32 > maxContentY) maxContentY = Math.ceil(bgl.y + bgl.height + 32);
+      }
+      if (canvas.width !== maxContentX || canvas.height !== maxContentY) {
+        canvas.width = maxContentX;
+        canvas.height = maxContentY;
+      }
+    } else if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
     }

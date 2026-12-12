@@ -908,7 +908,7 @@ export function EaselPanel(props: EaselPanelProps) {
             {stageNode}
           </div>
           <div
-            style={{ width: `${Math.max(360, Math.min(680, cfg.panelWidthPx || 405))}px` }}
+            style={{ width: `${Math.max(350, Math.min(400, cfg.panelWidthPx || 390))}px` }}
             data-mx-panel="right"
             className="relative easel-control-rail shrink-0 border-l border-gray-200 dark:border-gray-800 text-gray-900 dark:text-gray-100 p-3 overflow-y-auto space-y-3"
           >
@@ -926,7 +926,7 @@ export function EaselPanel(props: EaselPanelProps) {
       ) : (
         /* 📐 KOMPAKT- / SPALTEN-MODUS (auf Handy < 768px automatisch volle Breite mit kleiner Leinwand oben!) */
         <aside
-          style={isCompactViewport ? undefined : { width: `${Math.max(360, Math.min(780, cfg.panelWidthPx || 480))}px` }}
+          style={isCompactViewport ? undefined : { width: `${Math.max(350, Math.min(400, cfg.panelWidthPx || 390))}px` }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) void handleUploadFile(f); }}
           data-mx-panel="right"

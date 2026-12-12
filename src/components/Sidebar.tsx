@@ -769,7 +769,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 if (e.key === 'Escape') setEditingId(null);
               }}
               autoFocus
-              className="flex-1 min-w-0 rounded-lg bg-[var(--lumina-bg)] border border-[var(--lumina-accent)] px-2 py-1 text-sm focus:outline-none"
+              className="flex-1 min-w-0 rounded-lg bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] border border-[var(--lumina-accent)] px-2 py-1 text-sm focus:outline-none"
             />
             <button
               type="button"
@@ -1203,7 +1203,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 }}
                                 maxLength={48}
                                 autoFocus
-                                className="flex-1 min-w-0 rounded-lg bg-[var(--lumina-bg)] border border-[var(--lumina-accent)] px-2 py-1 text-xs focus:outline-none"
+                                className="flex-1 min-w-0 rounded-lg bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] border border-[var(--lumina-accent)] px-2 py-1 text-xs focus:outline-none"
                               />
                               <button
                                 type="button"

@@ -576,3 +576,16 @@
   background-color: color-mix(in srgb, var(--lumina-bg) 82%, transparent) !important;
   border-color: color-mix(in srgb, var(--lumina-accent) 26%, transparent) !important;
 }
+
+
+/* === LIGHT-MODE KONTRAST-GARANTIE FÜR ATELIER & EINGABEFELDER === */
+html:not(.dark) .easel-theme-scope input:not([type="range"]):not([type="color"]),
+html:not(.dark) .easel-theme-scope select,
+html:not(.dark) .easel-theme-scope textarea {
+  color: #1F1F1F !important;
+}
+html:not(.dark) .easel-theme-scope .bg-gray-950 {
+  background-color: #F8FAFC !important;
+  color: #1F1F1F !important;
+  border-color: #CBD5E1 !important;
+}
