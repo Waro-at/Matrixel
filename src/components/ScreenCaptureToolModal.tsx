@@ -318,7 +318,7 @@ async function grabTrueHardwareFramebuffer(clientX: number, clientY: number): Pr
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 700);
-    const resp = await fetch('/api/native-viewport-capture', {
+    const resp = await fetch('/__matrixel_gpu_capture', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

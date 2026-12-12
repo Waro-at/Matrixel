@@ -15,7 +15,7 @@ export default defineConfig(() => {
       {
         name: 'matrixel-native-screen-capture',
         configureServer(server) {
-          server.middlewares.use('/api/native-viewport-capture', (req: any, res: any) => {
+          server.middlewares.use('/__matrixel_gpu_capture', (req: any, res: any) => {
             if (req.method !== 'POST') {
               res.statusCode = 405;
               res.end(JSON.stringify({ ok: false }));
