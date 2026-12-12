@@ -2,7 +2,7 @@ import { saveEnabledModules } from './modules/moduleRegistry';
 import { LazyEaselPane } from './components/modals/AppModalsAndWorkbench';
 import { WorkbenchWhiteboardStage } from './modules/workbench/WorkbenchWhiteboardStage';
 import { setModuleEnabled } from './modules/moduleRegistry';
-import { getEaselDbStats, loadEaselDb, subscribeEaselDbChange } from './modules/easel/easelDb';
+import { getEaselDbStats, loadEaselDb, saveEaselEngineConfig, subscribeEaselDbChange } from './modules/easel/easelDb';
 import { readLocalMediaBase64 } from './modules/easel/easelRuntimeClient';
 import { type ExternalEaselImportPayload } from './modules/easel/easelTypes';
 import { HebammeSpotlightBanner } from './modules/hebamme/HebammeSpotlightBanner';
@@ -2060,6 +2060,7 @@ export default function App() {
       } else {
         if (easelPanelOpen && easelBackdropMode) {
                 setEaselBackdropMode(false);
+                saveEaselEngineConfig({ workspaceLayout: 'split' });
                 window.dispatchEvent(new CustomEvent('matrixel:easel-layout', { detail: 'split' }));
               }
         setActiveBackdropStage(stage);
