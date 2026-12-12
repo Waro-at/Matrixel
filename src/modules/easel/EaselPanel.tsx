@@ -641,15 +641,27 @@ export function EaselPanel(props: EaselPanelProps) {
           <span className="font-bold text-gray-800 dark:text-gray-200">
             {hasMask ? '🖌️ Was soll an der markierten Stelle passieren?' : '✨ Dein Bildwunsch'}
           </span>
-          <button type="button" disabled={busyEnhance || !wish.trim()} onClick={async () => {
-            setBusyEnhance(true);
-            try {
-              const nextPrompt = await enhancePromptUniversal(wish);
-              if (nextPrompt) setWish(nextPrompt);
-            } finally { setBusyEnhance(false); }
-          }} className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 flex items-center gap-1 disabled:opacity-40">
-            <Wand2 className="w-3 h-3" /> {busyEnhance ? 'Veredle…' : 'KI-Drehbuch'}
-          </button>
+          <div className="flex items-center gap-2">
+            {wish.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setWish('')}
+                className="px-2 py-0.5 rounded-md bg-gray-200/80 dark:bg-gray-800 hover:bg-rose-500/20 text-gray-600 dark:text-gray-300 hover:text-rose-500 text-[11px] font-semibold transition"
+                title="Prompt-Eingabefeld leeren"
+              >
+                ✕ Leeren
+              </button>
+            )}
+            <button type="button" disabled={busyEnhance || !wish.trim()} onClick={async () => {
+              setBusyEnhance(true);
+              try {
+                const nextPrompt = await enhancePromptUniversal(wish);
+                if (nextPrompt) setWish(nextPrompt);
+              } finally { setBusyEnhance(false); }
+            }} className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 flex items-center gap-1 disabled:opacity-40">
+              <Wand2 className="w-3 h-3" /> {busyEnhance ? 'Veredle…' : 'KI-Drehbuch'}
+            </button>
+          </div>
         </div>
 
         <textarea rows={3} value={wish} onChange={(e) => setWish(e.target.value)}

@@ -763,6 +763,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onOpenMemoryInspector,
 }) => {
   const [manualHelpOn, setManualHelpOn] = useState<boolean>(() => isManualHelpActive());
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   useEffect(() => subscribeManualHelpMode(setManualHelpOn), []);
   const { language, locale, t } = useTranslation();
   const offWord = t('composer.archiveOffBtn').split(/[:：]/).pop()?.trim() || 'AUS';
@@ -2594,7 +2595,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           </div>
         )}
 
-        <div className="px-4 pt-3 pb-1.5" onContextMenu={handleComposerContextMenu}>
+        <div className="relative px-4 pt-3 pb-1.5 flex items-start gap-1.5" onContextMenu={handleComposerContextMenu}>
           <textarea
             ref={textareaRef}
             rows={1}
@@ -2625,6 +2626,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             aria-label={t('composer.inputAria')}
             className="w-full resize-none bg-transparent text-[15px] leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368] dark:placeholder:text-[#9AA0A6] focus:outline-none max-h-[180px]"
           />
+          {input.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setInput('');
+                textareaRef.current?.focus();
+              }}
+              className="shrink-0 mt-0.5 w-7 h-7 rounded-full flex items-center justify-center text-gray-400 hover:text-rose-500 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              title="Eingabefeld leeren (✕)"
+              aria-label="Eingabefeld leeren"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-y-1 gap-x-1.5 px-2.5 pb-2.5 pt-0.5">
@@ -2650,6 +2665,72 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             >
               <Paperclip className="w-5 h-5" />
             </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setEmojiPickerOpen((prev) => !prev)}
+                className={
+                  'min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full transition-colors ' +
+                  (emojiPickerOpen
+                    ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
+                    : 'text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8')
+                }
+                title="Smileys & Emojis einfügen (😊)"
+                aria-label="Smileys & Emojis einfügen"
+              >
+                <span className="text-[18px] leading-none select-none">😊</span>
+              </button>
+              {emojiPickerOpen && (
+                <div className="absolute bottom-12 left-0 z-50 w-72 sm:w-80 rounded-2xl bg-white dark:bg-[#1E1F22] border border-black/15 dark:border-white/15 shadow-2xl p-2.5">
+                  <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-black/10 dark:border-white/10 px-1">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-200">😊 Smileys & Emojis</span>
+                    <button
+                      type="button"
+                      onClick={() => setEmojiPickerOpen(false)}
+                      className="w-6 h-6 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/10"
+                      title="Schließen"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-8 gap-1 max-h-48 overflow-y-auto p-0.5">
+                    {[
+                      '😊','😄','😂','🤣','🥰','😍','😘','🤗',
+                      '😎','🤩','🤔','😉','🥳','😇','🙃','😴',
+                      '❤️','💘','💖','💕','🌸','🌺','🌷','🌹',
+                      '🦉','🐕','🐾','🦋','✨','🔥','⭐','🌈',
+                      '👍','👏','🙌','🙏','💪','🎉','🎨','🚀',
+                      '💡','📌','✅','☕','🍀','💎','👑','🎶'
+                    ].map((emo) => (
+                      <button
+                        key={emo}
+                        type="button"
+                        onClick={() => {
+                          const el = textareaRef.current;
+                          if (el) {
+                            const start = el.selectionStart ?? input.length;
+                            const end = el.selectionEnd ?? input.length;
+                            const nextVal = input.slice(0, start) + emo + input.slice(end);
+                            setInput(nextVal);
+                            setTimeout(() => {
+                              el.focus();
+                              const pos = start + emo.length;
+                              el.setSelectionRange(pos, pos);
+                            }, 10);
+                          } else {
+                            setInput((prev) => prev + emo);
+                          }
+                        }}
+                        className="h-8 w-8 rounded-lg flex items-center justify-center text-lg hover:bg-black/8 dark:hover:bg-white/10 active:scale-90 transition"
+                      >
+                        {emo}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {((!simpleMode && !isNoAiMode && isGeminiDirectModel) || hebammeActiveSpot === 'main-cmp-imgmode') && (
               <button data-hebamme-spot="main-cmp-imgmode"
