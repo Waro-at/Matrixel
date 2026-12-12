@@ -1475,11 +1475,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       }
     }
 
-    // On Android APK / mobile / touch devices: ALWAYS open the visible Save/Open modal immediately!
-    if (isMobileOrTouchDevice()) {
-      await openSaveAttachmentModal(attachment, true);
-      return;
-    }
+    // Legacy Save/Share modal removed on mobile/tablet in favor of direct native download
 
     try {
       const mimeType = (attachment.mimeType || '').trim() || 'application/octet-stream';

@@ -85,10 +85,17 @@ public class MatrixelMediaPlugin extends Plugin {
                 } else if (source.startsWith("data:image/webp") || rawName.toLowerCase().endsWith(".webp")) {
                     mime = "image/webp";
                 }
-                String safeName = rawName.replaceAll("[^a-zA-Z0-9._-]", "_");
-                if (!safeName.contains(".")) {
-                    safeName += mime.equals("image/jpeg") ? ".jpg" : mime.equals("image/webp") ? ".webp" : ".png";
-                }
+                boolean isJpegBytes = bytes.length >= 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8;
+                boolean isWebpBytes = bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[8] == 'W';
+                boolean isPngBytes = bytes.length >= 4 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P';
+                if (isJpegBytes) mime = "image/jpeg";
+                else if (isWebpBytes) mime = "image/webp";
+                else if (isPngBytes) mime = "image/png";
+                String ext = mime.equals("image/jpeg") ? ".jpg" : mime.equals("image/webp") ? ".webp" : ".png";
+                String baseName = rawName.replaceAll("[^a-zA-Z0-9._-]", "_").replaceAll("(?i)(\\.(png|jpe?g|webp|gif))+$", "");
+                if (baseName.isEmpty()) baseName = "matrixel-bild";
+                String safeName = baseName + "-" + (System.currentTimeMillis() % 100000) + ext;
+                
 
                 ContentResolver resolver = getContext().getContentResolver();
                 Uri uri;
@@ -116,7 +123,7 @@ public class MatrixelMediaPlugin extends Plugin {
                     uri = Uri.fromFile(file);
                 }
 
-                showToast("✅ In Galerie gespeichert (Pictures/Matrixel)");
+                
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
                 ret.put("uri", uri.toString());

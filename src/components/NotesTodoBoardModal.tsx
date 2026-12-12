@@ -521,11 +521,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
         .filter((t) => (hideCompletedTodos ? !t.done : true))
         .sort((a, b) => {
           if (a.done !== b.done) return a.done ? 1 : -1;
-          if (Boolean(a.important) !== Boolean(b.important)) return a.important ? -1 : 1;
-          if (isMasterTodoCategory) {
-            return a.text.localeCompare(b.text, 'de', { numeric: true });
-          }
-          return b.createdAt - a.createdAt;
+          return 0;
         })
     : [];
 
@@ -567,9 +563,41 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
         })
         .sort((a, b) => {
           if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-          return b.updatedAt - a.updatedAt;
+          return 0;
         })
     : [];
+
+  const handleMoveTodo = (todoId: string, dir: -1 | 1) => {
+    if (!activeCategory) return;
+    const list = [...sortedTodos];
+    const i = list.findIndex((t) => t.id === todoId);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length || list[i].done !== list[j].done) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    const vis = new Set(list.map((t) => t.id));
+    const rest = activeCategory.todos.filter((t) => !vis.has(t.id));
+    const now = Date.now();
+    updateActiveCategory((c) => ({
+      ...c,
+      todos: [...list, ...rest].map((t, idx) => ({ ...t, createdAt: now - idx * 100 })),
+    }));
+  };
+
+  const handleMoveNote = (noteId: string, dir: -1 | 1) => {
+    if (!activeCategory) return;
+    const list = [...filteredNotes];
+    const i = list.findIndex((n) => n.id === noteId);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length || Boolean(list[i].pinned) !== Boolean(list[j].pinned)) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    const vis = new Set(list.map((n) => n.id));
+    const rest = activeCategory.notes.filter((n) => !vis.has(n.id));
+    const now = Date.now();
+    updateActiveCategory((c) => ({
+      ...c,
+      notes: [...list, ...rest].map((n, idx) => ({ ...n, updatedAt: now - idx * 100 })),
+    }));
+  };
 
   const boardInner = (
     <div
@@ -1140,7 +1168,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                             })()}
                           </div>
 
-                          <div className="shrink-0 flex items-center gap-1">
+                          <div className="shrink-0 flex items-center gap-0.5 sm:gap-1">
+                            <button type="button" onClick={() => handleMoveTodo(todo.id, -1)} className="p-1 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5" title="Nach oben"><ChevronUp className="w-3.5 h-3.5" /></button>
+                            <button type="button" onClick={() => handleMoveTodo(todo.id, 1)} className="p-1 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5" title="Nach unten"><ChevronDown className="w-3.5 h-3.5" /></button>
                             <button
                               type="button"
                               onClick={() =>
@@ -1530,6 +1560,8 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                     }`}
                                   />
                                 ))}
+                                <button type="button" onClick={() => handleMoveNote(note.id, -1)} className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] ml-1" title="Nach oben"><ChevronUp className="w-3.5 h-3.5" /></button>
+                                <button type="button" onClick={() => handleMoveNote(note.id, 1)} className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]" title="Nach unten"><ChevronDown className="w-3.5 h-3.5" /></button>
                                 <button
                                   type="button"
                                   onClick={() => handleTogglePinNote(note.id)}
