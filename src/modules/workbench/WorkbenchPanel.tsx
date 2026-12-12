@@ -640,7 +640,50 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   const defaultShowTechDetails = effectiveDetailLevel === 'detailed' || effectiveDetailLevel === 'medium';
 
   return (
-    <aside data-mx-panel="right" data-hebamme-spot="wbp-overview" className="w-full md:w-[400px] lg:w-[440px] xl:w-[470px] shrink-0 h-full border-l border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] flex flex-col overflow-hidden select-text h-full max-h-full min-h-0 overflow-hidden">
+    <aside
+      data-mx-panel="right"
+      data-hebamme-spot="wbp-overview"
+      style={
+        typeof window !== 'undefined' && window.innerWidth >= 768
+          ? { width: `${Number(window.localStorage.getItem('matrixel.wb.panelWidth')) || (window.innerWidth >= 1280 ? 470 : 420)}px` }
+          : undefined
+      }
+      className="relative w-full md:w-[400px] lg:w-[440px] xl:w-[470px] shrink-0 h-full border-l border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] flex flex-col overflow-hidden select-text max-h-full min-h-0"
+    >
+      {/* Stufenloser Breiten-Ziehgriff (↔) an der linken Kante der Werkbank */}
+      <div
+        title="Werkbank-Breite ziehen (Doppelklick = Standardbreite)"
+        onDoubleClick={(e) => {
+          const asideEl = (e.currentTarget as HTMLElement).parentElement;
+          if (asideEl) {
+            asideEl.style.width = window.innerWidth >= 1280 ? '470px' : '420px';
+            try { window.localStorage.removeItem('matrixel.wb.panelWidth'); } catch {}
+          }
+        }}
+        onPointerDown={(e) => {
+          if (window.innerWidth < 768) return;
+          e.preventDefault();
+          const asideEl = (e.currentTarget as HTMLElement).parentElement;
+          if (!asideEl) return;
+          const startX = e.clientX;
+          const startW = asideEl.getBoundingClientRect().width;
+          const onMove = (me: PointerEvent) => {
+            const delta = startX - me.clientX;
+            const nextW = Math.max(320, Math.min(Math.round(window.innerWidth * 0.65), Math.round(startW + delta)));
+            asideEl.style.width = `${nextW}px`;
+            try { window.localStorage.setItem('matrixel.wb.panelWidth', String(nextW)); } catch {}
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        }}
+        className="hidden md:flex absolute left-0 top-0 bottom-0 w-2 -ml-1 z-40 cursor-ew-resize items-center justify-center group hover:bg-blue-500/20 transition"
+      >
+        <div className="w-0.5 h-10 rounded-full bg-gray-400/40 group-hover:bg-blue-500 transition" />
+      </div>
       {/* Luftige 2-zeilige Kopfzeile */}
       <div className="px-3.5 py-2 border-b border-black/8 dark:border-white/8 shrink-0 bg-white dark:bg-[#18191B] space-y-1.5">
         <div className="flex items-center justify-between gap-2">
