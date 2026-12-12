@@ -285,33 +285,28 @@ export const ScreenCaptureToolModal: React.FC = () => {
       const { blob, ext, mime } = await renderCleanWindowCanvas(crop, quality);
       if (!blob) return;
       const fileName = `screenshot-${quality}-${Date.now()}.${ext}`;
+      const file = new File([blob], fileName, { type: mime });
       if (target === 'save') {
         await saveCapturedImageBlob(blob, fileName);
       } else if (target === 'chat') {
-        const dataUrl = await blobToDataUrl(blob);
-        const file = new File([blob], fileName, { type: mime });
         window.dispatchEvent(
-          new CustomEvent('matrixel:ui-inspector-to-chat', {
-            detail: {
-              file,
-              dataUrl,
-              fileName,
-              summaryText: '',
-              note: '',
-            },
+          new CustomEvent('matrixel:composer-attach-file', {
+            detail: { file },
           })
         );
       } else if (target === 'sketchpad') {
-        const dataUrl = await blobToDataUrl(blob);
         window.dispatchEvent(
-          new CustomEvent('matrixel:ui-inspector-to-whiteboard', {
-            detail: {
-              dataUrl,
-              fileName,
-              title: fileName,
-            },
+          new CustomEvent('matrixel:open-backdrop-stage', {
+            detail: { stage: 'whiteboard' },
           })
         );
+        setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent('matrixel:whiteboard-load-file', {
+              detail: { file },
+            })
+          );
+        }, 80);
       }
       setActive(false);
     } finally {
