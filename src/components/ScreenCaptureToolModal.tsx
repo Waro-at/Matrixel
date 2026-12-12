@@ -397,7 +397,7 @@ async function cropAndEncodeSnapshot(
 export const ScreenCaptureToolModal: React.FC = () => {
   const [active, setActive] = useState(false);
   const [frozenSnapshotUrl, setFrozenSnapshotUrl] = useState<string | null>(null);
-  const [quality, setQuality] = useState<CaptureQualityMode>('original');
+  const [quality, setQuality] = useState<CaptureQualityMode>('compact');
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [selection, setSelection] = useState<SelectionRect | null>(null);
   const [busy, setBusy] = useState(false);
