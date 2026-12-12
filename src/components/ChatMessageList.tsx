@@ -1,4 +1,5 @@
 import { getVaultMediaSyncUrl } from '../services/localDiskVault';
+import { ensureEaselMediaBlobUrl, getCachedEaselMediaBlobUrl } from '../modules/easel/easelRuntimeClient';
 import { HebammeMessageActions } from '../modules/hebamme/HebammeMessageActions';
 import { stripHebammeTags } from '../modules/hebamme/hebammeService';
 import { copyTextReliable } from '../utils/clipboardBridge';
@@ -148,14 +149,22 @@ function getLegacyDataUrl(att: ChatAttachment): string | undefined {
 }
 
 function getAttachmentImageUrl(att: Attachment): string | undefined {
-  if (att.previewUrl && !/^(javascript|vbscript):/i.test(att.previewUrl.trim())) {
+  if (att.mimeType.startsWith('image/') && att.mediaId) {
+    const easelUrl = getCachedEaselMediaBlobUrl(att.mediaId);
+    if (easelUrl) return easelUrl;
+    if (att.mediaId.startsWith('idb_')) {
+      void ensureEaselMediaBlobUrl(att.mediaId);
+    }
+    const vaultUrl = getVaultMediaSyncUrl(att.mediaId);
+    if (vaultUrl) return vaultUrl;
+  }
+  if (att.previewUrl && !/^(javascript|vbscript):/i.test(att.previewUrl.trim()) && !att.previewUrl.startsWith('blob:')) {
     return att.previewUrl;
   }
   const objUrl = att.blobUrl || getAttachmentObjectUrl(att.id);
   if (att.mimeType.startsWith('image/') && objUrl) return objUrl;
-  if (att.mimeType.startsWith('image/') && att.mediaId) {
-    const vaultUrl = getVaultMediaSyncUrl(att.mediaId);
-    if (vaultUrl) return vaultUrl;
+  if (att.previewUrl && att.previewUrl.startsWith('blob:')) {
+    return att.previewUrl;
   }
   if (att.mimeType.startsWith('image/') && att.dataBase64) {
     return `data:${att.mimeType};base64,${att.dataBase64}`;
@@ -174,6 +183,11 @@ function getAttachmentMediaOrBlobUrl(att: Attachment): string | undefined {
   const legacyUrl = getLegacyDataUrl(att);
   if (legacyUrl) return legacyUrl;
   if (att.mediaId) {
+    const easelUrl = getCachedEaselMediaBlobUrl(att.mediaId);
+    if (easelUrl) return easelUrl;
+    if (att.mediaId.startsWith('idb_')) {
+      void ensureEaselMediaBlobUrl(att.mediaId);
+    }
     const vaultUrl = getVaultMediaSyncUrl(att.mediaId);
     if (vaultUrl) return vaultUrl;
   }

@@ -3,6 +3,7 @@ import { LazyEaselPane } from './components/modals/AppModalsAndWorkbench';
 import { WorkbenchWhiteboardStage } from './modules/workbench/WorkbenchWhiteboardStage';
 import { setModuleEnabled } from './modules/moduleRegistry';
 import { getEaselDbStats, loadEaselDb, subscribeEaselDbChange } from './modules/easel/easelDb';
+import { readLocalMediaBase64 } from './modules/easel/easelRuntimeClient';
 import { type ExternalEaselImportPayload } from './modules/easel/easelTypes';
 import { HebammeSpotlightBanner } from './modules/hebamme/HebammeSpotlightBanner';
 import { HebammeGuideOverlay } from './modules/hebamme/HebammeGuideOverlay';
@@ -3169,8 +3170,9 @@ export default function App() {
             activeOllamaModel={activeProfile.provider === 'ollama' ? activeProfile.selectedModel : ''}
             pendingImport={pendingEaselImport}
             onConsumePendingImport={() => setPendingEaselImport(null)}
-            onSendImageToChat={({ mediaId, previewUrl, mimeType, title, engineLabel }) => {
+            onSendImageToChat={async ({ mediaId, previewUrl, mimeType, title, engineLabel }) => {
               const now = Date.now();
+              const loaded = await readLocalMediaBase64(mediaId, previewUrl).catch(() => null);
               const imgMsg = {
                 id: `msg-easel-${now}-${Math.random().toString(36).slice(2, 6)}`,
                 role: 'assistant' as const,
@@ -3181,8 +3183,8 @@ export default function App() {
                   {
                     id: `att-easel-${now}`,
                     name: `${title.slice(0, 32).replace(/[^a-zA-Z0-9äöüß_-]+/g, '-') || 'staffelei'}.png`,
-                    mimeType,
-                    dataBase64: '',
+                    mimeType: loaded?.mimeType || mimeType,
+                    dataBase64: loaded?.base64 || '',
                     mediaId,
                     previewUrl,
                   },

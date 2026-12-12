@@ -17,6 +17,26 @@ interface StoredLocalMedia {
 
 const memoryBlobUrlCache = new Map<string, string>();
 
+export function getCachedEaselMediaBlobUrl(mediaId?: string): string | undefined {
+  if (!mediaId) return undefined;
+  return memoryBlobUrlCache.get(mediaId);
+}
+
+export async function ensureEaselMediaBlobUrl(mediaId?: string): Promise<string | undefined> {
+  if (!mediaId) return undefined;
+  const cached = memoryBlobUrlCache.get(mediaId);
+  if (cached) return cached;
+  const loaded = await readLocalMediaBase64(mediaId);
+  if (!loaded?.base64) return undefined;
+  const url = base64ToBlobUrl(loaded.base64, loaded.mimeType);
+  memoryBlobUrlCache.set(mediaId, url);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('matrixel:vault-media-ready'));
+  }
+  return url;
+}
+
+
 function openMediaIdb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {

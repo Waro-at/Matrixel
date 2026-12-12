@@ -647,7 +647,7 @@ export function EaselPanel(props: EaselPanelProps) {
         });
       }}
       onDownloadVersion={downloadEaselVersionEntry}
-      onDeleteVersions={(versToDelete) => {
+      onDeleteVersions={(versToDelete: number[]) => {
         const rem = activeThread.versions.filter((v) => !versToDelete.includes(v.version));
         const nextActive = rem.some((v) => v.version === currentVersion.version)
           ? currentVersion.version

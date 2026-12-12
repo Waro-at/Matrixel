@@ -47,7 +47,7 @@ export const CREATE_DOCUMENT_OPENAI_TOOL: Record<string, unknown> = {
   function: {
     name: 'create_document',
     description:
-      'Erstellt eine herunterladbare Datei (PDF, CSV, Markdown, TXT, JSON oder HTML) und stellt sie direkt als Datei-Karte im Chat bereit. Nutze dieses Werkzeug immer, wenn der Nutzer ein PDF, eine CSV-Tabelle oder eine herunterladbare Datei anfordert.',
+      'Erstellt eine herunterladbare Datei (PDF, CSV, Markdown, TXT, JSON oder HTML) und stellt sie direkt als Datei-Karte im Chat bereit. WICHTIG: Rufe dieses Werkzeug NUR DANN auf, wenn der Nutzer ausdrücklich eine herunterladbare Datei (z. B. PDF, CSV, Datei-Download) verlangt. Rufe es NIEMALS ungefragt auf, wenn der Nutzer nur über To-Do-Listen, Notizen, das Board oder Ideen spricht!',
     parameters: {
       type: 'object',
       properties: {
@@ -78,7 +78,7 @@ export const CREATE_DOCUMENT_OPENAI_TOOL: Record<string, unknown> = {
 };
 
 export const CREATE_DOCUMENT_SYSTEM_HINT =
-  'Dokument-Erstellung: Du hast Zugriff auf das Werkzeug `create_document` (für PDF, CSV, Markdown, TXT, JSON und HTML). Nutze `create_document` immer dann, wenn der Nutzer ein PDF, eine CSV-Tabelle oder eine herunterladbare Datei erstellen möchte.';
+  'Dokument-Erstellung: Du hast Zugriff auf das Werkzeug `create_document` (für PDF, CSV, Markdown, TXT, JSON und HTML). WICHTIG: Rufe `create_document` NUR DANN auf, wenn der Nutzer ausdrücklich eine herunterladbare Datei (PDF, CSV, TXT, MD) verlangt. Rufe `create_document` NIEMALS ungefragt auf, wenn der Nutzer nur To-Dos, Notizen oder Listen im Chat/Board bespricht!';
 
 function resolveFormat(rawFormat: unknown, rawFilename: string): DocumentToolFormat {
   const normalized = typeof rawFormat === 'string' ? rawFormat.trim().toLowerCase().replace(/^\./, '') : '';
