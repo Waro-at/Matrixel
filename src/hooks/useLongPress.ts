@@ -24,6 +24,11 @@ export function useTouchLongPress(
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    const el = e.target as HTMLElement | null;
+    if (el && el.closest('.prose, [data-selectable-text="true"], p, li, code, pre, td, th')) {
+      // Auf echtem Nachrichtentext native Android-Textauswahl (Markieren/Kopieren) zulassen!
+      return;
+    }
     clearTimer();
     firedRef.current = false;
     const x = e.clientX;

@@ -764,6 +764,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 }) => {
   const [manualHelpOn, setManualHelpOn] = useState<boolean>(() => isManualHelpActive());
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   useEffect(() => subscribeManualHelpMode(setManualHelpOn), []);
   const { language, locale, t } = useTranslation();
   const offWord = t('composer.archiveOffBtn').split(/[:：]/).pop()?.trim() || 'AUS';
@@ -1508,9 +1509,19 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       } catch {
         // Ignore secondary failure
       }
-      setFileError(
-        t('composer.ui.clipboardAccessBlockedPlease')
-      );
+      try {
+        const cap = (window as unknown as { Capacitor?: { Plugins?: { MatrixelMedia?: { readText?: () => Promise<{ text?: string }> } } } }).Capacitor;
+        const nativeRes = await cap?.Plugins?.MatrixelMedia?.readText?.();
+        if (nativeRes?.text && (await processClipboardTextOrPaths(nativeRes.text))) {
+          return;
+        }
+      } catch {
+        // ignore native fallback error
+      }
+      const manualPaste = window.prompt('Text hier durch Gedrückthalten einfügen:');
+      if (manualPaste && (await processClipboardTextOrPaths(manualPaste))) {
+        return;
+      }
     }
   };
 
@@ -2655,16 +2666,65 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 e.target.value = '';
               }}
             />
-            <button data-hebamme-spot="main-cmp-attach"
-              type="button"
-              onPointerDown={() => p2pSync.enterFilePickerOrBackgroundGrace(180_000, true)}
-              onClick={() => fileInputRef.current?.click()}
-              className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
-              title={t('composer.attachFileTooltip')}
-              aria-label={t('composer.attachFileTooltip')}
-            >
-              <Paperclip className="w-5 h-5" />
-            </button>
+            <div className="relative">
+              <button data-hebamme-spot="main-cmp-attach"
+                type="button"
+                onClick={() => {
+                  const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+                  if (isTouch) {
+                    setAttachMenuOpen((prev) => !prev);
+                  } else {
+                    p2pSync.enterFilePickerOrBackgroundGrace(180_000, true);
+                    fileInputRef.current?.click();
+                  }
+                }}
+                className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
+                title={t('composer.attachFileTooltip')}
+                aria-label={t('composer.attachFileTooltip')}
+              >
+                <Paperclip className="w-5 h-5" />
+              </button>
+              {attachMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setAttachMenuOpen(false)} />
+                  <div className="absolute bottom-12 left-0 z-50 w-64 rounded-2xl bg-white dark:bg-[#1E1F22] border border-black/15 dark:border-white/15 shadow-2xl p-2 space-y-1 text-xs">
+                    <div className="flex items-center justify-between px-2 py-1 border-b border-black/10 dark:border-white/10">
+                      <span className="font-bold text-gray-700 dark:text-gray-200">📎 Anhang hinzufügen</span>
+                      <button
+                        type="button"
+                        onClick={() => setAttachMenuOpen(false)}
+                        className="px-2 py-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 font-semibold"
+                      >
+                        ✕ Zurück
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        p2pSync.enterFilePickerOrBackgroundGrace(180_000, true);
+                        fileInputRef.current?.click();
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-medium text-gray-800 dark:text-gray-100 flex items-center gap-2"
+                    >
+                      <span>🖼️</span>
+                      <span>Bild oder Datei auswählen…</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        void handlePasteFromContextMenu();
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-medium text-gray-800 dark:text-gray-100 flex items-center gap-2"
+                    >
+                      <span>📋</span>
+                      <span>Aus Zwischenablage einfügen</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
 
             <div className="relative">
               <button

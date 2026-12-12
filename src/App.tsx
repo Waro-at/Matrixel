@@ -2030,7 +2030,7 @@ export default function App() {
       isNotesOpen ||
         chatSheetCollapsed ||
         (workbenchPanelOpen && Boolean(enabledModules.workbench) && workbenchBackdropMode)
-    ) && !easelPanelOpen;
+    ) && !(easelPanelOpen && easelBackdropMode);
   const isEaselBackdropActive = (easelPanelOpen && Boolean(enabledModules.easel) && easelBackdropMode) || isWorkbenchBackdropActive;
 
   const applyChatSheetMode = (mode: 'full' | 'mid' | 'min') => {
@@ -2057,7 +2057,10 @@ export default function App() {
       if (isNotesOpen && activeBackdropStage === stage && !isCurrentlyFull) {
         applyChatSheetMode('full');
       } else {
-        if (easelPanelOpen && easelBackdropMode) setEaselBackdropMode(false);
+        if (easelPanelOpen && easelBackdropMode) {
+                setEaselBackdropMode(false);
+                window.dispatchEvent(new CustomEvent('matrixel:easel-layout', { detail: 'split' }));
+              }
         setActiveBackdropStage(stage);
         setIsNotesOpen(true);
         if (isCurrentlyFull) {
@@ -2500,7 +2503,10 @@ export default function App() {
             if (isNotesOpen && activeBackdropStage === 'whiteboard' && (chatSheetCollapsed || chatSheetHeightPct < 98)) {
               applyChatSheetMode('full');
             } else {
-              if (easelPanelOpen && easelBackdropMode) setEaselBackdropMode(false);
+              if (easelPanelOpen && easelBackdropMode) {
+                setEaselBackdropMode(false);
+                window.dispatchEvent(new CustomEvent('matrixel:easel-layout', { detail: 'split' }));
+              }
               setActiveBackdropStage('whiteboard');
               setIsNotesOpen(true);
               if (!chatSheetCollapsed && chatSheetHeightPct >= 98) {
