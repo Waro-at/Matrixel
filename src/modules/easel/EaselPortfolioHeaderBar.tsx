@@ -38,6 +38,8 @@ interface Props {
   onDownloadCurrent: () => void;
   onSendToChat: () => void;
   onClose: () => void;
+  lightboxOpen?: boolean;
+  onToggleLightbox?: () => void;
 }
 
 export function EaselPortfolioHeaderBar(p: Props) {
@@ -255,20 +257,57 @@ export function EaselPortfolioHeaderBar(p: Props) {
                 </>
               );
             })()}
-            {p.activeThread.versions.map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => p.onSelectVersion(v.version)}
-                className={`px-2 py-0.5 rounded-lg font-mono font-bold ${
-                  v.version === p.currentVersion?.version
-                    ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]'
-                    : 'bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
-                }`}
-              >
-                v{v.version}
-              </button>
-            ))}
+            {(() => {
+              const allVers = p.activeThread.versions;
+              const curVer = p.currentVersion?.version;
+              const visibleVers =
+                allVers.length <= 6
+                  ? allVers
+                  : Array.from(
+                      new Map(
+                        [
+                          allVers[0],
+                          ...(curVer ? allVers.filter((x) => x.version === curVer) : []),
+                          ...allVers.slice(-4),
+                        ]
+                          .filter(Boolean)
+                          .map((x) => [x.version, x])
+                      ).values()
+                    ).sort((a, b) => a.version - b.version);
+
+              return (
+                <>
+                  {visibleVers.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => p.onSelectVersion(v.version)}
+                      className={`px-2 py-0.5 rounded-lg font-mono font-bold ${
+                        v.version === p.currentVersion?.version
+                          ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]'
+                          : 'bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+                      }`}
+                    >
+                      v{v.version}
+                    </button>
+                  ))}
+                  {p.onToggleLightbox && (
+                    <button
+                      type="button"
+                      onClick={p.onToggleLightbox}
+                      title="Profi-Leuchttisch öffnen: Alle Versionen groß im Raster vergleichen & mehrfach speichern"
+                      className={`px-2.5 py-0.5 rounded-lg font-bold flex items-center gap-1 transition shadow-2xs ${
+                        p.lightboxOpen
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border border-[var(--lumina-accent)]/40 hover:brightness-105'
+                      }`}
+                    >
+                      <span>⊞ Leuchttisch ({allVers.length})</span>
+                    </button>
+                  )}
+                </>
+              );
+            })()}
             <button
               type="button"
               onClick={p.onToggleLockSeed}

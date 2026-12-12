@@ -8,6 +8,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Cpu, Sparkles, Wand2, X } from 'lucide-react';
 import { EaselCanvasStage, type MaskExportBundle } from './EaselCanvasStage';
 import { EaselPortfolioHeaderBar } from './EaselPortfolioHeaderBar';
+import { EaselLightboxGrid } from './EaselLightboxGrid';
+import { saveImageBlobOnAndroidNative } from '../../utils/exportFile';
 import { EaselProControlsSection } from './EaselProControlsSection';
 import { EaselReferenceDrawer } from './EaselReferenceDrawer';
 import { EaselSketchPadModal } from './EaselSketchPadModal';
@@ -89,6 +91,7 @@ export function EaselPanel(props: EaselPanelProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
     const [sketchOpen, setSketchOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [xrayText, setXrayText] = useState<string | null>(null);
   const [sbProgress, setSbProgress] = useState<number | null>(null);
   const [sbDone, setSbDone] = useState<string | null>(null);
@@ -359,6 +362,44 @@ export function EaselPanel(props: EaselPanelProps) {
       ? `OpenAI · ${cfg.cloudModel || 'gpt-image-1'}`
       : `Gemini · ${(cfg.cloudModel || '2.5 Flash').replace('gemini-', '').replace('-preview', '')}`;
 
+  const downloadEaselVersionEntry = async (targetVer: EaselVersionEntry) => {
+    try {
+      const res = await fetch(targetVer.previewUrl);
+      let blob = await res.blob();
+      if (blob.type.includes('png')) {
+        blob = await injectPngRecipeChunk(blob, {
+          generator: 'Matrixel Studio v2.11.24',
+          userWish: targetVer.userWish,
+          compiledPrompt: targetVer.compiledPrompt,
+          negativePrompt: targetVer.negativePrompt,
+          styleId: targetVer.styleId,
+          aspectRatio: targetVer.aspectRatio,
+          seed: targetVer.seed,
+          steps: customSteps,
+          cfgScale,
+          engineLabel: targetVer.engineLabel,
+        });
+      }
+      const filename = `${activeThread?.code || 'Matrixel'}-v${targetVer.version}.png`;
+      const savedOnAndroid = await saveImageBlobOnAndroidNative(blob, filename);
+      if (savedOnAndroid) {
+        setInfoBanner(`✅ Bild v${targetVer.version} in Android-Galerie (Pictures/Matrixel) gespeichert!`);
+        setTimeout(() => setInfoBanner(null), 3500);
+        return;
+      }
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = u;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 3000);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Speichern fehlgeschlagen.');
+    }
+  };
+
   const headerNode = (
     <>
       <EaselPortfolioHeaderBar
@@ -451,22 +492,11 @@ export function EaselPanel(props: EaselPanelProps) {
             setXrayText(text);
           } catch { setXrayText('Analyse fehlgeschlagen.'); }
         }}
+        lightboxOpen={lightboxOpen}
+        onToggleLightbox={() => setLightboxOpen((prev) => !prev)}
         onDownloadCurrent={async () => {
           if (!currentVersion) return;
-          const res = await fetch(currentVersion.previewUrl);
-          let blob = await res.blob();
-          if (blob.type.includes('png')) {
-            blob = await injectPngRecipeChunk(blob, {
-              generator: 'Matrixel Studio v2.10.2', userWish: currentVersion.userWish,
-              compiledPrompt: currentVersion.compiledPrompt, negativePrompt: currentVersion.negativePrompt,
-              styleId: currentVersion.styleId, aspectRatio: currentVersion.aspectRatio,
-              seed: currentVersion.seed, steps: customSteps, cfgScale, engineLabel: currentVersion.engineLabel,
-            });
-          }
-          const u = URL.createObjectURL(blob);
-          const a = document.createElement('a'); a.href = u; a.download = (activeThread?.code || 'Matrixel') + '-v' + currentVersion.version + '.png';
-          document.body.appendChild(a); a.click(); a.remove();
-          setTimeout(() => URL.revokeObjectURL(u), 3000);
+          await downloadEaselVersionEntry(currentVersion);
         }}
         onSendToChat={() => {
           if (!currentVersion || !activeThread) return;
@@ -606,7 +636,32 @@ export function EaselPanel(props: EaselPanelProps) {
   const canStepUndo = activeVerIdx > 0;
   const canStepRedo = activeThread ? activeVerIdx >= 0 && activeVerIdx < activeThread.versions.length - 1 : false;
 
-  const stageNode = (
+  const stageNode = lightboxOpen && activeThread && currentVersion ? (
+    <EaselLightboxGrid
+      thread={activeThread}
+      currentVersionNumber={currentVersion.version}
+      onSelectVersion={(ver) => {
+        void persistDb({
+          ...db,
+          threads: db.threads.map((t) => (t.id === activeThread.id ? { ...t, activeVersion: ver } : t)),
+        });
+      }}
+      onDownloadVersion={downloadEaselVersionEntry}
+      onDeleteVersions={(versToDelete) => {
+        const rem = activeThread.versions.filter((v) => !versToDelete.includes(v.version));
+        const nextActive = rem.some((v) => v.version === currentVersion.version)
+          ? currentVersion.version
+          : rem[rem.length - 1]?.version || 1;
+        void persistDb({
+          ...db,
+          threads: db.threads.map((t) =>
+            t.id === activeThread.id ? { ...t, versions: rem, activeVersion: nextActive } : t
+          ),
+        });
+      }}
+      onClose={() => setLightboxOpen(false)}
+    />
+  ) : (
     <EaselCanvasStage
       uiMode={uiMode}
       isBackdropTheater={isBackdrop}

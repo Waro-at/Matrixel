@@ -573,6 +573,50 @@ export function normalizeEaselDb(raw: unknown): EaselDatabase {
   };
 }
 
+
+function getMatrixelHomeServerBase(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const parsed = loadEaselEngineConfig() as { localUrl?: string; localBaseUrl?: string };
+    const candidate = parsed?.localUrl || parsed?.localBaseUrl || '';
+    if (candidate && candidate.startsWith('http')) {
+      const u = new URL(candidate);
+      if (u.port === '3001' || u.pathname.includes('/api')) {
+        return `${u.protocol}//${u.host}`;
+      }
+    }
+    for (const k of ['matrixel_home_server_url', 'matrixel_local_route_url', 'matrixel_p2p_server_url']) {
+      const v = window.localStorage.getItem(k);
+      if (v && v.startsWith('http')) {
+        const u = new URL(v);
+        return `${u.protocol}//${u.host}`;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+function rewriteRelativeMediaUrlsForHomeServer(db: EaselDatabase, baseUrl: string): EaselDatabase {
+  if (!baseUrl) return db;
+  const fixUrl = (u?: string) => (u && u.startsWith('/api/easel/media/') ? `${baseUrl}${u}` : u);
+  return {
+    ...db,
+    threads: db.threads.map((t) => ({
+      ...t,
+      versions: t.versions.map((v) => ({
+        ...v,
+        previewUrl: fixUrl(v.previewUrl) || v.previewUrl,
+      })),
+    })),
+    referenceCards: db.referenceCards.map((c) => ({
+      ...c,
+      previewUrl: fixUrl(c.previewUrl),
+    })),
+  };
+}
+
 let cachedEaselDb: EaselDatabase | null = null;
 
 export function getEaselDbStats(db?: EaselDatabase | null): EaselDbStats {
@@ -592,13 +636,14 @@ export function getEaselDbStats(db?: EaselDatabase | null): EaselDbStats {
 export async function loadEaselDb(): Promise<EaselDatabase> {
   if (typeof window !== 'undefined') {
     try {
-      const res = await fetch('/api/easel/db', {
+      const homeBase = getMatrixelHomeServerBase();
+      const res = await fetch(`${homeBase}/api/easel/db`, {
         headers: { 'X-Requested-With': 'Matrixel' },
       });
       if (res.ok) {
         const data = (await res.json()) as { db?: unknown };
         if (data && data.db) {
-          const norm = normalizeEaselDb(data.db);
+          const norm = rewriteRelativeMediaUrlsForHomeServer(normalizeEaselDb(data.db), homeBase);
           cachedEaselDb = norm;
           try {
             window.localStorage.setItem(EASEL_DB_FALLBACK_KEY, JSON.stringify(norm));
@@ -642,7 +687,8 @@ export async function saveEaselDb(next: EaselDatabase): Promise<EaselDatabase> {
       // ignore
     }
     try {
-      await fetch('/api/easel/db', {
+      const homeBase = getMatrixelHomeServerBase();
+      await fetch(`${homeBase}/api/easel/db`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
