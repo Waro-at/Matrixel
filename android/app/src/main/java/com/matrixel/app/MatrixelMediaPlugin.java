@@ -233,4 +233,36 @@ public class MatrixelMediaPlugin extends Plugin {
             }
         });
     }
+
+    @PluginMethod
+    public void captureWebView(final PluginCall call) {
+        if (getActivity() == null || getBridge() == null || getBridge().getWebView() == null) {
+            call.reject("WebView unavailable");
+            return;
+        }
+        getActivity().runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    android.webkit.WebView webView = getBridge().getWebView();
+                    int w = Math.max(1, webView.getWidth());
+                    int h = Math.max(1, webView.getHeight());
+                    android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                    android.graphics.Canvas canvas = new android.graphics.Canvas(bmp);
+                    webView.draw(canvas);
+                    java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, baos);
+                    bmp.recycle();
+                    String b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP);
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("dataUrl", "data:image/png;base64," + b64);
+                    call.resolve(ret);
+                } catch (Exception ex) {
+                    call.reject("captureWebView failed: " + ex.getMessage());
+                }
+            }
+        });
+    }
+
 }

@@ -304,27 +304,122 @@ async function renderCleanWindowCanvas(
   return { blob, ext, mime };
 }
 
+async function grabTrueHardwareFramebuffer(clientX: number, clientY: number): Promise<string | null> {
+  // 1. Auf Android-Tablet: Echter WebView-Hardware-Framebuffer
+  try {
+    const cap = (window as any)?.Capacitor;
+    if (cap?.isNativePlatform?.() && cap?.Plugins?.MatrixelMedia?.captureWebView) {
+      const res = await cap.Plugins.MatrixelMedia.captureWebView();
+      if (res?.ok && res?.dataUrl) return String(res.dataUrl);
+    }
+  } catch {}
+
+  // 2. Auf Linux-PC: Echter Gdk/X11-GPU-Framebuffer via Vite/Local-Endpoint
+  try {
+    const resp = await fetch('/api/native-viewport-capture', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientX,
+        clientY,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        dpr: window.devicePixelRatio || 1,
+      }),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data?.ok && data?.dataUrl) {
+        return String(data.dataUrl);
+      }
+    }
+  } catch {}
+  return null;
+}
+
+async function cropAndEncodeSnapshot(
+  sourceDataUrl: string,
+  crop: SelectionRect | null,
+  quality: CaptureQualityMode
+): Promise<{ blob: Blob | null; ext: string; mime: string }> {
+  const vw = Math.max(window.innerWidth || 1280, 320);
+  const vh = Math.max(window.innerHeight || 800, 240);
+
+  const img = await new Promise<HTMLImageElement | null>((resolve) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => resolve(null);
+    i.src = sourceDataUrl;
+  });
+  if (!img) return { blob: null, ext: 'png', mime: 'image/png' };
+
+  const scaleX = img.naturalWidth / vw;
+  const scaleY = img.naturalHeight / vh;
+
+  const sx = crop && crop.w > 12 && crop.h > 12 ? Math.max(0, Math.round(crop.x * scaleX)) : 0;
+  const sy = crop && crop.w > 12 && crop.h > 12 ? Math.max(0, Math.round(crop.y * scaleY)) : 0;
+  const sw =
+    crop && crop.w > 12 && crop.h > 12
+      ? Math.min(img.naturalWidth - sx, Math.max(1, Math.round(crop.w * scaleX)))
+      : img.naturalWidth;
+  const sh =
+    crop && crop.w > 12 && crop.h > 12
+      ? Math.min(img.naturalHeight - sy, Math.max(1, Math.round(crop.h * scaleY)))
+      : img.naturalHeight;
+
+  // Bei "Kompakt" niedrigere Auflösung (0.7x) + JPG, bei "Original" 100% Original-Pixel + PNG!
+  const resFactor = quality === 'original' ? 1.0 : 0.7;
+  const outW = Math.max(1, Math.round(sw * resFactor));
+  const outH = Math.max(1, Math.round(sh * resFactor));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { blob: null, ext: 'png', mime: 'image/png' };
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+
+  const mime = quality === 'original' ? 'image/png' : 'image/jpeg';
+  const ext = quality === 'original' ? 'png' : 'jpg';
+  const qVal = quality === 'original' ? undefined : 0.85;
+
+  const blob = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob((b) => resolve(b), mime, qVal);
+  });
+  return { blob, ext, mime };
+}
+
 export const ScreenCaptureToolModal: React.FC = () => {
   const [active, setActive] = useState(false);
-  const [quality, setQuality] = useState<CaptureQualityMode>('compact');
+  const [frozenSnapshotUrl, setFrozenSnapshotUrl] = useState<string | null>(null);
+  const [quality, setQuality] = useState<CaptureQualityMode>('original');
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [selection, setSelection] = useState<SelectionRect | null>(null);
   const [busy, setBusy] = useState(false);
   const overlayRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const handleToggle = () => {
+    const handleToggle = async (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail || {};
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
-      setActive((prev) => {
-        const next = !prev;
-        if (next) {
-          setSelection(null);
-          setDragStart(null);
-        }
-        return next;
-      });
+      if (active) {
+        setActive(false);
+        setFrozenSnapshotUrl(null);
+        return;
+      }
+      // Sofort (BEVOR das Overlay gerendert wird!) den echten GPU-Framebuffer abgreifen!
+      const hwSnap = await grabTrueHardwareFramebuffer(
+        Number(detail.clientX || 0),
+        Number(detail.clientY || 0)
+      );
+      setFrozenSnapshotUrl(hwSnap);
+      setSelection(null);
+      setDragStart(null);
+      setActive(true);
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && active) {
@@ -332,6 +427,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
           document.activeElement.blur();
         }
         setActive(false);
+        setFrozenSnapshotUrl(null);
       }
     };
     window.addEventListener('matrixel:toggle-screen-capture', handleToggle);
@@ -367,7 +463,9 @@ export const ScreenCaptureToolModal: React.FC = () => {
     setBusy(true);
     try {
       const crop = forceFull ? null : selection;
-      const { blob, ext, mime } = await renderCleanWindowCanvas(crop, quality);
+      const { blob, ext, mime } = frozenSnapshotUrl
+        ? await cropAndEncodeSnapshot(frozenSnapshotUrl, crop, quality)
+        : await renderCleanWindowCanvas(crop, quality);
       if (!blob) return;
       const fileName = `screenshot-${quality}-${Date.now()}.${ext}`;
       const file = new File([blob], fileName, { type: mime });
@@ -394,6 +492,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
         }, 80);
       }
       setActive(false);
+      setFrozenSnapshotUrl(null);
     } finally {
       setBusy(false);
     }
@@ -407,7 +506,15 @@ export const ScreenCaptureToolModal: React.FC = () => {
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       className="fixed inset-0 z-[99980] select-none cursor-crosshair"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.22)' }}
+      style={
+        frozenSnapshotUrl
+          ? {
+              backgroundImage: `url(${frozenSnapshotUrl})`,
+              backgroundSize: '100% 100%',
+              backgroundRepeat: 'no-repeat',
+            }
+          : { backgroundColor: 'rgba(15, 23, 42, 0.22)' }
+      }
     >
       {selection && selection.w > 4 && selection.h > 4 && (
         <div

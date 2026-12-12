@@ -721,7 +721,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   type="button"
                   onClick={(e) => {
                     e.currentTarget.blur();
-                    window.dispatchEvent(new CustomEvent('matrixel:toggle-screen-capture'));
+                    window.dispatchEvent(new CustomEvent('matrixel:toggle-screen-capture', { detail: { clientX: e.clientX, clientY: e.clientY } }));
                   }}
                   className="p-2 rounded-full transition-all duration-200 text-[var(--lumina-accent)] hover:bg-[var(--lumina-accent)]/15 focus:outline-none focus-visible:outline-none focus:ring-0"
                   title="Screenshot aufnehmen (Ganzes Fenster oder Rechteck-Auswahl · Kompakt JPG / Original PNG)"

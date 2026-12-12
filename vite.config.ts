@@ -11,6 +11,35 @@ const rootDir = fileURLToPath(new URL('.', import.meta.url));
 export default defineConfig(() => {
   return {
     plugins: [
+      {
+        name: 'matrixel-native-screen-capture',
+        configureServer(server) {
+          server.middlewares.use('/api/native-viewport-capture', (req: any, res: any) => {
+            if (req.method !== 'POST') {
+              res.statusCode = 405;
+              res.end(JSON.stringify({ ok: false }));
+              return;
+            }
+            let body = '';
+            req.on('data', (chunk: any) => { body += chunk; });
+            req.on('end', () => {
+              try {
+                const { spawnSync } = require('child_process');
+                const proc = spawnSync('python3', ['scripts/capture-linux-viewport.py'], {
+                  input: body,
+                  encoding: 'utf-8',
+                  timeout: 4000,
+                });
+                res.setHeader('Content-Type', 'application/json');
+                res.end(proc.stdout || JSON.stringify({ ok: false, error: proc.stderr }));
+              } catch (err: any) {
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+              }
+            });
+          });
+        },
+      },
       react(),
       tailwindcss(),
       VitePWA({
