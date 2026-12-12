@@ -331,21 +331,29 @@ export function mergeOrRestoreNotesTodoBoard(incoming: unknown): boolean {
     localCat: NotesTodoCategory,
     remoteCat: NotesTodoCategory
   ): NotesTodoCategory => {
-    // Merge Todos by ID & createdAt
+    const normKey = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+
+    // Merge Todos by ID ODER gleichem normalisiertem Text (verhindert Duplikate & führt PC/Tablet zusammen)
     const todoMap = new Map<string, TodoItem>();
+    const textToId = new Map<string, string>();
     for (const t of localCat.todos) {
       todoMap.set(t.id, { ...t });
+      const nk = normKey(t.text);
+      if (nk) textToId.set(nk, t.id);
     }
     for (const rt of remoteCat.todos) {
-      const lt = todoMap.get(rt.id);
+      const nk = normKey(rt.text);
+      const matchedId = todoMap.has(rt.id) ? rt.id : (nk ? textToId.get(nk) : undefined);
+      const lt = matchedId ? todoMap.get(matchedId) : undefined;
       if (!lt) {
         todoMap.set(rt.id, { ...rt });
+        if (nk) textToId.set(nk, rt.id);
       } else {
         const preferRemote = incomingIsNewer || rt.createdAt > lt.createdAt;
         const mergedDescription = preferRemote
           ? rt.description ?? lt.description
           : lt.description ?? rt.description;
-        todoMap.set(rt.id, {
+        todoMap.set(lt.id, {
           id: lt.id,
           text: preferRemote ? rt.text : lt.text,
           ...(mergedDescription ? { description: mergedDescription } : {}),
@@ -358,19 +366,25 @@ export function mergeOrRestoreNotesTodoBoard(incoming: unknown): boolean {
         });
       }
     }
-    const mergedTodos = Array.from(todoMap.values()).sort((a, b) => b.createdAt - a.createdAt);
+    const mergedTodos = Array.from(todoMap.values());
 
-    // Merge Notes by ID & updatedAt
+    // Merge Notes by ID ODER gleichem normalisiertem Titel
     const noteMap = new Map<string, NoteCard>();
+    const titleToId = new Map<string, string>();
     for (const n of localCat.notes) {
       noteMap.set(n.id, { ...n });
+      const nk = normKey(n.title || n.content.slice(0, 40));
+      if (nk) titleToId.set(nk, n.id);
     }
     for (const rn of remoteCat.notes) {
-      const ln = noteMap.get(rn.id);
+      const nk = normKey(rn.title || rn.content.slice(0, 40));
+      const matchedId = noteMap.has(rn.id) ? rn.id : (nk ? titleToId.get(nk) : undefined);
+      const ln = matchedId ? noteMap.get(matchedId) : undefined;
       if (!ln) {
         noteMap.set(rn.id, { ...rn });
+        if (nk) titleToId.set(nk, rn.id);
       } else if (rn.updatedAt > ln.updatedAt || (rn.updatedAt === ln.updatedAt && incomingIsNewer)) {
-        noteMap.set(rn.id, { ...rn });
+        noteMap.set(ln.id, { ...rn, id: ln.id });
       }
     }
     const mergedNotes = Array.from(noteMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -385,11 +399,16 @@ export function mergeOrRestoreNotesTodoBoard(incoming: unknown): boolean {
     };
   };
 
-  // Keep local category order first, merging matching incoming categories
+  const normCatName = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+
+  // Keep local category order first, merging matching incoming categories by ID OR normalized Name!
   for (const localCat of localState.categories) {
-    const matchingRemote = incomingState.categories.find((rc) => rc.id === localCat.id);
+    const matchingRemote = incomingState.categories.find(
+      (rc) => !seenCatIds.has(rc.id) && (rc.id === localCat.id || normCatName(rc.name) === normCatName(localCat.name))
+    );
     seenCatIds.add(localCat.id);
     if (matchingRemote) {
+      seenCatIds.add(matchingRemote.id);
       mergedCategories.push(mergeTwoCategories(localCat, matchingRemote));
     } else {
       mergedCategories.push({
@@ -402,7 +421,7 @@ export function mergeOrRestoreNotesTodoBoard(incoming: unknown): boolean {
 
   // Append any new categories from incoming snapshot
   for (const remoteCat of incomingState.categories) {
-    if (!seenCatIds.has(remoteCat.id)) {
+    if (!seenCatIds.has(remoteCat.id) && !mergedCategories.some((mc) => normCatName(mc.name) === normCatName(remoteCat.name))) {
       seenCatIds.add(remoteCat.id);
       mergedCategories.push({
         ...remoteCat,
@@ -939,7 +958,7 @@ export function exportTodoToAndroidCalendar(todo: TodoItem, categoryName = 'Roma
 
 export const NOTES_TODO_CLOUD_SYNC_ID = '__matrixel_notes_todo_board_v1__';
 const REMOTE_APPLY_EVENT = 'matrixel:notes-todo-remote-applied';
-const ROMANA_TABLET_SYNC_SEED_KEY = 'matrixel_romana_tablet_seed_2026_12_12_v2';
+const ROMANA_TABLET_SYNC_SEED_KEY = 'matrixel_romana_tablet_seed_2026_12_12_v3';
 let isApplyingRemoteSync = false;
 let lastAppliedCloudHash = '';
 
