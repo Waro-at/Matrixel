@@ -1103,7 +1103,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                             : 'bg-[var(--lumina-bg)] hover:shadow-sm'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 w-full">
+                        <div className="flex flex-wrap items-center gap-2.5 w-full">
                           <button
                             type="button"
                             onClick={() => handleToggleTodo(todo.id)}
@@ -1117,7 +1117,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                             {todo.done && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                           </button>
 
-                          <div className="flex-1 min-w-0 flex flex-col gap-1">
+                          <div className="flex-1 min-w-[175px] flex flex-col gap-1">
                             <span
                               onClick={() => handleToggleExpandTodo(todo, true)}
                               title={!isExpanded && todo.description ? todo.description : ''}
@@ -1168,7 +1168,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                             })()}
                           </div>
 
-                          <div className="shrink-0 flex items-center gap-0.5 sm:gap-1">
+                          <div className="ml-auto shrink-0 flex items-center gap-0.5 sm:gap-1">
                             <button type="button" onClick={() => handleMoveTodo(todo.id, -1)} className="p-1 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5" title="Nach oben"><ChevronUp className="w-3.5 h-3.5" /></button>
                             <button type="button" onClick={() => handleMoveTodo(todo.id, 1)} className="p-1 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5" title="Nach unten"><ChevronDown className="w-3.5 h-3.5" /></button>
                             <button
