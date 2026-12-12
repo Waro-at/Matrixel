@@ -1103,6 +1103,70 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     }
   };
 
+  const extractMarkdownTablesFromText = (text: string): string[][][] => {
+    if (!text || !text.includes('|')) return [];
+    const lines = text.split(/\r?\n/);
+    const tables: string[][][] = [];
+    let current: string[][] = [];
+    let hasSeparator = false;
+
+    const flush = () => {
+      if (current.length >= 2 && hasSeparator) {
+        tables.push(current);
+      }
+      current = [];
+      hasSeparator = false;
+    };
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (line.startsWith('|') && line.endsWith('|') && line.length > 2) {
+        const cells = line
+          .slice(1, -1)
+          .split('|')
+          .map((c) => c.trim());
+        if (cells.every((c) => /^:?-{2,}:?$/.test(c))) {
+          hasSeparator = true;
+          continue;
+        }
+        current.push(cells);
+      } else {
+        flush();
+      }
+    }
+    flush();
+    return tables;
+  };
+
+  const handleExportTableCsv = (table: string[][], msgId: string, tableIdx: number) => {
+    const csvRows = table.map((row) =>
+      row
+        .map((cell) => {
+          const clean = cell.replace(/\*\*/g, '').replace(/`/g, '').replace(/"/g, '""');
+          return `"\${clean}"`;
+        })
+        .join(';')
+    );
+    // UTF-8 BOM + Semikolon für sofortiges Öffnen in LibreOffice Calc / Excel mit deutschen Umlauten
+    const csvContent = '\uFEFF' + csvRows.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Matrixel-Tabelle-\${msgId.slice(0, 6)}-\${tableIdx + 1}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+
+  const handleCopyTableTsv = async (table: string[][], msgId: string) => {
+    const tsv = table
+      .map((row) => row.map((c) => c.replace(/\*\*/g, '').replace(/`/g, '')).join('\t'))
+      .join('\n');
+    await copyPlainText(tsv, msgId);
+  };
+
   const handleSendImageToWhiteboard = async (srcUrl: string, name?: string) => {
     try {
       const resp = await fetch(srcUrl);
@@ -2761,6 +2825,33 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                           </button>
                         </>
                       )}
+
+                      {(() => {
+                        const tables = extractMarkdownTablesFromText(msg.content || '');
+                        if (tables.length === 0) return null;
+                        return tables.map((tbl, tIdx) => (
+                          <React.Fragment key={`tbl-exp-${tIdx}`}>
+                            <button
+                              type="button"
+                              onClick={() => handleExportTableCsv(tbl, msg.id, tIdx)}
+                              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
+                              title="Tabelle als CSV für Excel / LibreOffice Calc speichern (Etappe 2B)"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>{tables.length > 1 ? `📊 CSV #${tIdx + 1}` : '📊 CSV / Excel'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyTableTsv(tbl, msg.id)}
+                              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
+                              title="Tabelle für Excel/Calc in die Zwischenablage kopieren (Etappe 2B)"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Tabelle kopieren</span>
+                            </button>
+                          </React.Fragment>
+                        ));
+                      })()}
 
                       {canSpeak && msg.content.trim().length > 0 && (
                         <button

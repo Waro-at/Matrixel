@@ -1,3 +1,4 @@
+import { extractLocalPdfText } from '../utils/pdfTextExtractor';
 import { isManualHelpActive, setManualHelpActive, subscribeManualHelpMode } from '../utils/systemManualMemory';
 import { compressImageFileForAi, getImageCompressionMode, setImageCompressionMode, subscribeImageCompressionMode, type ImageCompressionMode } from '../utils/imageCompressor';
 import { getMemoryBlocksLimit, setMemoryBlocksLimit, subscribeMemoryBlocksLimit, type MemoryBlocksLimit } from '../services/memoryService';
