@@ -25,6 +25,36 @@ async function saveCapturedImageBlob(blob: Blob, fileName: string): Promise<void
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function getEffectiveZOrder(el: HTMLElement): number {
+  let cur: HTMLElement | null = el;
+  let score = 0;
+  let depth = 0;
+  while (cur && cur !== document.body) {
+    const cs = window.getComputedStyle(cur);
+    const z = parseInt(cs.zIndex || '0', 10);
+    if (!Number.isNaN(z) && z !== 0) {
+      score += z * 1000;
+    }
+    if (cs.position === 'fixed' || cs.position === 'sticky') {
+      score += 50000;
+    } else if (cs.position === 'absolute') {
+      score += 5000;
+    }
+    cur = cur.parentElement;
+    depth++;
+  }
+  return score + depth;
+}
+
 async function renderCleanWindowCanvas(
   crop?: SelectionRect | null,
   quality: CaptureQualityMode = 'compact'
@@ -35,7 +65,7 @@ async function renderCleanWindowCanvas(
     quality === 'original'
       ? Math.min(window.devicePixelRatio || 1, 2)
       : vw > 1600
-      ? 0.8
+      ? 0.85
       : 1;
 
   const fullCanvas = document.createElement('canvas');
@@ -69,14 +99,45 @@ async function renderCleanWindowCanvas(
     ctx.closePath();
   };
 
-  const all = Array.from(document.body.querySelectorAll('*')) as HTMLElement[];
-  for (const el of all) {
+  // Overlay kurz unsichtbar machen für sauberes elementFromPoint-Sampling
+  const overlayEl = document.querySelector('[data-screen-capture-overlay]') as HTMLElement | null;
+  if (overlayEl) overlayEl.style.pointerEvents = 'none';
+
+  const rawEls = Array.from(document.body.querySelectorAll('*')) as HTMLElement[];
+  const visibleItems: Array<{ el: HTMLElement; r: DOMRect; cs: CSSStyleDeclaration; zScore: number; area: number; idx: number }> = [];
+
+  for (let idx = 0; idx < rawEls.length; idx++) {
+    const el = rawEls[idx];
     if (el.closest('[data-screen-capture-overlay]') || el.closest('[data-ui-inspector-overlay]')) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 1 || r.height <= 1 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
     const cs = window.getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0) continue;
 
+    visibleItems.push({
+      el,
+      r,
+      cs,
+      zScore: getEffectiveZOrder(el),
+      area: r.width * r.height,
+      idx,
+    });
+  }
+
+  if (overlayEl) overlayEl.style.pointerEvents = '';
+
+  // Sortierung: Zuerst niedrigere Z-Layer, innerhalb desselben Z-Layers große Hintergrundflächen ZUERST
+  // und kleinere Kärtchen/Buttons/Texte IMMER OBENAUF!
+  visibleItems.sort((a, b) => {
+    const zDiff = Math.floor(a.zScore / 1000) - Math.floor(b.zScore / 1000);
+    if (zDiff !== 0) return zDiff;
+    if (a.el.contains(b.el)) return -1;
+    if (b.el.contains(a.el)) return 1;
+    return a.idx - b.idx;
+  });
+
+  for (const item of visibleItems) {
+    const { el, r, cs } = item;
     const radius = parseFloat(cs.borderTopLeftRadius || '0') || 0;
     const bg = cs.backgroundColor;
     const bgImg = cs.backgroundImage;
@@ -193,7 +254,7 @@ async function renderCleanWindowCanvas(
 
   const mime = quality === 'original' ? 'image/png' : 'image/webp';
   const ext = quality === 'original' ? 'png' : 'webp';
-  const qVal = quality === 'original' ? undefined : 0.84;
+  const qVal = quality === 'original' ? undefined : 0.86;
 
   const blob = await new Promise<Blob | null>((resolve) => {
     outCanvas.toBlob((b) => resolve(b), mime, qVal);
@@ -263,10 +324,18 @@ export const ScreenCaptureToolModal: React.FC = () => {
         await saveCapturedImageBlob(blob, fileName);
       } else if (target === 'chat') {
         const file = new File([blob], fileName, { type: mime });
-        window.dispatchEvent(new CustomEvent('matrixel:attach-files-to-chat', { detail: { files: [file] } }));
+        window.dispatchEvent(
+          new CustomEvent('matrixel:ui-inspector-to-chat', {
+            detail: { file, note: '' },
+          })
+        );
       } else if (target === 'sketchpad') {
-        const url = URL.createObjectURL(blob);
-        window.dispatchEvent(new CustomEvent('matrixel:open-image-in-sketchpad', { detail: { imageUrl: url, title: fileName } }));
+        const dataUrl = await blobToDataUrl(blob);
+        window.dispatchEvent(
+          new CustomEvent('matrixel:ui-inspector-to-whiteboard', {
+            detail: { dataUrl, title: fileName },
+          })
+        );
       }
       setActive(false);
     } finally {

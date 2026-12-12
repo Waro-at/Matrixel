@@ -720,20 +720,26 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 <button
                   type="button"
                   onClick={() => window.dispatchEvent(new CustomEvent('matrixel:toggle-screen-capture'))}
-                  className="inline-flex items-center justify-center rounded-lg border px-2 py-1 text-xs font-medium transition-colors border-[var(--lumina-border)] bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] hover:border-sky-500/40"
-                  title="📸 Screenshot aufnehmen (Ganzes Fenster oder Rechteck-Auswahl · Kompakt / Original)"
+                  className="p-2 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] hover:bg-[var(--lumina-surface)] transition-colors"
+                  title="Screenshot aufnehmen (Ganzes Fenster oder Rechteck-Auswahl · Kompakt / Original)"
                 >
-                  <span>📸</span>
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                    <circle cx="12" cy="13" r="3.2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </button>
                 <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('matrixel:toggle-ui-inspector'))}
-              className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center rounded-full px-2 sm:px-2.5 transition-colors text-[var(--lumina-accent-text)]/70 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45"
-              title="🎯 Bauteil- & Quellcode-Inspektor (.tsx-Datei + Screenshot für Fehlermeldungen)"
-              aria-label="Bauteil- & Quellcode-Inspektor"
-            >
-              <Crosshair className="w-5 h-5 shrink-0" />
-            </button>
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('matrixel:toggle-ui-inspector'))}
+                  className="p-2 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] hover:bg-[var(--lumina-surface)] transition-colors"
+                  title="Bauteil- & Quellcode-Inspektor (.tsx-Datei + Diagnose-Screenshot für die KI)"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="7" strokeLinecap="round" strokeLinejoin="round" />
+                    <circle cx="12" cy="12" r="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+                  </svg>
+                </button>
               </>
             )}
             <OllamaVramStatusBadge baseUrl={activeProfile?.baseUrl} />
