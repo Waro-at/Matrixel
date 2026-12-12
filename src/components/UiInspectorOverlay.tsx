@@ -88,88 +88,172 @@ export function detectTsxSourceForElement(el: HTMLElement | null): InspectedTarg
 }
 
 export async function renderUiDiagnosticSnapshotBlob(info: InspectedTargetInfo | null): Promise<Blob | null> {
-  const vw = Math.max(800, window.innerWidth || 1280);
-  const vh = Math.max(600, window.innerHeight || 800);
+  const vw = Math.max(window.innerWidth || 1280, 320);
+  const vh = Math.max(window.innerHeight || 800, 240);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const canvas = document.createElement('canvas');
-  canvas.width = vw;
-  canvas.height = vh;
+  canvas.width = Math.round(vw * dpr);
+  canvas.height = Math.round(vh * dpr);
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  ctx.scale(dpr, dpr);
 
-  // 1. Hintergrund im aktuellen Matrixel-Look zeichnen
+  const rootStyle = window.getComputedStyle(document.documentElement);
+  const bodyStyle = window.getComputedStyle(document.body);
   const isDark = document.documentElement.classList.contains('dark');
-  ctx.fillStyle = isDark ? '#14171c' : '#f7f4eb';
+  ctx.fillStyle =
+    bodyStyle.backgroundColor && bodyStyle.backgroundColor !== 'rgba(0, 0, 0, 0)'
+      ? bodyStyle.backgroundColor
+      : rootStyle.backgroundColor && rootStyle.backgroundColor !== 'rgba(0, 0, 0, 0)'
+      ? rootStyle.backgroundColor
+      : isDark
+      ? '#0f1117'
+      : '#f4f5f8';
   ctx.fillRect(0, 0, vw, vh);
 
-  // 2. Falls ein <canvas> (z.B. Skizzenbrett) oder <img> im Viewport sichtbar ist, originalgetreu einzeichnen
-  document.querySelectorAll('canvas, img').forEach((node) => {
-    try {
-      const r = node.getBoundingClientRect();
-      if (r.width > 10 && r.height > 10 && r.bottom > 0 && r.top < vh) {
-        ctx.drawImage(node as CanvasImageSource, r.left, r.top, r.width, r.height);
-      }
-    } catch {
-      // Cross-origin image ignorieren
-    }
-  });
+  const roundRectPath = (x: number, y: number, w: number, h: number, r: number) => {
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  };
 
-  // 3. Alle sichtbaren UI-Boxen & Texte als scharfe Röntgen-Skizze der aktuellen Matrixel-Ansicht einzeichnen
-  const uiNodes = Array.from(document.querySelectorAll('header, aside, main, section, button, input, textarea, [role="dialog"], h1, h2, h3, p, span'));
-  for (const node of uiNodes.slice(0, 350)) {
-    const el = node as HTMLElement;
-    if (el.closest('[data-mx-inspector-overlay="true"]')) continue;
+  const all = Array.from(document.body.querySelectorAll('*')) as HTMLElement[];
+  for (const el of all) {
+    if (el.closest('[data-ui-inspector-overlay]') || el.closest('[data-inspector-overlay]')) continue;
     const r = el.getBoundingClientRect();
-    if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
-    const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
+    if (r.width <= 1 || r.height <= 1 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
+    const cs = window.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0) continue;
 
-    if (['HEADER', 'ASIDE', 'BUTTON', 'INPUT', 'TEXTAREA'].includes(el.tagName) || el.getAttribute('role') === 'dialog') {
-      ctx.fillStyle = isDark ? 'rgba(38, 43, 54, 0.78)' : 'rgba(255, 255, 255, 0.85)';
-      ctx.fillRect(r.left, r.top, r.width, r.height);
-      ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(100, 116, 139, 0.28)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(r.left, r.top, r.width, r.height);
+    const radius = parseFloat(cs.borderTopLeftRadius || '0') || 0;
+    const bg = cs.backgroundColor;
+    const bgImg = cs.backgroundImage;
+
+    if (bgImg && bgImg.includes('gradient')) {
+      const grad = ctx.createLinearGradient(r.left, r.top, r.right, r.bottom);
+      grad.addColorStop(0, '#6366f1');
+      grad.addColorStop(1, '#9333ea');
+      ctx.fillStyle = grad;
+      roundRectPath(r.left, r.top, r.width, r.height, radius);
+      ctx.fill();
+    } else if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+      ctx.fillStyle = bg;
+      roundRectPath(r.left, r.top, r.width, r.height, radius);
+      ctx.fill();
     }
 
-    if (el.children.length === 0 && el.innerText && el.innerText.trim().length > 0) {
-      const txt = el.innerText.trim().replace(/\s+/g, ' ').slice(0, 65);
-      ctx.fillStyle = isDark ? '#e2e8f0' : '#1e293b';
-      ctx.font = '12px sans-serif';
-      ctx.fillText(txt, r.left + 4, r.top + Math.min(r.height - 4, 16));
+    const bw = parseFloat(cs.borderTopWidth || '0');
+    if (bw > 0 && cs.borderTopStyle !== 'none' && cs.borderTopColor !== 'rgba(0, 0, 0, 0)') {
+      ctx.strokeStyle = cs.borderTopColor;
+      ctx.lineWidth = Math.min(bw, 3);
+      roundRectPath(r.left, r.top, r.width, r.height, radius);
+      ctx.stroke();
+    }
+
+    if (el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0) {
+      try {
+        ctx.save();
+        roundRectPath(r.left, r.top, r.width, r.height, radius);
+        ctx.clip();
+        ctx.drawImage(el, r.left, r.top, r.width, r.height);
+        ctx.restore();
+      } catch {}
+    } else if (el instanceof HTMLCanvasElement && el.width > 0 && el.height > 0) {
+      try {
+        ctx.drawImage(el, r.left, r.top, r.width, r.height);
+      } catch {}
+    }
+
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+      const val = (el as HTMLInputElement).value || (el as HTMLInputElement).placeholder || '';
+      if (val) {
+        ctx.save();
+        roundRectPath(r.left + 2, r.top + 2, Math.max(0, r.width - 4), Math.max(0, r.height - 4), radius);
+        ctx.clip();
+        ctx.fillStyle = (el as HTMLInputElement).value ? (cs.color || '#1e293b') : '#94a3b8';
+        const fSize = Math.min(15, Math.max(10, parseFloat(cs.fontSize || '12')));
+        ctx.font = `${cs.fontWeight || '400'} ${fSize}px sans-serif`;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(val.slice(0, 90), r.left + 10, r.top + r.height / 2);
+        ctx.restore();
+      }
+    }
+
+    for (let i = 0; i < el.childNodes.length; i++) {
+      const node = el.childNodes[i];
+      if (node.nodeType === Node.TEXT_NODE) {
+        const txt = (node.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!txt) continue;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(r.left, r.top, r.width, r.height);
+        ctx.clip();
+        ctx.fillStyle = cs.color || (isDark ? '#e5e7eb' : '#1f2937');
+        const fontSize = Math.min(20, Math.max(9, parseFloat(cs.fontSize || '12')));
+        ctx.font = `${cs.fontWeight || '400'} ${fontSize}px sans-serif`;
+        ctx.textBaseline = 'top';
+        const padL = Math.min(24, parseFloat(cs.paddingLeft || '0') || 2);
+        const padT = Math.min(20, parseFloat(cs.paddingTop || '0') || 2);
+        const maxW = Math.max(20, r.width - padL - 4);
+        const words = txt.split(' ');
+        let line = '';
+        let yPos = r.top + padT;
+        const lineH = fontSize * 1.3;
+        for (const w of words) {
+          const testLine = line ? `${line} ${w}` : w;
+          if (ctx.measureText(testLine).width > maxW && line) {
+            ctx.fillText(line, r.left + padL, yPos);
+            line = w;
+            yPos += lineH;
+            if (yPos > r.bottom - 2) break;
+          } else {
+            line = testLine;
+          }
+        }
+        if (line && yPos <= r.bottom) {
+          ctx.fillText(line, r.left + padL, yPos);
+        }
+        ctx.restore();
+      }
     }
   }
 
-  // 4. Wenn ein spezifisches Bauteil mit dem Fadenkreuz ausgewählt wurde: Leuchtend rot markieren + Quellcode-Banner!
   if (info) {
-    const { x, y, width, height } = info.rect;
-    ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(x, y, width, height);
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
-    ctx.fillRect(x, y, width, height);
+    const tr = info.rect;
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
+    ctx.fillRect(tr.x, tr.y, tr.width, tr.height);
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(tr.x, tr.y, tr.width, tr.height);
 
-    // Info-Banner oben ins Bild zeichnen
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(16, 16, Math.min(vw - 32, 760), 74);
+    const bannerH = 54;
+    const bannerY = tr.y > bannerH + 16 ? 10 : Math.max(10, vh - bannerH - 12);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+    roundRectPath(12, bannerY, Math.min(vw - 24, 760), bannerH, 10);
+    ctx.fill();
     ctx.strokeStyle = '#10b981';
     ctx.lineWidth = 2;
-    ctx.strokeRect(16, 16, Math.min(vw - 32, 760), 74);
+    ctx.stroke();
 
+    const filePath = (info as unknown as Record<string, string>)["tsxFile"] || 'src/App.tsx';
     ctx.fillStyle = '#34d399';
-    ctx.font = 'bold 16px monospace';
-    ctx.fillText(`🎯 QUELLE: ${info.tsxFile} (${info.componentName})`, 30, 44);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '13px sans-serif';
-    ctx.fillText(`Bauteil: ${info.label} · Tag: <${info.tagName}> · Position: ${x},${y} (${width}×${height}px)`, 30, 72);
-  } else {
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(16, 16, 520, 44);
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = 'bold 15px sans-serif';
-    ctx.fillText(`📸 Matrixel Ansichts-Aufnahme (${new Date().toLocaleTimeString('de-DE')})`, 28, 44);
+    ctx.font = 'bold 14px monospace';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`🎯 QUELLE: ${filePath} (${info.componentName})`, 24, bannerY + 10);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '12px sans-serif';
+    ctx.fillText(`Bauteil: ${info.label} · Tag: <${info.tagName}> · Position: ${Math.round(tr.x)},${Math.round(tr.y)} (${Math.round(tr.width)}×${Math.round(tr.height)}px)`, 24, bannerY + 32);
   }
 
-  return await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
+  return await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/png');
+  });
 }
 
 export const UiInspectorOverlay: React.FC = () => {

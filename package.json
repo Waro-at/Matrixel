@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "check:arch": "node scripts/check-architecture-health.mjs",
     "dev": "tsx server.ts",
     "start": "node server.ts",
     "build": "node scripts/check-i18n.mjs && vite build",
