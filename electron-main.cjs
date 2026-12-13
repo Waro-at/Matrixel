@@ -34,6 +34,9 @@ for (const envPath of envPaths) {
 
 // 2. Eingebauten Server im Produktionsmodus starten
 process.env.NODE_ENV = 'production';
+const serverPort = process.env.PORT || '3000';
+const serverUrl = `http://127.0.0.1:${serverPort}`;
+
 const serverCandidates = [
   path.join(__dirname, 'dist-server', 'electron-server.cjs'),
   path.join(__dirname, 'electron-server.cjs')
@@ -58,17 +61,19 @@ function waitForServer(url, maxRetries, onSuccess, onFallback) {
   const check = () => {
     attempts++;
     const req = http.get(url, (res) => {
-      if (res.statusCode === 200) {
+      if (res.statusCode && res.statusCode >= 200 && res.statusCode < 400) {
+        res.resume();
         onSuccess();
       } else if (attempts < maxRetries) {
-        setTimeout(check, 250);
+        res.resume();
+        setTimeout(check, 200);
       } else {
         onFallback();
       }
     });
     req.on('error', () => {
       if (attempts < maxRetries) {
-        setTimeout(check, 250);
+        setTimeout(check, 200);
       } else {
         onFallback();
       }
@@ -117,18 +122,23 @@ function createWindow() {
     }
   });
 
+  const loadLocalDistFallback = () => {
+    const localIndex = path.join(__dirname, 'dist', 'index.html');
+    if (mainWindow && fs.existsSync(localIndex)) {
+      mainWindow.loadFile(localIndex);
+    }
+  };
+
   waitForServer(
-    'http://localhost:3000',
-    25,
+    serverUrl,
+    40,
     () => {
-      if (mainWindow) mainWindow.loadURL('http://localhost:3000');
+      if (mainWindow) {
+        mainWindow.loadURL(serverUrl).catch(() => loadLocalDistFallback());
+      }
     },
     () => {
-      // Fallback: Direkt dist/index.html laden, falls lokaler Port blockiert wird
-      const localIndex = path.join(__dirname, 'dist', 'index.html');
-      if (mainWindow && fs.existsSync(localIndex)) {
-        mainWindow.loadFile(localIndex);
-      }
+      loadLocalDistFallback();
     }
   );
 
@@ -137,10 +147,11 @@ function createWindow() {
   });
 }
 
-// Linux Mint 21/22 & Ubuntu 24.04 AppImage Fix: AppArmor blockiert Chromium-Sandbox ohne --no-sandbox
+// Linux Mint 21/22 & Ubuntu 24.04 AppImage Fix: AppArmor & SHM-Fix
 try {
   app.commandLine.appendSwitch('no-sandbox');
   app.commandLine.appendSwitch('disable-gpu-sandbox');
+  app.commandLine.appendSwitch('disable-dev-shm-usage');
 } catch (_e) {}
 
 app.whenReady().then(createWindow);
@@ -149,7 +160,6 @@ app.on('window-all-closed', () => {
   app.quit();
   process.exit(0);
 });
-
 
 ipcMain.handle('matrixel-capture-page', async () => {
   try {

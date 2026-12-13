@@ -72,7 +72,8 @@
       "dist/**/*",
       "dist-server/**/*",
       "electron-main.cjs",
-      "package.json"
+      "package.json",
+      "public/**/*"
     ],
     "linux": {
       "target": [
@@ -90,6 +91,7 @@
     },
     "portable": {
       "artifactName": "Matrixel-Windows-x64.exe"
-    }
+    },
+    "asar": false
   }
 }
