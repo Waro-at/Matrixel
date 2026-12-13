@@ -150,11 +150,11 @@ export async function renderUiDiagnosticSnapshotBlob(info: InspectedTargetInfo |
   try {
     const vwNative = Math.max(320, window.innerWidth);
     const vhNative = Math.max(240, window.innerHeight);
-    const overlayEl = document.querySelector('[data-ui-inspector-overlay="true"]') as HTMLElement | null;
-    if (overlayEl) overlayEl.style.opacity = '0';
-    await new Promise((r) => setTimeout(r, 45));
+    const overlayEls = Array.from(document.querySelectorAll('[data-ui-inspector="true"], [data-ui-inspector-overlay="true"]')) as HTMLElement[];
+    overlayEls.forEach((el) => { el.style.opacity = '0'; });
+    await new Promise((r) => setTimeout(r, 55));
     const nativeDataUrl = await grabTrueHardwareFramebuffer(lastInspectorTriggerX, lastInspectorTriggerY);
-    if (overlayEl) overlayEl.style.opacity = '1';
+    overlayEls.forEach((el) => { el.style.opacity = '1'; });
 
     if (nativeDataUrl) {
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
