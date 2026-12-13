@@ -2,6 +2,15 @@ const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
+
+// Linux Mint 21/22 & Ubuntu 24.04 AppImage Fix: AppArmor, Sandbox & GPU-SHM-Fix (MUSS vor app.whenReady stehen!)
+try {
+  app.commandLine.appendSwitch('no-sandbox');
+  app.commandLine.appendSwitch('disable-gpu-sandbox');
+  app.commandLine.appendSwitch('disable-setuid-sandbox');
+  app.commandLine.appendSwitch('disable-dev-shm-usage');
+} catch (_e) {}
 
 // 1. .env nativ einlesen (Linux & Windows kompatibel!)
 const homeDir = app.getPath('home');
@@ -32,29 +41,31 @@ for (const envPath of envPaths) {
   }
 }
 
-// 2. Eingebauten Server im Produktionsmodus starten
 process.env.NODE_ENV = 'production';
-const serverPort = process.env.PORT || '3000';
-const serverUrl = `http://127.0.0.1:${serverPort}`;
 
-const serverCandidates = [
-  path.join(__dirname, 'dist-server', 'electron-server.cjs'),
-  path.join(__dirname, 'electron-server.cjs')
-];
-
-for (const candidate of serverCandidates) {
-  if (fs.existsSync(candidate)) {
-    try {
-      require(candidate);
-      console.log('Interner Matrixel-Server gestartet:', candidate);
-      break;
-    } catch (err) {
-      console.error('Fehler beim Starten des internen Servers:', err);
-    }
-  }
+// Prüft, ob ein Port frei ist (verhindert, dass ein alter Zombie-Prozess auf Port 3000 geladen wird!)
+function findFreePort(preferredPort) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', () => {
+      // Belegt -> nimm zufälligen freien Port oder preferredPort + 77
+      const srv2 = net.createServer();
+      srv2.unref();
+      srv2.on('error', () => resolve(preferredPort));
+      srv2.listen(0, '127.0.0.1', () => {
+        const p = srv2.address().port;
+        srv2.close(() => resolve(p));
+      });
+    });
+    srv.listen(preferredPort, '127.0.0.1', () => {
+      srv.close(() => resolve(preferredPort));
+    });
+  });
 }
 
 let mainWindow;
+let activeServerUrl = 'http://127.0.0.1:3000';
 
 function waitForServer(url, maxRetries, onSuccess, onFallback) {
   let attempts = 0;
@@ -82,14 +93,36 @@ function waitForServer(url, maxRetries, onSuccess, onFallback) {
   check();
 }
 
-function createWindow() {
+async function startServerAndCreateWindow() {
+  const preferred = Number(process.env.PORT) || 3000;
+  const chosenPort = await findFreePort(preferred);
+  process.env.PORT = String(chosenPort);
+  activeServerUrl = `http://127.0.0.1:${chosenPort}`;
+
+  const serverCandidates = [
+    path.join(__dirname, 'dist-server', 'electron-server.cjs'),
+    path.join(__dirname, 'electron-server.cjs')
+  ];
+
+  for (const candidate of serverCandidates) {
+    if (fs.existsSync(candidate)) {
+      try {
+        require(candidate);
+        console.log(`Interner Matrixel-Server gestartet (${candidate}) auf Port ${chosenPort}`);
+        break;
+      } catch (err) {
+        console.error('Fehler beim Starten des internen Servers:', err);
+      }
+    }
+  }
+
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 940,
     title: 'Matrixel',
     icon: path.join(__dirname, 'public', 'matrixel.png'),
     autoHideMenuBar: true,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#131314',
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -97,9 +130,25 @@ function createWindow() {
     }
   });
 
+  // Wichtig: Alten gecachten ServiceWorker & HTTP-Cache in ~/.config/Matrixel/ beim Start einmal sauber leeren!
+  // (IndexedDB & localStorage bleiben 100% erhalten!)
+  try {
+    await mainWindow.webContents.session.clearCache();
+    await mainWindow.webContents.session.clearStorageData({
+      storages: ['serviceworkers', 'cachestorage']
+    });
+  } catch (_e) {}
+
   try {
     mainWindow.webContents.session.setSpellCheckerLanguages(['de', 'en-US']);
-  } catch (e) {}
+  } catch (_e) {}
+
+  // F12 oder Ctrl+Shift+I öffnet jederzeit DevTools zur Diagnose
+  mainWindow.webContents.on('before-input-event', (_event, input) => {
+    if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {
+      mainWindow.webContents.toggleDevTools();
+    }
+  });
 
   mainWindow.webContents.on('context-menu', (_event, params) => {
     const menuTemplate = [];
@@ -130,11 +179,11 @@ function createWindow() {
   };
 
   waitForServer(
-    serverUrl,
-    40,
+    `${activeServerUrl}/api/health`,
+    50,
     () => {
       if (mainWindow) {
-        mainWindow.loadURL(serverUrl).catch(() => loadLocalDistFallback());
+        mainWindow.loadURL(activeServerUrl).catch(() => loadLocalDistFallback());
       }
     },
     () => {
@@ -147,14 +196,7 @@ function createWindow() {
   });
 }
 
-// Linux Mint 21/22 & Ubuntu 24.04 AppImage Fix: AppArmor & SHM-Fix
-try {
-  app.commandLine.appendSwitch('no-sandbox');
-  app.commandLine.appendSwitch('disable-gpu-sandbox');
-  app.commandLine.appendSwitch('disable-dev-shm-usage');
-} catch (_e) {}
-
-app.whenReady().then(createWindow);
+app.whenReady().then(startServerAndCreateWindow);
 
 app.on('window-all-closed', () => {
   app.quit();
