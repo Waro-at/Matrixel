@@ -16,27 +16,46 @@ export default defineConfig(() => {
         name: 'matrixel-native-screen-capture',
         configureServer(server) {
           server.middlewares.use('/__matrixel_gpu_capture', (req: any, res: any) => {
-            if (req.method !== 'POST') {
-              res.statusCode = 405;
-              res.end(JSON.stringify({ ok: false }));
-              return;
-            }
-            let body = '';
-            req.on('data', (chunk: any) => { body += chunk; });
-            req.on('end', () => {
+            const runCapture = (inputJson: string) => {
               try {
-                                const proc = spawnSync('python3', ['scripts/capture-linux-viewport.py'], {
-                  input: body,
+                const scriptPath = path.resolve(rootDir, 'scripts/capture-linux-viewport.py');
+                const proc = spawnSync('python3', [scriptPath], {
+                  input: inputJson,
                   encoding: 'utf-8',
-                  timeout: 4000,
+                  timeout: 5000,
+                  maxBuffer: 64 * 1024 * 1024,
                 });
+                res.statusCode = 200;
                 res.setHeader('Content-Type', 'application/json');
-                res.end(proc.stdout || JSON.stringify({ ok: false, error: proc.stderr }));
+                res.setHeader('Cache-Control', 'no-store');
+                const out = (proc.stdout || '').trim();
+                res.end(out || JSON.stringify({ ok: false, error: String(proc.stderr || proc.error || 'empty stdout') }));
               } catch (err: any) {
+                res.statusCode = 500;
                 res.setHeader('Content-Type', 'application/json');
                 res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
               }
-            });
+            };
+
+            if (req.method === 'GET') {
+              const urlObj = new URL(req.url || '', 'http://localhost');
+              const payload = JSON.stringify({
+                clientX: Number(urlObj.searchParams.get('clientX') || 0),
+                clientY: Number(urlObj.searchParams.get('clientY') || 0),
+                vw: Number(urlObj.searchParams.get('vw') || 1280),
+                vh: Number(urlObj.searchParams.get('vh') || 800),
+                screenX: Number(urlObj.searchParams.get('screenX') || 0),
+                screenY: Number(urlObj.searchParams.get('screenY') || 0),
+                outerWidth: Number(urlObj.searchParams.get('outerWidth') || 1280),
+                outerHeight: Number(urlObj.searchParams.get('outerHeight') || 800),
+              });
+              runCapture(payload);
+              return;
+            }
+
+            let body = '';
+            req.on('data', (chunk: any) => { body += chunk; });
+            req.on('end', () => runCapture(body || '{}'));
           });
         },
       },
@@ -84,7 +103,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__matrixel_gpu_capture/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
