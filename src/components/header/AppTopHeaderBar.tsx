@@ -482,6 +482,10 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                               activeProfile.selectedModel,
                               settings.customCloudModels
                             );
+                            const isNarrowPhone = typeof window !== 'undefined' && window.innerWidth < 640;
+                            if (isNarrowPhone) {
+                              return meta.name;
+                            }
                             const provSuffix = meta.providerLabel ? ` · ${meta.providerLabel}` : '';
                             if (meta.category === 'image') {
                               return `${meta.name}${provSuffix} · ${localizeModelRole(meta.roleLabel, t)}`;
@@ -500,6 +504,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                             }
                             return `${meta.name}${provSuffix}`;
                           })()
+                        : typeof window !== 'undefined' && window.innerWidth < 640
+                        ? activeProfile.selectedModel
                         : `${activeProfile.selectedModel} · T ${activeProfile.temperature.toFixed(1)}${
                             activeProfile.provider === 'ollama'
                               ? ` · ${formatCtxShortLocalized(activeProfile.numCtx)}`

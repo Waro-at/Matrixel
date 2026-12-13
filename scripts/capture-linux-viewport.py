@@ -32,11 +32,25 @@ def main():
     else:
         _, root_x, root_y, _ = root_win.get_pointer()
 
+    # Aktiven Monitor ermitteln (verhindert schwarze Ränder bei 2 Monitoren!)
+    mon = None
+    if hasattr(display, "get_monitor_at_point"):
+        ref_x = int(root_x) if (client_x > 0 or client_y > 0) else int(win_x + max(40, vw / 2))
+        ref_y = int(root_y) if (client_x > 0 or client_y > 0) else int(win_y + max(40, vh / 2))
+        mon = display.get_monitor_at_point(ref_x, ref_y)
+
+    mon_x, mon_y, mon_w, mon_h = 0, 0, rw_w, rw_h
     scale = 1.0
-    if outer_w > 100 and rw_w >= outer_w * 1.4:
-        ratio = round(rw_w / outer_w, 2)
-        if 1.2 <= ratio <= 3.0 and (root_x > outer_w or root_y > outer_h):
-            scale = ratio
+    if mon is not None:
+        geom = mon.get_geometry()
+        sf = max(1, int(mon.get_scale_factor() or 1))
+        # Prüfen ob Gdk bereits physische oder logische Koordinaten liefert
+        if geom.width * sf <= rw_w and sf > 1 and outer_w <= geom.width * 1.05:
+            scale = float(sf)
+        mon_x = int(geom.x * scale)
+        mon_y = int(geom.y * scale)
+        mon_w = int(geom.width * scale)
+        mon_h = int(geom.height * scale)
 
     eff_vw = int(round(vw * scale))
     eff_vh = int(round(vh * scale))
@@ -49,10 +63,10 @@ def main():
         x0 = int(round(win_x * scale))
         y0 = int(round((win_y + chrome_top) * scale))
 
-    x0 = max(0, min(x0, rw_w - 10))
-    y0 = max(0, min(y0, rw_h - 10))
-    w = max(10, min(eff_vw, rw_w - x0))
-    h = max(10, min(eff_vh, rw_h - y0))
+    x0 = max(mon_x, min(x0, mon_x + mon_w - 20))
+    y0 = max(mon_y, min(y0, mon_y + mon_h - 20))
+    w = max(20, min(eff_vw, (mon_x + mon_w) - x0, rw_w - x0))
+    h = max(20, min(eff_vh, (mon_y + mon_h) - y0, rw_h - y0))
 
     pixbuf = Gdk.pixbuf_get_from_window(root_win, x0, y0, w, h)
     if not pixbuf:

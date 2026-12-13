@@ -497,7 +497,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
       } else if (target === 'sketchpad') {
         window.dispatchEvent(
           new CustomEvent('matrixel:open-backdrop-stage', {
-            detail: { stage: 'whiteboard' },
+            detail: { stage: 'whiteboard', forceOpen: true },
           })
         );
         setTimeout(() => {
@@ -554,7 +554,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
             onClick={() => setQuality('compact')}
             className={`px-2.5 py-1 rounded-full font-semibold transition-all ${
               quality === 'compact'
-                ? 'bg-emerald-600 text-white shadow-sm'
+                ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] shadow-sm'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -565,7 +565,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
             onClick={() => setQuality('original')}
             className={`px-2.5 py-1 rounded-full font-semibold transition-all ${
               quality === 'original'
-                ? 'bg-indigo-600 text-white shadow-sm'
+                ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] shadow-sm'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -578,12 +578,12 @@ export const ScreenCaptureToolModal: React.FC = () => {
         {/* Zone 2: Aktiver Bereich (Ganzes Fenster vs. Gezogener Rahmen) */}
         {!hasValidSelection ? (
           <div
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50/90 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70 font-semibold"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border border-[var(--lumina-accent)]/35 font-semibold"
             title="Aktuell wird das ganze Fenster aufgenommen. Ziehe mit der Maus einen Rahmen auf dem Bildschirm, wenn du nur einen Ausschnitt möchtest."
           >
             <span>🖼️</span>
             <span>Ganzes Fenster</span>
-            <span className="text-[11px] font-normal text-indigo-500/90 dark:text-indigo-300/80">
+            <span className="text-[11px] font-normal opacity-80">
               (oder Rahmen ziehen ✂️)
             </span>
           </div>
@@ -611,7 +611,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
           type="button"
           disabled={busy}
           onClick={() => executeCapture('chat', !hasValidSelection)}
-          className="px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-sm transition flex items-center gap-1.5"
+          className="px-3 py-1 rounded-full bg-[var(--lumina-accent)] hover:brightness-110 text-[var(--lumina-accent-fg)] font-semibold shadow-sm transition flex items-center gap-1.5"
           title={hasValidSelection ? 'Gezogenen Ausschnitt in den Chat einfügen' : 'Ganzes Fenster in den Chat einfügen'}
         >
           <span>💬</span>
@@ -659,7 +659,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
       {/* Auswahl-Rechteck */}
       {selection && selection.w > 4 && selection.h > 4 && (
         <div
-          className="pointer-events-none fixed border-2 border-emerald-400 bg-white/5 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] rounded-xl"
+          className="pointer-events-none fixed border-2 border-[var(--lumina-accent)] bg-white/5 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] rounded-xl"
           style={{
             left: selection.x,
             top: selection.y,

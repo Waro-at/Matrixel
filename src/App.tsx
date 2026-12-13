@@ -2052,12 +2052,13 @@ export default function App() {
 
   useEffect(() => {
     const onOpenBackdropStage = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ stage?: 'whiteboard' | 'notes-todo' } | undefined>).detail;
+      const detail = (ev as CustomEvent<{ stage?: 'whiteboard' | 'notes-todo'; forceOpen?: boolean } | undefined>).detail;
       const stage = detail?.stage;
+      const forceOpen = Boolean(detail?.forceOpen);
       if (stage !== 'whiteboard' && stage !== 'notes-todo') return;
 
       const isCurrentlyFull = !isWorkbenchBackdropActive || (!chatSheetCollapsed && chatSheetHeightPct >= 98 && !isNotesOpen);
-      if (isNotesOpen && activeBackdropStage === stage && !isCurrentlyFull) {
+      if (!forceOpen && isNotesOpen && activeBackdropStage === stage && !isCurrentlyFull) {
         applyChatSheetMode('full');
       } else {
         if (easelPanelOpen && easelBackdropMode) {
@@ -2537,7 +2538,7 @@ export default function App() {
         <div data-mx-layer="chat-roller" className="mx-chat-roller flex flex-1 min-h-0 overflow-hidden relative">
           <div className="flex flex-1 flex-col min-w-0 min-h-0 relative overflow-hidden">
           {isWorkbenchBackdropActive && (
-            <div className={`absolute inset-0 right-0 ${(easelPanelOpen && easelBackdropMode && Boolean(enabledModules.easel)) ? "sm:right-[395px] md:right-[400px] lg:right-[405px]" : ""} z-10`}>
+            <div className={`absolute inset-0 right-0 ${(easelPanelOpen && easelBackdropMode && Boolean(enabledModules.easel)) ? "md:right-[390px]" : ""} z-10`}>
               {activeBackdropStage === 'notes-todo' ? (
                 <NotesTodoBoardModal
                   isOpen={true}
@@ -2559,14 +2560,14 @@ export default function App() {
           )}
           {/* Schwebender runder ↑ Knopf unten über dem großen Bild, wenn der Chat versenkt ist */}
           {isEaselBackdropActive && chatSheetCollapsed && (
-            <div className={`absolute bottom-3 left-0 right-0 ${(easelPanelOpen && easelBackdropMode && Boolean(enabledModules.easel)) ? "sm:right-[395px] md:right-[400px] lg:right-[405px]" : ""} z-30 flex items-center justify-center gap-2 pointer-events-none`}>
+            <div className={`absolute bottom-3 left-0 right-0 ${(easelPanelOpen && easelBackdropMode && Boolean(enabledModules.easel)) ? "md:right-[390px]" : ""} z-30 flex items-center justify-center gap-2 pointer-events-none`}>
               <button
                 type="button"
                 onClick={() => setChatSheetCollapsed(false)}
                 title="Chat übers Bild hochholen"
                 className="pointer-events-auto group flex items-center gap-2.5 rounded-full bg-white text-slate-900 pl-2 pr-4 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.55)] border border-gray-200 hover:scale-105 transition font-bold text-xs"
               >
-                <span className="w-8 h-8 rounded-full bg-slate-100 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center text-base font-black shadow-inner transition">
+                <span className="w-8 h-8 rounded-full bg-slate-100 group-hover:bg-[var(--lumina-accent)] group-hover:text-[var(--lumina-accent-fg)] flex items-center justify-center text-base font-black shadow-inner transition">
                   ↑
                 </span>
                 <span>💬 Chat einblenden</span>
@@ -2581,7 +2582,7 @@ export default function App() {
                 ? 'flex flex-1 flex-col min-w-0 min-h-0'
                 : chatSheetCollapsed
                   ? 'pointer-events-none opacity-0 fixed -bottom-full left-0 w-0 h-0 overflow-hidden'
-                  : `absolute bottom-0 left-0 right-0 ${(easelPanelOpen && easelBackdropMode && Boolean(enabledModules.easel)) ? "sm:right-[395px] md:right-[400px] lg:right-[405px]" : ""} z-20 flex flex-col min-w-0 min-h-0 rounded-t-3xl border-t border-x border-white/30 dark:border-gray-700/80 easel-frosted-chat backdrop-blur-xl shadow-[0_-18px_50px_rgba(0,0,0,0.5)]`
+                  : `absolute bottom-0 left-0 right-0 ${(easelPanelOpen && easelBackdropMode && Boolean(enabledModules.easel)) ? "md:right-[390px]" : ""} z-20 flex flex-col min-w-0 min-h-0 rounded-t-3xl border-t border-x border-white/30 dark:border-gray-700/80 easel-frosted-chat backdrop-blur-xl shadow-[0_-18px_50px_rgba(0,0,0,0.5)]`
             }
           >
             {/* Zieh-Griff & weiße runde ↑ / ↓ Buttons am oberen Rand des Milchglas-Chats */}
@@ -2627,7 +2628,7 @@ export default function App() {
                     type="button"
                     onClick={() => setChatSheetHeightPct((h) => (h < 68 ? 78 : h < 98 ? 100 : 50))}
                     title={chatSheetHeightPct < 78 ? 'Chat höher ziehen' : 'Chat halbhoch (Bild oben sichtbar)'}
-                    className="w-7 h-7 rounded-full bg-white text-slate-900 shadow-md border border-gray-200 hover:bg-blue-50 flex items-center justify-center font-black text-sm transition"
+                    className="w-7 h-7 rounded-full bg-white text-slate-900 shadow-md border border-gray-200 hover:bg-[var(--lumina-accent-soft)] hover:text-[var(--lumina-accent-text)] flex items-center justify-center font-black text-sm transition"
                   >
                     ↑
                   </button>

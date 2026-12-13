@@ -295,7 +295,10 @@ export function EaselPanel(props: EaselPanelProps) {
       for (let r = 0; r < runs; r++) {
         if (runs > 1) setBatchStepInfo(`${r + 1}/${runs}`);
         const baseSeed = activeThread?.lockedSeed ?? (manualSeed ? Number(manualSeed) : undefined);
-        const seedForRun = typeof baseSeed === 'number' ? baseSeed + r : undefined;
+        const seedForRun =
+          typeof baseSeed === 'number' && !Number.isNaN(baseSeed)
+            ? baseSeed + r
+            : Math.floor(100000 + Math.random() * 2147000000) + r * 997;
         const refCardsSelected = (db?.referenceCards || []).filter((c) => selectedRefIds.includes(c.id) && c.mediaId);
         const refPreviewMap: Record<string, string | undefined> = {};
         for (const rc of refCardsSelected) {
@@ -343,7 +346,11 @@ export function EaselPanel(props: EaselPanelProps) {
           mediaId: data.mediaId, previewUrl: data.previewUrl, mimeType: data.mimeType || 'image/png',
           width: data.width || 1024, height: data.height || 1024,
           engineLabel: data.engineLabel || 'Studio-KI', durationMs: data.durationMs || 0,
-        }, !continueCurrent && !overrideOutpaint && r > 0);
+        }, false);
+      }
+      if (runs > 1) {
+        setInfoBanner(`✨ ${runs} Varianten auf diesem Blatt gespeichert! Tipp: Oben auf „⊞ Leuchttisch“ klicken zum Vergleichen.`);
+        setTimeout(() => setInfoBanner(null), 5500);
       }
     } catch (e: any) { setErrorMsg(e?.message || 'Fehler beim Malen'); }
     finally { setBusyPaint(false); setBatchStepInfo(null); }
@@ -364,8 +371,30 @@ export function EaselPanel(props: EaselPanelProps) {
 
   const downloadEaselVersionEntry = async (targetVer: EaselVersionEntry) => {
     try {
-      const res = await fetch(targetVer.previewUrl);
-      let blob = await res.blob();
+      let blob: Blob | null = null;
+      const srcUrl = targetVer.previewUrl || '';
+      if (srcUrl.startsWith('data:')) {
+        const commaIdx = srcUrl.indexOf(',');
+        const header = srcUrl.slice(0, commaIdx);
+        const mimeMatch = header.match(/data:([^;]+)/);
+        const mime = mimeMatch ? mimeMatch[1] : (targetVer.mimeType || 'image/png');
+        const binStr = atob(srcUrl.slice(commaIdx + 1));
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        blob = new Blob([bytes], { type: mime });
+      } else if (srcUrl) {
+        try {
+          const res = await fetch(srcUrl);
+          if (res.ok) blob = await res.blob();
+        } catch {}
+      }
+      if ((!blob || blob.size === 0) && targetVer.mediaId) {
+        const vaultRes = await fetch(`/api/vault/media/${encodeURIComponent(targetVer.mediaId)}`);
+        if (vaultRes.ok) blob = await vaultRes.blob();
+      }
+      if (!blob || blob.size === 0) {
+        throw new Error('Bilddaten konnten nicht geladen werden.');
+      }
       if (blob.type.includes('png')) {
         blob = await injectPngRecipeChunk(blob, {
           generator: 'Matrixel Studio v2.11.24',
@@ -394,7 +423,9 @@ export function EaselPanel(props: EaselPanelProps) {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 3000);
+      setInfoBanner(`✅ Bild v${targetVer.version} (${filename}) gespeichert!`);
+      setTimeout(() => setInfoBanner(null), 3500);
+      setTimeout(() => URL.revokeObjectURL(u), 4000);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Speichern fehlgeschlagen.');
     }
@@ -713,7 +744,7 @@ export function EaselPanel(props: EaselPanelProps) {
                 const nextPrompt = await enhancePromptUniversal(wish);
                 if (nextPrompt) setWish(nextPrompt);
               } finally { setBusyEnhance(false); }
-            }} className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 flex items-center gap-1 disabled:opacity-40">
+            }} className="text-[11px] font-semibold text-[var(--lumina-accent-text)] flex items-center gap-1 disabled:opacity-40">
               <Wand2 className="w-3 h-3" /> {busyEnhance ? 'Veredle…' : 'KI-Drehbuch'}
             </button>
           </div>
@@ -721,11 +752,11 @@ export function EaselPanel(props: EaselPanelProps) {
 
         <textarea rows={3} value={wish} onChange={(e) => setWish(e.target.value)}
           placeholder="Beschreibe auf Deutsch, was du sehen oder am aktuellen Bild verändern möchtest…"
-          className="w-full rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 outline-none" />
+          className="w-full rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-[var(--lumina-accent)] outline-none" />
 
         {currentVersion && (
           <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none">
-            <input type="checkbox" checked={continueCurrent} onChange={(e) => setContinueCurrent(e.target.checked)} className="rounded accent-blue-600" />
+            <input type="checkbox" checked={continueCurrent} onChange={(e) => setContinueCurrent(e.target.checked)} className="rounded accent-[var(--lumina-accent)]" />
             <span>🔄 Am sichtbaren Bild weiterarbeiten (statt komplett neu zu beginnen)</span>
           </label>
         )}
@@ -982,7 +1013,7 @@ export function EaselPanel(props: EaselPanelProps) {
             <p className="text-xs whitespace-pre-wrap text-gray-700 dark:text-gray-200 max-h-72 overflow-y-auto">{xrayText}</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => { setWish(xrayText); setXrayText(null); }}
-                className="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-semibold">Ins Wunschfeld übernehmen</button>
+                className="px-3 py-1.5 rounded-xl bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] text-xs font-semibold">Ins Wunschfeld übernehmen</button>
             </div>
           </div>
         </div>

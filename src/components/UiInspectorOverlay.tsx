@@ -28,10 +28,11 @@ export function detectTsxSourceForElement(el: HTMLElement | null): InspectedTarg
   let tsxFile = 'src/App.tsx';
   let componentName = 'App';
 
-  if (fullClassAndId.includes('main-hdr') || fullClassAndId.includes('header') || chain.some((n) => n.tagName === 'HEADER')) {
+  const inTrueEaselScope = Boolean(el.closest('.easel-theme-scope'));
+  if (fullClassAndId.includes('main-hdr') || chain.some((n) => n.tagName === 'HEADER')) {
     tsxFile = 'src/components/header/AppTopHeaderBar.tsx';
     componentName = 'AppTopHeaderBar';
-  } else if (fullClassAndId.includes('easel') || fullClassAndId.includes('atelier') || fullClassAndId.includes('leuchttisch') || fullClassAndId.includes('staffelei')) {
+  } else if (inTrueEaselScope) {
     if (fullClassAndId.includes('lightbox') || fullClassAndId.includes('kontaktabzug')) {
       tsxFile = 'src/modules/easel/EaselLightboxGrid.tsx';
       componentName = 'EaselLightboxGrid';
@@ -42,6 +43,9 @@ export function detectTsxSourceForElement(el: HTMLElement | null): InspectedTarg
       tsxFile = 'src/modules/easel/EaselPanel.tsx';
       componentName = 'EaselPanel';
     }
+  } else if (chain.some((n) => n.tagName === 'FOOTER') || fullClassAndId.includes('main-cmp') || fullClassAndId.includes('composer') || chain.some((n) => n.tagName === 'TEXTAREA')) {
+    tsxFile = 'src/components/ChatComposer.tsx';
+    componentName = 'ChatComposer';
   } else if (fullClassAndId.includes('whiteboard') || fullClassAndId.includes('skizze') || chain.some((n) => n.tagName === 'CANVAS')) {
     tsxFile = 'src/modules/workbench/WorkbenchWhiteboardStage.tsx';
     componentName = 'WorkbenchWhiteboardStage';
@@ -395,7 +399,7 @@ export const UiInspectorOverlay: React.FC = () => {
       const blob = await renderUiDiagnosticSnapshotBlob(null);
       if (!blob) return;
       const file = new File([blob], `matrixel-ansicht-${Date.now()}.png`, { type: 'image/png' });
-      window.dispatchEvent(new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'whiteboard' } }));
+      window.dispatchEvent(new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'whiteboard', forceOpen: true } }));
       window.setTimeout(() => {
         window.dispatchEvent(new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } }));
       }, 120);
@@ -465,7 +469,7 @@ export const UiInspectorOverlay: React.FC = () => {
     const blob = await renderUiDiagnosticSnapshotBlob(targetSnap);
     if (!blob) return;
     const file = new File([blob], `inspektor-${targetSnap.componentName}-${Date.now()}.png`, { type: 'image/png' });
-    window.dispatchEvent(new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'whiteboard' } }));
+    window.dispatchEvent(new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'whiteboard', forceOpen: true } }));
     window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } }));
     }, 140);

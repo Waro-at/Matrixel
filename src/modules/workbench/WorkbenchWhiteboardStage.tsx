@@ -40,6 +40,7 @@ interface DrawElement {
   width: number;
   points: Point[];
   text?: string;
+  fontSize?: number;
 }
 
 interface BgImageLayout {
@@ -201,8 +202,10 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
 
   const [wheelPos, setWheelPos] = useState<{ x: number; y: number } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
-  const [textPromptPos, setTextPromptPos] = useState<{ x: number; y: number; canvasX: number; canvasY: number } | null>(null);
+  const [textPromptPos, setTextPromptPos] = useState<{ x: number; y: number; canvasX: number; canvasY: number; editingId?: string } | null>(null);
   const [textDraft, setTextDraft] = useState('');
+  const [textFontSize, setTextFontSize] = useState<number>(24);
+  const textDragRef = useRef<{ startClientX: number; startClientY: number; origX: number; origY: number; origCanvasX: number; origCanvasY: number } | null>(null);
 
   // Hintergrundbild aus DataURL wiederherstellen beim Blattwechsel
   useEffect(() => {
@@ -421,8 +424,10 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
       if (f) loadImageFromBlob(f);
     };
     window.addEventListener('matrixel:whiteboard-load-file', onExternalLoadFile);
-    return () => window.removeEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('paste', onPaste);
       window.removeEventListener('matrixel:whiteboard-load-file', onExternalLoadFile);
+    };
   }, [loadImageFromBlob]);
 
   const drawSingleElement = (ctx: CanvasRenderingContext2D, el: DrawElement) => {
@@ -479,7 +484,7 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
       ctx.ellipse((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, Math.max(2, Math.abs(p1.x - p0.x) / 2), Math.max(2, Math.abs(p1.y - p0.y) / 2), 0, 0, Math.PI * 2);
       ctx.stroke();
     } else if (el.tool === 'text' && el.text) {
-      const fontSize = Math.max(16, el.width * 3.4);
+      const fontSize = el.fontSize || Math.max(16, el.width * 3.4);
       ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
       const metrics = ctx.measureText(el.text);
       const pad = 6;
@@ -625,7 +630,40 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
     }
     if (tool === 'text') {
       const box = containerRef.current?.getBoundingClientRect();
-      if (box) { setTextPromptPos({ x: e.clientX - box.left, y: e.clientY - box.top, canvasX: pt.x, canvasY: pt.y }); setTextDraft(''); }
+      if (!box) return;
+      if (textPromptPos && textDraft.trim()) {
+        commitTextOverlay();
+        return;
+      }
+      const hitIdx = [...elements].reverse().findIndex((el) => {
+        if (el.tool !== 'text' || !el.text || !el.points[0]) return false;
+        const fs = el.fontSize || Math.max(16, el.width * 3.4);
+        const approxW = Math.max(60, el.text.length * fs * 0.62) + 20;
+        const px = el.points[0].x;
+        const py = el.points[0].y;
+        return pt.x >= px - 10 && pt.x <= px + approxW && pt.y >= py - fs - 10 && pt.y <= py + 14;
+      });
+      if (hitIdx !== -1) {
+        const realIdx = elements.length - 1 - hitIdx;
+        const hitEl = elements[realIdx];
+        const fs = hitEl.fontSize || Math.max(16, hitEl.width * 3.4);
+        setElements((prev) => prev.filter((_, i) => i !== realIdx));
+        setColor(hitEl.color);
+        setTextFontSize(fs);
+        setTextDraft(hitEl.text || '');
+        setTextPromptPos({
+          x: Math.max(12, Math.min(box.width - 240, hitEl.points[0].x)),
+          y: Math.max(54, Math.min(box.height - 70, hitEl.points[0].y - fs)),
+          canvasX: hitEl.points[0].x,
+          canvasY: hitEl.points[0].y,
+          editingId: hitEl.id,
+        });
+        return;
+      }
+      const clampX = Math.max(12, Math.min(box.width - 250, e.clientX - box.left));
+      const clampY = Math.max(54, Math.min(box.height - 70, e.clientY - box.top));
+      setTextPromptPos({ x: clampX, y: clampY, canvasX: pt.x, canvasY: pt.y });
+      setTextDraft('');
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -650,12 +688,81 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
     setActiveDraft(null);
   };
 
+  const buildFullExportCanvas = (): HTMLCanvasElement | null => {
+    const box = containerRef.current;
+    const liveCanvas = canvasRef.current;
+    if (!box || !liveCanvas) return null;
+    const rect = box.getBoundingClientRect();
+    const baseW = Math.max(liveCanvas.width, Math.round(rect.width) || box.clientWidth || 1200);
+    const baseH = Math.max(liveCanvas.height, Math.round(rect.height) || box.clientHeight || 800);
+
+    let maxContentX = baseW;
+    let maxContentY = baseH;
+
+    const measureCanvas = document.createElement('canvas');
+    const mctx = measureCanvas.getContext('2d');
+
+    for (const el of elements) {
+      for (const pt of el.points) {
+        if (pt.x + 56 > maxContentX) maxContentX = Math.ceil(pt.x + 56);
+        if (pt.y + 56 > maxContentY) maxContentY = Math.ceil(pt.y + 56);
+      }
+      if (el.tool === 'text' && el.text && el.points[0]) {
+        const fs = el.fontSize || Math.max(16, el.width * 3.4);
+        let tw = el.text.length * fs * 0.65;
+        if (mctx) {
+          mctx.font = `700 ${fs}px system-ui, -apple-system, sans-serif`;
+          tw = mctx.measureText(el.text).width;
+        }
+        if (el.points[0].x + tw + 48 > maxContentX) maxContentX = Math.ceil(el.points[0].x + tw + 48);
+        if (el.points[0].y + fs + 36 > maxContentY) maxContentY = Math.ceil(el.points[0].y + fs + 36);
+      }
+    }
+
+    const bgl = bgLayout || bgLayoutRef.current;
+    if (bgImage) {
+      const natW = bgImage.naturalWidth || bgImage.width || 1;
+      const natH = bgImage.naturalHeight || bgImage.height || 1;
+      const layout = bgl || (() => {
+        const scale = Math.min(1, 1100 / natW, 720 / natH);
+        return { x: 40, y: 64, width: Math.round(natW * scale), height: Math.round(natH * scale) };
+      })();
+      if (layout.x + layout.width + 40 > maxContentX) maxContentX = Math.ceil(layout.x + layout.width + 40);
+      if (layout.y + layout.height + 40 > maxContentY) maxContentY = Math.ceil(layout.y + layout.height + 40);
+    }
+
+    const expCanvas = document.createElement('canvas');
+    expCanvas.width = maxContentX;
+    expCanvas.height = maxContentY;
+    const ctx = expCanvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, expCanvas.width, expCanvas.height);
+    for (const el of elements) drawSingleElement(ctx, el);
+    if (activeDraft) drawSingleElement(ctx, activeDraft);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-over';
+    if (bgImage) {
+      const natW = bgImage.naturalWidth || bgImage.width || 1;
+      const natH = bgImage.naturalHeight || bgImage.height || 1;
+      const layout = bgl || (() => {
+        const scale = Math.min(1, 1100 / natW, 720 / natH);
+        return { x: 40, y: 64, width: Math.round(natW * scale), height: Math.round(natH * scale) };
+      })();
+      ctx.drawImage(bgImage, layout.x, layout.y, layout.width, layout.height);
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, expCanvas.width, expCanvas.height);
+    ctx.restore();
+    return expCanvas;
+  };
+
   const handleSendBoardToChat = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    renderBoard(true);
-    canvas.toBlob((blob) => {
-      renderBoard(false);
+    const expCanvas = buildFullExportCanvas();
+    if (!expCanvas) return;
+    expCanvas.toBlob((blob) => {
       if (!blob) return;
       const slug = (activePage?.title || 'skizze').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-');
       const file = new File([blob], `${slug}-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.png`, { type: 'image/png' });
@@ -667,11 +774,9 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
   };
 
   const handleDownloadPng = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    renderBoard(true);
-    const url = canvas.toDataURL('image/png');
-    renderBoard(false);
+    const expCanvas = buildFullExportCanvas();
+    if (!expCanvas) return;
+    const url = expCanvas.toDataURL('image/png');
     const a = document.createElement('a');
     a.href = url;
     a.download = `${(activePage?.title || 'Skizze').replace(/\s+/g, '_')}.png`;
@@ -680,7 +785,18 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
 
   const commitTextOverlay = () => {
     if (textPromptPos && textDraft.trim()) {
-      setElements((prev) => [...prev, { id: `txt-${Date.now()}`, tool: 'text', color, width: strokeWidth, points: [{ x: textPromptPos.canvasX, y: textPromptPos.canvasY }], text: textDraft.trim() }]);
+      setElements((prev) => [
+        ...prev,
+        {
+          id: textPromptPos.editingId || `txt-${Date.now()}`,
+          tool: 'text',
+          color,
+          width: strokeWidth,
+          fontSize: textFontSize,
+          points: [{ x: textPromptPos.canvasX, y: textPromptPos.canvasY }],
+          text: textDraft.trim(),
+        },
+      ]);
       setRedoStack([]);
     }
     setTextPromptPos(null);
@@ -924,7 +1040,7 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
               onClick={() => setTool(tItem.id)}
               title={tItem.label}
               className={`inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-semibold transition ${
-                tool === tItem.id ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'
+                tool === tItem.id ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] shadow-sm' : 'text-slate-700 hover:bg-slate-100'
               }`}
             >
               {tItem.icon}
@@ -1022,7 +1138,7 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
           <button
             type="button"
             onClick={handleSendBoardToChat}
-            className="inline-flex items-center gap-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg px-3.5 py-2 text-xs font-bold transition"
+            className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--lumina-accent)] hover:brightness-110 text-[var(--lumina-accent-fg)] shadow-lg px-3.5 py-2 text-xs font-bold transition"
           >
             <MessageSquarePlus className="w-4 h-4" />
             <span>{sentFeedback ? '✅ Im Chat!' : '💬 In den Chat'}</span>
@@ -1062,20 +1178,109 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
       />
 
       {textPromptPos && (
-        <div style={{ left: textPromptPos.x, top: textPromptPos.y }} className="absolute z-30 flex items-center gap-1 rounded-xl bg-white shadow-xl border-2 border-slate-900 p-1.5">
-          <input
-            autoFocus
-            type="text"
-            value={textDraft}
-            onChange={(e) => setTextDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commitTextOverlay();
-              if (e.key === 'Escape') setTextPromptPos(null);
-            }}
-            placeholder="Text eingeben + Enter…"
-            className="px-2 py-1 text-xs font-semibold text-slate-900 outline-none w-44"
-          />
-          <button type="button" onClick={commitTextOverlay} className="rounded-lg bg-slate-900 text-white px-2 py-1 text-xs font-bold">OK</button>
+        <div
+          style={{ left: textPromptPos.x, top: textPromptPos.y }}
+          className="absolute z-30 flex flex-col gap-1.5 rounded-2xl bg-white/98 backdrop-blur-md shadow-2xl border-2 border-[var(--lumina-accent)] p-2"
+        >
+          <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 select-none">
+            <div
+              onPointerDown={(ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                const startX = ev.clientX;
+                const startY = ev.clientY;
+                const orig = { ...textPromptPos };
+                textDragRef.current = {
+                  startClientX: startX,
+                  startClientY: startY,
+                  origX: orig.x,
+                  origY: orig.y,
+                  origCanvasX: orig.canvasX,
+                  origCanvasY: orig.canvasY,
+                };
+                const onMove = (me: PointerEvent) => {
+                  const d = textDragRef.current;
+                  const box = containerRef.current?.getBoundingClientRect();
+                  if (!d || !box) return;
+                  const dx = me.clientX - d.startClientX;
+                  const dy = me.clientY - d.startClientY;
+                  setTextPromptPos((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          x: Math.max(6, Math.min(box.width - 220, d.origX + dx)),
+                          y: Math.max(44, Math.min(box.height - 64, d.origY + dy)),
+                          canvasX: Math.max(8, Math.min(box.width - 24, d.origCanvasX + dx)),
+                          canvasY: Math.max(20, Math.min(box.height - 12, d.origCanvasY + dy)),
+                        }
+                      : null
+                  );
+                };
+                const onUp = () => {
+                  textDragRef.current = null;
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+              }}
+              title="Hier anfassen & Textfeld frei über das Blatt schieben"
+              className="cursor-move inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-slate-200 px-2 py-0.5 font-bold text-slate-700 touch-none"
+            >
+              <span>✥ Verschieben</span>
+            </div>
+            <div className="flex items-center gap-0.5">
+              {([
+                [16, 'S'],
+                [24, 'M'],
+                [36, 'L'],
+                [52, 'XL'],
+              ] as const).map(([sz, lbl]) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => setTextFontSize(sz)}
+                  className={`px-1.5 py-0.5 rounded-md font-bold transition ${
+                    textFontSize === sz
+                      ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => { setTextPromptPos(null); setTextDraft(''); }}
+                className="ml-1 px-1.5 py-0.5 rounded-md text-slate-400 hover:text-rose-600 font-bold"
+                title="Abbrechen"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              autoFocus
+              type="text"
+              value={textDraft}
+              onChange={(e) => setTextDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitTextOverlay();
+                if (e.key === 'Escape') { setTextPromptPos(null); setTextDraft(''); }
+              }}
+              style={{ color, fontSize: `${Math.min(22, Math.max(13, Math.round(textFontSize * 0.62)))}px` }}
+              placeholder="Text eingeben…"
+              className="px-2 py-1 font-bold outline-none w-48 bg-slate-50 rounded-lg border border-slate-200"
+            />
+            <button
+              type="button"
+              onClick={commitTextOverlay}
+              className="rounded-lg bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-2.5 py-1.5 text-xs font-bold shadow-xs"
+            >
+              OK
+            </button>
+          </div>
         </div>
       )}
 

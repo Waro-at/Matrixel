@@ -1,3 +1,4 @@
+import { EaselIcon } from './EaselIcon';
 
 function formatMarkdownForPdfPrint(rawMd: string): string {
   const esc = (s: string) =>
@@ -158,6 +159,7 @@ import {
   X,
   Zap,
   ZoomIn,
+  Pencil,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import type { ActivityStep, Attachment, ChatAttachment, ChatMessage } from '../types/chat';
@@ -2259,7 +2261,43 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             } cursor-zoom-in ${isViewOnly ? 'select-none' : ''}`}
           />
           {!isViewOnly && (
-            <div className="flex items-center justify-end px-2.5 py-1 border-t border-black/6 dark:border-white/8 bg-black/[0.02] dark:bg-white/[0.02]">
+            <div className="flex flex-wrap items-center justify-end gap-3 px-2.5 py-1.5 border-t border-black/6 dark:border-white/8 bg-black/[0.02] dark:bg-white/[0.02]">
+              <button
+                type="button"
+                onClick={async (ev) => {
+                  ev.stopPropagation();
+                  try {
+                    let blob: Blob | null = null;
+                    if (imgUrl.startsWith('data:')) {
+                      const comma = imgUrl.indexOf(',');
+                      const bstr = atob(imgUrl.slice(comma + 1));
+                      const u8 = new Uint8Array(bstr.length);
+                      for (let i = 0; i < bstr.length; i++) u8[i] = bstr.charCodeAt(i);
+                      blob = new Blob([u8], { type: att.mimeType || 'image/png' });
+                    } else {
+                      const r = await fetch(imgUrl);
+                      if (r.ok) blob = await r.blob();
+                    }
+                    if (!blob) return;
+                    const file = new File([blob], att.name || 'chat-bild.png', { type: blob.type || 'image/png' });
+                    window.dispatchEvent(
+                      new CustomEvent('matrixel:open-backdrop-stage', {
+                        detail: { stage: 'whiteboard', forceOpen: true },
+                      })
+                    );
+                    window.setTimeout(() => {
+                      window.dispatchEvent(
+                        new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } })
+                      );
+                    }, 90);
+                  } catch {}
+                }}
+                title={t('messageList.sendToWhiteboardTitle')}
+                className="text-[11px] font-semibold text-[var(--lumina-accent-text)] hover:underline inline-flex items-center gap-1"
+              >
+                <Pencil className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('messageList.sendToWhiteboard')}</span>
+              </button>
               <button
                 type="button"
                 onClick={(ev) => {
@@ -2275,10 +2313,11 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                     })
                   );
                 }}
-                title="Dieses Bild auf der Staffelei weiterbearbeiten, beschriften oder verändern"
-                className="text-[10.5px] font-semibold text-[var(--lumina-accent-text)] hover:underline inline-flex items-center gap-1"
+                title={t('messageList.sendToEaselTitle')}
+                className="text-[11px] font-semibold text-[var(--lumina-accent-text)] hover:underline inline-flex items-center gap-1"
               >
-                <span>🎨 Auf die Staffelei</span>
+                <EaselIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('messageList.sendToEasel')}</span>
               </button>
             </div>
           )}
@@ -3339,29 +3378,31 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       </div>
 
       {(showScrollToMessageTop || showScrollToBottom) && (
-        <div className="sticky bottom-4 z-20 -mt-24 max-w-3xl mx-auto px-4 sm:px-6 flex flex-col items-end gap-2 pointer-events-none">
-          {showScrollToMessageTop && (
-            <button data-hebamme-spot="main-msg-scrolltop"
-              type="button"
-              onClick={handleScrollToMessageTopClick}
-              className="pointer-events-auto min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-surface-hover)] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] shadow-md transition-colors"
-              title={t('chat.scrollToMessageTopTitle')}
-              aria-label={t('chat.scrollToMessageTopAria')}
-            >
-              <ArrowUp className="w-4 h-4" />
-            </button>
-          )}
-          {showScrollToBottom && (
-            <button data-hebamme-spot="main-msg-scrollbottom"
-              type="button"
-              onClick={handleScrollToBottomClick}
-              className="pointer-events-auto min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-surface-hover)] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] shadow-md transition-colors"
-              title={t('messageList.scrollToBottomTitle')}
-              aria-label={t('messageList.scrollToBottomTitle')}
-            >
-              <ArrowDown className="w-4 h-4" />
-            </button>
-          )}
+        <div className="sticky bottom-2.5 z-20 -mt-12 max-w-3xl mx-auto px-4 sm:px-6 flex justify-center sm:justify-end sm:pr-14 pointer-events-none">
+          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-[var(--lumina-surface-elevated)]/92 backdrop-blur-md border border-[var(--lumina-accent)]/25 p-1 shadow-md">
+            {showScrollToMessageTop && (
+              <button data-hebamme-spot="main-msg-scrolltop"
+                type="button"
+                onClick={handleScrollToMessageTopClick}
+                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-accent-soft)] hover:text-[var(--lumina-accent-text)] transition-colors"
+                title={t('chat.scrollToMessageTopTitle')}
+                aria-label={t('chat.scrollToMessageTopAria')}
+              >
+                <ArrowUp className="w-4 h-4" />
+              </button>
+            )}
+            {showScrollToBottom && (
+              <button data-hebamme-spot="main-msg-scrollbottom"
+                type="button"
+                onClick={handleScrollToBottomClick}
+                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-accent-soft)] hover:text-[var(--lumina-accent-text)] transition-colors"
+                title={t('messageList.scrollToBottomTitle')}
+                aria-label={t('messageList.scrollToBottomTitle')}
+              >
+                <ArrowDown className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 

@@ -112,6 +112,19 @@ async function startServerAndCreateWindow() {
   process.env.PORT = String(chosenPort);
   activeServerUrl = `http://127.0.0.1:${chosenPort}`;
 
+  global.__matrixelCaptureElectronWindow = async () => {
+    try {
+      const wins = BrowserWindow.getAllWindows();
+      const win = wins.find((w) => !w.isDestroyed()) || mainWindow || null;
+      if (!win) return { ok: false, error: 'No active window' };
+      const img = await win.webContents.capturePage();
+      const sz = img.getSize();
+      return { ok: true, width: sz.width, height: sz.height, dataUrl: img.toDataURL() };
+    } catch (err) {
+      return { ok: false, error: String(err && err.message ? err.message : err) };
+    }
+  };
+
   const serverCandidates = [
     path.join(__dirname, 'dist-server', 'electron-server.cjs'),
     path.join(__dirname, 'electron-server.cjs')

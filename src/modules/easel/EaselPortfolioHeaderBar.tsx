@@ -298,7 +298,7 @@ export function EaselPortfolioHeaderBar(p: Props) {
                       title="Profi-Leuchttisch öffnen: Alle Versionen groß im Raster vergleichen & mehrfach speichern"
                       className={`px-2.5 py-0.5 rounded-lg font-bold flex items-center gap-1 transition shadow-2xs ${
                         p.lightboxOpen
-                          ? 'bg-emerald-600 text-white'
+                          ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]'
                           : 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border border-[var(--lumina-accent)]/40 hover:brightness-105'
                       }`}
                     >
@@ -333,25 +333,25 @@ export function EaselPortfolioHeaderBar(p: Props) {
             </button>
             <button
               type="button"
-              onClick={p.onAnalyzeImage}
+              onClick={(ev) => { ev.stopPropagation(); p.onAnalyzeImage(); }}
               title="Foto-Röntgenblick (Bild analysieren)"
-              className="p-1 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
+              className="min-w-[30px] min-h-[30px] p-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 flex items-center justify-center touch-manipulation transition"
             >
               <Eye className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={p.onDownloadCurrent}
-              title="Bild speichern"
-              className="p-1 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
+              onClick={(ev) => { ev.stopPropagation(); p.onDownloadCurrent(); }}
+              title="Aktuelles Bild herunterladen / in Galerie speichern"
+              className="min-w-[30px] min-h-[30px] p-1.5 rounded-lg bg-[var(--lumina-accent-soft)] hover:brightness-95 text-[var(--lumina-accent-text)] flex items-center justify-center touch-manipulation transition"
             >
               <Download className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => setConfirmTrashOpen((v) => !v)}
+              onClick={(ev) => { ev.stopPropagation(); setConfirmTrashOpen((v) => !v); }}
               title="Version oder Blatt löschen"
-              className="p-1 rounded-lg bg-rose-500/15 text-rose-500 hover:bg-rose-500/25"
+              className="min-w-[30px] min-h-[30px] p-1.5 rounded-lg bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 flex items-center justify-center touch-manipulation transition"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>

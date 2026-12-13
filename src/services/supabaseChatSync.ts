@@ -284,6 +284,10 @@ export async function fetchConversationsOnceSupabase(
     .from('conversations')
     .select('*')
     .eq('owner_id', uid)
+    .neq('id', 'matrixel_notes_todo_board_v2')
+    .neq('id', '__matrixel_notes_todo_board_v1__')
+    .not('id', 'like', '__wb_vault__%')
+    .not('id', 'like', '__img_vault__%')
     .order('updated_at', { ascending: false });
 
   if (error) {
@@ -1761,6 +1765,17 @@ export async function fetchAttachmentFromCloudVaultSupabase(params: {
 // ============================================================================
 const SUPABASE_BOARD_SYNC_ROW_ID = 'matrixel_notes_todo_board_v2';
 
+let cachedSupabaseBoardState: {
+  uid: string;
+  updatedAt: number;
+  payload: string | null;
+  locked: boolean;
+} | null = null;
+
+export function invalidateSupabaseBoardSyncCache(): void {
+  cachedSupabaseBoardState = null;
+}
+
 export async function saveNotesTodoBoardToSupabase(
   uid: string,
   rawJsonPayload: string,
@@ -1770,6 +1785,15 @@ export async function saveNotesTodoBoardToSupabase(
   if (!rawJsonPayload || isE2EELockedPlaceholder(rawJsonPayload)) return;
   const e2eeOn = isE2EEActive();
   if (!e2eeOn && hasEncryptedOrLockedPrefix(rawJsonPayload)) return;
+
+  if (
+    cachedSupabaseBoardState &&
+    cachedSupabaseBoardState.uid === uid &&
+    !cachedSupabaseBoardState.locked &&
+    cachedSupabaseBoardState.payload === rawJsonPayload
+  ) {
+    return;
+  }
 
   const encryptedPayload = await encryptTextIfActive(rawJsonPayload);
   const nowMs = updatedAt || Date.now();
@@ -1795,6 +1819,13 @@ export async function saveNotesTodoBoardToSupabase(
   if (error) {
     throw formatSupabaseError(error);
   }
+
+  cachedSupabaseBoardState = {
+    uid,
+    updatedAt: nowMs,
+    payload: rawJsonPayload,
+    locked: false,
+  };
 }
 
 export async function fetchNotesTodoBoardFromSupabase(
@@ -1802,6 +1833,29 @@ export async function fetchNotesTodoBoardFromSupabase(
 ): Promise<{ payload: string | null; locked: boolean; updatedAt: number }> {
   const client = getSupabaseClient();
   if (!client) return { payload: null, locked: false, updatedAt: 0 };
+
+  if (cachedSupabaseBoardState && cachedSupabaseBoardState.uid === uid && !cachedSupabaseBoardState.locked) {
+    const { data: metaRow, error: metaErr } = await client
+      .from('conversations')
+      .select('updated_at')
+      .eq('id', SUPABASE_BOARD_SYNC_ROW_ID)
+      .eq('owner_id', uid)
+      .maybeSingle();
+
+    if (!metaErr) {
+      if (!metaRow) {
+        return { payload: null, locked: false, updatedAt: 0 };
+      }
+      const remoteTs = toNumberMs(metaRow.updated_at, 0);
+      if (remoteTs > 0 && remoteTs === cachedSupabaseBoardState.updatedAt) {
+        return {
+          payload: cachedSupabaseBoardState.payload,
+          locked: false,
+          updatedAt: remoteTs,
+        };
+      }
+    }
+  }
 
   const { data: row, error } = await client
     .from('conversations')
@@ -1824,12 +1878,20 @@ export async function fetchNotesTodoBoardFromSupabase(
   }
 
   const dec = await decryptTextWithStatusAsync(rawPayload);
-  const rowTs = toNumberMs(dataObj.boardUpdatedAt ?? row.updated_at, 0);
+  const rowTs = toNumberMs(row.updated_at ?? dataObj.boardUpdatedAt, 0);
   if (dec.locked || isE2EELockedPlaceholder(dec.text)) {
+    cachedSupabaseBoardState = { uid, updatedAt: rowTs, payload: null, locked: true };
     return { payload: null, locked: true, updatedAt: rowTs };
   }
+  const cleanText = dec.text || null;
+  cachedSupabaseBoardState = {
+    uid,
+    updatedAt: rowTs,
+    payload: cleanText,
+    locked: false,
+  };
   return {
-    payload: dec.text || null,
+    payload: cleanText,
     locked: false,
     updatedAt: rowTs,
   };

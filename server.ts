@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import 'dotenv/config';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
@@ -20,6 +21,43 @@ async function createServer() {
 
   registerDownloadBridgeRoutes(app);
   app.use(express.json({ limit: '250mb' }));
+  app.get('/__matrixel_gpu_capture', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const electronCap = (globalThis as Record<string, unknown>).__matrixelCaptureElectronWindow;
+      if (typeof electronCap === 'function') {
+        const result = await (electronCap as () => Promise<Record<string, unknown>>)();
+        if (result && result.ok && typeof result.dataUrl === 'string') {
+          res.json(result);
+          return;
+        }
+      }
+      const scriptCandidates = [
+        path.resolve(SERVER_DIR, 'scripts/capture-linux-viewport.py'),
+        path.resolve(SERVER_DIR, '..', 'scripts/capture-linux-viewport.py'),
+        path.resolve(process.cwd(), 'scripts/capture-linux-viewport.py'),
+      ];
+      const scriptPath = scriptCandidates.find((p) => fs.existsSync(p));
+      if (scriptPath) {
+        const payload = JSON.stringify(req.query || {});
+        const proc = spawnSync('python3', [scriptPath], {
+          input: payload,
+          encoding: 'utf-8',
+          timeout: 5000,
+          maxBuffer: 64 * 1024 * 1024,
+        });
+        const out = (proc.stdout || '').trim();
+        if (out) {
+          res.type('application/json').send(out);
+          return;
+        }
+      }
+      res.json({ ok: false, error: 'Native capture unavailable' });
+    } catch (err: unknown) {
+      res.json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   registerHealthP2PAndAuthGuard(app);
   registerVaultAndConfigRoutes(app);
   registerWorkbenchRoutes(app);
@@ -60,7 +98,7 @@ async function createServer() {
       distCandidates[0];
     app.use(express.static(distPath));
     app.use((req: Request, res: Response, next: NextFunction) => {
-      if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/')) {
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/') || req.path.startsWith('/__matrixel_')) {
         next();
         return;
       }

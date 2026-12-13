@@ -1651,7 +1651,7 @@ export function useCloudSyncEngine({
       if (document.visibilityState === 'visible') {
         void pullAndReconcileBoard(true);
       }
-    }, 8000);
+    }, 45000);
 
     const onFocusOrPing = () => {
       void pullAndReconcileBoard(true);
