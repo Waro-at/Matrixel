@@ -326,14 +326,14 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             Capacitor.isNativePlatform()
               ? 'pt-7 pb-1.5 sm:pb-2'
               : 'pt-7 pb-1.5 sm:pt-2.5 sm:pb-2'
-          } flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1 px-2.5 sm:px-5 border-b border-black/6 dark:border-white/6 bg-[var(--lumina-bg)]/90 backdrop-blur-md`}
+          } flex items-center justify-between gap-x-1.5 sm:gap-x-2 px-2 sm:px-5 border-b border-black/6 dark:border-white/6 bg-[var(--lumina-bg)]/90 backdrop-blur-md`}
           style={
             Capacitor.isNativePlatform()
               ? { paddingTop: 'max(1.75rem, env(safe-area-inset-top))' }
               : undefined
           }
         >
-          <div className="flex items-center gap-1.5 w-full sm:w-auto sm:flex-1 min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 max-w-[54vw] sm:max-w-none min-w-0">
             {/* Mobile Hamburger */}
             <button
               type="button"
@@ -388,7 +388,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   })
                 }
                 aria-label={t('app.modelSelectAria')}
-                className={`min-h-[42px] flex-1 sm:flex-initial shrink-0 min-w-[145px] sm:min-w-[200px] flex items-center gap-2 rounded-2xl px-2 sm:px-2.5 py-1 transition-colors max-w-full sm:max-w-xs ${
+                className={`min-h-[40px] sm:min-h-[42px] flex-1 sm:flex-initial shrink-0 min-w-[115px] sm:min-w-[200px] flex items-center gap-1.5 sm:gap-2 rounded-2xl px-1.5 sm:px-2.5 py-1 transition-colors max-w-full sm:max-w-xs ${
                   isNoAiMode
                     ? 'border border-rose-500/50 bg-rose-500/10 hover:bg-rose-500/15 text-rose-600 dark:text-rose-400'
                     : 'hover:bg-black/5 dark:hover:bg-white/6'
@@ -571,7 +571,16 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-0.5 sm:gap-1 w-full sm:w-auto shrink-0 border-t border-black/5 dark:border-white/5 pt-1 sm:border-t-0 sm:pt-0">
+          <div
+            className="flex-1 min-w-0 overflow-x-auto no-scrollbar py-0.5"
+            style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.currentTarget.scrollLeft += e.deltaY;
+              }
+            }}
+          >
+            <div className="flex items-center gap-0.5 sm:gap-1 w-max ml-auto pr-1">
             {(wolConfig.enabled || hebammeActiveSpot === 'main-hdr-wol') && (
               <button data-hebamme-spot="main-hdr-wol"
                 type="button"
@@ -866,7 +875,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               </button>
 
               {palettePickerOpen && (
-                <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-1rem)] rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-2 z-50">
+                <div className="fixed top-14 right-2 sm:right-5 w-60 max-w-[calc(100vw-1rem)] max-h-[80vh] overflow-y-auto rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-2 z-[70]">
                   <div className="px-1.5 pt-1 pb-2 mb-1.5 border-b border-black/8 dark:border-white/10 space-y-1.5">
                     <span className="block px-1 text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
                       {t('settings.designModeLabel')}
@@ -1082,6 +1091,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 </button>
               );
             })()}
+            </div>
           </div>
         </header>
     </>

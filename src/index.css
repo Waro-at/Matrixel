@@ -589,3 +589,14 @@ html:not(.dark) .easel-theme-scope .bg-gray-950 {
   color: #1F1F1F !important;
   border-color: #CBD5E1 !important;
 }
+
+/* Unsichtbare Scrollbar für horizontal wischbare Symbolleisten (Handy, Tablet & PC) */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

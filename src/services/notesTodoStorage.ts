@@ -550,12 +550,27 @@ export const buildActiveNotesTodoContext = buildActiveNotesTodoPromptBlock;
 
 export function quickAddToNotesTodoBoard(detail: NotesTodoQuickAddDetail): void {
   if (!detail) return;
-  const categories = loadNotesTodoCategories();
+  let categories = loadNotesTodoCategories();
   if (categories.length === 0) return;
 
-  const targetIdx = detail.categoryId
-    ? categories.findIndex((c) => c.id === detail.categoryId)
+  let targetIdx = detail.categoryId
+    ? categories.findIndex((c) => c.id === detail.categoryId || c.name === detail.categoryId)
     : 0;
+
+  // Wenn keine Kategorie gefunden wurde, lege sie neu an (Anforderung 1)
+  if (targetIdx === -1 && detail.categoryId && !detail.categoryId.startsWith('cat_')) {
+    const newCat: NotesTodoCategory = {
+      id: makeId('cat'),
+      name: detail.categoryId,
+      icon: '📋',
+      aiVisible: true,
+      todos: [],
+      notes: [],
+    };
+    categories = [...categories, newCat];
+    targetIdx = categories.length - 1;
+  }
+
   const idx = targetIdx >= 0 ? targetIdx : 0;
   const target = categories[idx];
   const now = Date.now();

@@ -1483,7 +1483,12 @@ export function useCloudSyncEngine({
         const list = await fetchConversationsOnce(uid);
         const carrier = list.find((c) => c.id === NOTES_TODO_CLOUD_SYNC_ID);
         if (carrier?.memory?.styleAndFacts && !isE2EELockedPlaceholder(carrier.memory.styleAndFacts)) {
-          applyCloudNotesTodoBoardSnapshot(carrier.memory.styleAndFacts);
+          // Nutze den Merging-Prozess statt hartem Überschreiben, 
+          // um Multi-Device-Kollisionen zu vermeiden (Anforderung 2)
+          const success = applyCloudNotesTodoBoardSnapshot(carrier.memory.styleAndFacts);
+          if (success) {
+            console.log('Board-Sync: E2EE-Raum-Snapshot erfolgreich gemerged.');
+          }
         }
       } catch {
         // ignore transient network errors

@@ -4,12 +4,24 @@ const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const os = require('os');
+const { spawn } = require('child_process');
 
-// Linux Mint 21/22 & Ubuntu 24.04 AppImage Fix:
-// WICHTIG: NIEMALS 'disable-dev-shm-usage' setzen! Das zwingt Chromium von /dev/shm auf /tmp
-// und führt unter Linux Mint zu "Creating shared memory in /tmp/.org.chromium... failed: No such process (3)" (Schwarzes Fenster!).
-// Wichtig: Kein appendSwitch('no-sandbox') im JS-Code, da der C++ Zygote-Prozess vorher startet
-// und sonst der Shared-Memory-Broker (/dev/shm) mit ESRCH (No such process 3) fehlschlägt!
+// LINUX APPIMAGE DOPPELKLICK-FIX (Zygote /dev/shm Shared-Memory Schutz):
+// Unter Linux muss '--no-sandbox' BEREITS BEIM C++-PROZESSSTART in process.argv stehen,
+// BEVOR Chromium den Zygote-Prozess abspaltet! Ein spätes app.commandLine.appendSwitch('no-sandbox')
+// führt sonst zu "Creating shared memory in /dev/shm/... failed: No such process (3)" (Schwarzes Fenster!).
+if (
+  process.platform === 'linux' &&
+  !process.argv.includes('--no-sandbox') &&
+  process.env.MATRIXEL_SANDBOX_REEXEC !== '1'
+) {
+  const targetBin = process.env.APPIMAGE || process.execPath;
+  const child = spawn(targetBin, ['--no-sandbox', ...process.argv.slice(1)], {
+    env: { ...process.env, MATRIXEL_SANDBOX_REEXEC: '1' },
+    stdio: 'inherit'
+  });
+  child.on('exit', (code) => process.exit(code ?? 0));
+} else {
 
 // 1. .env nativ einlesen (Linux & Windows kompatibel!)
 const homeDir = os.homedir();
@@ -207,3 +219,5 @@ ipcMain.handle('matrixel-capture-page', async () => {
     return { ok: false, error: String(err && err.message ? err.message : err) };
   }
 });
+
+} // Ende C++-Zygote Re-Exec Guard
