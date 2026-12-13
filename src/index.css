@@ -600,3 +600,9 @@ html:not(.dark) .easel-theme-scope .bg-gray-950 {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Sanfter Ausblend-Effekt links & rechts für horizontal wischbare Symbolleisten */
+.swipe-fade-edges {
+  -webkit-mask-image: linear-gradient(to right, transparent 0px, black 14px, black calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0px, black 14px, black calc(100% - 18px), transparent 100%);
+}

@@ -2663,7 +2663,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
         <div className="relative flex items-center justify-between gap-1.5 px-2.5 pb-2.5 pt-0.5 flex-nowrap">
           <div
-            className={`flex-1 min-w-0 py-0.5 ${attachMenuOpen || emojiPickerOpen || webMenuOpen || thinkingMenuOpen ? 'overflow-visible' : 'overflow-x-auto no-scrollbar'}`}
+            className={`flex-1 min-w-0 py-0.5 ${attachMenuOpen || emojiPickerOpen || webMenuOpen || thinkingMenuOpen ? 'overflow-visible' : 'overflow-x-auto no-scrollbar swipe-fade-edges'}`}
             style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
             onWheel={(e) => {
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -2671,7 +2671,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               }
             }}
           >
-            <div className="flex items-center gap-0.5 sm:gap-1 min-w-full w-max flex-nowrap">
+            <div className="flex items-center gap-0.5 sm:gap-1 min-w-full w-max flex-nowrap px-1.5">
               <div className="flex items-center gap-0.5 shrink-0">
             <input
               ref={fileInputRef}
