@@ -87,7 +87,123 @@ export function detectTsxSourceForElement(el: HTMLElement | null): InspectedTarg
   };
 }
 
+let lastInspectorTriggerX = 0;
+let lastInspectorTriggerY = 0;
+if (typeof window !== 'undefined') {
+  window.addEventListener('mousedown', (e) => {
+    lastInspectorTriggerX = e.clientX;
+    lastInspectorTriggerY = e.clientY;
+  }, true);
+}
+
+async function grabTrueHardwareFramebuffer(clientX: number, clientY: number): Promise<string | null> {
+  try {
+    const winAny = window as any;
+    const bridge = winAny?.MatrixelMedia || winAny?.Capacitor?.Plugins?.MatrixelMedia;
+    if (bridge && typeof bridge.captureWebView === 'function') {
+      const res = await bridge.captureWebView();
+      if (res && typeof res.dataUrl === 'string' && res.dataUrl.startsWith('data:image/')) {
+        return res.dataUrl;
+      }
+    }
+  } catch {}
+
+  try {
+    const winAny = window as any;
+    const ipc = winAny?.electron?.ipcRenderer || winAny?.require?.('electron')?.ipcRenderer;
+    if (ipc && typeof ipc.invoke === 'function') {
+      const res = await ipc.invoke('matrixel-capture-page');
+      if (res?.ok && typeof res.dataUrl === 'string' && res.dataUrl.startsWith('data:image/')) {
+        return res.dataUrl;
+      }
+    }
+  } catch {}
+
+  try {
+    const params = new URLSearchParams({
+      clientX: String(clientX || 0),
+      clientY: String(clientY || 0),
+      vw: String(window.innerWidth),
+      vh: String(window.innerHeight),
+      screenX: String(window.screenX || 0),
+      screenY: String(window.screenY || 0),
+      outerWidth: String(window.outerWidth || window.innerWidth),
+      outerHeight: String(window.outerHeight || window.innerHeight),
+    });
+    const resp = await fetch(`/__matrixel_gpu_capture?${params.toString()}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data?.ok && typeof data.dataUrl === 'string' && data.dataUrl.startsWith('data:image/')) {
+        return data.dataUrl;
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
 export async function renderUiDiagnosticSnapshotBlob(info: InspectedTargetInfo | null): Promise<Blob | null> {
+  if (!info) return null;
+  try {
+    const vwNative = Math.max(320, window.innerWidth);
+    const vhNative = Math.max(240, window.innerHeight);
+    const overlayEl = document.querySelector('[data-ui-inspector-overlay="true"]') as HTMLElement | null;
+    if (overlayEl) overlayEl.style.opacity = '0';
+    await new Promise((r) => setTimeout(r, 45));
+    const nativeDataUrl = await grabTrueHardwareFramebuffer(lastInspectorTriggerX, lastInspectorTriggerY);
+    if (overlayEl) overlayEl.style.opacity = '1';
+
+    if (nativeDataUrl) {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = (e) => reject(e);
+        im.src = nativeDataUrl;
+      });
+      const canvas = document.createElement('canvas');
+      const scale = 0.78;
+      canvas.width = Math.round(vwNative * scale);
+      canvas.height = Math.round(vhNative * scale);
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0, vwNative, vhNative);
+
+        const tr = info.rect;
+        ctx.save();
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 4]);
+        ctx.strokeRect(tr.x, tr.y, tr.width, tr.height);
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+        ctx.fillRect(tr.x, tr.y, tr.width, tr.height);
+
+        const label = `${info.componentName} (${info.tsxFile})`;
+        ctx.font = 'bold 13px monospace';
+        const tw = ctx.measureText(label).width;
+        const lx = Math.max(8, Math.min(tr.x, vwNative - tw - 24));
+        const ly = tr.y > 34 ? tr.y - 28 : Math.min(vhNative - 30, tr.y + tr.height + 6);
+        ctx.fillStyle = '#065f46';
+        ctx.fillRect(lx, ly, tw + 16, 22);
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([]);
+        ctx.strokeRect(lx, ly, tw + 16, 22);
+        ctx.fillStyle = '#ecfdf5';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, lx + 8, ly + 11);
+        ctx.restore();
+
+        return await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.86)
+        );
+      }
+    }
+  } catch {}
+
   const vw = Math.max(window.innerWidth || 1280, 320);
   const vh = Math.max(window.innerHeight || 800, 240);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
