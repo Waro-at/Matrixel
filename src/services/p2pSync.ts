@@ -914,7 +914,12 @@ type WireControlPacket =
       conversationId?: string;
     }
   | {
+      type: 'notes-todo-sync';
+      boardPayload: string;
+    }
+  | {
       type: 'room-sync';
+      notesTodoBoardPayload?: string;
       conversationId: string;
       conversationTitle: string;
       aiMode: ConferenceAiMode;
@@ -1513,6 +1518,16 @@ export class P2PSyncEngine {
       });
     }
 
+    let wireBoardPayload: string | undefined;
+    try {
+      if (typeof window !== 'undefined') {
+        const rawBoard = window.localStorage.getItem('matrixel_notes_todo_board_v1');
+        if (rawBoard) {
+          wireBoardPayload = await encryptText(rawBoard);
+        }
+      }
+    } catch { /* ignore */ }
+
     const pkt: WireControlPacket = {
       type: 'room-sync',
       conversationId: payload.conversationId,
@@ -1522,10 +1537,32 @@ export class P2PSyncEngine {
       hostPriority: this.hostPriority,
       forceTakeover: payload.forceTakeover,
       messages: wireMessages,
+      notesTodoBoardPayload: wireBoardPayload,
     };
     await Promise.allSettled(
       readySessions.map((session) => this.sendControlPacketToSession(session, pkt))
     );
+  }
+
+  public async broadcastNotesTodoBoard(rawBoardJson?: string): Promise<void> {
+    const readySessions = this.getReadySessions();
+    if (readySessions.length === 0) return;
+    try {
+      const jsonStr =
+        rawBoardJson ||
+        (typeof window !== 'undefined' ? window.localStorage.getItem('matrixel_notes_todo_board_v1') : null);
+      if (!jsonStr) return;
+      const wirePayload = await encryptText(jsonStr);
+      const pkt: WireControlPacket = {
+        type: 'notes-todo-sync',
+        boardPayload: wirePayload,
+      };
+      await Promise.allSettled(
+        readySessions.map((session) => this.sendControlPacketToSession(session, pkt))
+      );
+    } catch {
+      // ignore transient p2p board sync error
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -3490,7 +3527,32 @@ export class P2PSyncEngine {
       }
     }
 
+    if (packet.type === 'notes-todo-sync') {
+      if (packet.boardPayload && typeof window !== 'undefined') {
+        void (async () => {
+          try {
+            const dec = await decryptTextWithStatusAsync(packet.boardPayload);
+            if (!dec.locked && dec.text) {
+              window.dispatchEvent(new CustomEvent('matrixel:notes-todo-incoming-remote', { detail: dec.text }));
+            }
+          } catch { /* ignore */ }
+        })();
+      }
+      return;
+    }
+
     if (packet.type === 'room-sync') {
+      if (packet.notesTodoBoardPayload && typeof window !== 'undefined') {
+        const rawB = packet.notesTodoBoardPayload;
+        void (async () => {
+          try {
+            const dec = await decryptTextWithStatusAsync(rawB);
+            if (!dec.locked && dec.text) {
+              window.dispatchEvent(new CustomEvent('matrixel:notes-todo-incoming-remote', { detail: dec.text }));
+            }
+          } catch { /* ignore */ }
+        })();
+      }
       if (!packet.conversationId) return;
       if (this.isRoomHost && !packet.forceTakeover) {
         const remoteHasMoreContext = (packet.messages?.length || 0) > 0 && !this.boundConversationId;

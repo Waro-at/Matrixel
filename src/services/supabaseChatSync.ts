@@ -1254,15 +1254,49 @@ export async function saveConversationMemoryToCloudSupabase(
   }
 
   const storedMemory = await encryptJsonIfActive(cleanMemory);
-  const { error } = await client
+  const isBoardCarrier = safeConvId === '__matrixel_notes_todo_board_v1__';
+  if (isBoardCarrier) {
+    const { error } = await client
+      .from('conversations')
+      .upsert(
+        {
+          id: safeConvId,
+          owner_id: uid,
+          title: 'Matrixel Notes & To-Do Board',
+          memory_state: storedMemory,
+          updated_at: Date.now(),
+          data: { internalBoardVault: true },
+        },
+        { onConflict: 'id' }
+      );
+    if (error) throw formatSupabaseError(error);
+    return;
+  }
+  const { data: updatedRows, error } = await client
     .from('conversations')
     .update({
       memory_state: storedMemory,
       updated_at: Date.now(),
     })
     .eq('id', safeConvId)
-    .eq('owner_id', uid);
+    .eq('owner_id', uid)
+    .select('id');
   if (error) throw formatSupabaseError(error);
+  if (!updatedRows || updatedRows.length === 0) {
+    const { error: upErr } = await client
+      .from('conversations')
+      .upsert(
+        {
+          id: safeConvId,
+          owner_id: uid,
+          title: 'Chat',
+          memory_state: storedMemory,
+          updated_at: Date.now(),
+        },
+        { onConflict: 'id' }
+      );
+    if (upErr) throw formatSupabaseError(upErr);
+  }
 }
 
 export async function saveConversationSettingsToCloudSupabase(

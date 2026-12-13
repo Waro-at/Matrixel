@@ -1471,11 +1471,18 @@ export function useCloudSyncEngine({
 
 
 
-  // Live-Cloud-Sync für das Notizen- & To-Do-Board (PC <-> Romanas Tablet über Supabase & Firebase)
+  // Live-Sync für das Notizen- & To-Do-Board über ALLE Kanäle (Supabase + Firebase + P2P-Konferenzraum)
   useEffect(() => {
     ensureRomanaTabletItemsMerged();
-    if (syncProvider === 'none' || syncProvider === 'p2p' || !cloudSyncEnabled) return;
-    if (!authReady || !cloudUser) return;
+    const unsubP2PBoard = subscribeNotesTodoChanges(() => {
+      if (isNotesTodoRemoteSyncInProgress()) return;
+      void p2pSync.broadcastNotesTodoBoard();
+    });
+    if (syncProvider === 'none' || syncProvider === 'p2p' || !cloudSyncEnabled || !authReady || !cloudUser) {
+      return () => {
+        unsubP2PBoard();
+      };
+    }
     const uid = cloudUser.uid;
 
     const pullNotesTodoBoardFromCloud = async () => {
@@ -1500,9 +1507,15 @@ export function useCloudSyncEngine({
       const snap = exportNotesTodoBoardSnapshot();
       if (!snap.categories || snap.categories.length === 0) return;
       const effectiveUpdatedAt = snap.updatedAt || Date.now();
+      let deletedKeys: Record<string, number> = {};
+      try {
+        const rawT = window.localStorage.getItem('matrixel_notes_todo_tombstones_v1');
+        if (rawT) deletedKeys = JSON.parse(rawT);
+      } catch { /* ignore */ }
       const payloadJson = JSON.stringify({
         categories: snap.categories,
         updatedAt: effectiveUpdatedAt,
+        deletedKeys,
       });
 
       scheduleDebouncedCloudTask(
@@ -1553,6 +1566,7 @@ export function useCloudSyncEngine({
       window.clearInterval(pollInterval);
       window.removeEventListener('focus', onFocus);
       unsubBoard();
+      unsubP2PBoard();
     };
   }, [authReady, cloudUser, syncProvider, cloudSyncEnabled]);
 

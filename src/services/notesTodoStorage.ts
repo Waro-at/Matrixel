@@ -8,6 +8,7 @@ export interface TodoItem {
   notifiedAt?: number;
   snoozedUntil?: number;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export type NoteCardColor = 'default' | 'rose' | 'sage' | 'lavender' | 'amber' | 'sky';
@@ -33,6 +34,7 @@ export interface NotesTodoCategory {
 export interface NotesTodoBoardState {
   categories: NotesTodoCategory[];
   updatedAt: number;
+  deletedKeys?: Record<string, number>;
 }
 
 export interface NotesTodoQuickAddDetail {
@@ -286,8 +288,102 @@ export function loadNotesTodoCategories(): NotesTodoCategory[] {
   return loadNotesTodoBoardState().categories;
 }
 
+const TOMBSTONE_STORAGE_KEY = 'matrixel_notes_todo_tombstones_v1';
+
+function loadBoardTombstones(): Record<string, number> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(TOMBSTONE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveBoardTombstones(map: Record<string, number>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TOMBSTONE_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
 export function saveNotesTodoCategories(categories: NotesTodoCategory[]): void {
-  saveNotesTodoBoardState({ categories, updatedAt: Date.now() });
+  if (typeof window === 'undefined') return;
+  try {
+    const now = Date.now();
+    const prev = loadNotesTodoBoardState();
+    const tombstones: Record<string, number> = { ...loadBoardTombstones(), ...(prev.deletedKeys || {}) };
+
+    const newTodoIds = new Set<string>();
+    const newTodoTexts = new Set<string>();
+    const newNoteIds = new Set<string>();
+    for (const c of categories) {
+      for (const t of c.todos || []) {
+        newTodoIds.add(t.id);
+        newTodoTexts.add(normBoardText(t.text));
+      }
+      for (const n of c.notes || []) {
+        newNoteIds.add(n.id);
+      }
+    }
+    const prevTodoMap = new Map<string, TodoItem>();
+    for (const pc of prev.categories || []) {
+      for (const pt of pc.todos || []) {
+        prevTodoMap.set(pt.id, pt);
+        const tKey = normBoardText(pt.text);
+        if (!newTodoIds.has(pt.id) && !newTodoTexts.has(tKey)) {
+          tombstones[`todo_id:${pt.id}`] = now;
+          if (tKey) tombstones[`todo_txt:${tKey}`] = now;
+        }
+      }
+      for (const pn of pc.notes || []) {
+        if (!newNoteIds.has(pn.id)) {
+          tombstones[`note_id:${pn.id}`] = now;
+        }
+      }
+    }
+
+    const stampedCategories: NotesTodoCategory[] = categories.map((c) => ({
+      ...c,
+      todos: (c.todos || []).map((t) => {
+        const oldT = prevTodoMap.get(t.id);
+        const tKey = normBoardText(t.text);
+        delete tombstones[`todo_id:${t.id}`];
+        if (tKey) delete tombstones[`todo_txt:${tKey}`];
+        if (
+          !oldT ||
+          oldT.done !== t.done ||
+          oldT.text !== t.text ||
+          oldT.description !== t.description ||
+          oldT.important !== t.important ||
+          oldT.dueAt !== t.dueAt
+        ) {
+          return { ...t, updatedAt: now };
+        }
+        return { ...t, updatedAt: t.updatedAt || oldT.updatedAt || t.createdAt || now };
+      }),
+      notes: (c.notes || []).map((n) => {
+        delete tombstones[`note_id:${n.id}`];
+        return n;
+      }),
+    }));
+
+    saveBoardTombstones(tombstones);
+
+    const state: NotesTodoBoardState = {
+      categories: stampedCategories,
+      updatedAt: now,
+      deletedKeys: tombstones,
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: stampedCategories }));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 export function exportNotesTodoBoardSnapshot(): NotesTodoBoardState {
@@ -1290,19 +1386,50 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
   const incomingState = extractBoardStateFromRaw(parsedIncoming);
   if (!incomingState || incomingState.categories.length === 0) return false;
 
-  const incomingHash = JSON.stringify(incomingState.categories);
+  const incomingDeleted: Record<string, number> =
+    parsedIncoming && typeof parsedIncoming === 'object' && (parsedIncoming as any).deletedKeys
+      ? (parsedIncoming as any).deletedKeys
+      : {};
+  const localState = loadNotesTodoBoardState();
+  const localDeleted = { ...loadBoardTombstones(), ...(localState.deletedKeys || {}) };
+
+  const mergedTombstones: Record<string, number> = { ...localDeleted };
+  for (const [k, ts] of Object.entries(incomingDeleted)) {
+    if (typeof ts === 'number' && (!mergedTombstones[k] || ts > mergedTombstones[k])) {
+      mergedTombstones[k] = ts;
+    }
+  }
+
+  const incomingHash = JSON.stringify({ c: incomingState.categories, d: mergedTombstones });
   if (incomingHash === lastAppliedCloudHash) return false;
 
-  const localState = loadNotesTodoBoardState();
-  const localHash = JSON.stringify(localState.categories);
-  if (incomingHash === localHash) {
-    lastAppliedCloudHash = incomingHash;
-    return false;
-  }
+  const localHash = JSON.stringify({ c: localState.categories, d: localDeleted });
 
   const incomingIsNewer = incomingState.updatedAt >= localState.updatedAt;
   const mergedCategories: NotesTodoCategory[] = [];
   const handledLocalIds = new Set<string>();
+
+  const pickNewerTodo = (a: TodoItem, b: TodoItem): TodoItem => {
+    const tsA = a.updatedAt || a.createdAt || 0;
+    const tsB = b.updatedAt || b.createdAt || 0;
+    if (tsA !== tsB) return tsA > tsB ? a : b;
+    return incomingIsNewer ? a : b;
+  };
+
+  const isTodoDeleted = (t: TodoItem): boolean => {
+    const itemTs = t.updatedAt || t.createdAt || 0;
+    const delById = mergedTombstones[`todo_id:${t.id}`] || 0;
+    const tKey = normBoardText(t.text);
+    const delByTxt = tKey ? mergedTombstones[`todo_txt:${tKey}`] || 0 : 0;
+    const delTs = Math.max(delById, delByTxt);
+    return delTs > 0 && delTs >= itemTs;
+  };
+
+  const isNoteDeleted = (n: NoteCard): boolean => {
+    const itemTs = n.updatedAt || 0;
+    const delById = mergedTombstones[`note_id:${n.id}`] || 0;
+    return delById > 0 && delById >= itemTs;
+  };
 
   for (const incCat of incomingState.categories) {
     const localCat = localState.categories.find(
@@ -1310,7 +1437,11 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
     );
 
     if (!localCat) {
-      mergedCategories.push(incCat);
+      mergedCategories.push({
+        ...incCat,
+        todos: (incCat.todos || []).filter((t) => !isTodoDeleted(t)),
+        notes: (incCat.notes || []).filter((n) => !isNoteDeleted(n)),
+      });
       continue;
     }
 
@@ -1318,32 +1449,41 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
     const primaryCat = incomingIsNewer ? incCat : localCat;
     const secondaryCat = incomingIsNewer ? localCat : incCat;
 
-    // To-Dos zusammenführen + deduplizieren nach Text/ID
-    const seenIds = new Set<string>();
-    const seenTexts = new Set<string>();
-    const combinedTodos: TodoItem[] = [];
-
+    const todoById = new Map<string, TodoItem>();
+    const todoByText = new Map<string, TodoItem>();
     for (const t of [...primaryCat.todos, ...secondaryCat.todos]) {
+      if (isTodoDeleted(t)) continue;
       const tKey = normBoardText(t.text);
-      if (!seenIds.has(t.id) && !seenTexts.has(tKey)) {
-        seenIds.add(t.id);
-        seenTexts.add(tKey);
-        combinedTodos.push(t);
+      const existingById = todoById.get(t.id);
+      const existingByTxt = tKey ? todoByText.get(tKey) : undefined;
+      const existing = existingById || existingByTxt;
+      if (!existing) {
+        todoById.set(t.id, t);
+        if (tKey) todoByText.set(tKey, t);
+      } else {
+        const winner = pickNewerTodo(existing, t);
+        todoById.set(existing.id, { ...winner, id: existing.id });
+        if (tKey) todoByText.set(tKey, { ...winner, id: existing.id });
       }
     }
+    const combinedTodos = Array.from(todoById.values());
 
-    // Notizen zusammenführen
-    const seenNoteIds = new Set<string>();
-    const seenNoteTitles = new Set<string>();
-    const combinedNotes: NoteCard[] = [];
+    const noteById = new Map<string, NoteCard>();
+    const noteByTitle = new Map<string, NoteCard>();
     for (const n of [...primaryCat.notes, ...secondaryCat.notes]) {
-      const nKey = normBoardText(n.title + '_' + n.content);
-      if (!seenNoteIds.has(n.id) && !seenNoteTitles.has(nKey)) {
-        seenNoteIds.add(n.id);
-        seenNoteTitles.add(nKey);
-        combinedNotes.push(n);
+      if (isNoteDeleted(n)) continue;
+      const nKey = normBoardText(n.title);
+      const existing = noteById.get(n.id) || (nKey ? noteByTitle.get(nKey) : undefined);
+      if (!existing) {
+        noteById.set(n.id, n);
+        if (nKey) noteByTitle.set(nKey, n);
+      } else {
+        const winner = (n.updatedAt || 0) > (existing.updatedAt || 0) ? n : existing;
+        noteById.set(existing.id, { ...winner, id: existing.id });
+        if (nKey) noteByTitle.set(nKey, { ...winner, id: existing.id });
       }
     }
+    const combinedNotes = Array.from(noteById.values());
 
     mergedCategories.push({
       ...primaryCat,
@@ -1356,11 +1496,15 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
 
   for (const locCat of localState.categories) {
     if (!handledLocalIds.has(locCat.id)) {
-      mergedCategories.push(locCat);
+      mergedCategories.push({
+        ...locCat,
+        todos: (locCat.todos || []).filter((t) => !isTodoDeleted(t)),
+        notes: (locCat.notes || []).filter((n) => !isNoteDeleted(n)),
+      });
     }
   }
 
-  const mergedHash = JSON.stringify(mergedCategories);
+  const mergedHash = JSON.stringify({ c: mergedCategories, d: mergedTombstones });
   lastAppliedCloudHash = mergedHash;
   if (mergedHash === localHash) {
     return false;
@@ -1368,9 +1512,11 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
 
   isApplyingRemoteSync = true;
   try {
+    saveBoardTombstones(mergedTombstones);
     const finalState: NotesTodoBoardState = {
       categories: mergedCategories,
       updatedAt: Math.max(incomingState.updatedAt, localState.updatedAt, Date.now()),
+      deletedKeys: mergedTombstones,
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(finalState));
     window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: finalState.categories }));
@@ -1383,6 +1529,14 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
       isApplyingRemoteSync = false;
     }, 200);
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('matrixel:notes-todo-incoming-remote', ((e: CustomEvent) => {
+    if (e.detail) {
+      applyCloudNotesTodoBoardSnapshot(e.detail);
+    }
+  }) as EventListener);
 }
 
 if (typeof window !== 'undefined') {
