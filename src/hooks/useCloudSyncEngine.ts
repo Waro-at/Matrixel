@@ -896,6 +896,30 @@ export function useCloudSyncEngine({
     });
   };
 
+  const getEffectiveBeforeTimestamp = (msgs: ChatMessage[]): number | undefined => {
+    if (!msgs || msgs.length === 0) return undefined;
+    // Falls am Anfang 1-4 Anker-Nachrichten stehen und danach eine zeitliche Lücke klafft,
+    // suchen wir die fehlenden Nachrichten VOR dem jüngeren Block (statt vor Nachricht #1)!
+    if (msgs.length >= 3) {
+      let biggestGapIdx = -1;
+      let biggestGapMs = 0;
+      const scanLimit = Math.min(msgs.length - 1, 12);
+      for (let i = 0; i < scanLimit; i++) {
+        const tA = Number(msgs[i]?.createdAt || 0);
+        const tB = Number(msgs[i + 1]?.createdAt || 0);
+        if (tA > 0 && tB > tA && tB - tA > biggestGapMs) {
+          biggestGapMs = tB - tA;
+          biggestGapIdx = i + 1;
+        }
+      }
+      if (biggestGapIdx > 0 && biggestGapMs > 120_000) {
+        return Number(msgs[biggestGapIdx].createdAt);
+      }
+    }
+    const firstTs = Number(msgs[0]?.createdAt || 0);
+    return firstTs > 0 ? firstTs : undefined;
+  };
+
   const handleLoadOlderMessages = async (targetConvId?: string): Promise<ChatMessage[]> => {
     const convId = targetConvId ?? activeConversationId;
     if (!convId || !cloudUser) return [];
@@ -908,20 +932,33 @@ export function useCloudSyncEngine({
     const currentConv = conversationsRef.current.find((c) => c.id === convId);
     if (!currentConv) return [];
 
-    const fallbackBeforeMs =
-      currentConv.messages[0]?.createdAt && currentConv.messages[0].createdAt > 0
-        ? currentConv.messages[0].createdAt
-        : undefined;
+    const fallbackBeforeMs = getEffectiveBeforeTimestamp(currentConv.messages);
 
     loadingOlderConvIdRef.current = convId;
     setLoadingOlderConvId(convId);
     try {
-      const res = await fetchOlderConversationMessages(
+      let res = await fetchOlderConversationMessages(
         cloudUser.uid,
         convId,
         fallbackBeforeMs,
         INITIAL_MESSAGE_PAGE_SIZE
       );
+
+      // Falls wegen Anker-Nachricht #1 mit fallbackBeforeMs nichts kam, hole ungefiltert die älteren Seiten
+      if (res.messages.length === 0 && fallbackBeforeMs !== undefined) {
+        const fallbackRes = await fetchOlderConversationMessages(
+          cloudUser.uid,
+          convId,
+          undefined,
+          INITIAL_MESSAGE_PAGE_SIZE * 3
+        );
+        const existingIds = new Set(currentConv.messages.map((m) => m.id));
+        const missing = fallbackRes.messages.filter((m) => !existingIds.has(m.id));
+        if (missing.length > 0) {
+          res = { messages: missing, hasMoreOlder: fallbackRes.hasMoreOlder };
+        }
+      }
+
       setHasMoreOlderByConv((prev) => ({ ...prev, [convId]: res.hasMoreOlder }));
 
       if (res.messages.length > 0) {
@@ -933,7 +970,9 @@ export function useCloudSyncEngine({
           return {
             ...c,
             messages: mergedResult,
-            messageCount: Math.max(c.messageCount ?? 0, mergedResult.length),
+            messageCount: res.hasMoreOlder
+              ? Math.max(c.messageCount ?? 0, mergedResult.length)
+              : mergedResult.length,
           };
         });
         conversationsRef.current = nextUpdated;
@@ -944,11 +983,24 @@ export function useCloudSyncEngine({
             return {
               ...c,
               messages: merged,
-              messageCount: Math.max(c.messageCount ?? 0, merged.length),
+              messageCount: res.hasMoreOlder
+                ? Math.max(c.messageCount ?? 0, merged.length)
+                : merged.length,
             };
           })
         );
         return mergedResult;
+      } else {
+        // Keine älteren Nachrichten mehr in der Cloud -> veralteten messageCount-Zähler synchronisieren
+        hasMoreOlderMapRef.current[convId] = false;
+        setHasMoreOlderByConv((prev) => ({ ...prev, [convId]: false }));
+        const synced = conversationsRef.current.map((c) =>
+          c.id === convId ? { ...c, messageCount: c.messages.length } : c
+        );
+        conversationsRef.current = synced;
+        setConversations((prev) =>
+          prev.map((c) => (c.id === convId ? { ...c, messageCount: c.messages.length } : c))
+        );
       }
       return currentConv.messages;
     } catch (err: unknown) {
@@ -974,19 +1026,24 @@ export function useCloudSyncEngine({
     const currentConv = conversationsRef.current.find((c) => c.id === convId);
     if (!currentConv) return [];
 
-    const fallbackBeforeMs =
-      currentConv.messages[0]?.createdAt && currentConv.messages[0].createdAt > 0
-        ? currentConv.messages[0].createdAt
-        : undefined;
+    const fallbackBeforeMs = getEffectiveBeforeTimestamp(currentConv.messages);
 
     loadingOlderConvIdRef.current = convId;
     setLoadingOlderConvId(convId);
     try {
-      const allOlder = await fetchAllRemainingOlderMessages(
+      let allOlder = await fetchAllRemainingOlderMessages(
         cloudUser.uid,
         convId,
         fallbackBeforeMs
       );
+      if (allOlder.length === 0 && fallbackBeforeMs !== undefined) {
+        allOlder = await fetchAllRemainingOlderMessages(
+          cloudUser.uid,
+          convId,
+          undefined
+        );
+      }
+      hasMoreOlderMapRef.current[convId] = false;
       setHasMoreOlderByConv((prev) => ({ ...prev, [convId]: false }));
 
       if (allOlder.length > 0) {
@@ -997,7 +1054,7 @@ export function useCloudSyncEngine({
           return {
             ...c,
             messages: mergedResult,
-            messageCount: Math.max(c.messageCount ?? 0, mergedResult.length),
+            messageCount: mergedResult.length,
           };
         });
         conversationsRef.current = nextUpdated;
@@ -1008,15 +1065,23 @@ export function useCloudSyncEngine({
             return {
               ...c,
               messages: merged,
-              messageCount: Math.max(c.messageCount ?? 0, merged.length),
+              messageCount: merged.length,
             };
           })
         );
         return mergedResult;
+      } else {
+        const synced = conversationsRef.current.map((c) =>
+          c.id === convId ? { ...c, messageCount: c.messages.length } : c
+        );
+        conversationsRef.current = synced;
+        setConversations((prev) =>
+          prev.map((c) => (c.id === convId ? { ...c, messageCount: c.messages.length } : c))
+        );
       }
       return currentConv.messages;
     } catch (err: unknown) {
-      handleCloudSyncFailure(err, t('app.errorFullHistoryLoad'));
+      handleCloudSyncFailure(err, t('app.errorOlderLoad'));
       return currentConv.messages;
     } finally {
       if (loadingOlderConvIdRef.current === convId) {

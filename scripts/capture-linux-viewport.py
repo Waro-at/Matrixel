@@ -11,7 +11,8 @@ def main():
     client_y = float(data.get("clientY", 0))
     vw = float(data.get("vw", 1280))
     vh = float(data.get("vh", 800))
-    dpr = float(data.get("dpr", 1.0))
+    sw = float(data.get("sw", 0))
+    sh = float(data.get("sh", 0))
 
     display = Gdk.Display.get_default()
     root_win = Gdk.get_default_root_window()
@@ -29,18 +30,19 @@ def main():
     else:
         _, root_x, root_y, _ = root_win.get_pointer()
 
-    # Prüfe, ob Gdk in physischen 4K-Pixeln oder logischen Pixeln arbeitet:
-    # Wenn vw * dpr <= rw_w + 20 und dpr > 1.05, skalieren wir mit dpr, sofern root_x in physischen Pixeln liegt
-    scale = 1.0
-    if dpr > 1.05 and (vw * dpr) <= (rw_w + 40) and (root_x > vw or rw_w >= 2500):
-        # In GTK3/Gdk X11 liefert root_win.get_width() bei GDK_SCALE=1 physische Pixel (3840),
-        # während der Browser bei Zoom/DPR logische CSS-Pixel meldet.
-        scale = dpr
+    # Exakter Skalierungsfaktor zwischen Browser-CSS-Pixeln (window.screen.width) und Gdk-Root-Window (3840):
+    scale_x = (rw_w / sw) if (sw > 100 and rw_w > 100) else 1.0
+    scale_y = (rw_h / sh) if (sh > 100 and rw_h > 100) else scale_x
+    if abs(scale_x - 1.0) < 0.05:
+        scale_x = 1.0
+    if abs(scale_y - 1.0) < 0.05:
+        scale_y = 1.0
 
-    eff_vw = int(round(vw * scale))
-    eff_vh = int(round(vh * scale))
-    eff_cx = client_x * scale
-    eff_cy = client_y * scale
+    # Prüfe, ob root_x bereits in Gdk-Pixeln oder X11-Pixeln geliefert wird
+    eff_vw = int(round(vw * scale_x))
+    eff_vh = int(round(vh * scale_y))
+    eff_cx = client_x * scale_x
+    eff_cy = client_y * scale_y
 
     if client_x > 0 and client_y > 0:
         x0 = int(round(root_x - eff_cx))
