@@ -31,7 +31,14 @@ async function createServer() {
 
   const httpServer = http.createServer(app);
 
-  if (process.env.NODE_ENV !== 'production') {
+  const isElectronOrAppImage =
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.APPIMAGE) ||
+    Boolean((process.versions as Record<string, unknown> | undefined)?.electron) ||
+    SERVER_DIR.includes('/tmp/.mount_') ||
+    (typeof __dirname !== 'undefined' && __dirname.includes('dist-server'));
+
+  if (!isElectronOrAppImage) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
