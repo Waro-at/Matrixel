@@ -1,3 +1,3 @@
-export const APP_VERSION = '2.11.38';
+export const APP_VERSION = '2.11.39';
 
 export const APP_FULL_VERSION = `Matrixel v${APP_VERSION}`;

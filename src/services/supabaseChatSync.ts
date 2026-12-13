@@ -292,7 +292,7 @@ export async function fetchConversationsOnceSupabase(
 
   return Promise.all(
     ((data ?? []) as SupabaseConversationRow[])
-      .filter((row) => !String(row.id || "").startsWith("__wb_vault__") && !String(row.id || "").startsWith("__img_vault__"))
+      .filter((row) => !String(row.id || "").startsWith("__wb_vault__") && !String(row.id || "").startsWith("__img_vault__") && row.id !== "matrixel_notes_todo_board_v2" && row.id !== "__matrixel_notes_todo_board_v1__")
       .map((row) => mapSupabaseConversationRowAsync(row))
   );
 }
@@ -353,7 +353,14 @@ export function subscribeConversationsSupabase(
               return;
             }
             const row = payload.new as SupabaseConversationRow | null;
-            if (!row || !row.id || row.owner_id !== uid || (String(row.id).startsWith("__wb_vault__") || String(row.id).startsWith("__img_vault__"))) return;
+            if (!row || !row.id || row.owner_id !== uid) return;
+            if (row.id === 'matrixel_notes_todo_board_v2' || row.id === '__matrixel_notes_todo_board_v1__') {
+              if (row.id === 'matrixel_notes_todo_board_v2' && typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('matrixel:notes-todo-cloud-ping'));
+              }
+              return;
+            }
+            if (String(row.id).startsWith("__wb_vault__") || String(row.id).startsWith("__img_vault__")) return;
             const mapped = await mapSupabaseConversationRowAsync(row);
             if (disposed) return;
             itemsById.set(mapped.id, mapped);
@@ -1746,4 +1753,84 @@ export async function fetchAttachmentFromCloudVaultSupabase(params: {
     }
   }
   return null;
+}
+
+
+// ============================================================================
+// Dedizierter, unbeschnittener Cloud-Speicher für das Notiz- & To-Do-Board
+// ============================================================================
+const SUPABASE_BOARD_SYNC_ROW_ID = 'matrixel_notes_todo_board_v2';
+
+export async function saveNotesTodoBoardToSupabase(
+  uid: string,
+  rawJsonPayload: string,
+  updatedAt: number
+): Promise<void> {
+  const client = requireSupabase();
+  if (!rawJsonPayload || isE2EELockedPlaceholder(rawJsonPayload)) return;
+  const e2eeOn = isE2EEActive();
+  if (!e2eeOn && hasEncryptedOrLockedPrefix(rawJsonPayload)) return;
+
+  const encryptedPayload = await encryptTextIfActive(rawJsonPayload);
+  const nowMs = updatedAt || Date.now();
+
+  const { error } = await client
+    .from('conversations')
+    .upsert(
+      {
+        id: SUPABASE_BOARD_SYNC_ROW_ID,
+        owner_id: uid,
+        title: 'Matrixel Notes & To-Do Board',
+        updated_at: nowMs,
+        data: {
+          internalBoardVault: true,
+          boardVersion: 2,
+          boardPayload: encryptedPayload,
+          boardUpdatedAt: nowMs,
+        },
+      },
+      { onConflict: 'id' }
+    );
+
+  if (error) {
+    throw formatSupabaseError(error);
+  }
+}
+
+export async function fetchNotesTodoBoardFromSupabase(
+  uid: string
+): Promise<{ payload: string | null; locked: boolean; updatedAt: number }> {
+  const client = getSupabaseClient();
+  if (!client) return { payload: null, locked: false, updatedAt: 0 };
+
+  const { data: row, error } = await client
+    .from('conversations')
+    .select('id, updated_at, data')
+    .eq('id', SUPABASE_BOARD_SYNC_ROW_ID)
+    .eq('owner_id', uid)
+    .maybeSingle();
+
+  if (error) {
+    throw formatSupabaseError(error);
+  }
+  if (!row || !row.data || typeof row.data !== 'object') {
+    return { payload: null, locked: false, updatedAt: 0 };
+  }
+
+  const dataObj = row.data as Record<string, unknown>;
+  const rawPayload = dataObj.boardPayload;
+  if (typeof rawPayload !== 'string' || !rawPayload) {
+    return { payload: null, locked: false, updatedAt: 0 };
+  }
+
+  const dec = await decryptTextWithStatusAsync(rawPayload);
+  const rowTs = toNumberMs(dataObj.boardUpdatedAt ?? row.updated_at, 0);
+  if (dec.locked || isE2EELockedPlaceholder(dec.text)) {
+    return { payload: null, locked: true, updatedAt: rowTs };
+  }
+  return {
+    payload: dec.text || null,
+    locked: false,
+    updatedAt: rowTs,
+  };
 }

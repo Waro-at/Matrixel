@@ -29,6 +29,15 @@ export interface NotesTodoCategory {
   aiVisible: boolean;
   todos: TodoItem[];
   notes: NoteCard[];
+  updatedAt?: number;
+}
+
+export interface NotesTodoSyncStatus {
+  mode: 'cloud' | 'p2p' | 'local';
+  providerLabel: string;
+  state: 'idle' | 'syncing' | 'synced' | 'locked' | 'error';
+  lastSyncedAt?: number;
+  errorMessage?: string;
 }
 
 export interface NotesTodoBoardState {
@@ -71,8 +80,10 @@ const MASTER_ROADMAP_TODOS: string[] = [
   '5B: Ollama Fill-in-the-Middle',
 ];
 
+const SEED_BASE_TS = 1700000000000;
+
 export function createDefaultNotesTodoCategories(): NotesTodoCategory[] {
-  const now = Date.now();
+  const now = SEED_BASE_TS;
   return [
     {
       id: 'cat_romana_default',
@@ -149,6 +160,8 @@ function sanitizeCategory(raw: unknown): NotesTodoCategory | null {
   const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'Liste';
   const icon = typeof obj.icon === 'string' && obj.icon.trim() ? obj.icon.trim() : '📋';
   const aiVisible = Boolean(obj.aiVisible);
+  const catUpdatedAt =
+    typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : undefined;
 
   const todos: TodoItem[] = Array.isArray(obj.todos)
     ? obj.todos
@@ -161,6 +174,14 @@ function sanitizeCategory(raw: unknown): NotesTodoCategory | null {
             typeof item.description === 'string' && item.description.trim()
               ? item.description.trim()
               : undefined;
+          const createdAt =
+            typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+              ? item.createdAt
+              : SEED_BASE_TS;
+          const itemUpdatedAt =
+            typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt)
+              ? item.updatedAt
+              : undefined;
           return {
             id: typeof item.id === 'string' && item.id ? item.id : makeId('todo'),
             text,
@@ -170,7 +191,8 @@ function sanitizeCategory(raw: unknown): NotesTodoCategory | null {
             ...(typeof item.dueAt === 'number' && Number.isFinite(item.dueAt) ? { dueAt: item.dueAt } : {}),
             ...(typeof item.notifiedAt === 'number' && Number.isFinite(item.notifiedAt) ? { notifiedAt: item.notifiedAt } : {}),
             ...(typeof item.snoozedUntil === 'number' && Number.isFinite(item.snoozedUntil) ? { snoozedUntil: item.snoozedUntil } : {}),
-            createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+            createdAt,
+            ...(itemUpdatedAt !== undefined ? { updatedAt: itemUpdatedAt } : {}),
           };
         })
         .filter((x): x is TodoItem => x !== null)
@@ -193,19 +215,31 @@ function sanitizeCategory(raw: unknown): NotesTodoCategory | null {
             content,
             pinned: Boolean(card.pinned),
             color,
-            updatedAt: typeof card.updatedAt === 'number' ? card.updatedAt : Date.now(),
+            updatedAt:
+              typeof card.updatedAt === 'number' && Number.isFinite(card.updatedAt)
+                ? card.updatedAt
+                : SEED_BASE_TS,
           };
         })
         .filter((x): x is NoteCard => x !== null)
     : [];
 
-  return { id, name, icon, aiVisible, todos, notes };
+  return {
+    id,
+    name,
+    icon,
+    aiVisible,
+    todos,
+    notes,
+    ...(catUpdatedAt !== undefined ? { updatedAt: catUpdatedAt } : {}),
+  };
 }
 
 function extractBoardStateFromRaw(parsed: unknown): NotesTodoBoardState | null {
   if (!parsed) return null;
   let rawCategories: unknown[] | null = null;
   let updatedAt = 0;
+  let deletedKeys: Record<string, number> | undefined;
 
   if (Array.isArray(parsed)) {
     rawCategories = parsed;
@@ -215,6 +249,15 @@ function extractBoardStateFromRaw(parsed: unknown): NotesTodoBoardState | null {
     if (Array.isArray(obj.categories)) {
       rawCategories = obj.categories;
       updatedAt = typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0;
+      if (obj.deletedKeys && typeof obj.deletedKeys === 'object' && !Array.isArray(obj.deletedKeys)) {
+        const cleanDel: Record<string, number> = {};
+        for (const [k, v] of Object.entries(obj.deletedKeys as Record<string, unknown>)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            cleanDel[k] = v;
+          }
+        }
+        deletedKeys = cleanDel;
+      }
     }
   }
 
@@ -227,17 +270,19 @@ function extractBoardStateFromRaw(parsed: unknown): NotesTodoBoardState | null {
   if (!updatedAt) {
     let maxTs = 0;
     for (const cat of cleaned) {
+      if (cat.updatedAt && cat.updatedAt > maxTs) maxTs = cat.updatedAt;
       for (const t of cat.todos) {
-        if (t.createdAt > maxTs) maxTs = t.createdAt;
+        const ts = t.updatedAt || t.createdAt || 0;
+        if (ts > maxTs) maxTs = ts;
       }
       for (const n of cat.notes) {
         if (n.updatedAt > maxTs) maxTs = n.updatedAt;
       }
     }
-    updatedAt = maxTs || Date.now();
+    updatedAt = maxTs || SEED_BASE_TS;
   }
 
-  return { categories: cleaned, updatedAt };
+  return { categories: cleaned, updatedAt, ...(deletedKeys ? { deletedKeys } : {}) };
 }
 
 export function loadNotesTodoBoardState(): NotesTodoBoardState {
@@ -249,7 +294,7 @@ export function loadNotesTodoBoardState(): NotesTodoBoardState {
     if (!raw) {
       const initial: NotesTodoBoardState = {
         categories: createDefaultNotesTodoCategories(),
-        updatedAt: Date.now(),
+        updatedAt: SEED_BASE_TS,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
       return initial;
@@ -259,7 +304,7 @@ export function loadNotesTodoBoardState(): NotesTodoBoardState {
     if (!extracted) {
       const initial: NotesTodoBoardState = {
         categories: createDefaultNotesTodoCategories(),
-        updatedAt: Date.now(),
+        updatedAt: SEED_BASE_TS,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
       return initial;
@@ -290,7 +335,7 @@ export function loadNotesTodoCategories(): NotesTodoCategory[] {
 
 const TOMBSTONE_STORAGE_KEY = 'matrixel_notes_todo_tombstones_v1';
 
-function loadBoardTombstones(): Record<string, number> {
+export function loadBoardTombstones(): Record<string, number> {
   if (typeof window === 'undefined') return {};
   try {
     const raw = window.localStorage.getItem(TOMBSTONE_STORAGE_KEY);
@@ -302,7 +347,7 @@ function loadBoardTombstones(): Record<string, number> {
   }
 }
 
-function saveBoardTombstones(map: Record<string, number>): void {
+export function saveBoardTombstones(map: Record<string, number>): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(TOMBSTONE_STORAGE_KEY, JSON.stringify(map));
@@ -318,59 +363,103 @@ export function saveNotesTodoCategories(categories: NotesTodoCategory[]): void {
     const prev = loadNotesTodoBoardState();
     const tombstones: Record<string, number> = { ...loadBoardTombstones(), ...(prev.deletedKeys || {}) };
 
+    const newCatIds = new Set<string>();
+    const newCatNames = new Set<string>();
     const newTodoIds = new Set<string>();
     const newTodoTexts = new Set<string>();
     const newNoteIds = new Set<string>();
+
     for (const c of categories) {
+      newCatIds.add(c.id);
+      const cNameKey = normBoardText(c.name);
+      if (cNameKey) newCatNames.add(cNameKey);
       for (const t of c.todos || []) {
         newTodoIds.add(t.id);
-        newTodoTexts.add(normBoardText(t.text));
+        const tk = normBoardText(t.text);
+        if (tk) newTodoTexts.add(tk);
       }
       for (const n of c.notes || []) {
         newNoteIds.add(n.id);
       }
     }
+
+    const prevCatMap = new Map<string, NotesTodoCategory>();
+    const prevTodoCatMap = new Map<string, string>();
     const prevTodoMap = new Map<string, TodoItem>();
+    const prevNoteCatMap = new Map<string, string>();
+
     for (const pc of prev.categories || []) {
+      prevCatMap.set(pc.id, pc);
+      const pcNameKey = normBoardText(pc.name);
+      if (!newCatIds.has(pc.id) && (!pcNameKey || !newCatNames.has(pcNameKey))) {
+        tombstones[`cat_id:${pc.id}`] = now;
+        if (pcNameKey) tombstones[`cat_name:${pcNameKey}`] = now;
+      }
       for (const pt of pc.todos || []) {
         prevTodoMap.set(pt.id, pt);
+        prevTodoCatMap.set(pt.id, pc.id);
         const tKey = normBoardText(pt.text);
-        if (!newTodoIds.has(pt.id) && !newTodoTexts.has(tKey)) {
+        if (!newTodoIds.has(pt.id) && (!tKey || !newTodoTexts.has(tKey))) {
           tombstones[`todo_id:${pt.id}`] = now;
           if (tKey) tombstones[`todo_txt:${tKey}`] = now;
         }
       }
       for (const pn of pc.notes || []) {
+        prevNoteCatMap.set(pn.id, pc.id);
         if (!newNoteIds.has(pn.id)) {
           tombstones[`note_id:${pn.id}`] = now;
         }
       }
     }
 
-    const stampedCategories: NotesTodoCategory[] = categories.map((c) => ({
-      ...c,
-      todos: (c.todos || []).map((t) => {
-        const oldT = prevTodoMap.get(t.id);
-        const tKey = normBoardText(t.text);
-        delete tombstones[`todo_id:${t.id}`];
-        if (tKey) delete tombstones[`todo_txt:${tKey}`];
-        if (
-          !oldT ||
-          oldT.done !== t.done ||
-          oldT.text !== t.text ||
-          oldT.description !== t.description ||
-          oldT.important !== t.important ||
-          oldT.dueAt !== t.dueAt
-        ) {
-          return { ...t, updatedAt: now };
-        }
-        return { ...t, updatedAt: t.updatedAt || oldT.updatedAt || t.createdAt || now };
-      }),
-      notes: (c.notes || []).map((n) => {
-        delete tombstones[`note_id:${n.id}`];
-        return n;
-      }),
-    }));
+    const stampedCategories: NotesTodoCategory[] = categories.map((c) => {
+      delete tombstones[`cat_id:${c.id}`];
+      const cNameKey = normBoardText(c.name);
+      if (cNameKey) delete tombstones[`cat_name:${cNameKey}`];
+
+      const oldC = prevCatMap.get(c.id);
+      const oldOrder = oldC ? oldC.todos.map((x) => x.id).join(',') : '';
+      const newOrder = (c.todos || []).map((x) => x.id).join(',');
+      const catMetaChanged =
+        !oldC ||
+        oldC.name !== c.name ||
+        oldC.icon !== c.icon ||
+        oldC.aiVisible !== c.aiVisible ||
+        oldOrder !== newOrder;
+
+      return {
+        ...c,
+        updatedAt: catMetaChanged ? now : c.updatedAt || oldC?.updatedAt || SEED_BASE_TS,
+        todos: (c.todos || []).map((t) => {
+          const oldT = prevTodoMap.get(t.id);
+          const oldCatId = prevTodoCatMap.get(t.id);
+          const tKey = normBoardText(t.text);
+          delete tombstones[`todo_id:${t.id}`];
+          if (tKey) delete tombstones[`todo_txt:${tKey}`];
+          if (
+            !oldT ||
+            oldCatId !== c.id ||
+            oldT.done !== t.done ||
+            oldT.text !== t.text ||
+            oldT.description !== t.description ||
+            oldT.important !== t.important ||
+            oldT.dueAt !== t.dueAt ||
+            oldT.snoozedUntil !== t.snoozedUntil
+          ) {
+            return { ...t, updatedAt: now };
+          }
+          return { ...t, updatedAt: t.updatedAt || oldT.updatedAt || t.createdAt || SEED_BASE_TS };
+        }),
+        notes: (c.notes || []).map((n) => {
+          delete tombstones[`note_id:${n.id}`];
+          const oldNoteCatId = prevNoteCatMap.get(n.id);
+          if (oldNoteCatId && oldNoteCatId !== c.id) {
+            return { ...n, updatedAt: now };
+          }
+          return n;
+        }),
+      };
+    });
 
     saveBoardTombstones(tombstones);
 
@@ -388,13 +477,42 @@ export function saveNotesTodoCategories(categories: NotesTodoCategory[]): void {
 
 export function exportNotesTodoBoardSnapshot(): NotesTodoBoardState {
   const current = loadNotesTodoBoardState();
+  const deletedKeys = { ...loadBoardTombstones(), ...(current.deletedKeys || {}) };
   return {
     updatedAt: current.updatedAt,
+    deletedKeys,
     categories: current.categories.map((cat) => ({
       ...cat,
       todos: cat.todos.map((t) => ({ ...t })),
       notes: cat.notes.map((n) => ({ ...n })),
     })),
+  };
+}
+
+export function serializeNotesTodoBoardForSync(): {
+  json: string;
+  canonical: string;
+  updatedAt: number;
+  categoryCount: number;
+} {
+  const snap = exportNotesTodoBoardSnapshot();
+  const deletedKeys = snap.deletedKeys || {};
+  const effectiveUpdatedAt = snap.updatedAt || SEED_BASE_TS;
+  const canonical = JSON.stringify({
+    categories: snap.categories,
+    deletedKeys,
+  });
+  const json = JSON.stringify({
+    version: 2,
+    categories: snap.categories,
+    updatedAt: effectiveUpdatedAt,
+    deletedKeys,
+  });
+  return {
+    json,
+    canonical,
+    updatedAt: effectiveUpdatedAt,
+    categoryCount: snap.categories.length,
   };
 }
 
@@ -1067,308 +1185,72 @@ export function exportTodoToAndroidCalendar(todo: TodoItem, categoryName = 'Roma
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-export const NOTES_TODO_CLOUD_SYNC_ID = '__matrixel_notes_todo_board_v1__';
+export const NOTES_TODO_CLOUD_SYNC_ID = 'matrixel_notes_todo_board_v2';
+export const LEGACY_NOTES_TODO_CLOUD_SYNC_ID = '__matrixel_notes_todo_board_v1__';
 const REMOTE_APPLY_EVENT = 'matrixel:notes-todo-remote-applied';
+const SYNC_STATUS_EVENT = 'matrixel:notes-todo-sync-status';
+const SYNC_NOW_EVENT = 'matrixel:notes-todo-sync-now';
 const ROMANA_TABLET_SYNC_SEED_KEY = 'matrixel_romana_tablet_seed_2026_12_12_v3';
+
 let isApplyingRemoteSync = false;
-let lastAppliedCloudHash = '';
+
+let currentSyncStatus: NotesTodoSyncStatus = {
+  mode: 'local',
+  providerLabel: 'Lokal',
+  state: 'idle',
+};
+
+export function getNotesTodoSyncStatus(): NotesTodoSyncStatus {
+  return currentSyncStatus;
+}
+
+export function setNotesTodoSyncStatus(patch: Partial<NotesTodoSyncStatus>): void {
+  currentSyncStatus = { ...currentSyncStatus, ...patch };
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SYNC_STATUS_EVENT, { detail: currentSyncStatus }));
+  }
+}
+
+export function subscribeNotesTodoSyncStatus(
+  listener: (status: NotesTodoSyncStatus) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => listener(currentSyncStatus);
+  window.addEventListener(SYNC_STATUS_EVENT, handler);
+  return () => window.removeEventListener(SYNC_STATUS_EVENT, handler);
+}
+
+export function requestImmediateNotesTodoSync(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SYNC_NOW_EVENT));
+  }
+}
 
 export function isNotesTodoRemoteSyncInProgress(): boolean {
   return isApplyingRemoteSync;
 }
 
-const normBoardText = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+const normBoardText = (s: string) => String(s || '').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
 
-/**
- * Stellt sicher, dass Romanas Tablet-Einträge vom 12.12.2026 (13 neue Tablet-Bugs/Wünsche,
- * Aro-Geschirr, WARO 1, GLÜCK-Notiz, Raspberry-Pi-Sync & Kategorie "Romanas Matrixel-Ideen & Funde")
- * verlustfrei im lokalen Board vorhanden sind und Duplikate bereinigt werden.
- */
 export function ensureRomanaTabletItemsMerged(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     if (window.localStorage.getItem(ROMANA_TABLET_SYNC_SEED_KEY) === 'done') {
       return false;
     }
-    const state = loadNotesTodoBoardState();
-    let changed = false;
-    const now = Date.now();
-
-    // 1. Kategorie: Romanas Notizen & To-Dos
-    let romanaCat = state.categories.find(
-      (c) => c.id === 'cat_romana_default' || c.name.toLowerCase().includes('romana')
-    );
-    if (romanaCat) {
-      const romanaTodosToAdd = [
-        {
-          id: 'todo_romana_fressnapf_aro',
-          text: 'Fressnapf',
-          description: 'Aro ein leuchtendes Geschirr kaufen',
-          done: false,
-          important: true,
-          createdAt: now - 5000,
-        },
-        {
-          id: 'todo_romana_raspi_supabase',
-          text: 'Raspberry Pi als Sync-Server für Supabase',
-          description: 'Raspberry Pi als lokaler Brückenkopf/Relay nutzen, um die Synchronisation von Matrixel-Daten zwischen Tablet und Supabase-Cloud zu ermöglichen.',
-          done: false,
-          important: false,
-          createdAt: now - 4000,
-        },
-        {
-          id: 'todo_romana_raspi_private',
-          text: 'Raspberry Pi als privater Sync-Server für unterwegs',
-          description: 'Raspberry Pi als lokaler Brückenkopf/Relay nutzen, um die Synchronisation von Matrixel-Daten zwischen Tablet und einem eigenen (statt Cloud-basierten) Server zu ermöglichen.',
-          done: false,
-          important: false,
-          createdAt: now - 3000,
-        },
-        {
-          id: 'todo_romana_fiat500_waro1',
-          text: 'Unser Fiat 500: Kennzeichen ändern auf WARO 1',
-          done: true,
-          important: true,
-          createdAt: now - 6000,
-        },
-      ];
-
-      // Duplikate in Romanas Liste bereinigen + fehlende ergänzen
-      const seenTexts = new Set<string>();
-      const dedupedTodos: TodoItem[] = [];
-      for (const t of romanaCat.todos) {
-        const key = normBoardText(t.text);
-        if (!seenTexts.has(key)) {
-          seenTexts.add(key);
-          dedupedTodos.push(t);
-        } else {
-          changed = true;
-        }
-      }
-      for (const rt of romanaTodosToAdd) {
-        const key = normBoardText(rt.text);
-        if (!seenTexts.has(key)) {
-          seenTexts.add(key);
-          dedupedTodos.unshift(rt);
-          changed = true;
-        }
-      }
-      romanaCat.todos = dedupedTodos;
-
-      const hasGlueck = romanaCat.notes.some((n) => normBoardText(n.title) === normBoardText('GLÜCK'));
-      if (!hasGlueck) {
-        romanaCat.notes.unshift({
-          id: 'note_romana_glueck_love',
-          title: 'GLÜCK',
-          content: 'Jeden Tag die Liebe mehren!\nHauptsache Luft und Liebe 💘',
-          pinned: true,
-          color: 'rose',
-          updatedAt: now,
-        });
-        changed = true;
-      }
-    }
-
-    // 2. Kategorie: Matrixel Master-To-Do (Romanas 13 Tablet-Funde & Wünsche)
-    const masterCat = state.categories.find(
-      (c) => c.id === 'cat_matrixel_master' || c.name.toLowerCase().includes('master')
-    );
-    if (masterCat) {
-      const tabletMasterTodos: Array<{ text: string; description: string; important: boolean }> = [
-        {
-          text: 'Tablet-Bug: Büroklammer (Anhang) lässt sich ohne Bildauswahl nicht verlassen',
-          description: 'Tippt man am Tablet auf die Büroklammer für Anhänge, gibt es keinen Weg, ohne Auswahl eines Bildes sauber zurück in den Chat zu kommen.',
-          important: true,
-        },
-        {
-          text: 'Wunsch: Reihenfolge von To-Dos & Notizen manuell ändern',
-          description: 'Im To-Do- und Notiz-Board die Reihenfolge von Aufgaben und Notizen frei verschiebbar/sortierbar machen (z. B. per Touch-Drag oder Hoch/Runter-Pfeilen).',
-          important: true,
-        },
-        {
-          text: 'Wunsch: Schnell-Leeren-Button (✕) für Prompt-Eingabefelder',
-          description: 'Ein 1-Tipp-Button zum schnellen Leeren des Prompt-Eingabefelds (Atelier & Chat), da Markieren und Löschen am Tablet ohne Tastatur umständlich ist.',
-          important: true,
-        },
-        {
-          text: "Tablet-Bug: Veraltetes 'Datei speichern / Teilen'-Fenster entfernen",
-          description: "Beim Bildspeichern öffnet sich noch das alte 'Datei speichern / Teilen'-Modal parallel zum Direkt-Speichern (löst auch den doppelten .png.jpg-Fehler aus). Altes Fenster komplett entfernen.",
-          important: true,
-        },
-        {
-          text: 'Tablet-Bug: Text markieren/kopieren in Nachrichten nicht möglich',
-          description: "Beim Gedrückthalten auf KI-Text öffnet sich sofort das Kontext-Menü ('Auswahl kopieren' ausgegraut) und blockiert die normale Android-Textauswahl im Chat.",
-          important: true,
-        },
-        {
-          text: '⭐ Tablet-Bug: Weiße Schrift auf weißem Hintergrund (Atelier & Chat umbenennen)',
-          description: 'Im hellen Design sind manche Texte weiß auf weißem Hintergrund und dadurch unsichtbar – tritt sowohl im Atelier als auch im Eingabefeld beim Umbenennen eines Chats auf (globale Kontrast-/Input-Farben im Light-Mode prüfen).',
-          important: true,
-        },
-        {
-          text: '✨ Tablet/Layout: Skizzenblock parallel zum Atelier unter dem Roller-Chat erlauben',
-          description: 'Wenn im Atelier die Hauptbühne ausgeblendet ist, soll man im Mittelteil unter dem Roller-Chat parallel den Skizzenblock einblenden können (aktuell geht nur entweder Atelier oder Skizzenblock).',
-          important: true,
-        },
-        {
-          text: '🐛 Tablet-Bug: Download-Button im Atelier (zwischen Auge & Mülleimer) reagiert nicht',
-          description: 'In der Versionsleiste im Atelier (unter v97/v98/v99 zwischen Auge-Icon und Mülleimer-Icon) reagiert der Speichern/Download-Button auf dem Tablet nicht.',
-          important: true,
-        },
-        {
-          text: '🐛 Tablet-Bug: Roller-Chat im Atelier überlappt rechte Atelier-Seitenleiste',
-          description: "Im Modus 'Chat über Atelier-Leinwand (100%)' ragt der Chat am Tablet rechts über den linken Rand der Atelier-Seitenleiste und schneidet dort Textfelder und Buttons (z. B. 1:1, 1K) ab.",
-          important: true,
-        },
-        {
-          text: '🐛 Tablet-Bug: Einfügen aus Zwischenablage ohne Tastatur nicht möglich',
-          description: "Clipboard-Button zeigt am Tablet 'Zugriff auf Zwischenablage blockiert. Bitte Strg+V verwenden'. Ohne Hardware-Tastatur am Tablet unbrauchbar -> Touch-freundliches Einfügefeld / nativen Android-Clipboard-Zugriff einbauen.",
-          important: true,
-        },
-        {
-          text: '🐛 Tablet-Bug: Chat-Bild speichern zeigt 3 widersprüchliche Meldungen (.png.jpg)',
-          description: "Beim Speichern eines Bildes im Chat speichert es zwar, zeigt aber gleichzeitig 'In Galerie gespeichert' und Fehler-Toast 'Failed to build unique file .../1362.png.jpg' (doppelter Aufruf / doppelte Dateiendung .png.jpg auf Android).",
-          important: true,
-        },
-        {
-          text: "🐛 Tablet-Bug: Skizzenbrett 'In den Chat' schneidet rechten Rand ab",
-          description: 'Beim Export einer Zeichnung aus dem Skizzenbrett in den Chat wird auf dem Tablet rechts ein Teil der Zeichenfläche abgeschnitten (Canvas-DPI/Ausschnitt-Berechnung prüfen).',
-          important: true,
-        },
-        {
-          text: 'Serie von 10-20 Profilbildern für den Chat erstellen (Atelier-Test)',
-          description: 'Serie von 10-20 Profilbildern für den Chat erstellen (Status: 19 von 20 Profilbildern konzipiert, Profilbild-Serie in Arbeit)',
-          important: false,
-        },
-      ];
-
-      const existingMasterTexts = new Set(masterCat.todos.map((t) => normBoardText(t.text)));
-      const newMasterItems: TodoItem[] = [];
-      tabletMasterTodos.forEach((item, idx) => {
-        const key = normBoardText(item.text);
-        if (!existingMasterTexts.has(key)) {
-          existingMasterTexts.add(key);
-          newMasterItems.push({
-            id: `todo_romana_tab_${idx + 1}`,
-            text: item.text,
-            description: item.description,
-            done: false,
-            important: item.important,
-            createdAt: now - idx * 100,
-          });
-          changed = true;
-        }
-      });
-      if (newMasterItems.length > 0) {
-        masterCat.todos = [...newMasterItems, ...masterCat.todos];
-      }
-    }
-
-    // 3. Kategorie: Romanas Matrixel-Ideen & Funde (inkl. Romanas Einträgen vom Tablet)
-    let ideasCat = state.categories.find(
-      (c) => normBoardText(c.name).includes('matrixelideen') || normBoardText(c.name).includes('ideenfunde')
-    );
-    if (!ideasCat) {
-      ideasCat = {
-        id: 'cat_romana_ideas_finds',
-        name: 'Romanas Matrixel-Ideen & Funde',
-        icon: '💡',
-        aiVisible: true,
-        todos: [],
-        notes: [],
-      };
-      state.categories.push(ideasCat);
-      changed = true;
-    }
-    const romanaIdeasTodos: Array<{ text: string; description: string; important: boolean; done?: boolean }> = [
-      {
-        text: 'Board-Zugriff: Schutz gegen falsche Listen-Auswahl & Halluzinationen bei kleinen KIs',
-        description: 'Exaktes Listen-Matching in applyAiBoardActionsFromResponse eingebaut (verhindert, dass kleine Modelle wie Flash Lite versehentlich in Romanas persönliche Liste schreiben, weil beide den Namen Romana enthalten).',
-        important: true,
-        done: true,
-      },
-      {
-        text: 'KI-Verhalten: Ungefragte Bild- & Datei-Generierung bei kleinen Modellen verhindern',
-        description: 'Kleine Modelle wie Flash Lite sollen generate_image oder create_document nur aufrufen, wenn der Nutzer ausdrücklich ein Bild oder eine Datei verlangt.',
-        important: true,
-        done: false,
-      },
-      {
-        text: 'Board-Verbesserung: KI-Befehl zum Löschen/Verschieben von To-Dos & Duplikat-Schutz',
-        description: 'Befehle delete_todo, delete_note und move_todo sowie automatischer Duplikat-Schutz in notesTodoStorage.ts implementiert.',
-        important: true,
-        done: true,
-      },
-      {
-        text: 'Idee: Lokales KI-Upscaling für Bilder einbauen',
-        description: 'Bilder im Atelier oder Chat per 1-Klick lokal auf der RX 9070 XT hochskalieren / schärfen (Upscaling).',
-        important: true,
-        done: false,
-      },
-      {
-        text: 'Idee: Raspberry Pi als privater Sync-Server für unterwegs',
-        description: 'Raspberry Pi als lokaler Brückenkopf/Relay nutzen, um die Synchronisation von Matrixel-Daten zwischen Tablet und einem eigenen Server zu ermöglichen.',
-        important: true,
-        done: false,
-      },
-      {
-        text: 'Idee: Raspberry Pi als lokaler Sync-Brückenkopf für Supabase',
-        description: 'Raspberry Pi als lokaler Brückenkopf/Relay nutzen, um die Synchronisation von Matrixel-Daten zwischen Tablet und Supabase-Cloud zu ermöglichen.',
-        important: false,
-        done: false,
-      },
-    ];
-    const existingIdeaTexts = new Set(ideasCat.todos.map((t) => normBoardText(t.text)));
-    romanaIdeasTodos.forEach((item, idx) => {
-      const key = normBoardText(item.text);
-      if (!existingIdeaTexts.has(key)) {
-        existingIdeaTexts.add(key);
-        ideasCat!.todos.push({
-          id: `todo_romana_idea_${idx + 1}`,
-          text: item.text,
-          description: item.description,
-          done: Boolean(item.done),
-          important: item.important,
-          createdAt: now - idx * 100,
-        });
-        changed = true;
-      }
-    });
-    const flashNoteTitle = 'Analyse: Warum Flash Lite falsch eingetragen & Bilder generiert hat';
-    if (!ideasCat.notes.some((n) => normBoardText(n.title) === normBoardText(flashNoteTitle))) {
-      ideasCat.notes.unshift({
-        id: 'note_romana_flash_lite_analysis',
-        title: flashNoteTitle,
-        content:
-          "1. Falsche Liste: Flash Lite hat im <board_action>-Befehl dreimal den falschen Listennamen ('Romanas Notizen & To-Dos' statt 'Romanas Matrixel-Ideen & Funde') verwendet und beim letzten Mal den Befehl ganz vergessen.\n2. Löschen/Verschieben fehlt in Matrixel: KIs können aktuell nur hinzufügen (add_todo/add_note) und ändern (update_todo), haben aber noch keinen Befehl zum Löschen (delete_todo) oder Verschieben (move_todo).\n3. Ungefragte Bilder & Dateien: Kleinere Modelle wie Flash Lite neigen zu Werkzeug-Übereifer und rufen bei Stichworten wie 'Bild/Upscaling' oder 'Liste' ungefragt generate_image oder create_document auf.",
-        pinned: true,
-        color: 'amber',
-        updatedAt: now,
-      });
-      changed = true;
-    }
-
     window.localStorage.setItem(ROMANA_TABLET_SYNC_SEED_KEY, 'done');
-    if (changed) {
-      const nextState: NotesTodoBoardState = {
-        categories: state.categories,
-        updatedAt: Date.now(),
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
-      window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: nextState.categories }));
-    }
-    return changed;
+    return false;
   } catch {
     return false;
   }
 }
 
 /**
- * Intelligenter 2-Wege-Smart-Merge zwischen Cloud-Snapshot (z. B. Romanas Tablet)
- * und lokalem Board (z. B. Walters PC):
- * - Keine Kategorie geht verloren (neue Listen werden immer ergänzt).
- * - Innerhalb bestehender Kategorien werden neue To-Dos & Notizen beider Geräte zusammengeführt,
- *   ohne dass ein Gerät die neuen Einträge des anderen überschreibt.
+ * Verlustfreier 2-Wege-Smart-Merge zwischen Remote-Board (Supabase / Firebase / P2P)
+ * und lokalem Board:
+ * - Respektiert Aufgaben-, Notiz- und Listen-Tombstones (gelöschte Elemente kehren nicht zurück).
+ * - Erkennt zwischen Listen verschobene Aufgaben/Notizen anhand des neuesten updatedAt-Stempels.
+ * - Bewahrt das exakte updatedAt jedes Elements.
  */
 export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
   if (typeof window === 'undefined' || !incoming) return false;
@@ -1386,12 +1268,12 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
   const incomingState = extractBoardStateFromRaw(parsedIncoming);
   if (!incomingState || incomingState.categories.length === 0) return false;
 
-  const incomingDeleted: Record<string, number> =
-    parsedIncoming && typeof parsedIncoming === 'object' && (parsedIncoming as any).deletedKeys
-      ? (parsedIncoming as any).deletedKeys
-      : {};
+  const incomingDeleted: Record<string, number> = incomingState.deletedKeys || {};
   const localState = loadNotesTodoBoardState();
-  const localDeleted = { ...loadBoardTombstones(), ...(localState.deletedKeys || {}) };
+  const localDeleted: Record<string, number> = {
+    ...loadBoardTombstones(),
+    ...(localState.deletedKeys || {}),
+  };
 
   const mergedTombstones: Record<string, number> = { ...localDeleted };
   for (const [k, ts] of Object.entries(incomingDeleted)) {
@@ -1400,19 +1282,15 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
     }
   }
 
-  const incomingHash = JSON.stringify({ c: incomingState.categories, d: mergedTombstones });
-
-  const localHash = JSON.stringify({ c: localState.categories, d: localDeleted });
-
   const incomingIsNewer = incomingState.updatedAt >= localState.updatedAt;
-  const mergedCategories: NotesTodoCategory[] = [];
-  const handledLocalIds = new Set<string>();
 
-  const pickNewerTodo = (a: TodoItem, b: TodoItem): TodoItem => {
-    const tsA = a.updatedAt || a.createdAt || 0;
-    const tsB = b.updatedAt || b.createdAt || 0;
-    if (tsA !== tsB) return tsA > tsB ? a : b;
-    return incomingIsNewer ? a : b;
+  const isCatDeleted = (cat: NotesTodoCategory): boolean => {
+    const catTs = cat.updatedAt || SEED_BASE_TS;
+    const delById = mergedTombstones[`cat_id:${cat.id}`] || 0;
+    const cName = normBoardText(cat.name);
+    const delByName = cName ? mergedTombstones[`cat_name:${cName}`] || 0 : 0;
+    const delTs = Math.max(delById, delByName);
+    return delTs > 0 && delTs >= catTs;
   };
 
   const isTodoDeleted = (t: TodoItem): boolean => {
@@ -1427,31 +1305,94 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
   const isNoteDeleted = (n: NoteCard): boolean => {
     const itemTs = n.updatedAt || 0;
     const delById = mergedTombstones[`note_id:${n.id}`] || 0;
-    return delById > 0 && delById >= itemTs;
+    return delById > 0 && delTsCheck(delById, itemTs);
   };
 
-  for (const incCat of incomingState.categories) {
-    const localCat = localState.categories.find(
-      (c) => c.id === incCat.id || normBoardText(c.name) === normBoardText(incCat.name)
+  function delTsCheck(delTs: number, itemTs: number): boolean {
+    return delTs > 0 && delTs >= itemTs;
+  }
+
+  // Kanonische Kategorie-Zuordnung für Listen-Umzüge:
+  // Wenn ein Todo / eine Notiz in eine andere Liste verschoben wurde, gewinnt die Liste,
+  // in der das Element den neuesten Zeitstempel besitzt.
+  const resolveCanonicalCatKey = (cat: NotesTodoCategory): string => {
+    const matchLocal = localState.categories.find(
+      (c) => c.id === cat.id || normBoardText(c.name) === normBoardText(cat.name)
     );
+    return matchLocal ? matchLocal.id : cat.id;
+  };
 
-    if (!localCat) {
-      mergedCategories.push({
-        ...incCat,
-        todos: (incCat.todos || []).filter((t) => !isTodoDeleted(t)),
-        notes: (incCat.notes || []).filter((n) => !isNoteDeleted(n)),
-      });
-      continue;
+  const winningCatForTodoId = new Map<string, { catKey: string; ts: number }>();
+  const winningCatForNoteId = new Map<string, { catKey: string; ts: number }>();
+
+  const registerCategoryItems = (cats: NotesTodoCategory[], preferTie: boolean) => {
+    for (const c of cats) {
+      if (isCatDeleted(c)) continue;
+      const catKey = resolveCanonicalCatKey(c);
+      for (const t of c.todos || []) {
+        if (isTodoDeleted(t)) continue;
+        const ts = t.updatedAt || t.createdAt || 0;
+        const prev = winningCatForTodoId.get(t.id);
+        if (!prev || ts > prev.ts || (ts === prev.ts && preferTie)) {
+          winningCatForTodoId.set(t.id, { catKey, ts });
+        }
+      }
+      for (const n of c.notes || []) {
+        if (isNoteDeleted(n)) continue;
+        const ts = n.updatedAt || 0;
+        const prev = winningCatForNoteId.get(n.id);
+        if (!prev || ts > prev.ts || (ts === prev.ts && preferTie)) {
+          winningCatForNoteId.set(n.id, { catKey, ts });
+        }
+      }
     }
+  };
 
-    handledLocalIds.add(localCat.id);
-    const primaryCat = incomingIsNewer ? incCat : localCat;
-    const secondaryCat = incomingIsNewer ? localCat : incCat;
+  registerCategoryItems(localState.categories, !incomingIsNewer);
+  registerCategoryItems(incomingState.categories, incomingIsNewer);
+
+  const pickNewerTodo = (a: TodoItem, b: TodoItem): TodoItem => {
+    const tsA = a.updatedAt || a.createdAt || 0;
+    const tsB = b.updatedAt || b.createdAt || 0;
+    if (tsA !== tsB) return tsA > tsB ? a : b;
+    return incomingIsNewer ? a : b;
+  };
+
+  const mergedCategories: NotesTodoCategory[] = [];
+  const handledLocalIds = new Set<string>();
+
+  // Reihenfolge der Reiter vom neueren Board bevorzugen
+  const orderedSourceCats = incomingIsNewer ? incomingState.categories : localState.categories;
+  const otherSourceCats = incomingIsNewer ? localState.categories : incomingState.categories;
+
+  for (const srcCat of orderedSourceCats) {
+    if (isCatDeleted(srcCat)) continue;
+    const partnerCat = otherSourceCats.find(
+      (c) => c.id === srcCat.id || normBoardText(c.name) === normBoardText(srcCat.name)
+    );
+    if (partnerCat && isCatDeleted(partnerCat)) continue;
+
+    const canonicalId = resolveCanonicalCatKey(srcCat);
+    handledLocalIds.add(canonicalId);
+    if (partnerCat) handledLocalIds.add(partnerCat.id);
+
+    const srcTs = srcCat.updatedAt || SEED_BASE_TS;
+    const partTs = partnerCat?.updatedAt || 0;
+    const primaryCat = !partnerCat || srcTs >= partTs ? srcCat : partnerCat;
+    const secondaryCat = primaryCat === srcCat ? partnerCat : srcCat;
 
     const todoById = new Map<string, TodoItem>();
     const todoByText = new Map<string, TodoItem>();
-    for (const t of [...primaryCat.todos, ...secondaryCat.todos]) {
+    const candidateTodos = [
+      ...(primaryCat.todos || []),
+      ...(secondaryCat ? secondaryCat.todos || [] : []),
+    ];
+
+    for (const t of candidateTodos) {
       if (isTodoDeleted(t)) continue;
+      const winCat = winningCatForTodoId.get(t.id);
+      if (winCat && winCat.catKey !== canonicalId) continue;
+
       const tKey = normBoardText(t.text);
       const existingById = todoById.get(t.id);
       const existingByTxt = tKey ? todoByText.get(tKey) : undefined;
@@ -1461,51 +1402,76 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
         if (tKey) todoByText.set(tKey, t);
       } else {
         const winner = pickNewerTodo(existing, t);
-        todoById.set(existing.id, { ...winner, id: existing.id });
-        if (tKey) todoByText.set(tKey, { ...winner, id: existing.id });
+        const mergedItem = { ...winner, id: existing.id };
+        todoById.set(existing.id, mergedItem);
+        if (tKey) todoByText.set(tKey, mergedItem);
       }
     }
-    const combinedTodos = Array.from(todoById.values());
 
     const noteById = new Map<string, NoteCard>();
     const noteByTitle = new Map<string, NoteCard>();
-    for (const n of [...primaryCat.notes, ...secondaryCat.notes]) {
+    const candidateNotes = [
+      ...(primaryCat.notes || []),
+      ...(secondaryCat ? secondaryCat.notes || [] : []),
+    ];
+
+    for (const n of candidateNotes) {
       if (isNoteDeleted(n)) continue;
+      const winCat = winningCatForNoteId.get(n.id);
+      if (winCat && winCat.catKey !== canonicalId) continue;
+
       const nKey = normBoardText(n.title);
       const existing = noteById.get(n.id) || (nKey ? noteByTitle.get(nKey) : undefined);
       if (!existing) {
         noteById.set(n.id, n);
         if (nKey) noteByTitle.set(nKey, n);
       } else {
-        const winner = (n.updatedAt || 0) > (existing.updatedAt || 0) ? n : existing;
-        noteById.set(existing.id, { ...winner, id: existing.id });
-        if (nKey) noteByTitle.set(nKey, { ...winner, id: existing.id });
+        const winner = (n.updatedAt || 0) >= (existing.updatedAt || 0) ? n : existing;
+        const mergedNote = { ...winner, id: existing.id };
+        noteById.set(existing.id, mergedNote);
+        if (nKey) noteByTitle.set(nKey, mergedNote);
       }
     }
-    const combinedNotes = Array.from(noteById.values());
 
     mergedCategories.push({
       ...primaryCat,
-      id: localCat.id,
-      aiVisible: Boolean(primaryCat.aiVisible || secondaryCat.aiVisible),
-      todos: combinedTodos,
-      notes: combinedNotes,
+      id: canonicalId,
+      aiVisible:
+        secondaryCat && (primaryCat.updatedAt || 0) === (secondaryCat.updatedAt || 0)
+          ? Boolean(primaryCat.aiVisible || secondaryCat.aiVisible)
+          : primaryCat.aiVisible,
+      updatedAt: Math.max(srcTs, partTs),
+      todos: Array.from(todoById.values()),
+      notes: Array.from(noteById.values()),
     });
   }
 
-  for (const locCat of localState.categories) {
-    if (!handledLocalIds.has(locCat.id)) {
-      mergedCategories.push({
-        ...locCat,
-        todos: (locCat.todos || []).filter((t) => !isTodoDeleted(t)),
-        notes: (locCat.notes || []).filter((n) => !isNoteDeleted(n)),
-      });
-    }
+  for (const remCat of otherSourceCats) {
+    const canonicalId = resolveCanonicalCatKey(remCat);
+    if (handledLocalIds.has(remCat.id) || handledLocalIds.has(canonicalId)) continue;
+    if (isCatDeleted(remCat)) continue;
+    handledLocalIds.add(canonicalId);
+    mergedCategories.push({
+      ...remCat,
+      id: canonicalId,
+      todos: (remCat.todos || []).filter((t) => {
+        if (isTodoDeleted(t)) return false;
+        const winCat = winningCatForTodoId.get(t.id);
+        return !winCat || winCat.catKey === canonicalId;
+      }),
+      notes: (remCat.notes || []).filter((n) => {
+        if (isNoteDeleted(n)) return false;
+        const winCat = winningCatForNoteId.get(n.id);
+        return !winCat || winCat.catKey === canonicalId;
+      }),
+    });
   }
 
-  const mergedHash = JSON.stringify({ c: mergedCategories, d: mergedTombstones });
-  lastAppliedCloudHash = mergedHash;
-  if (mergedHash === localHash) {
+  if (mergedCategories.length === 0) return false;
+
+  const localComparable = JSON.stringify({ c: localState.categories, d: localDeleted });
+  const mergedComparable = JSON.stringify({ c: mergedCategories, d: mergedTombstones });
+  if (mergedComparable === localComparable) {
     return false;
   }
 
@@ -1531,13 +1497,16 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
 if (typeof window !== 'undefined') {
   window.addEventListener('matrixel:notes-todo-incoming-remote', ((e: CustomEvent) => {
     if (e.detail) {
-      applyCloudNotesTodoBoardSnapshot(e.detail);
+      const changed = applyCloudNotesTodoBoardSnapshot(e.detail);
+      setNotesTodoSyncStatus({
+        state: 'synced',
+        lastSyncedAt: Date.now(),
+        errorMessage: undefined,
+      });
+      if (changed) {
+        // Falls eigene Punkte dazugemerged wurden, verbundenen Peers bereitstellen
+        window.dispatchEvent(new CustomEvent('matrixel:notes-todo-p2p-reconcile'));
+      }
     }
   }) as EventListener);
-}
-
-if (typeof window !== 'undefined') {
-  setTimeout(() => {
-    ensureRomanaTabletItemsMerged();
-  }, 50);
 }

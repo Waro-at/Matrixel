@@ -15,6 +15,7 @@ import {
   type DocumentData,
   type QueryDocumentSnapshot,
   type Unsubscribe,
+  setDoc,
 } from 'firebase/firestore';
 import {
   db,
@@ -103,6 +104,8 @@ import {
   toggleArchiveConversationInCloudSupabase,
   togglePinConversationInCloudSupabase,
   uploadCompleteConversationToSupabase,
+  saveNotesTodoBoardToSupabase,
+  fetchNotesTodoBoardFromSupabase,
 } from './supabaseChatSync';
 
 export {
@@ -683,7 +686,7 @@ export async function fetchConversationsOnce(uid: string): Promise<CloudConversa
     const q = query(collection(firestore, 'users', uid, 'conversations'), where('ownerId', '==', uid));
     const snap = await getDocs(q);
     const list = await Promise.all(
-      snap.docs.map((d) => {
+      snap.docs.filter((d) => d.id !== 'matrixel_notes_todo_board_v2' && d.id !== '__matrixel_notes_todo_board_v1__').map((d) => {
         markKnownCloudConv(uid, d.id);
         return mapConversationDocAsync(
           d.id,
@@ -749,6 +752,12 @@ export function subscribeConversations(
           let touched = false;
           for (const change of changes) {
             if (disposed) return;
+            if (change.doc.id === 'matrixel_notes_todo_board_v2' || change.doc.id === '__matrixel_notes_todo_board_v1__') {
+              if (change.doc.id === 'matrixel_notes_todo_board_v2' && typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('matrixel:notes-todo-cloud-ping'));
+              }
+              continue;
+            }
             if (change.type === 'removed') {
               if (itemsById.delete(change.doc.id)) {
                 touched = true;
@@ -2433,4 +2442,95 @@ export async function uploadLocalConversationsToCloud(
     skipExistingIds: existingCloudIds,
     hydrateMessages,
   });
+}
+
+
+// ============================================================================
+// Dedizierter Cloud-Sync für das Notiz- & To-Do-Board (Supabase & Firebase)
+// ============================================================================
+const CLOUD_BOARD_DOC_ID = 'matrixel_notes_todo_board_v2';
+
+export async function saveNotesTodoBoardToCloud(
+  uid: string,
+  rawJsonPayload: string,
+  updatedAt: number
+): Promise<void> {
+  if (!isCloudSyncEnabled()) return;
+  if (isSyncBlockedByCircuitBreaker()) return;
+  const provider = getSyncProvider();
+  if (provider === 'none' || provider === 'p2p') return;
+  if (provider === 'supabase') {
+    return saveNotesTodoBoardToSupabase(uid, rawJsonPayload, updatedAt);
+  }
+  const firestore = requireDb();
+  if (!rawJsonPayload || isE2EELockedPlaceholder(rawJsonPayload)) return;
+  const e2eeOn = isE2EEActive();
+  if (!e2eeOn && hasEncryptedOrLockedPrefix(rawJsonPayload)) return;
+
+  const encryptedPayload = await encryptTextIfActive(rawJsonPayload);
+  const nowMs = updatedAt || Date.now();
+  const path = `users/${uid}/conversations/${CLOUD_BOARD_DOC_ID}`;
+  try {
+    await setDoc(
+      doc(firestore, 'users', uid, 'conversations', CLOUD_BOARD_DOC_ID),
+      {
+        ownerId: uid,
+        internalBoardVault: true,
+        boardVersion: 2,
+        title: 'Matrixel Notes & To-Do Board',
+        boardPayload: encryptedPayload,
+        boardUpdatedAt: nowMs,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (error) {
+    if (isFirestoreQuotaError(error)) {
+      activateFirestoreQuotaMute();
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchNotesTodoBoardFromCloud(
+  uid: string
+): Promise<{ payload: string | null; locked: boolean; updatedAt: number }> {
+  if (!isCloudSyncEnabled()) return { payload: null, locked: false, updatedAt: 0 };
+  const provider = getSyncProvider();
+  if (provider === 'none' || provider === 'p2p') {
+    return { payload: null, locked: false, updatedAt: 0 };
+  }
+  if (provider === 'supabase') {
+    return fetchNotesTodoBoardFromSupabase(uid);
+  }
+  if (!db) return { payload: null, locked: false, updatedAt: 0 };
+  if (isFirestoreQuotaMuted()) {
+    throw createQuotaPausedError();
+  }
+  const path = `users/${uid}/conversations/${CLOUD_BOARD_DOC_ID}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'conversations', CLOUD_BOARD_DOC_ID));
+    if (!snap.exists()) {
+      return { payload: null, locked: false, updatedAt: 0 };
+    }
+    const dataObj = snap.data() as Record<string, unknown>;
+    const rawPayload = dataObj?.boardPayload;
+    if (typeof rawPayload !== 'string' || !rawPayload) {
+      return { payload: null, locked: false, updatedAt: 0 };
+    }
+    const dec = await decryptTextWithStatusAsync(rawPayload);
+    const ts = typeof dataObj.boardUpdatedAt === 'number' ? dataObj.boardUpdatedAt : Date.now();
+    if (dec.locked || isE2EELockedPlaceholder(dec.text)) {
+      return { payload: null, locked: true, updatedAt: ts };
+    }
+    return { payload: dec.text || null, locked: false, updatedAt: ts };
+  } catch (error) {
+    if (isFirestoreQuotaError(error)) {
+      activateFirestoreQuotaMute();
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.GET, path);
+    return { payload: null, locked: false, updatedAt: 0 };
+  }
 }

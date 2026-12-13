@@ -7,6 +7,9 @@ import {
   isNotesTodoRemoteSyncInProgress,
   ensureRomanaTabletItemsMerged,
   subscribeNotesTodoChanges,
+  LEGACY_NOTES_TODO_CLOUD_SYNC_ID,
+  serializeNotesTodoBoardForSync,
+  setNotesTodoSyncStatus,
 } from '../services/notesTodoStorage';
 import React, { useEffect } from 'react';
 import { onIdTokenChanged, type User as FirebaseUser } from 'firebase/auth';
@@ -85,6 +88,8 @@ import {
   uploadLocalConversationsToCloud,
   type CloudConversationMeta,
   type ConversationMessagesDelta,
+  saveNotesTodoBoardToCloud,
+  fetchNotesTodoBoardFromCloud,
 } from '../services/chatSync';
 import {
   hasEncryptedOrLockedPrefix,
@@ -452,11 +457,7 @@ export function useCloudSyncEngine({
     rawCloudList: CloudConversationMeta[],
     meta?: { fromCache?: boolean }
   ) => {
-    const boardCarrier = rawCloudList.find((c) => c.id === NOTES_TODO_CLOUD_SYNC_ID);
-    if (boardCarrier?.memory?.styleAndFacts && !isE2EELockedPlaceholder(boardCarrier.memory.styleAndFacts)) {
-      applyCloudNotesTodoBoardSnapshot(boardCarrier.memory.styleAndFacts);
-    }
-    const cloudList = rawCloudList.filter((c) => c.id !== NOTES_TODO_CLOUD_SYNC_ID);
+    const cloudList = rawCloudList.filter((c) => c.id !== NOTES_TODO_CLOUD_SYNC_ID && c.id !== LEGACY_NOTES_TODO_CLOUD_SYNC_ID);
 
     const activeProv = getSyncProvider();
     if (activeProv === 'none' || activeProv === 'p2p') return;
@@ -1471,91 +1472,140 @@ export function useCloudSyncEngine({
 
 
 
-  // Sauberer Live-Sync für das Notizen- & To-Do-Board (respektiert syncProvider: supabase | firebase | p2p)
+  // Professioneller Echtzeit-Board-Sync (Supabase | Firebase | P2P) mit Live-Status-Anzeige
   useEffect(() => {
-    ensureRomanaTabletItemsMerged();
-
-    // 1. P2P-Kanal: Änderungen an verbundene Raum-Teilnehmer senden
-    const unsubP2PBoard = subscribeNotesTodoChanges(() => {
+    const broadcastP2P = () => {
       if (isNotesTodoRemoteSyncInProgress()) return;
-      void p2pSync.broadcastNotesTodoBoard();
+      const { json } = serializeNotesTodoBoardForSync();
+      void p2pSync.broadcastNotesTodoBoard(json);
+    };
+
+    const unsubP2PBoard = subscribeNotesTodoChanges(() => {
+      broadcastP2P();
     });
 
-    if (syncProvider === 'none' || syncProvider === 'p2p' || !cloudSyncEnabled || !authReady || !cloudUser) {
+    const onP2PReconcile = () => {
+      broadcastP2P();
+    };
+    window.addEventListener('matrixel:notes-todo-p2p-reconcile', onP2PReconcile);
+
+    if (syncProvider === 'p2p') {
+      setNotesTodoSyncStatus({
+        mode: 'p2p',
+        providerLabel: 'P2P-Raum',
+        state: 'synced',
+        errorMessage: undefined,
+      });
+      const onManualP2P = () => {
+        broadcastP2P();
+        setNotesTodoSyncStatus({
+          mode: 'p2p',
+          providerLabel: 'P2P-Raum',
+          state: 'synced',
+          lastSyncedAt: Date.now(),
+        });
+      };
+      window.addEventListener('matrixel:notes-todo-sync-now', onManualP2P);
       return () => {
         unsubP2PBoard();
+        window.removeEventListener('matrixel:notes-todo-p2p-reconcile', onP2PReconcile);
+        window.removeEventListener('matrixel:notes-todo-sync-now', onManualP2P);
+      };
+    }
+
+    if (syncProvider === 'none' || !cloudSyncEnabled || !authReady || !cloudUser) {
+      setNotesTodoSyncStatus({
+        mode: 'local',
+        providerLabel: 'Nur lokal',
+        state: 'idle',
+        errorMessage: undefined,
+      });
+      return () => {
+        unsubP2PBoard();
+        window.removeEventListener('matrixel:notes-todo-p2p-reconcile', onP2PReconcile);
       };
     }
 
     const uid = cloudUser.uid;
-    let lastPushedCanonicalJson = '';
+    const providerLabel = syncProvider === 'supabase' ? 'Supabase' : 'Firebase';
+    let disposed = false;
+    let syncInFlight = false;
+    let lastPushedCanonical = '';
 
-    const buildLocalBoardPayload = () => {
-      const snap = exportNotesTodoBoardSnapshot();
-      let deletedKeys: Record<string, number> = {};
-      try {
-        const rawT = window.localStorage.getItem('matrixel_notes_todo_tombstones_v1');
-        if (rawT) deletedKeys = JSON.parse(rawT);
-      } catch {
-        /* ignore */
-      }
-      const effectiveUpdatedAt = snap.updatedAt || Date.now();
-      const canonical = JSON.stringify({
-        categories: snap.categories,
-        deletedKeys,
-      });
-      const fullPayload = JSON.stringify({
-        categories: snap.categories,
-        updatedAt: effectiveUpdatedAt,
-        deletedKeys,
-      });
-      return { snap, effectiveUpdatedAt, canonical, fullPayload };
-    };
+    setNotesTodoSyncStatus({
+      mode: 'cloud',
+      providerLabel,
+      state: 'syncing',
+      errorMessage: undefined,
+    });
 
-    const pushNotesTodoBoardToCloud = () => {
-      if (isNotesTodoRemoteSyncInProgress()) return;
-      const { snap, effectiveUpdatedAt, canonical, fullPayload } = buildLocalBoardPayload();
-      if (!snap.categories || snap.categories.length === 0) return;
+    const pushBoardNow = (delayMs = 350) => {
+      if (isNotesTodoRemoteSyncInProgress() || disposed) return;
+      const { json, canonical, updatedAt, categoryCount } = serializeNotesTodoBoardForSync();
+      if (categoryCount === 0) return;
+
+      setNotesTodoSyncStatus({
+        mode: 'cloud',
+        providerLabel,
+        state: 'syncing',
+      });
 
       scheduleDebouncedCloudTask(
-        `notes_todo_board:${uid}`,
-        400,
+        `notes_todo_board_v2:${uid}`,
+        delayMs,
         async () => {
-          await enqueueCloudWrite(async () => {
-            await saveConversationMemoryToCloud(
-              uid,
-              NOTES_TODO_CLOUD_SYNC_ID,
-              {
-                enabled: true,
-                windowSize: 10,
-                chunkSize: 16,
-                styleAndFacts: fullPayload,
-                summaryBlocks: [],
-                lastCompressedMsgIndex: 0,
-                updatedAt: effectiveUpdatedAt,
-              }
-            );
-            lastPushedCanonicalJson = canonical;
-          });
+          if (disposed) return;
+          try {
+            await enqueueCloudWrite(async () => {
+              await saveNotesTodoBoardToCloud(uid, json, updatedAt);
+            });
+            lastPushedCanonical = canonical;
+            if (!disposed) {
+              setNotesTodoSyncStatus({
+                mode: 'cloud',
+                providerLabel,
+                state: 'synced',
+                lastSyncedAt: Date.now(),
+                errorMessage: undefined,
+              });
+            }
+          } catch (err: any) {
+            if (!disposed) {
+              setNotesTodoSyncStatus({
+                mode: 'cloud',
+                providerLabel,
+                state: 'error',
+                errorMessage: err?.message || 'Cloud-Schreibfehler',
+              });
+            }
+          }
         }
       );
     };
 
-    const syncNotesTodoBoardWithCloud = async () => {
+    const pullAndReconcileBoard = async (forcePushIfDiff = true) => {
+      if (syncInFlight || disposed) return;
+      syncInFlight = true;
       try {
-        const list = await fetchConversationsOnce(uid);
-        const carrier = list.find((c) => c.id === NOTES_TODO_CLOUD_SYNC_ID);
-        const rawRemote = carrier?.memory?.styleAndFacts;
+        const remote = await fetchNotesTodoBoardFromCloud(uid);
+        if (disposed) return;
 
-        if (rawRemote && !isE2EELockedPlaceholder(rawRemote)) {
-          // 1. Remote-Stand mit lokalem Stand verlustfrei zusammenführen (Smart-Merge)
-          applyCloudNotesTodoBoardSnapshot(rawRemote);
+        if (remote.locked) {
+          setNotesTodoSyncStatus({
+            mode: 'cloud',
+            providerLabel,
+            state: 'locked',
+            errorMessage: 'E2EE-Schlüssel auf diesem Gerät noch gesperrt',
+          });
+          return;
+        }
 
-          // 2. Prüfen, ob unser zusammengeführter Stand zusätzliche lokale Einträge enthält,
-          //    die im Cloud-Stand noch fehlten -> falls ja, zurück in die Cloud schreiben!
+        if (remote.payload) {
+          applyCloudNotesTodoBoardSnapshot(remote.payload);
+
           let remoteCanonical = '';
           try {
-            const parsedR = JSON.parse(rawRemote);
+            const parsedR = JSON.parse(remote.payload);
             remoteCanonical = JSON.stringify({
               categories: parsedR.categories || [],
               deletedKeys: parsedR.deletedKeys || {},
@@ -1563,43 +1613,81 @@ export function useCloudSyncEngine({
           } catch {
             /* ignore */
           }
-          const { canonical } = buildLocalBoardPayload();
-          if (canonical !== remoteCanonical && canonical !== lastPushedCanonicalJson) {
-            pushNotesTodoBoardToCloud();
+
+          const { canonical } = serializeNotesTodoBoardForSync();
+          if (forcePushIfDiff && canonical !== remoteCanonical && canonical !== lastPushedCanonical) {
+            pushBoardNow(150);
+          } else {
+            lastPushedCanonical = canonical;
+            setNotesTodoSyncStatus({
+              mode: 'cloud',
+              providerLabel,
+              state: 'synced',
+              lastSyncedAt: Date.now(),
+              errorMessage: undefined,
+            });
           }
-        } else if (!carrier) {
-          // Noch gar kein Board in der Cloud vorhanden -> initial hochladen
-          pushNotesTodoBoardToCloud();
+        } else {
+          // Noch kein v2-Board in der Cloud -> aktuellen Stand sofort initial anlegen!
+          pushBoardNow(50);
         }
-      } catch (err) {
-        console.warn('NotesTodoBoard Cloud-Sync Warnung:', err);
+      } catch (err: any) {
+        if (!disposed) {
+          setNotesTodoSyncStatus({
+            mode: 'cloud',
+            providerLabel,
+            state: 'error',
+            errorMessage: err?.message || 'Verbindungsfehler beim Board-Abgleich',
+          });
+        }
+      } finally {
+        syncInFlight = false;
       }
     };
 
-    // Initialer Abgleich beim Start
-    void syncNotesTodoBoardWithCloud();
+    void pullAndReconcileBoard(true);
 
-    // Regelmäßiger Hintergrund-Abgleich alle 6 Sekunden (wenn Tab sichtbar)
     const pollInterval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        void syncNotesTodoBoardWithCloud();
+        void pullAndReconcileBoard(true);
       }
-    }, 6000);
+    }, 8000);
 
-    const onFocus = () => {
-      void syncNotesTodoBoardWithCloud();
+    const onFocusOrPing = () => {
+      void pullAndReconcileBoard(true);
     };
-    window.addEventListener('focus', onFocus);
 
-    // Sofortiger Upload + P2P-Broadcast bei jeder lokalen Änderung am Board
+    const onManualSyncNow = () => {
+      setNotesTodoSyncStatus({
+        mode: 'cloud',
+        providerLabel,
+        state: 'syncing',
+        errorMessage: undefined,
+      });
+      lastPushedCanonical = '';
+      void pullAndReconcileBoard(true);
+    };
+
+    window.addEventListener('focus', onFocusOrPing);
+    window.addEventListener('matrixel:notes-todo-cloud-ping', onFocusOrPing);
+    window.addEventListener('matrixel:notes-todo-sync-now', onManualSyncNow);
+
+    // Auch nach E2EE-Passwort-Eingabe sofort neu abgleichen
+    window.addEventListener('matrixel:e2ee-state-changed', onManualSyncNow);
+
     const unsubBoard = subscribeNotesTodoChanges(() => {
       if (isNotesTodoRemoteSyncInProgress()) return;
-      pushNotesTodoBoardToCloud();
+      pushBoardNow(350);
     });
 
     return () => {
+      disposed = true;
       window.clearInterval(pollInterval);
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('focus', onFocusOrPing);
+      window.removeEventListener('matrixel:notes-todo-cloud-ping', onFocusOrPing);
+      window.removeEventListener('matrixel:notes-todo-sync-now', onManualSyncNow);
+      window.removeEventListener('matrixel:e2ee-state-changed', onManualSyncNow);
+      window.removeEventListener('matrixel:notes-todo-p2p-reconcile', onP2PReconcile);
       unsubBoard();
       unsubP2PBoard();
     };

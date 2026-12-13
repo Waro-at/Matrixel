@@ -1,34 +1,47 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRightLeft,
   Bell,
   Calendar,
   Check,
   ChevronDown,
-  Clock,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
+  Clock,
+  Download,
   Eye,
   EyeOff,
   FileText,
+  Lock,
   Pencil,
   Pin,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Sparkles,
   Star,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
+  applyCloudNotesTodoBoardSnapshot,
+  exportNotesTodoBoardSnapshot,
   exportTodoToAndroidCalendar,
   formatTodoDueBadge,
+  getNotesTodoSyncStatus,
   loadNotesTodoCategories,
   playGentleReminderChime,
+  requestImmediateNotesTodoSync,
   saveNotesTodoCategories,
   subscribeNotesTodoChanges,
+  subscribeNotesTodoSyncStatus,
   type NoteCard,
   type NoteCardColor,
   type NotesTodoCategory,
+  type NotesTodoSyncStatus,
   type TodoItem,
 } from '../services/notesTodoStorage';
 
@@ -39,7 +52,7 @@ export interface NotesTodoBoardModalProps {
   onRequestChatSheet?: (mode: 'full' | 'mid' | 'min') => void;
 }
 
-const LIST_ICON_CHOICES = ['🌸', '💼', '🛠️', '📋', '✨', '💡', '🌿', '🎯', '📚', '🏡'];
+const LIST_ICON_CHOICES = ['🌸', '💼', '🛠️', '📋', '✨', '💡', '🌿', '🎯', '📚', '🏡', '🛒', '❤️'];
 
 const NOTE_COLOR_OPTIONS: Array<{
   id: NoteCardColor;
@@ -96,6 +109,15 @@ function createLocalId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function formatSyncTimeShort(ts?: number): string {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
 export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
   isOpen,
   onClose,
@@ -108,17 +130,49 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
   const [activeCategoryId, setActiveCategoryId] = useState<string>(
     () => loadNotesTodoCategories()[0]?.id || ''
   );
+  const [syncStatus, setSyncStatus] = useState<NotesTodoSyncStatus>(() =>
+    getNotesTodoSyncStatus()
+  );
 
   const [newTodoText, setNewTodoText] = useState('');
-  const [expandedTodoIds, setExpandedTodoIds] = useState<Record<string, boolean>>({});
-  const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
-  const [todoDescDraft, setTodoDescDraft] = useState('');
   const [newTodoImportant, setNewTodoImportant] = useState(false);
   const [newTodoDueAt, setNewTodoDueAt] = useState<number | undefined>(undefined);
+  const [showNewTodoDueMenu, setShowNewTodoDueMenu] = useState(false);
+
+  const [todoSearch, setTodoSearch] = useState('');
+  const [todoFilter, setTodoFilter] = useState<'all' | 'important' | 'due'>('all');
+
+  const [expandedTodoIds, setExpandedTodoIds] = useState<Record<string, boolean>>({});
+  const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
+  const [todoTitleDraft, setTodoTitleDraft] = useState('');
+  const [todoDescDraft, setTodoDescDraft] = useState('');
   const [openDuePickerTodoId, setOpenDuePickerTodoId] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const [hideCompletedTodos, setHideCompletedTodos] = useState(false);
 
-  // 15-Sekunden-Wächter für fällige Erinnerungen (inkl. Android/Browser-Notification & sanftem Glockenton)
+  const [noteSearch, setNoteSearch] = useState('');
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [draftNoteTitle, setDraftNoteTitle] = useState('');
+  const [draftNoteContent, setDraftNoteContent] = useState('');
+  const [draftNoteColor, setDraftNoteColor] = useState<NoteCardColor>('default');
+
+  const [creatingList, setCreatingList] = useState(false);
+  const [newListName, setNewListName] = useState('');
+  const [newListIcon, setNewListIcon] = useState('🌸');
+
+  const [renamingListId, setRenamingListId] = useState<string | null>(null);
+  const [renameListText, setRenameListText] = useState('');
+  const [renameListIcon, setRenameListIcon] = useState('📋');
+
+  const [mobileSection, setMobileSection] = useState<'both' | 'todos' | 'notes'>('both');
+  const [sentToast, setSentToast] = useState(false);
+  const [backupToast, setBackupToast] = useState<string | null>(null);
+  const [confirmDeleteListId, setConfirmDeleteListId] = useState<string | null>(null);
+  const [zenMode, setZenMode] = useState(false);
+
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 12-Sekunden-Wächter für fällige Erinnerungen
   useEffect(() => {
     const timer = window.setInterval(() => {
       const now = Date.now();
@@ -151,10 +205,88 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    return subscribeNotesTodoSyncStatus((st) => setSyncStatus(st));
+  }, []);
+
   const requestBrowserNotificationPermission = () => {
     if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission().catch(() => {});
     }
+  };
+
+  useEffect(() => {
+    const onZenMode = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ active?: boolean; collapsed?: boolean } | undefined>).detail;
+      if (typeof detail?.active === 'boolean') {
+        setZenMode(detail.active);
+      } else if (typeof detail?.collapsed === 'boolean') {
+        setZenMode(detail.collapsed);
+      }
+    };
+    window.addEventListener('matrixel:whiteboard-zen-mode', onZenMode);
+    return () => window.removeEventListener('matrixel:whiteboard-zen-mode', onZenMode);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const fresh = loadNotesTodoCategories();
+    setCategories(fresh);
+    if (!fresh.some((c) => c.id === activeCategoryId) && fresh[0]) {
+      setActiveCategoryId(fresh[0].id);
+    }
+    // Beim Öffnen des Boards direkt frisch synchronisieren
+    requestImmediateNotesTodoSync();
+  }, [isOpen]);
+
+  useEffect(() => {
+    return subscribeNotesTodoChanges((updated) => {
+      setCategories(updated);
+      setActiveCategoryId((prevId) =>
+        updated.some((c) => c.id === prevId) ? prevId : updated[0]?.id || ''
+      );
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || embeddedStage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !editingNoteId && !editingTodoId && !creatingList && !renamingListId) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, embeddedStage, editingNoteId, editingTodoId, creatingList, renamingListId, onClose]);
+
+  const activeCategory = useMemo(
+    () => categories.find((c) => c.id === activeCategoryId) ?? categories[0] ?? null,
+    [categories, activeCategoryId]
+  );
+
+  const persistCategories = (next: NotesTodoCategory[]) => {
+    setCategories(next);
+    saveNotesTodoCategories(next);
+  };
+
+  const updateActiveCategory = (updater: (cat: NotesTodoCategory) => NotesTodoCategory) => {
+    if (!activeCategory) return;
+    persistCategories(categories.map((c) => (c.id === activeCategory.id ? updater(c) : c)));
+  };
+
+  const updateTodoItem = (categoryId: string, todoId: string, patch: Partial<TodoItem>) => {
+    const now = Date.now();
+    persistCategories(
+      categories.map((cat) =>
+        cat.id === categoryId
+          ? {
+              ...cat,
+              updatedAt: now,
+              todos: cat.todos.map((t) => (t.id === todoId ? { ...t, ...patch, updatedAt: now } : t)),
+            }
+          : cat
+      )
+    );
   };
 
   const handleSetTodoDue = (categoryId: string, todoId: string, dueTs: number | undefined) => {
@@ -174,90 +306,16 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       notifiedAt: undefined,
     });
   };
-  const [hideCompletedTodos, setHideCompletedTodos] = useState(false);
-
-  const [noteSearch, setNoteSearch] = useState('');
-  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
-  const [draftNoteTitle, setDraftNoteTitle] = useState('');
-  const [draftNoteContent, setDraftNoteContent] = useState('');
-  const [draftNoteColor, setDraftNoteColor] = useState<NoteCardColor>('default');
-
-  const [creatingList, setCreatingList] = useState(false);
-  const [newListName, setNewListName] = useState('');
-  const [newListIcon, setNewListIcon] = useState('🌸');
-
-  const [renamingListId, setRenamingListId] = useState<string | null>(null);
-  const [renameListText, setRenameListText] = useState('');
-  const [renameListIcon, setRenameListIcon] = useState('📋');
-
-  const [mobileSection, setMobileSection] = useState<'both' | 'todos' | 'notes'>('both');
-  const [sentToast, setSentToast] = useState(false);
-  const [confirmDeleteListId, setConfirmDeleteListId] = useState<string | null>(null);
-  const [zenMode, setZenMode] = useState(false);
-
-  useEffect(() => {
-    const onZenMode = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ active?: boolean; collapsed?: boolean } | undefined>)
-        .detail;
-      if (typeof detail?.active === 'boolean') {
-        setZenMode(detail.active);
-      } else if (typeof detail?.collapsed === 'boolean') {
-        setZenMode(detail.collapsed);
-      }
-    };
-    window.addEventListener('matrixel:whiteboard-zen-mode', onZenMode);
-    return () => window.removeEventListener('matrixel:whiteboard-zen-mode', onZenMode);
-  }, []);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const fresh = loadNotesTodoCategories();
-    setCategories(fresh);
-    if (!fresh.some((c) => c.id === activeCategoryId) && fresh[0]) {
-      setActiveCategoryId(fresh[0].id);
-    }
-  }, [isOpen, activeCategoryId]);
-
-  useEffect(() => {
-    return subscribeNotesTodoChanges((updated) => {
-      setCategories(updated);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!isOpen || embeddedStage) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !editingNoteId && !creatingList && !renamingListId) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, embeddedStage, editingNoteId, creatingList, renamingListId, onClose]);
-
-  const activeCategory = useMemo(
-    () => categories.find((c) => c.id === activeCategoryId) ?? categories[0] ?? null,
-    [categories, activeCategoryId]
-  );
-
-  const persistCategories = (next: NotesTodoCategory[]) => {
-    setCategories(next);
-    saveNotesTodoCategories(next);
-  };
-
-  const updateActiveCategory = (updater: (cat: NotesTodoCategory) => NotesTodoCategory) => {
-    if (!activeCategory) return;
-    persistCategories(categories.map((c) => (c.id === activeCategory.id ? updater(c) : c)));
-  };
 
   const handleToggleAiVisible = () => {
-    updateActiveCategory((cat) => ({ ...cat, aiVisible: !cat.aiVisible }));
+    updateActiveCategory((cat) => ({ ...cat, aiVisible: !cat.aiVisible, updatedAt: Date.now() }));
   };
 
   const handleCreateList = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newListName.trim();
     if (!trimmed) return;
+    const now = Date.now();
     const created: NotesTodoCategory = {
       id: createLocalId('cat'),
       name: trimmed,
@@ -265,6 +323,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       aiVisible: true,
       todos: [],
       notes: [],
+      updatedAt: now,
     };
     persistCategories([...categories, created]);
     setActiveCategoryId(created.id);
@@ -285,11 +344,27 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     if (trimmed) {
       persistCategories(
         categories.map((c) =>
-          c.id === renamingListId ? { ...c, name: trimmed, icon: renameListIcon || c.icon } : c
+          c.id === renamingListId
+            ? { ...c, name: trimmed, icon: renameListIcon || c.icon, updatedAt: Date.now() }
+            : c
         )
       );
     }
     setRenamingListId(null);
+  };
+
+  const handleMoveCategoryTab = (dir: -1 | 1) => {
+    if (!activeCategory) return;
+    const idx = categories.findIndex((c) => c.id === activeCategory.id);
+    const targetIdx = idx + dir;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= categories.length) return;
+    const next = [...categories];
+    const now = Date.now();
+    [next[idx], next[targetIdx]] = [
+      { ...next[targetIdx], updatedAt: now },
+      { ...next[idx], updatedAt: now },
+    ];
+    persistCategories(next);
   };
 
   const handleDeleteList = (id: string) => {
@@ -304,31 +379,41 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     e.preventDefault();
     const text = newTodoText.trim();
     if (!text || !activeCategory) return;
+    if (newTodoDueAt) requestBrowserNotificationPermission();
+    const now = Date.now();
     const item: TodoItem = {
       id: createLocalId('todo'),
       text,
       done: false,
       important: newTodoImportant,
       ...(newTodoDueAt ? { dueAt: newTodoDueAt } : {}),
-      createdAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
     };
-    updateActiveCategory((cat) => ({ ...cat, todos: [item, ...cat.todos] }));
+    updateActiveCategory((cat) => ({ ...cat, updatedAt: now, todos: [item, ...cat.todos] }));
     setNewTodoText('');
     setNewTodoImportant(false);
     setNewTodoDueAt(undefined);
+    setShowNewTodoDueMenu(false);
   };
 
   const handleToggleTodo = (todoId: string) => {
+    const now = Date.now();
     updateActiveCategory((cat) => ({
       ...cat,
-      todos: cat.todos.map((t) => (t.id === todoId ? { ...t, done: !t.done } : t)),
+      updatedAt: now,
+      todos: cat.todos.map((t) => (t.id === todoId ? { ...t, done: !t.done, updatedAt: now } : t)),
     }));
   };
 
   const handleToggleTodoImportant = (todoId: string) => {
+    const now = Date.now();
     updateActiveCategory((cat) => ({
       ...cat,
-      todos: cat.todos.map((t) => (t.id === todoId ? { ...t, important: !t.important } : t)),
+      updatedAt: now,
+      todos: cat.todos.map((t) =>
+        t.id === todoId ? { ...t, important: !t.important, updatedAt: now } : t
+      ),
     }));
   };
 
@@ -338,21 +423,40 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     }
     updateActiveCategory((cat) => ({
       ...cat,
+      updatedAt: Date.now(),
       todos: cat.todos.filter((t) => t.id !== todoId),
     }));
   };
 
-  const updateTodoItem = (categoryId: string, todoId: string, patch: Partial<TodoItem>) => {
+  const handleMoveTodoToOtherCategory = (todoId: string, targetCategoryId: string) => {
+    if (!activeCategory || targetCategoryId === activeCategory.id) return;
+    const todoToMove = activeCategory.todos.find((t) => t.id === todoId);
+    const targetCat = categories.find((c) => c.id === targetCategoryId);
+    if (!todoToMove || !targetCat) return;
+    const now = Date.now();
+    const movedItem: TodoItem = { ...todoToMove, updatedAt: now };
     persistCategories(
-      categories.map((cat) =>
-        cat.id === categoryId
-          ? {
-              ...cat,
-              todos: cat.todos.map((t) => (t.id === todoId ? { ...t, ...patch } : t)),
-            }
-          : cat
-      )
+      categories.map((cat) => {
+        if (cat.id === activeCategory.id) {
+          return {
+            ...cat,
+            updatedAt: now,
+            todos: cat.todos.filter((t) => t.id !== todoId),
+          };
+        }
+        if (cat.id === targetCategoryId) {
+          return {
+            ...cat,
+            updatedAt: now,
+            todos: [movedItem, ...cat.todos.filter((t) => t.id !== todoId)],
+          };
+        }
+        return cat;
+      })
     );
+    setEditingTodoId(null);
+    setBackupToast(`↪ Nach „${targetCat.icon} ${targetCat.name}“ verschoben`);
+    window.setTimeout(() => setBackupToast(null), 2400);
   };
 
   const handleToggleExpandTodo = (todo: TodoItem, autoEditIfEmpty = false) => {
@@ -361,23 +465,28 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     setExpandedTodoIds((prev) => ({ ...prev, [todo.id]: nextExpanded }));
     if (nextExpanded && autoEditIfEmpty && !todo.description?.trim()) {
       setEditingTodoId(todo.id);
+      setTodoTitleDraft(todo.text);
       setTodoDescDraft(todo.description ?? '');
     } else if (!nextExpanded && editingTodoId === todo.id) {
       setEditingTodoId(null);
     }
   };
 
-  const handleStartEditTodoDesc = (todo: TodoItem) => {
+  const handleStartEditTodo = (todo: TodoItem) => {
     setExpandedTodoIds((prev) => ({ ...prev, [todo.id]: true }));
     setEditingTodoId(todo.id);
+    setTodoTitleDraft(todo.text);
     setTodoDescDraft(todo.description ?? '');
   };
 
-  const handleSaveTodoDesc = (todoId: string) => {
+  const handleSaveTodoEdit = (todoId: string) => {
     if (!activeCategory) return;
-    const cleaned = todoDescDraft.trim();
+    const cleanTitle = todoTitleDraft.trim();
+    const cleanDesc = todoDescDraft.trim();
+    const existing = activeCategory.todos.find((t) => t.id === todoId);
     updateTodoItem(activeCategory.id, todoId, {
-      description: cleaned ? cleaned : undefined,
+      text: cleanTitle || existing?.text || 'Aufgabe',
+      description: cleanDesc ? cleanDesc : undefined,
     });
     setEditingTodoId(null);
   };
@@ -385,21 +494,23 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
   const handleClearCompletedTodos = () => {
     updateActiveCategory((cat) => ({
       ...cat,
+      updatedAt: Date.now(),
       todos: cat.todos.filter((t) => !t.done),
     }));
   };
 
   const handleCreateNote = () => {
     if (!activeCategory) return;
+    const now = Date.now();
     const fresh: NoteCard = {
       id: createLocalId('note'),
       title: 'Neue Notiz',
       content: '',
       pinned: false,
       color: 'rose',
-      updatedAt: Date.now(),
+      updatedAt: now,
     };
-    updateActiveCategory((cat) => ({ ...cat, notes: [fresh, ...cat.notes] }));
+    updateActiveCategory((cat) => ({ ...cat, updatedAt: now, notes: [fresh, ...cat.notes] }));
     setEditingNoteId(fresh.id);
     setDraftNoteTitle(fresh.title);
     setDraftNoteContent('');
@@ -416,8 +527,10 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
   const handleSaveNoteEdit = () => {
     if (!editingNoteId) return;
     const cleanTitle = draftNoteTitle.trim() || 'Notiz';
+    const now = Date.now();
     updateActiveCategory((cat) => ({
       ...cat,
+      updatedAt: now,
       notes: cat.notes.map((n) =>
         n.id === editingNoteId
           ? {
@@ -425,7 +538,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
               title: cleanTitle,
               content: draftNoteContent,
               color: draftNoteColor,
-              updatedAt: Date.now(),
+              updatedAt: now,
             }
           : n
       ),
@@ -433,21 +546,58 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     setEditingNoteId(null);
   };
 
+  const handleMoveNoteToOtherCategory = (noteId: string, targetCategoryId: string) => {
+    if (!activeCategory || targetCategoryId === activeCategory.id) return;
+    const noteToMove = activeCategory.notes.find((n) => n.id === noteId);
+    const targetCat = categories.find((c) => c.id === targetCategoryId);
+    if (!noteToMove || !targetCat) return;
+    const now = Date.now();
+    const movedNote: NoteCard = {
+      ...noteToMove,
+      title: editingNoteId === noteId ? draftNoteTitle.trim() || noteToMove.title : noteToMove.title,
+      content: editingNoteId === noteId ? draftNoteContent : noteToMove.content,
+      color: editingNoteId === noteId ? draftNoteColor : noteToMove.color,
+      updatedAt: now,
+    };
+    persistCategories(
+      categories.map((cat) => {
+        if (cat.id === activeCategory.id) {
+          return {
+            ...cat,
+            updatedAt: now,
+            notes: cat.notes.filter((n) => n.id !== noteId),
+          };
+        }
+        if (cat.id === targetCategoryId) {
+          return {
+            ...cat,
+            updatedAt: now,
+            notes: [movedNote, ...cat.notes.filter((n) => n.id !== noteId)],
+          };
+        }
+        return cat;
+      })
+    );
+    setEditingNoteId(null);
+    setBackupToast(`↪ Kärtchen nach „${targetCat.icon} ${targetCat.name}“ verschoben`);
+    window.setTimeout(() => setBackupToast(null), 2400);
+  };
+
   const handleQuickColorNote = (noteId: string, color: NoteCardColor) => {
+    const now = Date.now();
     updateActiveCategory((cat) => ({
       ...cat,
-      notes: cat.notes.map((n) =>
-        n.id === noteId ? { ...n, color, updatedAt: Date.now() } : n
-      ),
+      updatedAt: now,
+      notes: cat.notes.map((n) => (n.id === noteId ? { ...n, color, updatedAt: now } : n)),
     }));
   };
 
   const handleTogglePinNote = (noteId: string) => {
+    const now = Date.now();
     updateActiveCategory((cat) => ({
       ...cat,
-      notes: cat.notes.map((n) =>
-        n.id === noteId ? { ...n, pinned: !n.pinned, updatedAt: Date.now() } : n
-      ),
+      updatedAt: now,
+      notes: cat.notes.map((n) => (n.id === noteId ? { ...n, pinned: !n.pinned, updatedAt: now } : n)),
     }));
   };
 
@@ -455,8 +605,47 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     if (editingNoteId === noteId) setEditingNoteId(null);
     updateActiveCategory((cat) => ({
       ...cat,
+      updatedAt: Date.now(),
       notes: cat.notes.filter((n) => n.id !== noteId),
     }));
+  };
+
+  const handleExportBackupJson = () => {
+    try {
+      const snap = exportNotesTodoBoardSnapshot();
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Matrixel-Notizen-ToDos-${dateStr}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setBackupToast('💾 Backup-Datei gespeichert!');
+      window.setTimeout(() => setBackupToast(null), 2400);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleImportBackupJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const merged = applyCloudNotesTodoBoardSnapshot(text);
+      const fresh = loadNotesTodoCategories();
+      setCategories(fresh);
+      requestImmediateNotesTodoSync();
+      setBackupToast(merged ? '✅ Backup zusammengeführt!' : 'ℹ️ Alle Einträge bereits vorhanden');
+      window.setTimeout(() => setBackupToast(null), 2600);
+    } catch {
+      setBackupToast('⚠️ Datei konnte nicht gelesen werden');
+      window.setTimeout(() => setBackupToast(null), 2600);
+    }
   };
 
   const handleSendListToChat = () => {
@@ -510,15 +699,27 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isMasterTodoCategory = Boolean(
-    activeCategory &&
-      (activeCategory.id === 'cat_matrixel_master' ||
-        /master-to-do/i.test(activeCategory.name))
-  );
+  const totalCount = activeCategory ? activeCategory.todos.length : 0;
+  const completedCount = activeCategory
+    ? activeCategory.todos.filter((t) => t.done).length
+    : 0;
+  const openCount = Math.max(0, totalCount - completedCount);
+  const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
+  const qTodo = todoSearch.trim().toLowerCase();
   const sortedTodos = activeCategory
     ? [...activeCategory.todos]
-        .filter((t) => (hideCompletedTodos ? !t.done : true))
+        .filter((t) => {
+          if (hideCompletedTodos && t.done) return false;
+          if (todoFilter === 'important' && !t.important) return false;
+          if (todoFilter === 'due' && !t.dueAt && !t.snoozedUntil) return false;
+          if (qTodo) {
+            const inTitle = t.text.toLowerCase().includes(qTodo);
+            const inDesc = (t.description || '').toLowerCase().includes(qTodo);
+            if (!inTitle && !inDesc) return false;
+          }
+          return true;
+        })
         .sort((a, b) => {
           if (a.done !== b.done) return a.done ? 1 : -1;
           return 0;
@@ -532,17 +733,11 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
 
   const handleToggleAllDescriptions = () => {
     if (!activeCategory) return;
-    const targetTodos = sortedTodos.filter((t) => Boolean(t.description?.trim()));
-    if (targetTodos.length === 0) return;
     const nextExpandState = !areAllDescriptionsExpanded;
     setExpandedTodoIds((prev) => {
       const next = { ...prev };
       for (const t of activeCategory.todos) {
-        if (nextExpandState) {
-          if (t.description?.trim()) next[t.id] = true;
-        } else {
-          next[t.id] = false;
-        }
+        next[t.id] = nextExpandState ? Boolean(t.description?.trim()) : false;
       }
       return next;
     });
@@ -550,10 +745,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       setEditingTodoId(null);
     }
   };
-
-  const completedCount = activeCategory
-    ? activeCategory.todos.filter((t) => t.done).length
-    : 0;
 
   const filteredNotes = activeCategory
     ? [...activeCategory.notes]
@@ -579,7 +770,12 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     const now = Date.now();
     updateActiveCategory((c) => ({
       ...c,
-      todos: [...list, ...rest].map((t, idx) => ({ ...t, createdAt: now - idx * 100 })),
+      updatedAt: now,
+      todos: [...list, ...rest].map((t, idx) => ({
+        ...t,
+        createdAt: now - idx * 100,
+        updatedAt: now,
+      })),
     }));
   };
 
@@ -595,9 +791,16 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     const now = Date.now();
     updateActiveCategory((c) => ({
       ...c,
+      updatedAt: now,
       notes: [...list, ...rest].map((n, idx) => ({ ...n, updatedAt: now - idx * 100 })),
     }));
   };
+
+  const activeCatIndex = activeCategory
+    ? categories.findIndex((c) => c.id === activeCategory.id)
+    : -1;
+
+  const newTodoDueBadge = formatTodoDueBadge(newTodoDueAt, undefined);
 
   const boardInner = (
     <div
@@ -608,95 +811,172 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       }
       onClick={embeddedStage ? undefined : (e) => e.stopPropagation()}
     >
-      {/* Sanfte Kopfzeile mit Listen-Reitern & KI-Zugriffs-Pille */}
-      <header className="px-5 sm:px-7 pt-5 pb-4 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          {categories.map((cat) => {
-            const isActive = activeCategory?.id === cat.id;
-            return (
+      {/* Kopfzeile: Wischbare Listen-Reiter mit Zählern + Live-Sync-Pille + KI-Zugriff */}
+      <header className="px-4 sm:px-7 pt-4 sm:pt-5 pb-3 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <div
+          className="flex-1 min-w-[220px] overflow-x-auto no-scrollbar py-0.5"
+          style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
+          onWheel={(e) => {
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+              e.currentTarget.scrollLeft += e.deltaY;
+            }
+          }}
+        >
+          <div className="flex items-center gap-2 w-max pr-2">
+            {categories.map((cat) => {
+              const isActive = activeCategory?.id === cat.id;
+              const openInCat = cat.todos.filter((t) => !t.done).length;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveCategoryId(cat.id);
+                    setEditingNoteId(null);
+                    setEditingTodoId(null);
+                    setConfirmDeleteListId(null);
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium transition-all shrink-0 ${
+                    isActive
+                      ? 'bg-[var(--lumina-accent)] text-white shadow-sm'
+                      : 'bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm'
+                  }`}
+                >
+                  <span>{cat.icon}</span>
+                  <span className="max-w-[180px] truncate">{cat.name}</span>
+                  {openInCat > 0 && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[11px] font-bold tabular-nums ${
+                        isActive
+                          ? 'bg-white/25 text-white'
+                          : 'bg-black/6 dark:bg-white/10 text-[var(--lumina-text-muted)]'
+                      }`}
+                    >
+                      {openInCat}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            {!creatingList ? (
               <button
-                key={cat.id}
                 type="button"
                 onClick={() => {
-                  setActiveCategoryId(cat.id);
-                  setEditingNoteId(null);
-                  setConfirmDeleteListId(null);
+                  setCreatingList(true);
+                  setRenamingListId(null);
                 }}
-                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs sm:text-sm font-medium transition-all ${
-                  isActive
-                    ? 'bg-[var(--lumina-accent)] text-white shadow-sm'
-                    : 'bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm'
-                }`}
+                className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium bg-[var(--lumina-surface)]/80 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors shrink-0"
               >
-                <span>{cat.icon}</span>
-                <span className="max-w-[190px] truncate">{cat.name}</span>
+                <Plus className="w-4 h-4" />
+                <span>Neue Liste</span>
               </button>
-            );
-          })}
-
-          {!creatingList ? (
-            <button
-              type="button"
-              onClick={() => {
-                setCreatingList(true);
-                setRenamingListId(null);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium bg-[var(--lumina-surface)]/80 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Neue Liste</span>
-            </button>
-          ) : (
-            <form
-              onSubmit={handleCreateList}
-              className="inline-flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--lumina-surface)] shadow-sm"
-            >
-              <select
-                value={newListIcon}
-                onChange={(e) => setNewListIcon(e.target.value)}
-                className="px-2 py-1 rounded-full bg-[var(--lumina-bg)] text-sm focus:outline-none"
-                aria-label="Symbol wählen"
+            ) : (
+              <form
+                onSubmit={handleCreateList}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--lumina-surface)] shadow-sm shrink-0"
               >
-                {LIST_ICON_CHOICES.map((ic) => (
-                  <option key={ic} value={ic}>
-                    {ic}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={newListName}
-                onChange={(e) => setNewListName(e.target.value)}
-                placeholder="Name der Liste…"
-                autoFocus
-                className="px-3 py-1 rounded-full text-xs sm:text-sm bg-[var(--lumina-bg)] text-[var(--lumina-text)] focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--lumina-accent)] text-white"
-              >
-                Anlegen
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreatingList(false)}
-                className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </form>
-          )}
+                <select
+                  value={newListIcon}
+                  onChange={(e) => setNewListIcon(e.target.value)}
+                  className="px-2 py-1 rounded-full bg-[var(--lumina-bg)] text-sm focus:outline-none"
+                  aria-label="Symbol wählen"
+                >
+                  {LIST_ICON_CHOICES.map((ic) => (
+                    <option key={ic} value={ic}>
+                      {ic}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={newListName}
+                  onChange={(e) => setNewListName(e.target.value)}
+                  placeholder="Name der Liste…"
+                  autoFocus
+                  className="px-3 py-1 rounded-full text-xs sm:text-sm bg-[var(--lumina-bg)] text-[var(--lumina-text)] focus:outline-none w-36 sm:w-44"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--lumina-accent)] text-white"
+                >
+                  Anlegen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreatingList(false)}
+                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </form>
+            )}
+          </div>
         </div>
 
-        {/* Rechte Wohlfühl-Steuerung: KI-Zugriff, Freie Ansicht & Schließen */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Rechte Steuerung: Live-Sync-Status, KI-Zugriff, Freie Ansicht & Schließen */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+          {syncStatus.mode !== 'local' ? (
+            <button
+              type="button"
+              onClick={() => requestImmediateNotesTodoSync()}
+              title={
+                syncStatus.errorMessage
+                  ? `${syncStatus.providerLabel}: ${syncStatus.errorMessage} (Klicken zum erneuten Synchronisieren)`
+                  : `Live-Synchronisation über ${syncStatus.providerLabel} – klicken zum sofortigen Abgleich`
+              }
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium transition-all shadow-sm border ${
+                syncStatus.state === 'error'
+                  ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-400/40'
+                  : syncStatus.state === 'locked'
+                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-400/40'
+                  : syncStatus.state === 'syncing'
+                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-400/35'
+                  : 'bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] border-[var(--lumina-border)]/50'
+              }`}
+            >
+              {syncStatus.state === 'locked' ? (
+                <Lock className="w-3.5 h-3.5 text-amber-500" />
+              ) : (
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${
+                    syncStatus.state === 'syncing'
+                      ? 'animate-spin text-sky-500'
+                      : syncStatus.state === 'synced'
+                      ? 'text-emerald-500'
+                      : ''
+                  }`}
+                />
+              )}
+              <span className="hidden sm:inline">{syncStatus.providerLabel}</span>
+              <span>
+                {syncStatus.state === 'syncing'
+                  ? 'Gleiche ab…'
+                  : syncStatus.state === 'locked'
+                  ? 'E2EE gesperrt'
+                  : syncStatus.state === 'error'
+                  ? 'Sync prüfen'
+                  : syncStatus.lastSyncedAt
+                  ? `✓ ${formatSyncTimeShort(syncStatus.lastSyncedAt)}`
+                  : 'Synchron'}
+              </span>
+            </button>
+          ) : (
+            <span
+              title="Aktuell ist kein Cloud-/P2P-Sync in den Einstellungen aktiviert"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs text-[var(--lumina-text-muted)] bg-[var(--lumina-surface)] shadow-sm"
+            >
+              <span>💻 Lokal</span>
+            </span>
+          )}
+
           {activeCategory && (
             <button
               type="button"
               onClick={handleToggleAiVisible}
               aria-pressed={activeCategory.aiVisible}
               title="Legt fest, ob die KI im Chat diese Liste als Live-Gedächtnis mitlesen darf"
-              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-medium transition-all shadow-sm ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium transition-all shadow-sm ${
                 activeCategory.aiVisible
                   ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-400/35'
                   : 'bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
@@ -716,10 +996,10 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
           <button
             type="button"
             onClick={toggleZenBoard}
-            className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-medium bg-[var(--lumina-surface)] text-[var(--lumina-text)] hover:bg-[var(--lumina-accent-soft)] shadow-sm transition-colors"
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium bg-[var(--lumina-surface)] text-[var(--lumina-text)] hover:bg-[var(--lumina-accent-soft)] shadow-sm transition-colors"
             title={zenMode ? 'Menüs wieder einblenden' : 'Seitenleisten für volle Ruhe ausblenden'}
           >
-            <span>{zenMode ? '↘ Menüs einblenden' : '↗ Freie Ansicht'}</span>
+            <span>{zenMode ? '↘ Menüs' : '↗ Freie Ansicht'}</span>
           </button>
 
           <button
@@ -750,10 +1030,10 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
         </div>
       </header>
 
-      {/* Dezente Listen-Unterzeile (Umbenennen, In Chat senden, Mobil-Umschalter) */}
+      {/* Dezente Listen-Unterzeile (Umbenennen, Reiter sortieren, Backup & In Chat einfügen) */}
       {activeCategory && (
-        <div className="px-5 sm:px-7 pb-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="px-4 sm:px-7 pb-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             {renamingListId === activeCategory.id ? (
               <form
                 onSubmit={handleCommitRenameList}
@@ -775,7 +1055,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                   value={renameListText}
                   onChange={(e) => setRenameListText(e.target.value)}
                   autoFocus
-                  className="px-2.5 py-0.5 rounded-full text-sm bg-[var(--lumina-bg)] focus:outline-none"
+                  className="px-2.5 py-0.5 rounded-full text-sm bg-[var(--lumina-bg)] text-[var(--lumina-text)] focus:outline-none"
                 />
                 <button
                   type="submit"
@@ -792,19 +1072,43 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </button>
               </form>
             ) : (
-              <div className="inline-flex items-center gap-1.5 text-xs text-[var(--lumina-text-muted)]">
+              <div className="inline-flex items-center gap-1 text-xs text-[var(--lumina-text-muted)] flex-wrap">
                 <button
                   type="button"
                   onClick={() => handleStartRenameList(activeCategory)}
-                  className="inline-flex items-center gap-1 rounded-full px-3 py-1 hover:bg-[var(--lumina-surface)] hover:text-[var(--lumina-text)] transition-colors"
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 hover:bg-[var(--lumina-surface)] hover:text-[var(--lumina-text)] transition-colors"
                 >
                   <Pencil className="w-3 h-3" />
                   <span>Liste umbenennen</span>
                 </button>
+
+                {categories.length > 1 && (
+                  <div className="inline-flex items-center rounded-full bg-[var(--lumina-surface)]/70 px-1 py-0.5">
+                    <button
+                      type="button"
+                      disabled={activeCatIndex <= 0}
+                      onClick={() => handleMoveCategoryTab(-1)}
+                      className="p-1 rounded-full hover:text-[var(--lumina-text)] disabled:opacity-30"
+                      title="Listen-Reiter nach links schieben"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={activeCatIndex >= categories.length - 1}
+                      onClick={() => handleMoveCategoryTab(1)}
+                      className="p-1 rounded-full hover:text-[var(--lumina-text)] disabled:opacity-30"
+                      title="Listen-Reiter nach rechts schieben"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
                 {categories.length > 1 &&
                   (confirmDeleteListId === activeCategory.id ? (
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--lumina-surface)]">
-                      <span>Wirklich löschen?</span>
+                      <span>Liste löschen?</span>
                       <button
                         type="button"
                         onClick={() => handleDeleteList(activeCategory.id)}
@@ -824,22 +1128,54 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteListId(activeCategory.id)}
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 hover:bg-[var(--lumina-surface)] hover:text-rose-500 transition-colors"
-                      title="Liste löschen"
+                      className="inline-flex items-center gap-1 rounded-full px-2 py-1 hover:bg-[var(--lumina-surface)] hover:text-rose-500 transition-colors"
+                      title="Ganze Liste löschen"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
                   ))}
               </div>
             )}
+
+            {backupToast && (
+              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 animate-fadeIn">
+                {backupToast}
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <input
+              ref={importFileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => void handleImportBackupJson(e)}
+            />
+            <button
+              type="button"
+              onClick={handleExportBackupJson}
+              className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors"
+              title="Alle Listen & Notizen als JSON-Sicherungsdatei herunterladen"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sichern</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => importFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors"
+              title="JSON-Sicherungsdatei verlustfrei einspielen / zusammenführen"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Laden</span>
+            </button>
+
             {embeddedStage && onRequestChatSheet && (
               <button
                 type="button"
                 onClick={() => onRequestChatSheet('mid')}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors"
               >
                 <span>💬 Chat halbhoch</span>
               </button>
@@ -866,7 +1202,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       )}
 
       {/* Mobil-Umschalter */}
-      <div className="flex lg:hidden px-5 pb-3 gap-2 shrink-0">
+      <div className="flex lg:hidden px-4 sm:px-5 pb-3 gap-2 shrink-0">
         {(['both', 'todos', 'notes'] as const).map((sec) => (
           <button
             key={sec}
@@ -878,12 +1214,16 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 : 'bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)]'
             }`}
           >
-            {sec === 'both' ? 'Alles' : sec === 'todos' ? 'Aufgaben' : 'Notizen'}
+            {sec === 'both'
+              ? 'Alles'
+              : sec === 'todos'
+              ? `Aufgaben (${openCount})`
+              : `Notizen (${activeCategory?.notes.length || 0})`}
           </button>
         ))}
       </div>
 
-      {/* 🔔 ROMANAS LIVE-ERINNERUNGS-BANNER FÜR FÄLLIGE AUFGABEN */}
+      {/* 🔔 LIVE-ERINNERUNGS-BANNER FÜR FÄLLIGE AUFGABEN */}
       {(() => {
         const dueItems: Array<{ cat: NotesTodoCategory; todo: TodoItem; badgeLabel: string }> = [];
         for (const c of categories) {
@@ -897,7 +1237,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
         }
         if (dueItems.length === 0) return null;
         return (
-          <div className="mx-5 sm:mx-7 mb-3 rounded-3xl bg-rose-500/15 dark:bg-rose-500/20 border border-rose-400/40 p-3.5 shadow-sm animate-fadeIn">
+          <div className="mx-4 sm:mx-7 mb-3 rounded-3xl bg-rose-500/15 dark:bg-rose-500/20 border border-rose-400/40 p-3.5 shadow-sm animate-fadeIn">
             <div className="flex items-center justify-between gap-2 mb-2">
               <div className="flex items-center gap-2 text-xs font-bold text-rose-700 dark:text-rose-200">
                 <Bell className="w-4 h-4 animate-bounce text-rose-500" />
@@ -945,7 +1285,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                       type="button"
                       onClick={() => handleSnoozeTodo(cat.id, todo.id, 15)}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 transition-colors"
-                      title="In 15 Minuten noch einmal erinnern"
                     >
                       <span>💤 +15 Min.</span>
                     </button>
@@ -953,7 +1292,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                       type="button"
                       onClick={() => handleSnoozeTodo(cat.id, todo.id, 60)}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 transition-colors"
-                      title="In 1 Stunde noch einmal erinnern"
                     >
                       <span>💤 +1 Std.</span>
                     </button>
@@ -977,41 +1315,43 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
         );
       })()}
 
-      {/* Hauptbühne: Viel Luft, runde Wohlfühl-Flächen & sanfte Pastell-Kärtchen */}
+      {/* Hauptbühne */}
       {activeCategory && (
-        <div className="flex-1 overflow-y-auto px-5 sm:px-7 pb-7 pt-1">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-7 pb-7 pt-1">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            {/* LINKE SEITE: RUHIGER TO-DO-BEREICH */}
+            {/* LINKE SEITE: TO-DO-BEREICH */}
             <section
-              className={`flex flex-col rounded-3xl bg-[var(--lumina-surface)]/85 p-6 shadow-sm ${
+              className={`flex flex-col rounded-3xl bg-[var(--lumina-surface)]/85 p-5 sm:p-6 shadow-sm ${
                 mobileSection === 'notes' ? 'hidden lg:flex' : 'flex'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <h3 className="text-base font-semibold text-[var(--lumina-text)]">
-                  Meine Gedanken &amp; Aufgaben
-                </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <div>
+                  <h3 className="text-base font-semibold text-[var(--lumina-text)]">
+                    Meine Gedanken &amp; Aufgaben
+                  </h3>
+                  {totalCount > 0 && (
+                    <p className="text-[11px] text-[var(--lumina-text-muted)] mt-0.5">
+                      {openCount} offen · {completedCount} erledigt ({progressPct}%)
+                    </p>
+                  )}
+                </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {hasAnyDescriptions && (
                     <button
                       type="button"
                       onClick={handleToggleAllDescriptions}
                       className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] bg-[var(--lumina-bg)] transition-colors"
-                      title={
-                        areAllDescriptionsExpanded
-                          ? 'Alle Kurzbeschreibungen zuklappen'
-                          : 'Alle Kurzbeschreibungen aufklappen'
-                      }
                     >
                       {areAllDescriptionsExpanded ? (
                         <>
                           <ChevronUp className="w-3.5 h-3.5" />
-                          <span>Alle zuklappen</span>
+                          <span>Infos zu</span>
                         </>
                       ) : (
                         <>
                           <ChevronDown className="w-3.5 h-3.5" />
-                          <span>Alle aufklappen</span>
+                          <span>Alle Infos</span>
                         </>
                       )}
                     </button>
@@ -1026,12 +1366,12 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                         {hideCompletedTodos ? (
                           <>
                             <Eye className="w-3.5 h-3.5" />
-                            <span>Erledigte zeigen</span>
+                            <span>Erledigte ({completedCount})</span>
                           </>
                         ) : (
                           <>
                             <EyeOff className="w-3.5 h-3.5" />
-                            <span>Erledigte ausblenden</span>
+                            <span>Ausblenden</span>
                           </>
                         )}
                       </button>
@@ -1048,51 +1388,201 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </div>
               </div>
 
-              {/* Einladendes, rundes Eingabefeld */}
+              {/* Sanfter Fortschrittsbalken */}
+              {totalCount > 0 && (
+                <div className="w-full h-1.5 rounded-full bg-[var(--lumina-bg)] overflow-hidden mb-4">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              )}
+
+              {/* Neues Aufgaben-Eingabefeld inkl. Wichtig-Stern, Schnell-Leeren & Direkt-Termin */}
               <form
                 onSubmit={handleAddTodo}
-                className="flex items-center gap-2 rounded-full bg-[var(--lumina-bg)] px-3 py-2 mb-5 shadow-sm border border-[var(--lumina-border)]/50 focus-within:border-[var(--lumina-accent)] transition-colors"
+                className="flex flex-col gap-2 mb-3.5"
               >
-                <button
-                  type="button"
-                  onClick={() => setNewTodoImportant((v) => !v)}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
-                    newTodoImportant
-                      ? 'bg-amber-400/20 text-amber-500'
-                      : 'text-[var(--lumina-text-muted)] hover:text-amber-500'
-                  }`}
-                  title="Als Herzenspunkt / wichtig markieren"
-                >
-                  <Star className="w-4 h-4" fill={newTodoImportant ? 'currentColor' : 'none'} />
-                </button>
-                <input
-                  type="text"
-                  value={newTodoText}
-                  onChange={(e) => setNewTodoText(e.target.value)}
-                  placeholder="Neuen Gedanken oder Aufgabe aufschreiben…"
-                  className="flex-1 bg-transparent text-sm text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={!newTodoText.trim()}
-                  className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--lumina-accent)] text-white disabled:opacity-35 transition-opacity shrink-0"
-                  aria-label="Hinzufügen"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5 rounded-full bg-[var(--lumina-bg)] px-2.5 py-2 shadow-sm border border-[var(--lumina-border)]/50 focus-within:border-[var(--lumina-accent)] transition-colors">
+                  <button
+                    type="button"
+                    onClick={() => setNewTodoImportant((v) => !v)}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
+                      newTodoImportant
+                        ? 'bg-amber-400/20 text-amber-500'
+                        : 'text-[var(--lumina-text-muted)] hover:text-amber-500'
+                    }`}
+                    title="Als wichtig markieren (⭐)"
+                  >
+                    <Star className="w-4 h-4" fill={newTodoImportant ? 'currentColor' : 'none'} />
+                  </button>
+                  <input
+                    type="text"
+                    value={newTodoText}
+                    onChange={(e) => setNewTodoText(e.target.value)}
+                    placeholder="Neue Aufgabe oder Idee eintragen…"
+                    className="flex-1 min-w-0 bg-transparent text-sm text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none"
+                  />
+                  {newTodoText && (
+                    <button
+                      type="button"
+                      onClick={() => setNewTodoText('')}
+                      className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-rose-500 shrink-0"
+                      title="Eingabe leeren"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowNewTodoDueMenu((v) => !v)}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
+                      newTodoDueAt
+                        ? 'bg-violet-500/20 text-violet-600 dark:text-violet-300'
+                        : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
+                    }`}
+                    title="Direkt eine Erinnerung / Uhrzeit dazugeben"
+                  >
+                    <Bell className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!newTodoText.trim()}
+                    className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--lumina-accent)] text-white disabled:opacity-35 transition-opacity shrink-0"
+                    aria-label="Hinzufügen"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {(showNewTodoDueMenu || newTodoDueAt) && (
+                  <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-2xl bg-[var(--lumina-bg)]/80 border border-[var(--lumina-border)]/40 text-xs">
+                    <Clock className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
+                    {newTodoDueBadge ? (
+                      <span className="font-semibold text-violet-700 dark:text-violet-300 mr-1">
+                        ⏰ {newTodoDueBadge.label}
+                      </span>
+                    ) : (
+                      <span className="text-[var(--lumina-text-muted)] mr-1">Erinnern:</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewTodoDueAt(Date.now() + 60 * 60_000);
+                        setShowNewTodoDueMenu(false);
+                      }}
+                      className="px-2 py-0.5 rounded-full bg-[var(--lumina-surface)] hover:bg-[var(--lumina-accent)]/15"
+                    >
+                      +1 Std.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const d = new Date();
+                        d.setHours(18, 0, 0, 0);
+                        if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+                        setNewTodoDueAt(d.getTime());
+                        setShowNewTodoDueMenu(false);
+                      }}
+                      className="px-2 py-0.5 rounded-full bg-[var(--lumina-surface)] hover:bg-[var(--lumina-accent)]/15"
+                    >
+                      Heute 18:00
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const d = new Date();
+                        d.setDate(d.getDate() + 1);
+                        d.setHours(9, 0, 0, 0);
+                        setNewTodoDueAt(d.getTime());
+                        setShowNewTodoDueMenu(false);
+                      }}
+                      className="px-2 py-0.5 rounded-full bg-[var(--lumina-surface)] hover:bg-[var(--lumina-accent)]/15"
+                    >
+                      Morgen 09:00
+                    </button>
+                    <input
+                      type="datetime-local"
+                      onChange={(e) => {
+                        const ts = new Date(e.target.value).getTime();
+                        if (Number.isFinite(ts)) setNewTodoDueAt(ts);
+                      }}
+                      className="rounded-lg bg-[var(--lumina-surface)] px-2 py-0.5 text-xs focus:outline-none"
+                    />
+                    {newTodoDueAt && (
+                      <button
+                        type="button"
+                        onClick={() => setNewTodoDueAt(undefined)}
+                        className="text-rose-500 px-1.5"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                )}
               </form>
 
-              {/* Ruhige Aufgaben-Zeilen mit runden Wohlfühl-Checkboxen */}
+              {/* Schnell-Filter & Aufgaben-Suche */}
+              {(totalCount >= 3 || todoSearch || todoFilter !== 'all') && (
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                  <div className="inline-flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'all', label: 'Alle' },
+                        { id: 'important', label: '⭐ Wichtig' },
+                        { id: 'due', label: '⏰ Termine' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setTodoFilter(f.id)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                          todoFilter === f.id
+                            ? 'bg-[var(--lumina-accent)] text-white shadow-xs'
+                            : 'bg-[var(--lumina-bg)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="relative flex-1 min-w-[140px] max-w-[220px]">
+                    <Search className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={todoSearch}
+                      onChange={(e) => setTodoSearch(e.target.value)}
+                      placeholder="Aufgaben filtern…"
+                      className="w-full pl-8 pr-7 py-1 rounded-full text-xs bg-[var(--lumina-bg)] text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none"
+                    />
+                    {todoSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setTodoSearch('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Aufgaben-Liste */}
               <div className="space-y-2.5">
                 {sortedTodos.length === 0 ? (
                   <div className="py-10 px-4 text-center text-sm text-[var(--lumina-text-muted)] rounded-2xl bg-[var(--lumina-bg)]/60">
-                    Alles frei und ruhig hier. Schreib oben einfach deinen nächsten Gedanken auf!
+                    {todoSearch || todoFilter !== 'all'
+                      ? 'Keine Aufgaben passend zum aktuellen Filter gefunden.'
+                      : 'Alles frei und ruhig hier. Schreib oben einfach deinen nächsten Gedanken auf!'}
                   </div>
                 ) : (
                   sortedTodos.map((todo) => {
                     const hasDesc = Boolean(todo.description?.trim());
                     const isExpanded = Boolean(expandedTodoIds[todo.id]);
-                    const isEditingDesc = editingTodoId === todo.id;
+                    const isEditing = editingTodoId === todo.id;
 
                     return (
                       <div
@@ -1117,11 +1607,11 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                             {todo.done && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                           </button>
 
-                          <div className="flex-1 min-w-[175px] flex flex-col gap-1">
+                          <div className="flex-1 min-w-[165px] flex flex-col gap-1">
                             <span
-                              onClick={() => handleToggleExpandTodo(todo, true)}
-                              title={!isExpanded && todo.description ? todo.description : ''}
-                              className={`text-sm font-medium leading-snug cursor-pointer select-none break-words ${
+                              onClick={() => handleToggleExpandTodo(todo, false)}
+                              title={!isExpanded && todo.description ? todo.description : 'Antippen für Details'}
+                              className={`text-sm font-medium leading-snug cursor-pointer break-words ${
                                 todo.done
                                   ? 'line-through text-[var(--lumina-text-muted)]'
                                   : 'text-[var(--lumina-text)]'
@@ -1151,14 +1641,18 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                     title="Termin ändern oder Schlummer-Zeit anpassen"
                                   >
                                     <Bell className="w-3 h-3" />
-                                    <span>{dueInfo.isOverdue && !todo.done ? `Jetzt fällig · ${dueInfo.label}` : dueInfo.label}</span>
+                                    <span>
+                                      {dueInfo.isOverdue && !todo.done
+                                        ? `Jetzt fällig · ${dueInfo.label}`
+                                        : dueInfo.label}
+                                    </span>
                                   </button>
                                   {!todo.done && (
                                     <button
                                       type="button"
                                       onClick={() => exportTodoToAndroidCalendar(todo, activeCategory.name)}
                                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors"
-                                      title="Als sicheren Wecker/Termin in den Android-Handy-Kalender eintragen (klingelt auch bei gesperrtem Display & offline!)"
+                                      title="Als sicheren Wecker/Termin in den Android-Handy-Kalender eintragen"
                                     >
                                       <span>📲 Handy-Wecker</span>
                                     </button>
@@ -1169,52 +1663,73 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                           </div>
 
                           <div className="ml-auto shrink-0 flex items-center gap-0.5 sm:gap-1">
-                            <button type="button" onClick={() => handleMoveTodo(todo.id, -1)} className="p-1 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5" title="Nach oben"><ChevronUp className="w-3.5 h-3.5" /></button>
-                            <button type="button" onClick={() => handleMoveTodo(todo.id, 1)} className="p-1 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5" title="Nach unten"><ChevronDown className="w-3.5 h-3.5" /></button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveTodo(todo.id, -1)}
+                              className="p-1 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5"
+                              title="Nach oben"
+                            >
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveTodo(todo.id, 1)}
+                              className="p-1 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5"
+                              title="Nach unten"
+                            >
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            </button>
                             <button
                               type="button"
                               onClick={() =>
                                 setOpenDuePickerTodoId((prev) => (prev === todo.id ? null : todo.id))
                               }
-                              className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-all ${
+                              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-1 text-[11px] font-medium transition-all ${
                                 todo.dueAt || todo.snoozedUntil
                                   ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300 opacity-100'
                                   : openDuePickerTodoId === todo.id
                                   ? 'bg-[var(--lumina-accent)]/15 text-[var(--lumina-accent-text)] opacity-100'
-                                  : 'text-[var(--lumina-text-muted)] opacity-60 group-hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 hover:text-[var(--lumina-text)]'
+                                  : 'text-[var(--lumina-text-muted)] opacity-65 group-hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 hover:text-[var(--lumina-text)]'
                               }`}
                               title="Datum & Uhrzeit (Erinnerung) festlegen"
                             >
                               <Bell className="w-3.5 h-3.5" />
                             </button>
+
                             <button
                               type="button"
-                              onClick={() => handleToggleExpandTodo(todo, true)}
-                              className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-all ${
-                                hasDesc
-                                  ? isExpanded
-                                    ? 'bg-[var(--lumina-accent)]/15 text-[var(--lumina-accent-text)] opacity-100'
-                                    : 'bg-black/5 dark:bg-white/5 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] opacity-95'
-                                  : isExpanded
-                                  ? 'bg-black/5 dark:bg-white/5 text-[var(--lumina-text)] opacity-100'
-                                  : 'text-[var(--lumina-text-muted)] opacity-70 group-hover:opacity-100 focus:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 hover:text-[var(--lumina-text)]'
-                              }`}
-                              title={
-                                hasDesc
-                                  ? isExpanded
-                                    ? 'Beschreibung zuklappen'
-                                    : 'Beschreibung anzeigen'
-                                  : 'Kurzbeschreibung hinzufügen'
+                              onClick={() =>
+                                isEditing ? setEditingTodoId(null) : handleStartEditTodo(todo)
                               }
+                              className={`p-1.5 rounded-full transition-all ${
+                                isEditing
+                                  ? 'bg-[var(--lumina-accent)]/15 text-[var(--lumina-accent-text)] opacity-100'
+                                  : 'text-[var(--lumina-text-muted)] opacity-70 group-hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 hover:text-[var(--lumina-text)]'
+                              }`}
+                              title="Titel, Beschreibung oder Liste ändern"
                             >
-                              <FileText className="w-3.5 h-3.5" />
-                              {hasDesc && <span className="hidden sm:inline">Info</span>}
-                              {isExpanded ? (
-                                <ChevronUp className="w-3 h-3" />
-                              ) : (
-                                <ChevronDown className="w-3 h-3" />
-                              )}
+                              <Pencil className="w-3.5 h-3.5" />
                             </button>
+
+                            {hasDesc && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleExpandTodo(todo, false)}
+                                className={`inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-medium transition-all ${
+                                  isExpanded
+                                    ? 'bg-[var(--lumina-accent)]/15 text-[var(--lumina-accent-text)]'
+                                    : 'bg-black/5 dark:bg-white/5 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
+                                }`}
+                                title={isExpanded ? 'Info zuklappen' : 'Info anzeigen'}
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3 h-3" />
+                                ) : (
+                                  <ChevronDown className="w-3 h-3" />
+                                )}
+                              </button>
+                            )}
 
                             <button
                               type="button"
@@ -1222,7 +1737,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                               className={`p-1.5 rounded-full transition-opacity shrink-0 ${
                                 todo.important
                                   ? 'text-amber-500 opacity-100'
-                                  : 'text-[var(--lumina-text-muted)] opacity-70 group-hover:opacity-100 focus:opacity-100 hover:text-amber-500'
+                                  : 'text-[var(--lumina-text-muted)] opacity-70 group-hover:opacity-100 hover:text-amber-500'
                               }`}
                               title="Wichtig markieren"
                             >
@@ -1235,7 +1750,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                             <button
                               type="button"
                               onClick={() => handleDeleteTodo(todo.id)}
-                              className="p-1.5 rounded-full text-[var(--lumina-text-muted)] opacity-70 group-hover:opacity-100 focus:opacity-100 hover:text-rose-500 transition-opacity shrink-0"
+                              className="p-1.5 rounded-full text-[var(--lumina-text-muted)] opacity-70 group-hover:opacity-100 hover:text-rose-500 transition-opacity shrink-0"
                               title="Eintrag entfernen"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -1259,7 +1774,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                               </button>
                             </div>
 
-                            {/* Schnellwahl-Pillen für 1-Fingertipp auf Android */}
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
@@ -1308,7 +1822,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                               </button>
                             </div>
 
-                            {/* Freie Datum- & Uhrzeit-Auswahl (öffnet auf Android nativ das Kalender- & Uhrenrad) */}
                             <div className="flex flex-wrap items-center gap-2 pt-1">
                               <input
                                 type="datetime-local"
@@ -1333,10 +1846,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                 type="button"
                                 onClick={() => exportTodoToAndroidCalendar(todo, activeCategory.name)}
                                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors"
-                                title="Übergibt den Termin mit Alarm direkt an die Android-Kalender-App"
                               >
                                 <Calendar className="w-3.5 h-3.5" />
-                                <span>📲 In Android-Kalender eintragen</span>
+                                <span>📲 In Android-Kalender</span>
                               </button>
                               {(todo.dueAt || todo.snoozedUntil) && (
                                 <button
@@ -1351,66 +1863,134 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                           </div>
                         )}
 
-                        {isExpanded && (
-                          <div className="pl-8 pr-2 pt-2 pb-1">
-                            {isEditingDesc ? (
-                              <div className="rounded-xl bg-black/5 dark:bg-white/5 px-3 py-2 space-y-2">
-                                <textarea
-                                  value={todoDescDraft}
-                                  onChange={(e) => setTodoDescDraft(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Escape') {
-                                      e.stopPropagation();
-                                      setEditingTodoId(null);
-                                    } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                                      e.preventDefault();
-                                      handleSaveTodoDesc(todo.id);
-                                    }
-                                  }}
-                                  placeholder="Kurzbeschreibung oder Details zur Aufgabe eingeben…"
-                                  rows={2}
-                                  autoFocus
-                                  className="w-full bg-transparent text-xs leading-relaxed text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none resize-y"
-                                />
-                                <div className="flex items-center justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingTodoId(null);
-                                      if (!hasDesc) {
-                                        setExpandedTodoIds((prev) => ({
-                                          ...prev,
-                                          [todo.id]: false,
-                                        }));
+                        {(isExpanded || isEditing) && (
+                          <div className="pl-8 pr-2 pt-2.5 pb-1 space-y-2">
+                            {isEditing ? (
+                              <div className="rounded-2xl bg-[var(--lumina-surface)] border border-[var(--lumina-border)]/60 p-3 space-y-2.5 shadow-xs">
+                                <div>
+                                  <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[var(--lumina-text-muted)] mb-1">
+                                    Aufgaben-Titel
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={todoTitleDraft}
+                                    onChange={(e) => setTodoTitleDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Escape') {
+                                        e.stopPropagation();
+                                        setEditingTodoId(null);
+                                      } else if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleSaveTodoEdit(todo.id);
                                       }
                                     }}
-                                    className="px-2.5 py-1 rounded-full text-[11px] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-                                  >
-                                    Abbrechen
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSaveTodoDesc(todo.id)}
-                                    className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[var(--lumina-accent)] text-white shadow-sm"
-                                  >
-                                    Speichern
-                                  </button>
+                                    autoFocus
+                                    className="w-full rounded-xl bg-[var(--lumina-bg)] px-3 py-1.5 text-sm font-medium text-[var(--lumina-text)] focus:outline-none border border-[var(--lumina-border)]/50 focus:border-[var(--lumina-accent)]"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[var(--lumina-text-muted)] mb-1">
+                                    Kurzbeschreibung / Details
+                                  </label>
+                                  <textarea
+                                    value={todoDescDraft}
+                                    onChange={(e) => setTodoDescDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Escape') {
+                                        e.stopPropagation();
+                                        setEditingTodoId(null);
+                                      } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                                        e.preventDefault();
+                                        handleSaveTodoEdit(todo.id);
+                                      }
+                                    }}
+                                    placeholder="Optionale Notizen oder Details zur Aufgabe…"
+                                    rows={2}
+                                    className="w-full rounded-xl bg-[var(--lumina-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none border border-[var(--lumina-border)]/50 focus:border-[var(--lumina-accent)] resize-y"
+                                  />
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                  {categories.length > 1 ? (
+                                    <div className="inline-flex items-center gap-1.5 text-xs">
+                                      <ArrowRightLeft className="w-3.5 h-3.5 text-[var(--lumina-text-muted)]" />
+                                      <select
+                                        value=""
+                                        onChange={(e) => {
+                                          if (e.target.value) {
+                                            handleMoveTodoToOtherCategory(todo.id, e.target.value);
+                                          }
+                                        }}
+                                        className="rounded-full bg-[var(--lumina-bg)] px-2.5 py-1 text-xs text-[var(--lumina-text)] border border-[var(--lumina-border)]/50 focus:outline-none"
+                                      >
+                                        <option value="">In andere Liste verschieben…</option>
+                                        {categories
+                                          .filter((c) => c.id !== activeCategory.id)
+                                          .map((c) => (
+                                            <option key={c.id} value={c.id}>
+                                              {c.icon} {c.name}
+                                            </option>
+                                          ))}
+                                      </select>
+                                    </div>
+                                  ) : (
+                                    <span />
+                                  )}
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingTodoId(null)}
+                                      className="px-3 py-1 rounded-full text-xs text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                                    >
+                                      Abbrechen
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSaveTodoEdit(todo.id)}
+                                      className="px-3.5 py-1 rounded-full text-xs font-semibold bg-[var(--lumina-accent)] text-white shadow-sm"
+                                    >
+                                      Speichern
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
                             ) : (
-                              <div
-                                onClick={() => handleStartEditTodoDesc(todo)}
-                                title="Klicken, um die Beschreibung zu bearbeiten"
-                                className="rounded-xl bg-black/5 dark:bg-white/5 px-3 py-2 text-xs leading-relaxed text-[var(--lumina-text)]/85 hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer flex items-start justify-between gap-2"
-                              >
-                                <p className="whitespace-pre-wrap break-words flex-1">
-                                  {todo.description || (
-                                    <span className="italic text-[var(--lumina-text-muted)]">
-                                      Noch keine Beschreibung – hier klicken zum Ergänzen…
-                                    </span>
-                                  )}
-                                </p>
-                                <Pencil className="w-3 h-3 text-[var(--lumina-text-muted)] shrink-0 mt-0.5 opacity-60" />
+                              <div className="space-y-1.5">
+                                <div
+                                  onClick={() => handleStartEditTodo(todo)}
+                                  title="Klicken zum Bearbeiten von Titel & Beschreibung"
+                                  className="rounded-xl bg-black/5 dark:bg-white/5 px-3 py-2 text-xs leading-relaxed text-[var(--lumina-text)]/85 hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer flex items-start justify-between gap-2"
+                                >
+                                  <p className="whitespace-pre-wrap break-words flex-1">
+                                    {todo.description || (
+                                      <span className="italic text-[var(--lumina-text-muted)]">
+                                        Keine Zusatzinfo – hier klicken zum Bearbeiten oder Verschieben…
+                                      </span>
+                                    )}
+                                  </p>
+                                  <Pencil className="w-3 h-3 text-[var(--lumina-text-muted)] shrink-0 mt-0.5 opacity-60" />
+                                </div>
+                                {categories.length > 1 && (
+                                  <div className="flex items-center justify-end">
+                                    <select
+                                      value=""
+                                      onChange={(e) => {
+                                        if (e.target.value) {
+                                          handleMoveTodoToOtherCategory(todo.id, e.target.value);
+                                        }
+                                      }}
+                                      className="rounded-full bg-transparent hover:bg-black/5 dark:hover:bg-white/5 px-2.5 py-0.5 text-[11px] text-[var(--lumina-text-muted)] focus:outline-none cursor-pointer"
+                                    >
+                                      <option value="">↪ In andere Liste verschieben…</option>
+                                      {categories
+                                        .filter((c) => c.id !== activeCategory.id)
+                                        .map((c) => (
+                                          <option key={c.id} value={c.id}>
+                                            {c.icon} {c.name}
+                                          </option>
+                                        ))}
+                                    </select>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -1422,7 +2002,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
               </div>
             </section>
 
-            {/* RECHTE SEITE: SANFTE PASTELL-NOTIZKÄRTCHEN */}
+            {/* RECHTE SEITE: PASTELL-NOTIZKÄRTCHEN */}
             <section
               className={`flex flex-col gap-4 ${
                 mobileSection === 'todos' ? 'hidden lg:flex' : 'flex'
@@ -1439,7 +2019,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                       type="text"
                       value={noteSearch}
                       onChange={(e) => setNoteSearch(e.target.value)}
-                      placeholder="Suchen…"
+                      placeholder="Notizen suchen…"
                       className="w-full pl-9 pr-7 py-1.5 rounded-full text-xs sm:text-sm bg-[var(--lumina-surface)] text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] shadow-sm focus:outline-none"
                     />
                     {noteSearch && (
@@ -1500,22 +2080,44 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                               className="w-full px-4 py-3 rounded-2xl text-sm bg-[var(--lumina-bg)]/80 text-[var(--lumina-text)] focus:outline-none resize-y leading-relaxed"
                             />
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                              <div className="flex items-center gap-1.5">
-                                {NOTE_COLOR_OPTIONS.map((opt) => (
-                                  <button
-                                    key={opt.id}
-                                    type="button"
-                                    onClick={() => setDraftNoteColor(opt.id)}
-                                    title={opt.label}
-                                    className={`w-6 h-6 rounded-full border transition-transform ${
-                                      opt.swatchClass
-                                    } ${
-                                      draftNoteColor === opt.id
-                                        ? 'scale-110 ring-2 ring-[var(--lumina-accent)]'
-                                        : 'opacity-75 hover:opacity-100'
-                                    }`}
-                                  />
-                                ))}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <div className="flex items-center gap-1.5">
+                                  {NOTE_COLOR_OPTIONS.map((opt) => (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => setDraftNoteColor(opt.id)}
+                                      title={opt.label}
+                                      className={`w-6 h-6 rounded-full border transition-transform ${
+                                        opt.swatchClass
+                                      } ${
+                                        draftNoteColor === opt.id
+                                          ? 'scale-110 ring-2 ring-[var(--lumina-accent)]'
+                                          : 'opacity-75 hover:opacity-100'
+                                      }`}
+                                    />
+                                  ))}
+                                </div>
+                                {categories.length > 1 && (
+                                  <select
+                                    value=""
+                                    onChange={(e) => {
+                                      if (e.target.value) {
+                                        handleMoveNoteToOtherCategory(note.id, e.target.value);
+                                      }
+                                    }}
+                                    className="rounded-full bg-[var(--lumina-bg)]/85 px-2.5 py-1 text-xs text-[var(--lumina-text)] focus:outline-none"
+                                  >
+                                    <option value="">↪ Verschieben nach…</option>
+                                    {categories
+                                      .filter((c) => c.id !== activeCategory.id)
+                                      .map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          {c.icon} {c.name}
+                                        </option>
+                                      ))}
+                                  </select>
+                                )}
                               </div>
                               <div className="flex items-center gap-2">
                                 <button
@@ -1560,8 +2162,22 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                     }`}
                                   />
                                 ))}
-                                <button type="button" onClick={() => handleMoveNote(note.id, -1)} className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] ml-1" title="Nach oben"><ChevronUp className="w-3.5 h-3.5" /></button>
-                                <button type="button" onClick={() => handleMoveNote(note.id, 1)} className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]" title="Nach unten"><ChevronDown className="w-3.5 h-3.5" /></button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveNote(note.id, -1)}
+                                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] ml-1"
+                                  title="Nach oben"
+                                >
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveNote(note.id, 1)}
+                                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                                  title="Nach unten"
+                                >
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => handleTogglePinNote(note.id)}
@@ -1578,7 +2194,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                   type="button"
                                   onClick={() => handleStartEditNote(note)}
                                   className="p-1.5 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-                                  title="Bearbeiten"
+                                  title="Bearbeiten / Verschieben"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>
