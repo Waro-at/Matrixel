@@ -152,7 +152,7 @@ export async function renderUiDiagnosticSnapshotBlob(info: InspectedTargetInfo |
     const vhNative = Math.max(240, window.innerHeight);
     const hideStyle = document.createElement('style');
     hideStyle.id = '__matrixel_hide_inspector_shot__';
-    hideStyle.textContent = '[data-ui-inspector], [data-ui-inspector-overlay], [data-ui-inspector="true"] { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }';
+    hideStyle.textContent = '[data-mx-inspector-overlay], [data-mx-inspector-overlay="true"], [data-ui-inspector], [data-ui-inspector-overlay] { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }';
     document.head.appendChild(hideStyle);
     await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
     await new Promise((r) => setTimeout(r, 220));
@@ -457,12 +457,14 @@ export const UiInspectorOverlay: React.FC = () => {
 
   const sendToWhiteboard = async () => {
     if (!current) return;
-    const blob = await renderUiDiagnosticSnapshotBlob(current);
+    const targetSnap = current;
     setActive(false);
     setLocked(null);
     setHovered(null);
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    const blob = await renderUiDiagnosticSnapshotBlob(targetSnap);
     if (!blob) return;
-    const file = new File([blob], `inspektor-${current.componentName}-${Date.now()}.png`, { type: 'image/png' });
+    const file = new File([blob], `inspektor-${targetSnap.componentName}-${Date.now()}.png`, { type: 'image/png' });
     window.dispatchEvent(new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'whiteboard' } }));
     window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } }));
@@ -471,15 +473,17 @@ export const UiInspectorOverlay: React.FC = () => {
 
   const sendToChat = async () => {
     if (!current) return;
-    const blob = await renderUiDiagnosticSnapshotBlob(current);
+    const targetSnap = current;
     setActive(false);
     setLocked(null);
     setHovered(null);
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    const blob = await renderUiDiagnosticSnapshotBlob(targetSnap);
     if (blob) {
-      const file = new File([blob], `bauteil-${current.componentName}-${Date.now()}.png`, { type: 'image/png' });
+      const file = new File([blob], `bauteil-${targetSnap.componentName}-${Date.now()}.png`, { type: 'image/png' });
       window.dispatchEvent(new CustomEvent('matrixel:composer-attach-file', { detail: { file } }));
     }
-    const snippet = `[🎯 UI-Inspektor · Datei: ${current.tsxFile} · Komponente: ${current.componentName} · Bauteil: "${current.label}" (${current.domSnippet})] `;
+    const snippet = `[🎯 UI-Inspektor · Datei: ${targetSnap.tsxFile} · Komponente: ${targetSnap.componentName} · Bauteil: "${targetSnap.label}" (${targetSnap.domSnippet})] `;
     window.dispatchEvent(new CustomEvent('matrixel:composer-insert-text', { detail: { text: snippet } }));
   };
 
@@ -530,7 +534,7 @@ export const UiInspectorOverlay: React.FC = () => {
 
       {/* Aktions-Dialog nach dem Antippen eines Bauteils */}
       {locked && (
-        <div className="pointer-events-auto fixed bottom-6 left-1/2 -translate-x-1/2 z-[9999] w-[92vw] max-w-xl rounded-2xl bg-slate-900/95 text-white border border-emerald-400/70 p-4 shadow-2xl">
+        <div className={`pointer-events-auto fixed ${locked.rect.y + locked.rect.height > (typeof window !== "undefined" ? window.innerHeight * 0.58 : 500) ? "top-16" : "bottom-6"} left-1/2 -translate-x-1/2 z-[9999] w-[92vw] max-w-xl rounded-2xl bg-slate-900/95 text-white border border-emerald-400/70 p-4 shadow-2xl transition-all duration-150`}>
           <div className="flex items-start justify-between gap-2 mb-2">
             <div>
               <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-bold uppercase tracking-wider">
