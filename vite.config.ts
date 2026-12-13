@@ -11,7 +11,6 @@ const rootDir = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig(() => {
   return {
-    base: './',
     plugins: [
       {
         name: 'matrixel-native-screen-capture',

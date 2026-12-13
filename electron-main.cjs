@@ -3,18 +3,19 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
+const os = require('os');
 
-// Linux Mint 21/22 & Ubuntu 24.04 AppImage Fix: AppArmor, Sandbox & GPU-SHM-Fix (MUSS vor app.whenReady stehen!)
+// Linux Mint 21/22 & Ubuntu 24.04 AppImage Fix:
+// WICHTIG: NIEMALS 'disable-dev-shm-usage' setzen! Das zwingt Chromium von /dev/shm auf /tmp
+// und führt unter Linux Mint zu "Creating shared memory in /tmp/.org.chromium... failed: No such process (3)" (Schwarzes Fenster!).
 try {
   app.commandLine.appendSwitch('no-sandbox');
-  app.commandLine.appendSwitch('disable-gpu-sandbox');
   app.commandLine.appendSwitch('disable-setuid-sandbox');
-  app.commandLine.appendSwitch('disable-dev-shm-usage');
 } catch (_e) {}
 
 // 1. .env nativ einlesen (Linux & Windows kompatibel!)
-const homeDir = app.getPath('home');
-const exeDir = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe'));
+const homeDir = os.homedir();
+const exeDir = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
 const envPaths = [
   path.join(exeDir, '.env'),
   path.join(homeDir, '.config', 'Matrixel', '.env'),
@@ -24,18 +25,22 @@ const envPaths = [
 
 for (const envPath of envPaths) {
   if (fs.existsSync(envPath)) {
-    const content = fs.readFileSync(envPath, 'utf8');
-    for (const line of content.split(/\r?\n/)) {
-      const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-      if (match) {
-        let val = (match[2] || '').trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-          val = val.slice(1, -1);
-        }
-        if (!process.env[match[1]]) {
-          process.env[match[1]] = val;
+    try {
+      const content = fs.readFileSync(envPath, 'utf8');
+      for (const line of content.split(/\r?\n/)) {
+        const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
+        if (match) {
+          let val = (match[2] || '').trim();
+          if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+            val = val.slice(1, -1);
+          }
+          if (!process.env[match[1]]) {
+            process.env[match[1]] = val;
+          }
         }
       }
+    } catch (e) {
+      console.error('Fehler beim Lesen von .env:', e);
     }
     break;
   }
@@ -43,13 +48,11 @@ for (const envPath of envPaths) {
 
 process.env.NODE_ENV = 'production';
 
-// Prüft, ob ein Port frei ist (verhindert, dass ein alter Zombie-Prozess auf Port 3000 geladen wird!)
 function findFreePort(preferredPort) {
   return new Promise((resolve) => {
     const srv = net.createServer();
     srv.unref();
     srv.on('error', () => {
-      // Belegt -> nimm zufälligen freien Port oder preferredPort + 77
       const srv2 = net.createServer();
       srv2.unref();
       srv2.on('error', () => resolve(preferredPort));
@@ -130,8 +133,6 @@ async function startServerAndCreateWindow() {
     }
   });
 
-  // Wichtig: Alten gecachten ServiceWorker & HTTP-Cache in ~/.config/Matrixel/ beim Start einmal sauber leeren!
-  // (IndexedDB & localStorage bleiben 100% erhalten!)
   try {
     await mainWindow.webContents.session.clearCache();
     await mainWindow.webContents.session.clearStorageData({
@@ -143,7 +144,6 @@ async function startServerAndCreateWindow() {
     mainWindow.webContents.session.setSpellCheckerLanguages(['de', 'en-US']);
   } catch (_e) {}
 
-  // F12 oder Ctrl+Shift+I öffnet jederzeit DevTools zur Diagnose
   mainWindow.webContents.on('before-input-event', (_event, input) => {
     if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {
       mainWindow.webContents.toggleDevTools();
@@ -171,23 +171,18 @@ async function startServerAndCreateWindow() {
     }
   });
 
-  const loadLocalDistFallback = () => {
-    const localIndex = path.join(__dirname, 'dist', 'index.html');
-    if (mainWindow && fs.existsSync(localIndex)) {
-      mainWindow.loadFile(localIndex);
-    }
-  };
-
   waitForServer(
     `${activeServerUrl}/api/health`,
-    50,
+    60,
     () => {
       if (mainWindow) {
-        mainWindow.loadURL(activeServerUrl).catch(() => loadLocalDistFallback());
+        mainWindow.loadURL(activeServerUrl);
       }
     },
     () => {
-      loadLocalDistFallback();
+      if (mainWindow) {
+        mainWindow.loadURL(activeServerUrl);
+      }
     }
   );
 

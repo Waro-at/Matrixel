@@ -91,7 +91,6 @@
     },
     "portable": {
       "artifactName": "Matrixel-Windows-x64.exe"
-    },
-    "asar": false
+    }
   }
 }
