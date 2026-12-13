@@ -11,8 +11,10 @@ def main():
     client_y = float(data.get("clientY", 0))
     vw = float(data.get("vw", 1280))
     vh = float(data.get("vh", 800))
-    sw = float(data.get("sw", 0))
-    sh = float(data.get("sh", 0))
+    win_x = float(data.get("screenX", 0))
+    win_y = float(data.get("screenY", 0))
+    outer_w = float(data.get("outerWidth", vw))
+    outer_h = float(data.get("outerHeight", vh))
 
     display = Gdk.Display.get_default()
     root_win = Gdk.get_default_root_window()
@@ -30,25 +32,22 @@ def main():
     else:
         _, root_x, root_y, _ = root_win.get_pointer()
 
-    # Exakter Skalierungsfaktor zwischen Browser-CSS-Pixeln (window.screen.width) und Gdk-Root-Window (3840):
-    scale_x = (rw_w / sw) if (sw > 100 and rw_w > 100) else 1.0
-    scale_y = (rw_h / sh) if (sh > 100 and rw_h > 100) else scale_x
-    if abs(scale_x - 1.0) < 0.05:
-        scale_x = 1.0
-    if abs(scale_y - 1.0) < 0.05:
-        scale_y = 1.0
+    scale = 1.0
+    if outer_w > 100 and rw_w >= outer_w * 1.4:
+        ratio = round(rw_w / outer_w, 2)
+        if 1.2 <= ratio <= 3.0 and (root_x > outer_w or root_y > outer_h):
+            scale = ratio
 
-    # Prüfe, ob root_x bereits in Gdk-Pixeln oder X11-Pixeln geliefert wird
-    eff_vw = int(round(vw * scale_x))
-    eff_vh = int(round(vh * scale_y))
-    eff_cx = client_x * scale_x
-    eff_cy = client_y * scale_y
+    eff_vw = int(round(vw * scale))
+    eff_vh = int(round(vh * scale))
 
     if client_x > 0 and client_y > 0:
-        x0 = int(round(root_x - eff_cx))
-        y0 = int(round(root_y - eff_cy))
+        x0 = int(round(root_x - client_x * scale))
+        y0 = int(round(root_y - client_y * scale))
     else:
-        x0, y0 = 0, 0
+        chrome_top = max(0.0, outer_h - vh)
+        x0 = int(round(win_x * scale))
+        y0 = int(round((win_y + chrome_top) * scale))
 
     x0 = max(0, min(x0, rw_w - 10))
     y0 = max(0, min(y0, rw_h - 10))
