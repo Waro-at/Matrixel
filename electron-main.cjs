@@ -8,10 +8,8 @@ const os = require('os');
 // Linux Mint 21/22 & Ubuntu 24.04 AppImage Fix:
 // WICHTIG: NIEMALS 'disable-dev-shm-usage' setzen! Das zwingt Chromium von /dev/shm auf /tmp
 // und führt unter Linux Mint zu "Creating shared memory in /tmp/.org.chromium... failed: No such process (3)" (Schwarzes Fenster!).
-try {
-  app.commandLine.appendSwitch('no-sandbox');
-  app.commandLine.appendSwitch('disable-setuid-sandbox');
-} catch (_e) {}
+// Wichtig: Kein appendSwitch('no-sandbox') im JS-Code, da der C++ Zygote-Prozess vorher startet
+// und sonst der Shared-Memory-Broker (/dev/shm) mit ESRCH (No such process 3) fehlschlägt!
 
 // 1. .env nativ einlesen (Linux & Windows kompatibel!)
 const homeDir = os.homedir();
