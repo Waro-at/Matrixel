@@ -1,10 +1,11 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { MatrixelMedia } from './exportFile';
 
 interface MatrixelMediaClipboardPlugin {
   copyText(options: { text: string }): Promise<{ ok: boolean }>;
 }
 
-const MatrixelMediaClip = registerPlugin<MatrixelMediaClipboardPlugin>('MatrixelMedia');
+const MatrixelMediaClip = MatrixelMedia as unknown as MatrixelMediaClipboardPlugin;
 
 export async function copyTextReliable(text: string): Promise<void> {
   if (Capacitor.isNativePlatform()) {

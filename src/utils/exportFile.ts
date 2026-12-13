@@ -2,6 +2,9 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { getFirebaseAuthHeaders } from '../firebase';
 
 export interface MatrixelMediaPlugin {
+  copyText?(options: { text: string }): Promise<{ ok?: boolean }>;
+  readText?(): Promise<{ text?: string }>;
+  captureWebView?(): Promise<{ dataUrl?: string }>;
   saveImage(options: { source: string; filename: string }): Promise<{ ok: boolean; uri?: string }>;
   saveFile(options: {
     base64Data?: string;
@@ -11,7 +14,8 @@ export interface MatrixelMediaPlugin {
   }): Promise<{ ok: boolean; uri?: string }>;
 }
 
-export const MatrixelMedia = registerPlugin<MatrixelMediaPlugin>('MatrixelMedia');
+const scopeAny = globalThis as unknown as { __matrixelMediaPluginInstance?: MatrixelMediaPlugin };
+export const MatrixelMedia: MatrixelMediaPlugin = scopeAny.__matrixelMediaPluginInstance || (scopeAny.__matrixelMediaPluginInstance = registerPlugin<MatrixelMediaPlugin>('MatrixelMedia'));
 
 export interface CrossPlatformExportResult {
   ok: boolean;
