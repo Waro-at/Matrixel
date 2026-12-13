@@ -990,17 +990,6 @@ export function useCloudSyncEngine({
           })
         );
         return mergedResult;
-      } else {
-        // Keine älteren Nachrichten mehr in der Cloud -> veralteten messageCount-Zähler synchronisieren
-        hasMoreOlderMapRef.current[convId] = false;
-        setHasMoreOlderByConv((prev) => ({ ...prev, [convId]: false }));
-        const synced = conversationsRef.current.map((c) =>
-          c.id === convId ? { ...c, messageCount: c.messages.length } : c
-        );
-        conversationsRef.current = synced;
-        setConversations((prev) =>
-          prev.map((c) => (c.id === convId ? { ...c, messageCount: c.messages.length } : c))
-        );
       }
       return currentConv.messages;
     } catch (err: unknown) {
