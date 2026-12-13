@@ -1401,7 +1401,6 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
   }
 
   const incomingHash = JSON.stringify({ c: incomingState.categories, d: mergedTombstones });
-  if (incomingHash === lastAppliedCloudHash) return false;
 
   const localHash = JSON.stringify({ c: localState.categories, d: localDeleted });
 
@@ -1525,9 +1524,7 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
   } catch {
     return false;
   } finally {
-    setTimeout(() => {
-      isApplyingRemoteSync = false;
-    }, 200);
+    isApplyingRemoteSync = false;
   }
 }
 

@@ -357,6 +357,19 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               </button>
             )}
 
+          </div>
+
+          <div
+            className={`flex-1 min-w-0 py-0.5 ${modelPickerOpen ? 'overflow-visible' : 'overflow-x-auto no-scrollbar swipe-fade-edges'}`}
+            style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.currentTarget.scrollLeft += e.deltaY;
+              }
+            }}
+          >
+            <div className="flex items-center justify-between gap-1 sm:gap-1.5 min-w-full w-max px-2">
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {/* Quick Model & Engine Switcher (calm brand title in Simple Mode) */}
             {simpleMode ? (
               <div className="min-h-[42px] flex items-center gap-2.5 px-2 min-w-0">
@@ -505,18 +518,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               )}
             </div>
             )}
-          </div>
-
-          <div
-            className="flex-1 min-w-0 overflow-x-auto no-scrollbar py-0.5"
-            style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
-            onWheel={(e) => {
-              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                e.currentTarget.scrollLeft += e.deltaY;
-              }
-            }}
-          >
-            <div className="flex items-center gap-0.5 sm:gap-1 w-max ml-auto pr-1">
+              </div>
+              <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 ml-auto pr-1">
 
 
               {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) */}
@@ -1092,6 +1095,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 </button>
               );
             })()}
+              </div>
             </div>
           </div>
         </header>
