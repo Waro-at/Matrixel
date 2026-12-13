@@ -606,3 +606,17 @@ html:not(.dark) .easel-theme-scope .bg-gray-950 {
   -webkit-mask-image: linear-gradient(to right, transparent 0px, black 14px, black calc(100% - 18px), transparent 100%);
   mask-image: linear-gradient(to right, transparent 0px, black 14px, black calc(100% - 18px), transparent 100%);
 }
+
+/* Dynamisches Rand-Verblassen für horizontal verschiebbare Leisten */
+.swipe-fade-right {
+  -webkit-mask-image: linear-gradient(to right, black 0px, black calc(100% - 34px), transparent 100%);
+  mask-image: linear-gradient(to right, black 0px, black calc(100% - 34px), transparent 100%);
+}
+.swipe-fade-left {
+  -webkit-mask-image: linear-gradient(to right, transparent 0px, black 30px, black 100%);
+  mask-image: linear-gradient(to right, transparent 0px, black 30px, black 100%);
+}
+.swipe-fade-both {
+  -webkit-mask-image: linear-gradient(to right, transparent 0px, black 30px, black calc(100% - 34px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0px, black 30px, black calc(100% - 34px), transparent 100%);
+}

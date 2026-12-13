@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowRightLeft,
+  ArrowUpToLine,
   Bell,
   Calendar,
   Check,
+  CheckSquare,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -13,11 +17,17 @@ import {
   Eye,
   EyeOff,
   FileText,
+  GripVertical,
+  LayoutGrid,
+  List,
   Lock,
+  Minimize2,
+  Maximize2,
   Pencil,
   Pin,
   Plus,
   RefreshCw,
+  Rows3,
   Search,
   Send,
   Sparkles,
@@ -54,47 +64,60 @@ export interface NotesTodoBoardModalProps {
 
 const LIST_ICON_CHOICES = ['🌸', '💼', '🛠️', '📋', '✨', '💡', '🌿', '🎯', '📚', '🏡', '🛒', '❤️'];
 
+const NOTE_LAYOUT_STORAGE_KEY = 'matrixel_notes_view_layout_v1';
+const NOTE_SORT_STORAGE_KEY = 'matrixel_notes_sort_mode_v1';
+
+type NoteViewLayout = 'cards' | 'grid' | 'compact';
+type NoteSortMode = 'manual' | 'recent' | 'alpha' | 'color';
+
 const NOTE_COLOR_OPTIONS: Array<{
   id: NoteCardColor;
   label: string;
+  order: number;
   cardClass: string;
   swatchClass: string;
 }> = [
   {
     id: 'default',
     label: 'Neutral',
+    order: 5,
     cardClass: 'bg-[var(--lumina-surface)] border-[var(--lumina-border)]/60',
     swatchClass: 'bg-[var(--lumina-surface)] border-[var(--lumina-border)]',
   },
   {
     id: 'rose',
     label: 'Rosé',
-    cardClass: 'bg-rose-500/10 border-rose-400/30',
-    swatchClass: 'bg-rose-400/75 border-rose-400',
-  },
-  {
-    id: 'sage',
-    label: 'Salbei',
-    cardClass: 'bg-emerald-500/10 border-emerald-400/30',
-    swatchClass: 'bg-emerald-400/75 border-emerald-400',
-  },
-  {
-    id: 'lavender',
-    label: 'Lavendel',
-    cardClass: 'bg-violet-500/10 border-violet-400/30',
-    swatchClass: 'bg-violet-400/75 border-violet-400',
+    order: 0,
+    cardClass: 'bg-rose-500/10 border-rose-400/35',
+    swatchClass: 'bg-rose-400/80 border-rose-400',
   },
   {
     id: 'amber',
     label: 'Sonnenschein',
-    cardClass: 'bg-amber-500/10 border-amber-400/30',
-    swatchClass: 'bg-amber-400/75 border-amber-400',
+    order: 1,
+    cardClass: 'bg-amber-500/10 border-amber-400/35',
+    swatchClass: 'bg-amber-400/80 border-amber-400',
+  },
+  {
+    id: 'sage',
+    label: 'Salbei',
+    order: 2,
+    cardClass: 'bg-emerald-500/10 border-emerald-400/35',
+    swatchClass: 'bg-emerald-400/80 border-emerald-400',
   },
   {
     id: 'sky',
     label: 'Himmelblau',
-    cardClass: 'bg-sky-500/10 border-sky-400/30',
-    swatchClass: 'bg-sky-400/75 border-sky-400',
+    order: 3,
+    cardClass: 'bg-sky-500/10 border-sky-400/35',
+    swatchClass: 'bg-sky-400/80 border-sky-400',
+  },
+  {
+    id: 'lavender',
+    label: 'Lavendel',
+    order: 4,
+    cardClass: 'bg-violet-500/10 border-violet-400/35',
+    swatchClass: 'bg-violet-400/80 border-violet-400',
   },
 ];
 
@@ -103,6 +126,10 @@ function getNoteCardColorClass(color?: NoteCardColor): string {
     NOTE_COLOR_OPTIONS.find((opt) => opt.id === (color ?? 'default'))?.cardClass ??
     NOTE_COLOR_OPTIONS[0].cardClass
   );
+}
+
+function getNoteColorRank(color?: NoteCardColor): number {
+  return NOTE_COLOR_OPTIONS.find((opt) => opt.id === (color ?? 'default'))?.order ?? 9;
 }
 
 function createLocalId(prefix: string): string {
@@ -117,6 +144,8 @@ function formatSyncTimeShort(ts?: number): string {
     return '';
   }
 }
+
+const CHECKBOX_LINE_RE = /^(\s*[-*•]?\s*)\[([ xX])\]\s+(.*)$/;
 
 export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
   isOpen,
@@ -150,11 +179,37 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const [hideCompletedTodos, setHideCompletedTodos] = useState(false);
 
+  // Romanas Notiz-Ordnungs-Zustände
   const [noteSearch, setNoteSearch] = useState('');
+  const [noteFilterImportant, setNoteFilterImportant] = useState(false);
+  const [noteFilterColor, setNoteFilterColor] = useState<NoteCardColor | 'all'>('all');
+  const [noteViewLayout, setNoteViewLayout] = useState<NoteViewLayout>(() => {
+    try {
+      const v = window.localStorage.getItem(NOTE_LAYOUT_STORAGE_KEY);
+      if (v === 'cards' || v === 'grid' || v === 'compact') return v;
+    } catch {}
+    return 'cards';
+  });
+  const [noteSortMode, setNoteSortMode] = useState<NoteSortMode>(() => {
+    try {
+      const v = window.localStorage.getItem(NOTE_SORT_STORAGE_KEY);
+      if (v === 'manual' || v === 'recent' || v === 'alpha' || v === 'color') return v;
+    } catch {}
+    return 'manual';
+  });
+  const [showArchivedNotes, setShowArchivedNotes] = useState(false);
+
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [draftNoteTitle, setDraftNoteTitle] = useState('');
   const [draftNoteContent, setDraftNoteContent] = useState('');
   const [draftNoteColor, setDraftNoteColor] = useState<NoteCardColor>('default');
+  const [draftNoteImportant, setDraftNoteImportant] = useState(false);
+
+  // Drag & Drop States für Aufgaben & Notizen
+  const [dragTodoId, setDragTodoId] = useState<string | null>(null);
+  const [dragOverTodoId, setDragOverTodoId] = useState<string | null>(null);
+  const [dragNoteId, setDragNoteId] = useState<string | null>(null);
+  const [dragOverNoteId, setDragOverNoteId] = useState<string | null>(null);
 
   const [creatingList, setCreatingList] = useState(false);
   const [newListName, setNewListName] = useState('');
@@ -171,6 +226,21 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
   const [zenMode, setZenMode] = useState(false);
 
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
+  const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const handleSetNoteLayout = (layout: NoteViewLayout) => {
+    setNoteViewLayout(layout);
+    try {
+      window.localStorage.setItem(NOTE_LAYOUT_STORAGE_KEY, layout);
+    } catch {}
+  };
+
+  const handleSetNoteSortMode = (mode: NoteSortMode) => {
+    setNoteSortMode(mode);
+    try {
+      window.localStorage.setItem(NOTE_SORT_STORAGE_KEY, mode);
+    } catch {}
+  };
 
   // 12-Sekunden-Wächter für fällige Erinnerungen
   useEffect(() => {
@@ -235,7 +305,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     if (!fresh.some((c) => c.id === activeCategoryId) && fresh[0]) {
       setActiveCategoryId(fresh[0].id);
     }
-    // Beim Öffnen des Boards direkt frisch synchronisieren
     requestImmediateNotesTodoSync();
   }, [isOpen]);
 
@@ -381,12 +450,17 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     if (!text || !activeCategory) return;
     if (newTodoDueAt) requestBrowserNotificationPermission();
     const now = Date.now();
+    const minOrder = activeCategory.todos.reduce(
+      (min, t, idx) => Math.min(min, typeof t.sortOrder === 'number' ? t.sortOrder : idx * 10),
+      0
+    );
     const item: TodoItem = {
       id: createLocalId('todo'),
       text,
       done: false,
       important: newTodoImportant,
       ...(newTodoDueAt ? { dueAt: newTodoDueAt } : {}),
+      sortOrder: minOrder - 10,
       createdAt: now,
       updatedAt: now,
     };
@@ -499,22 +573,32 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     }));
   };
 
-  const handleCreateNote = () => {
+  // ============================================================================
+  // Romanas Notiz-Funktionen (Wichtigkeit, Ablage, Einklappen, Checklisten, Sort)
+  // ============================================================================
+  const handleCreateNote = (asImportant = false) => {
     if (!activeCategory) return;
     const now = Date.now();
+    const minOrder = activeCategory.notes.reduce(
+      (min, n, idx) => Math.min(min, typeof n.sortOrder === 'number' ? n.sortOrder : idx * 10),
+      0
+    );
     const fresh: NoteCard = {
       id: createLocalId('note'),
       title: 'Neue Notiz',
       content: '',
-      pinned: false,
-      color: 'rose',
+      pinned: asImportant,
+      important: asImportant,
+      sortOrder: minOrder - 10,
+      color: asImportant ? 'amber' : 'rose',
       updatedAt: now,
     };
     updateActiveCategory((cat) => ({ ...cat, updatedAt: now, notes: [fresh, ...cat.notes] }));
     setEditingNoteId(fresh.id);
     setDraftNoteTitle(fresh.title);
     setDraftNoteContent('');
-    setDraftNoteColor('rose');
+    setDraftNoteColor(fresh.color ?? 'rose');
+    setDraftNoteImportant(asImportant);
   };
 
   const handleStartEditNote = (note: NoteCard) => {
@@ -522,6 +606,31 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     setDraftNoteTitle(note.title);
     setDraftNoteContent(note.content);
     setDraftNoteColor(note.color ?? 'default');
+    setDraftNoteImportant(Boolean(note.important || note.pinned));
+  };
+
+  const handleInsertNoteCheckboxLine = () => {
+    const prefix = draftNoteContent && !draftNoteContent.endsWith('\n') ? '\n- [ ] ' : '- [ ] ';
+    setDraftNoteContent((prev) => prev + prefix);
+    window.setTimeout(() => noteTextareaRef.current?.focus(), 20);
+  };
+
+  const handleToggleNoteInlineCheckbox = (noteId: string, lineIndex: number) => {
+    const now = Date.now();
+    updateActiveCategory((cat) => ({
+      ...cat,
+      updatedAt: now,
+      notes: cat.notes.map((n) => {
+        if (n.id !== noteId) return n;
+        const lines = n.content.split('\n');
+        if (lineIndex < 0 || lineIndex >= lines.length) return n;
+        const m = lines[lineIndex].match(CHECKBOX_LINE_RE);
+        if (!m) return n;
+        const isChecked = m[2].toLowerCase() === 'x';
+        lines[lineIndex] = `${m[1]}[${isChecked ? ' ' : 'x'}] ${m[3]}`;
+        return { ...n, content: lines.join('\n'), updatedAt: now };
+      }),
+    }));
   };
 
   const handleSaveNoteEdit = () => {
@@ -538,6 +647,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
               title: cleanTitle,
               content: draftNoteContent,
               color: draftNoteColor,
+              important: draftNoteImportant,
+              pinned: draftNoteImportant ? true : n.pinned,
+              collapsed: false,
               updatedAt: now,
             }
           : n
@@ -557,6 +669,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       title: editingNoteId === noteId ? draftNoteTitle.trim() || noteToMove.title : noteToMove.title,
       content: editingNoteId === noteId ? draftNoteContent : noteToMove.content,
       color: editingNoteId === noteId ? draftNoteColor : noteToMove.color,
+      important: editingNoteId === noteId ? draftNoteImportant : noteToMove.important,
       updatedAt: now,
     };
     persistCategories(
@@ -592,12 +705,52 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     }));
   };
 
-  const handleTogglePinNote = (noteId: string) => {
+  const handleToggleImportantNote = (noteId: string) => {
     const now = Date.now();
     updateActiveCategory((cat) => ({
       ...cat,
       updatedAt: now,
-      notes: cat.notes.map((n) => (n.id === noteId ? { ...n, pinned: !n.pinned, updatedAt: now } : n)),
+      notes: cat.notes.map((n) => {
+        if (n.id !== noteId) return n;
+        const nextImp = !(n.important || n.pinned);
+        return {
+          ...n,
+          important: nextImp,
+          pinned: nextImp,
+          archived: nextImp ? false : n.archived,
+          updatedAt: now,
+        };
+      }),
+    }));
+  };
+
+  const handleToggleCollapseNote = (noteId: string) => {
+    const now = Date.now();
+    updateActiveCategory((cat) => ({
+      ...cat,
+      updatedAt: now,
+      notes: cat.notes.map((n) =>
+        n.id === noteId ? { ...n, collapsed: !n.collapsed, updatedAt: now } : n
+      ),
+    }));
+  };
+
+  const handleToggleArchiveNote = (noteId: string) => {
+    const now = Date.now();
+    updateActiveCategory((cat) => ({
+      ...cat,
+      updatedAt: now,
+      notes: cat.notes.map((n) => {
+        if (n.id !== noteId) return n;
+        const nextArch = !n.archived;
+        return {
+          ...n,
+          archived: nextArch,
+          pinned: nextArch ? false : n.pinned,
+          important: nextArch ? false : n.important,
+          updatedAt: now,
+        };
+      }),
     }));
   };
 
@@ -625,9 +778,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
       setBackupToast('💾 Backup-Datei gespeichert!');
       window.setTimeout(() => setBackupToast(null), 2400);
-    } catch {
-      // ignore
-    }
+    } catch {}
   };
 
   const handleImportBackupJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -661,10 +812,11 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       lines.push('\n**Erledigt:**');
       for (const t of doneTodos) lines.push(`- [x] ${t.text}`);
     }
-    if (activeCategory.notes.length > 0) {
+    const activeNotes = activeCategory.notes.filter((n) => !n.archived);
+    if (activeNotes.length > 0) {
       lines.push('\n**Notizen:**');
-      for (const n of activeCategory.notes) {
-        lines.push(`- ${n.pinned ? '📌 ' : ''}**${n.title}**: ${n.content.trim()}`);
+      for (const n of activeNotes) {
+        lines.push(`- ${n.pinned || n.important ? '📌 ' : ''}**${n.title}**: ${n.content.trim()}`);
       }
     }
     window.dispatchEvent(
@@ -709,7 +861,8 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
   const qTodo = todoSearch.trim().toLowerCase();
   const sortedTodos = activeCategory
     ? [...activeCategory.todos]
-        .filter((t) => {
+        .map((t, idx) => ({ t, idx }))
+        .filter(({ t }) => {
           if (hideCompletedTodos && t.done) return false;
           if (todoFilter === 'important' && !t.important) return false;
           if (todoFilter === 'due' && !t.dueAt && !t.snoozedUntil) return false;
@@ -721,9 +874,13 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
           return true;
         })
         .sort((a, b) => {
-          if (a.done !== b.done) return a.done ? 1 : -1;
-          return 0;
+          if (a.t.done !== b.t.done) return a.t.done ? 1 : -1;
+          const oa = typeof a.t.sortOrder === 'number' ? a.t.sortOrder : a.idx * 10;
+          const ob = typeof b.t.sortOrder === 'number' ? b.t.sortOrder : b.idx * 10;
+          if (oa !== ob) return oa - ob;
+          return a.idx - b.idx;
         })
+        .map(({ t }) => t)
     : [];
 
   const todosWithDescription = sortedTodos.filter((t) => Boolean(t.description?.trim()));
@@ -746,53 +903,198 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     }
   };
 
-  const filteredNotes = activeCategory
-    ? [...activeCategory.notes]
-        .filter((n) => {
-          const q = noteSearch.trim().toLowerCase();
-          return !q || n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q);
-        })
-        .sort((a, b) => {
-          if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-          return 0;
-        })
+  // Sortier-Helfer für Notizen innerhalb ihrer Sektion
+  const sortNoteList = (items: Array<{ n: NoteCard; idx: number }>): NoteCard[] => {
+    const copy = [...items];
+    copy.sort((a, b) => {
+      if (noteSortMode === 'recent') {
+        return (b.n.updatedAt || 0) - (a.n.updatedAt || 0);
+      }
+      if (noteSortMode === 'alpha') {
+        return a.n.title.localeCompare(b.n.title, 'de');
+      }
+      if (noteSortMode === 'color') {
+        const cr = getNoteColorRank(a.n.color) - getNoteColorRank(b.n.color);
+        if (cr !== 0) return cr;
+      }
+      const oa = typeof a.n.sortOrder === 'number' ? a.n.sortOrder : a.idx * 10;
+      const ob = typeof b.n.sortOrder === 'number' ? b.n.sortOrder : b.idx * 10;
+      if (oa !== ob) return oa - ob;
+      return a.idx - b.idx;
+    });
+    return copy.map((x) => x.n);
+  };
+
+  const allIndexedNotes = activeCategory
+    ? activeCategory.notes.map((n, idx) => ({ n, idx }))
     : [];
 
-  const handleMoveTodo = (todoId: string, dir: -1 | 1) => {
+  const matchingNotes = allIndexedNotes.filter(({ n }) => {
+    const q = noteSearch.trim().toLowerCase();
+    if (q && !n.title.toLowerCase().includes(q) && !n.content.toLowerCase().includes(q)) {
+      return false;
+    }
+    if (noteFilterImportant && !(n.important || n.pinned)) return false;
+    if (noteFilterColor !== 'all' && (n.color ?? 'default') !== noteFilterColor) return false;
+    return true;
+  });
+
+  const importantNotes = sortNoteList(
+    matchingNotes.filter(({ n }) => !n.archived && Boolean(n.important || n.pinned))
+  );
+  const regularNotes = sortNoteList(
+    matchingNotes.filter(({ n }) => !n.archived && !n.important && !n.pinned)
+  );
+  const archivedNotes = sortNoteList(matchingNotes.filter(({ n }) => Boolean(n.archived)));
+
+  const applyNewTodoOrder = (orderedVisibleIds: string[]) => {
     if (!activeCategory) return;
+    const posMap = new Map<string, number>();
+    orderedVisibleIds.forEach((id, i) => posMap.set(id, i));
+    const visItems = orderedVisibleIds
+      .map((id) => activeCategory.todos.find((t) => t.id === id))
+      .filter((x): x is TodoItem => Boolean(x));
+    const restItems = activeCategory.todos.filter((t) => !posMap.has(t.id));
+    const combined = [...visItems, ...restItems];
+    const now = Date.now();
+    updateActiveCategory((c) => ({
+      ...c,
+      updatedAt: now,
+      todos: combined.map((t, idx) => ({
+        ...t,
+        sortOrder: idx * 10,
+        updatedAt: posMap.has(t.id) ? now : t.updatedAt,
+      })),
+    }));
+  };
+
+  const handleMoveTodo = (todoId: string, dir: -1 | 1) => {
     const list = [...sortedTodos];
     const i = list.findIndex((t) => t.id === todoId);
     const j = i + dir;
     if (i < 0 || j < 0 || j >= list.length || list[i].done !== list[j].done) return;
     [list[i], list[j]] = [list[j], list[i]];
-    const vis = new Set(list.map((t) => t.id));
-    const rest = activeCategory.todos.filter((t) => !vis.has(t.id));
+    applyNewTodoOrder(list.map((t) => t.id));
+  };
+
+  const handleDropTodoOn = (targetTodoId: string) => {
+    if (!dragTodoId || dragTodoId === targetTodoId) return;
+    const list = [...sortedTodos];
+    const fromIdx = list.findIndex((t) => t.id === dragTodoId);
+    const toIdx = list.findIndex((t) => t.id === targetTodoId);
+    if (fromIdx < 0 || toIdx < 0 || list[fromIdx].done !== list[toIdx].done) return;
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    applyNewTodoOrder(list.map((t) => t.id));
+  };
+
+  const applySectionNoteOrder = (sectionNotes: NoteCard[], reorderedSectionIds: string[]) => {
+    if (!activeCategory) return;
+    if (noteSortMode !== 'manual') handleSetNoteSortMode('manual');
+    const secSet = new Set(sectionNotes.map((n) => n.id));
+    const reorderedSection = reorderedSectionIds
+      .map((id) => activeCategory.notes.find((n) => n.id === id))
+      .filter((x): x is NoteCard => Boolean(x));
+
+    // Baue Gesamtliste sauber: Wichtig -> Normal -> Archiv
+    const rebuildGroup = (group: NoteCard[]) =>
+      group.some((g) => secSet.has(g.id)) ? reorderedSection : group;
+
+    const allImp = activeCategory.notes.filter((n) => !n.archived && (n.important || n.pinned));
+    const allReg = activeCategory.notes.filter((n) => !n.archived && !n.important && !n.pinned);
+    const allArc = activeCategory.notes.filter((n) => Boolean(n.archived));
+
+    const mergedAll = [
+      ...rebuildGroup(allImp),
+      ...rebuildGroup(allReg),
+      ...rebuildGroup(allArc),
+    ];
+    // Sicherheit: keine ID verlieren (z. B. wenn Suchfilter aktiv war)
+    const seen = new Set(mergedAll.map((n) => n.id));
+    for (const orig of activeCategory.notes) {
+      if (!seen.has(orig.id)) mergedAll.push(orig);
+    }
+
     const now = Date.now();
     updateActiveCategory((c) => ({
       ...c,
       updatedAt: now,
-      todos: [...list, ...rest].map((t, idx) => ({
-        ...t,
-        createdAt: now - idx * 100,
-        updatedAt: now,
+      notes: mergedAll.map((n, idx) => ({
+        ...n,
+        sortOrder: idx * 10,
+        updatedAt: secSet.has(n.id) ? now : n.updatedAt,
       })),
     }));
   };
 
-  const handleMoveNote = (noteId: string, dir: -1 | 1) => {
-    if (!activeCategory) return;
-    const list = [...filteredNotes];
+  const handleMoveNoteInSection = (section: NoteCard[], noteId: string, dir: -1 | 1 | 'top') => {
+    const list = [...section];
     const i = list.findIndex((n) => n.id === noteId);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= list.length || Boolean(list[i].pinned) !== Boolean(list[j].pinned)) return;
-    [list[i], list[j]] = [list[j], list[i]];
-    const vis = new Set(list.map((n) => n.id));
-    const rest = activeCategory.notes.filter((n) => !vis.has(n.id));
+    if (i < 0) return;
+    if (dir === 'top') {
+      if (i === 0) return;
+      const [moved] = list.splice(i, 1);
+      list.unshift(moved);
+    } else {
+      const j = i + dir;
+      if (j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    applySectionNoteOrder(section, list.map((n) => n.id));
+  };
+
+  const handleDropNoteOn = (targetNote: NoteCard) => {
+    if (!activeCategory || !dragNoteId || dragNoteId === targetNote.id) return;
+    const dragged = activeCategory.notes.find((n) => n.id === dragNoteId);
+    if (!dragged) return;
+
+    const targetIsImp = !targetNote.archived && Boolean(targetNote.important || targetNote.pinned);
+    const targetIsArch = Boolean(targetNote.archived);
+
+    // Wenn man ein Kärtchen aus Normal nach Wichtig zieht (oder umgekehrt), übernimmt es automatisch die Gruppe!
     const now = Date.now();
+    const adjustedNotes = activeCategory.notes.map((n) =>
+      n.id === dragNoteId
+        ? {
+            ...n,
+            archived: targetIsArch,
+            important: targetIsImp,
+            pinned: targetIsImp,
+            updatedAt: now,
+          }
+        : n
+    );
+
+    const fromIdx = adjustedNotes.findIndex((n) => n.id === dragNoteId);
+    const toIdx = adjustedNotes.findIndex((n) => n.id === targetNote.id);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = adjustedNotes.splice(fromIdx, 1);
+    adjustedNotes.splice(toIdx, 0, moved);
+
+    if (noteSortMode !== 'manual') handleSetNoteSortMode('manual');
     updateActiveCategory((c) => ({
       ...c,
       updatedAt: now,
-      notes: [...list, ...rest].map((n, idx) => ({ ...n, updatedAt: now - idx * 100 })),
+      notes: adjustedNotes.map((n, idx) => ({
+        ...n,
+        sortOrder: idx * 10,
+      })),
+    }));
+  };
+
+  const areAllNotesCollapsed =
+    activeCategory &&
+    activeCategory.notes.filter((n) => !n.archived).length > 0 &&
+    activeCategory.notes.filter((n) => !n.archived).every((n) => Boolean(n.collapsed));
+
+  const handleToggleCollapseAllNotes = () => {
+    if (!activeCategory) return;
+    const nextCollapsed = !areAllNotesCollapsed;
+    const now = Date.now();
+    updateActiveCategory((cat) => ({
+      ...cat,
+      updatedAt: now,
+      notes: cat.notes.map((n) => (n.archived ? n : { ...n, collapsed: nextCollapsed })),
     }));
   };
 
@@ -801,6 +1103,372 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     : -1;
 
   const newTodoDueBadge = formatTodoDueBadge(newTodoDueAt, undefined);
+
+  const renderNoteContentWithCheckboxes = (note: NoteCard) => {
+    if (!note.content.trim()) {
+      return (
+        <p
+          onClick={() => handleStartEditNote(note)}
+          className="text-sm italic text-[var(--lumina-text-muted)] cursor-pointer"
+        >
+          Antippen, um Gedanken festzuhalten…
+        </p>
+      );
+    }
+    const lines = note.content.split('\n');
+    const hasAnyCheckbox = lines.some((l) => CHECKBOX_LINE_RE.test(l));
+    if (!hasAnyCheckbox) {
+      return (
+        <p
+          onClick={() => handleStartEditNote(note)}
+          className="text-sm text-[var(--lumina-text)]/85 whitespace-pre-wrap break-words leading-relaxed cursor-pointer"
+        >
+          {note.content}
+        </p>
+      );
+    }
+    return (
+      <div className="space-y-1 text-sm leading-relaxed">
+        {lines.map((line, lIdx) => {
+          const m = line.match(CHECKBOX_LINE_RE);
+          if (!m) {
+            return (
+              <p
+                key={lIdx}
+                onClick={() => handleStartEditNote(note)}
+                className="text-[var(--lumina-text)]/85 whitespace-pre-wrap break-words cursor-pointer min-h-[1.1rem]"
+              >
+                {line}
+              </p>
+            );
+          }
+          const checked = m[2].toLowerCase() === 'x';
+          return (
+            <div key={lIdx} className="flex items-start gap-2 py-0.5">
+              <button
+                type="button"
+                onClick={() => handleToggleNoteInlineCheckbox(note.id, lIdx)}
+                className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                  checked
+                    ? 'bg-emerald-500 border-emerald-500 text-white'
+                    : 'border-[var(--lumina-border)] bg-[var(--lumina-bg)]/80 hover:border-[var(--lumina-accent)]'
+                }`}
+              >
+                {checked && <Check className="w-3 h-3 stroke-[2.5]" />}
+              </button>
+              <span
+                onClick={() => handleToggleNoteInlineCheckbox(note.id, lIdx)}
+                className={`cursor-pointer break-words flex-1 ${
+                  checked
+                    ? 'line-through text-[var(--lumina-text-muted)]'
+                    : 'text-[var(--lumina-text)]'
+                }`}
+              >
+                {m[3]}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderNoteCard = (note: NoteCard, sectionList: NoteCard[]) => {
+    const isEditing = editingNoteId === note.id;
+    const activeColor = isEditing ? draftNoteColor : note.color ?? 'default';
+    const isImportant = Boolean(note.important || note.pinned);
+    const isCompactView = noteViewLayout === 'compact' || Boolean(note.collapsed);
+    const isDragTarget = dragOverNoteId === note.id && dragNoteId !== note.id;
+
+    return (
+      <div
+        key={note.id}
+        draggable={!isEditing}
+        onDragStart={(e) => {
+          setDragNoteId(note.id);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragOver={(e) => {
+          if (!dragNoteId || dragNoteId === note.id) return;
+          e.preventDefault();
+          if (dragOverNoteId !== note.id) setDragOverNoteId(note.id);
+        }}
+        onDragLeave={() => {
+          if (dragOverNoteId === note.id) setDragOverNoteId(null);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          handleDropNoteOn(note);
+          setDragNoteId(null);
+          setDragOverNoteId(null);
+        }}
+        onDragEnd={() => {
+          setDragNoteId(null);
+          setDragOverNoteId(null);
+        }}
+        className={`group rounded-3xl ${
+          isCompactView && !isEditing ? 'px-4 py-3' : 'p-4 sm:p-5'
+        } shadow-sm border transition-all ${getNoteCardColorClass(activeColor)} ${
+          isImportant && !note.archived ? 'ring-1 ring-amber-400/45' : ''
+        } ${isDragTarget ? 'ring-2 ring-[var(--lumina-accent)] scale-[1.01]' : ''} ${
+          dragNoteId === note.id ? 'opacity-50' : ''
+        }`}
+      >
+        {isEditing ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDraftNoteImportant((v) => !v)}
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                  draftNoteImportant
+                    ? 'bg-amber-400/25 text-amber-500'
+                    : 'bg-[var(--lumina-bg)]/80 text-[var(--lumina-text-muted)] hover:text-amber-500'
+                }`}
+                title="Als wichtige Notiz oben anheften"
+              >
+                <Star className="w-4 h-4" fill={draftNoteImportant ? 'currentColor' : 'none'} />
+              </button>
+              <input
+                type="text"
+                value={draftNoteTitle}
+                onChange={(e) => setDraftNoteTitle(e.target.value)}
+                placeholder="Überschrift…"
+                autoFocus
+                className="flex-1 px-4 py-2 rounded-full text-sm font-semibold bg-[var(--lumina-bg)]/85 text-[var(--lumina-text)] focus:outline-none"
+              />
+            </div>
+
+            <textarea
+              ref={noteTextareaRef}
+              value={draftNoteContent}
+              onChange={(e) => setDraftNoteContent(e.target.value)}
+              placeholder="Schreib deine Gedanken hier auf… (Tipp: Mit „+ Checkpunkt“ baust du abhakbare Kästchen ein!)"
+              rows={5}
+              className="w-full px-4 py-3 rounded-2xl text-sm bg-[var(--lumina-bg)]/85 text-[var(--lumina-text)] focus:outline-none resize-y leading-relaxed"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  {NOTE_COLOR_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setDraftNoteColor(opt.id)}
+                      title={opt.label}
+                      className={`w-6 h-6 rounded-full border transition-transform ${
+                        opt.swatchClass
+                      } ${
+                        draftNoteColor === opt.id
+                          ? 'scale-110 ring-2 ring-[var(--lumina-accent)]'
+                          : 'opacity-75 hover:opacity-100'
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleInsertNoteCheckboxLine}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--lumina-bg)]/85 px-2.5 py-1 text-xs font-medium text-[var(--lumina-text)] hover:bg-[var(--lumina-bg)] transition-colors"
+                  title="Abhakbares Kästchen in die Notiz einfügen"
+                >
+                  <CheckSquare className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>+ Checkpunkt</span>
+                </button>
+
+                {categories.length > 1 && (
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        handleMoveNoteToOtherCategory(note.id, e.target.value);
+                      }
+                    }}
+                    className="rounded-full bg-[var(--lumina-bg)]/85 px-2.5 py-1 text-xs text-[var(--lumina-text)] focus:outline-none"
+                  >
+                    <option value="">↪ In Liste…</option>
+                    {categories
+                      .filter((c) => c.id !== activeCategory?.id)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.icon} {c.name}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingNoteId(null)}
+                  className="px-3.5 py-1.5 rounded-full text-xs text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveNoteEdit}
+                  className="px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--lumina-accent)] text-white shadow-sm"
+                >
+                  Speichern
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span
+                  className="cursor-grab active:cursor-grabbing text-[var(--lumina-text-muted)] opacity-45 hover:opacity-100 shrink-0"
+                  title="Gedrückt halten & ziehen zum freien Anordnen"
+                >
+                  <GripVertical className="w-4 h-4" />
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleToggleImportantNote(note.id)}
+                  className={`p-1 rounded-full transition-colors shrink-0 ${
+                    isImportant
+                      ? 'text-amber-500'
+                      : 'text-[var(--lumina-text-muted)] opacity-55 hover:opacity-100 hover:text-amber-500'
+                  }`}
+                  title={
+                    isImportant
+                      ? 'Aus „Wichtig & Angeheftet“ lösen'
+                      : 'Als WICHTIG oben anheften (⭐)'
+                  }
+                >
+                  <Star className="w-4 h-4" fill={isImportant ? 'currentColor' : 'none'} />
+                </button>
+
+                <h4
+                  onClick={() =>
+                    isCompactView
+                      ? handleToggleCollapseNote(note.id)
+                      : handleStartEditNote(note)
+                  }
+                  className="text-sm sm:text-base font-semibold text-[var(--lumina-text)] cursor-pointer truncate flex-1"
+                  title={note.title}
+                >
+                  {note.title}
+                </h4>
+              </div>
+
+              <div className="flex items-center gap-0.5 opacity-85 hover:opacity-100 transition-opacity shrink-0">
+                <div className="hidden sm:flex items-center gap-1 mr-1">
+                  {NOTE_COLOR_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleQuickColorNote(note.id, opt.id)}
+                      title={`Farbe: ${opt.label}`}
+                      className={`w-3.5 h-3.5 rounded-full border ${opt.swatchClass} ${
+                        (note.color ?? 'default') === opt.id
+                          ? 'ring-2 ring-[var(--lumina-accent)]'
+                          : 'opacity-65 hover:opacity-100'
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                {sectionList.findIndex((x) => x.id === note.id) > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleMoveNoteInSection(sectionList, note.id, 'top')}
+                    className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                    title="Ganz nach oben setzen"
+                  >
+                    <ArrowUpToLine className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleMoveNoteInSection(sectionList, note.id, -1)}
+                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                  title="Weiter nach oben"
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleMoveNoteInSection(sectionList, note.id, 1)}
+                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                  title="Weiter nach unten"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleToggleCollapseNote(note.id)}
+                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                  title={note.collapsed ? 'Notiz aufklappen' : 'Auf 1 Zeile zusammenfalten'}
+                >
+                  {note.collapsed ? (
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Minimize2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleToggleArchiveNote(note.id)}
+                  className={`p-1 rounded-full transition-colors ${
+                    note.archived
+                      ? 'text-sky-600 dark:text-sky-400'
+                      : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
+                  }`}
+                  title={
+                    note.archived
+                      ? 'Wieder nach oben zu den aktiven Notizen holen'
+                      : 'In „Unwichtigeres / Ablage“ unten verschieben'
+                  }
+                >
+                  {note.archived ? (
+                    <ArchiveRestore className="w-3.5 h-3.5" />
+                  ) : (
+                    <Archive className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleStartEditNote(note)}
+                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                  title="Bearbeiten / Verschieben"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteNote(note.id)}
+                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-rose-500"
+                  title="Kärtchen löschen"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {!isCompactView && <div className="mt-2 pl-6">{renderNoteContentWithCheckboxes(note)}</div>}
+            {isCompactView && note.content.trim() && (
+              <p
+                onClick={() => handleToggleCollapseNote(note.id)}
+                className="mt-1 pl-6 text-xs text-[var(--lumina-text-muted)] truncate cursor-pointer"
+              >
+                {note.content.replace(/\s+/g, ' ').trim()}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const boardInner = (
     <div
@@ -1030,7 +1698,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
         </div>
       </header>
 
-      {/* Dezente Listen-Unterzeile (Umbenennen, Reiter sortieren, Backup & In Chat einfügen) */}
+      {/* Dezente Listen-Unterzeile */}
       {activeCategory && (
         <div className="px-4 sm:px-7 pb-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
@@ -1165,7 +1833,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
               type="button"
               onClick={() => importFileInputRef.current?.click()}
               className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors"
-              title="JSON-Sicherungsdatei verlustfrei einspielen / zusammenführen"
+              title="JSON-Sicherungsdatei verlustfrei einspielen"
             >
               <Upload className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Laden</span>
@@ -1218,7 +1886,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
               ? 'Alles'
               : sec === 'todos'
               ? `Aufgaben (${openCount})`
-              : `Notizen (${activeCategory?.notes.length || 0})`}
+              : `Notizen (${activeCategory?.notes.filter((n) => !n.archived).length || 0})`}
           </button>
         ))}
       </div>
@@ -1388,7 +2056,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </div>
               </div>
 
-              {/* Sanfter Fortschrittsbalken */}
               {totalCount > 0 && (
                 <div className="w-full h-1.5 rounded-full bg-[var(--lumina-bg)] overflow-hidden mb-4">
                   <div
@@ -1398,11 +2065,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </div>
               )}
 
-              {/* Neues Aufgaben-Eingabefeld inkl. Wichtig-Stern, Schnell-Leeren & Direkt-Termin */}
-              <form
-                onSubmit={handleAddTodo}
-                className="flex flex-col gap-2 mb-3.5"
-              >
+              <form onSubmit={handleAddTodo} className="flex flex-col gap-2 mb-3.5">
                 <div className="flex items-center gap-1.5 rounded-full bg-[var(--lumina-bg)] px-2.5 py-2 shadow-sm border border-[var(--lumina-border)]/50 focus-within:border-[var(--lumina-accent)] transition-colors">
                   <button
                     type="button"
@@ -1522,7 +2185,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 )}
               </form>
 
-              {/* Schnell-Filter & Aufgaben-Suche */}
               {(totalCount >= 3 || todoSearch || todoFilter !== 'all') && (
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                   <div className="inline-flex items-center gap-1">
@@ -1570,7 +2232,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </div>
               )}
 
-              {/* Aufgaben-Liste */}
               <div className="space-y-2.5">
                 {sortedTodos.length === 0 ? (
                   <div className="py-10 px-4 text-center text-sm text-[var(--lumina-text-muted)] rounded-2xl bg-[var(--lumina-bg)]/60">
@@ -1583,17 +2244,48 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                     const hasDesc = Boolean(todo.description?.trim());
                     const isExpanded = Boolean(expandedTodoIds[todo.id]);
                     const isEditing = editingTodoId === todo.id;
+                    const isTodoDragOver = dragOverTodoId === todo.id && dragTodoId !== todo.id;
 
                     return (
                       <div
                         key={todo.id}
-                        className={`group flex flex-col px-4 py-3 rounded-2xl transition-all ${
+                        draggable={!isEditing}
+                        onDragStart={(e) => {
+                          setDragTodoId(todo.id);
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragOver={(e) => {
+                          if (!dragTodoId || dragTodoId === todo.id) return;
+                          e.preventDefault();
+                          if (dragOverTodoId !== todo.id) setDragOverTodoId(todo.id);
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverTodoId === todo.id) setDragOverTodoId(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          handleDropTodoOn(todo.id);
+                          setDragTodoId(null);
+                          setDragOverTodoId(null);
+                        }}
+                        onDragEnd={() => {
+                          setDragTodoId(null);
+                          setDragOverTodoId(null);
+                        }}
+                        className={`group flex flex-col px-3.5 py-3 rounded-2xl transition-all ${
                           todo.done
                             ? 'bg-[var(--lumina-bg)]/45 opacity-65'
                             : 'bg-[var(--lumina-bg)] hover:shadow-sm'
-                        }`}
+                        } ${isTodoDragOver ? 'ring-2 ring-[var(--lumina-accent)]' : ''}`}
                       >
-                        <div className="flex flex-wrap items-center gap-2.5 w-full">
+                        <div className="flex flex-wrap items-center gap-2 w-full">
+                          <span
+                            className="cursor-grab active:cursor-grabbing text-[var(--lumina-text-muted)] opacity-40 hover:opacity-100 shrink-0"
+                            title="Ziehen zum Sortieren"
+                          >
+                            <GripVertical className="w-3.5 h-3.5" />
+                          </span>
+
                           <button
                             type="button"
                             onClick={() => handleToggleTodo(todo.id)}
@@ -1607,7 +2299,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                             {todo.done && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                           </button>
 
-                          <div className="flex-1 min-w-[165px] flex flex-col gap-1">
+                          <div className="flex-1 min-w-[155px] flex flex-col gap-1">
                             <span
                               onClick={() => handleToggleExpandTodo(todo, false)}
                               title={!isExpanded && todo.description ? todo.description : 'Antippen für Details'}
@@ -1638,7 +2330,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                         ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30'
                                         : 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25'
                                     }`}
-                                    title="Termin ändern oder Schlummer-Zeit anpassen"
                                   >
                                     <Bell className="w-3 h-3" />
                                     <span>
@@ -1652,7 +2343,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                       type="button"
                                       onClick={() => exportTodoToAndroidCalendar(todo, activeCategory.name)}
                                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors"
-                                      title="Als sicheren Wecker/Termin in den Android-Handy-Kalender eintragen"
                                     >
                                       <span>📲 Handy-Wecker</span>
                                     </button>
@@ -1969,28 +2659,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                   </p>
                                   <Pencil className="w-3 h-3 text-[var(--lumina-text-muted)] shrink-0 mt-0.5 opacity-60" />
                                 </div>
-                                {categories.length > 1 && (
-                                  <div className="flex items-center justify-end">
-                                    <select
-                                      value=""
-                                      onChange={(e) => {
-                                        if (e.target.value) {
-                                          handleMoveTodoToOtherCategory(todo.id, e.target.value);
-                                        }
-                                      }}
-                                      className="rounded-full bg-transparent hover:bg-black/5 dark:hover:bg-white/5 px-2.5 py-0.5 text-[11px] text-[var(--lumina-text-muted)] focus:outline-none cursor-pointer"
-                                    >
-                                      <option value="">↪ In andere Liste verschieben…</option>
-                                      {categories
-                                        .filter((c) => c.id !== activeCategory.id)
-                                        .map((c) => (
-                                          <option key={c.id} value={c.id}>
-                                            {c.icon} {c.name}
-                                          </option>
-                                        ))}
-                                    </select>
-                                  </div>
-                                )}
                               </div>
                             )}
                           </div>
@@ -2002,25 +2670,32 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
               </div>
             </section>
 
-            {/* RECHTE SEITE: PASTELL-NOTIZKÄRTCHEN */}
+            {/* RECHTE SEITE: ROMANAS GEORDNETE NOTIZ-PINWAND */}
             <section
-              className={`flex flex-col gap-4 ${
+              className={`flex flex-col gap-3.5 ${
                 mobileSection === 'todos' ? 'hidden lg:flex' : 'flex'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-                <h3 className="text-base font-semibold text-[var(--lumina-text)]">
-                  Notiz-Kärtchen &amp; Pinwand
-                </h3>
+              {/* Obere Pinwand-Kopfzeile: Titel, Suche & + Neues Kärtchen */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
+                <div>
+                  <h3 className="text-base font-semibold text-[var(--lumina-text)]">
+                    Notiz-Kärtchen &amp; Pinwand
+                  </h3>
+                  <p className="text-[11px] text-[var(--lumina-text-muted)]">
+                    Mit ⭐ Wichtiges nach oben heben oder per Ziehen frei anordnen
+                  </p>
+                </div>
+
                 <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
-                  <div className="relative flex-1 sm:w-48">
+                  <div className="relative flex-1 sm:w-44">
                     <Search className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={noteSearch}
                       onChange={(e) => setNoteSearch(e.target.value)}
                       placeholder="Notizen suchen…"
-                      className="w-full pl-9 pr-7 py-1.5 rounded-full text-xs sm:text-sm bg-[var(--lumina-surface)] text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] shadow-sm focus:outline-none"
+                      className="w-full pl-9 pr-7 py-1.5 rounded-full text-xs bg-[var(--lumina-surface)] text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] shadow-sm focus:outline-none"
                     />
                     {noteSearch && (
                       <button
@@ -2035,8 +2710,8 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
 
                   <button
                     type="button"
-                    onClick={handleCreateNote}
-                    className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-medium bg-[var(--lumina-accent)] text-white shadow-sm hover:opacity-95 transition-opacity shrink-0"
+                    onClick={() => handleCreateNote(false)}
+                    className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium bg-[var(--lumina-accent)] text-white shadow-sm hover:opacity-95 transition-opacity shrink-0"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Neues Kärtchen</span>
@@ -2044,182 +2719,208 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </div>
               </div>
 
-              {filteredNotes.length === 0 ? (
+              {/* Ordnungs- & Übersichts-Leiste (Wichtig-Filter, Farben, Ansicht & Sortierung) */}
+              {activeCategory.notes.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[var(--lumina-surface)]/80 shadow-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setNoteFilterImportant((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                        noteFilterImportant
+                          ? 'bg-amber-400/25 text-amber-700 dark:text-amber-300 border border-amber-400/40'
+                          : 'bg-[var(--lumina-bg)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
+                      }`}
+                      title="Nur wichtige Notizen anzeigen"
+                    >
+                      <Star className="w-3 h-3" fill={noteFilterImportant ? 'currentColor' : 'none'} />
+                      <span>Wichtig</span>
+                    </button>
+
+                    <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--lumina-bg)]">
+                      <button
+                        type="button"
+                        onClick={() => setNoteFilterColor('all')}
+                        className={`text-[11px] px-1.5 rounded-full font-medium ${
+                          noteFilterColor === 'all'
+                            ? 'text-[var(--lumina-text)] font-bold underline'
+                            : 'text-[var(--lumina-text-muted)]'
+                        }`}
+                        title="Alle Farben zeigen"
+                      >
+                        Alle
+                      </button>
+                      {NOTE_COLOR_OPTIONS.filter((o) => o.id !== 'default').map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setNoteFilterColor((prev) => (prev === opt.id ? 'all' : opt.id))
+                          }
+                          title={`Nach Farbe filtern: ${opt.label}`}
+                          className={`w-3.5 h-3.5 rounded-full border transition-transform ${
+                            opt.swatchClass
+                          } ${
+                            noteFilterColor === opt.id
+                              ? 'scale-125 ring-2 ring-[var(--lumina-accent)]'
+                              : 'opacity-70 hover:opacity-100'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 ml-auto">
+                    <select
+                      value={noteSortMode}
+                      onChange={(e) => handleSetNoteSortMode(e.target.value as NoteSortMode)}
+                      className="rounded-full bg-[var(--lumina-bg)] px-2.5 py-1 text-xs text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] focus:outline-none cursor-pointer"
+                      title="Sortierung der Notizen wählen"
+                    >
+                      <option value="manual">✋ Eigene Ordnung</option>
+                      <option value="recent">🕒 Zuletzt geändert</option>
+                      <option value="color">🎨 Nach Farbe</option>
+                      <option value="alpha">🔤 A–Z</option>
+                    </select>
+
+                    <div className="inline-flex items-center rounded-full bg-[var(--lumina-bg)] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSetNoteLayout('cards')}
+                        className={`p-1 rounded-full transition-colors ${
+                          noteViewLayout === 'cards'
+                            ? 'bg-[var(--lumina-accent)] text-white'
+                            : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
+                        }`}
+                        title="Große Karten-Ansicht"
+                      >
+                        <Rows3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetNoteLayout('grid')}
+                        className={`p-1 rounded-full transition-colors ${
+                          noteViewLayout === 'grid'
+                            ? 'bg-[var(--lumina-accent)] text-white'
+                            : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
+                        }`}
+                        title="2-Spalten-Pinwand (nebeneinander)"
+                      >
+                        <LayoutGrid className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetNoteLayout('compact')}
+                        className={`p-1 rounded-full transition-colors ${
+                          noteViewLayout === 'compact'
+                            ? 'bg-[var(--lumina-accent)] text-white'
+                            : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
+                        }`}
+                        title="Kompakte 1-Zeilen-Übersicht"
+                      >
+                        <List className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {noteViewLayout !== 'compact' && activeCategory.notes.filter((n) => !n.archived).length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={handleToggleCollapseAllNotes}
+                        className="p-1.5 rounded-full bg-[var(--lumina-bg)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                        title={areAllNotesCollapsed ? 'Alle Kärtchen aufklappen' : 'Alle Kärtchen kompakt einklappen'}
+                      >
+                        {areAllNotesCollapsed ? (
+                          <Maximize2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <Minimize2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Notiz-Sektionen: 1. Wichtig & Angeheftet | 2. Weitere Notizen | 3. Unwichtigeres / Ablage */}
+              {importantNotes.length === 0 && regularNotes.length === 0 && archivedNotes.length === 0 ? (
                 <div className="rounded-3xl p-8 text-center text-sm text-[var(--lumina-text-muted)] bg-[var(--lumina-surface)]/80 shadow-sm">
-                  {noteSearch.trim()
-                    ? 'Kein Kärtchen zu deiner Suche gefunden.'
+                  {noteSearch.trim() || noteFilterImportant || noteFilterColor !== 'all'
+                    ? 'Kein Kärtchen passend zum aktuellen Filter gefunden.'
                     : 'Noch keine Kärtchen angeheftet. Tippe auf „+ Neues Kärtchen“ für deine Ideen!'}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-4">
-                  {filteredNotes.map((note) => {
-                    const isEditing = editingNoteId === note.id;
-                    const activeColor = isEditing ? draftNoteColor : note.color ?? 'default';
-                    return (
-                      <div
-                        key={note.id}
-                        className={`group rounded-3xl p-5 shadow-sm border transition-all ${getNoteCardColorClass(
-                          activeColor
-                        )}`}
-                      >
-                        {isEditing ? (
-                          <div className="space-y-3">
-                            <input
-                              type="text"
-                              value={draftNoteTitle}
-                              onChange={(e) => setDraftNoteTitle(e.target.value)}
-                              placeholder="Überschrift…"
-                              autoFocus
-                              className="w-full px-4 py-2 rounded-full text-sm font-semibold bg-[var(--lumina-bg)]/80 text-[var(--lumina-text)] focus:outline-none"
-                            />
-                            <textarea
-                              value={draftNoteContent}
-                              onChange={(e) => setDraftNoteContent(e.target.value)}
-                              placeholder="Schreib deine Gedanken ganz entspannt hier auf…"
-                              rows={4}
-                              className="w-full px-4 py-3 rounded-2xl text-sm bg-[var(--lumina-bg)]/80 text-[var(--lumina-text)] focus:outline-none resize-y leading-relaxed"
-                            />
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <div className="flex items-center gap-1.5">
-                                  {NOTE_COLOR_OPTIONS.map((opt) => (
-                                    <button
-                                      key={opt.id}
-                                      type="button"
-                                      onClick={() => setDraftNoteColor(opt.id)}
-                                      title={opt.label}
-                                      className={`w-6 h-6 rounded-full border transition-transform ${
-                                        opt.swatchClass
-                                      } ${
-                                        draftNoteColor === opt.id
-                                          ? 'scale-110 ring-2 ring-[var(--lumina-accent)]'
-                                          : 'opacity-75 hover:opacity-100'
-                                      }`}
-                                    />
-                                  ))}
-                                </div>
-                                {categories.length > 1 && (
-                                  <select
-                                    value=""
-                                    onChange={(e) => {
-                                      if (e.target.value) {
-                                        handleMoveNoteToOtherCategory(note.id, e.target.value);
-                                      }
-                                    }}
-                                    className="rounded-full bg-[var(--lumina-bg)]/85 px-2.5 py-1 text-xs text-[var(--lumina-text)] focus:outline-none"
-                                  >
-                                    <option value="">↪ Verschieben nach…</option>
-                                    {categories
-                                      .filter((c) => c.id !== activeCategory.id)
-                                      .map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                          {c.icon} {c.name}
-                                        </option>
-                                      ))}
-                                  </select>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingNoteId(null)}
-                                  className="px-3.5 py-1.5 rounded-full text-xs text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-                                >
-                                  Abbrechen
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={handleSaveNoteEdit}
-                                  className="px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--lumina-accent)] text-white shadow-sm"
-                                >
-                                  Speichern
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          <div>
-                            <div className="flex items-start justify-between gap-3 mb-2">
-                              <h4
-                                onClick={() => handleStartEditNote(note)}
-                                className="text-base font-semibold text-[var(--lumina-text)] cursor-pointer flex items-center gap-1.5"
-                              >
-                                {note.pinned && <span title="Angeheftet">📌</span>}
-                                <span>{note.title}</span>
-                              </h4>
-
-                              <div className="flex items-center gap-1 opacity-85 hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
-                                {NOTE_COLOR_OPTIONS.map((opt) => (
-                                  <button
-                                    key={opt.id}
-                                    type="button"
-                                    onClick={() => handleQuickColorNote(note.id, opt.id)}
-                                    title={`Farbe: ${opt.label}`}
-                                    className={`w-4 h-4 rounded-full border ${opt.swatchClass} ${
-                                      (note.color ?? 'default') === opt.id
-                                        ? 'ring-2 ring-[var(--lumina-accent)]'
-                                        : 'opacity-70 hover:opacity-100'
-                                    }`}
-                                  />
-                                ))}
-                                <button
-                                  type="button"
-                                  onClick={() => handleMoveNote(note.id, -1)}
-                                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] ml-1"
-                                  title="Nach oben"
-                                >
-                                  <ChevronUp className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleMoveNote(note.id, 1)}
-                                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-                                  title="Nach unten"
-                                >
-                                  <ChevronDown className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleTogglePinNote(note.id)}
-                                  className={`p-1.5 rounded-full transition-colors ml-1 ${
-                                    note.pinned
-                                      ? 'text-[var(--lumina-accent-text)]'
-                                      : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
-                                  }`}
-                                  title={note.pinned ? 'Loslösen' : 'Oben anheften'}
-                                >
-                                  <Pin className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleStartEditNote(note)}
-                                  className="p-1.5 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-                                  title="Bearbeiten / Verschieben"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteNote(note.id)}
-                                  className="p-1.5 rounded-full text-[var(--lumina-text-muted)] hover:text-rose-500"
-                                  title="Kärtchen löschen"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-
-                            <p
-                              onClick={() => handleStartEditNote(note)}
-                              className="text-sm text-[var(--lumina-text)]/85 whitespace-pre-wrap break-words leading-relaxed cursor-pointer"
-                            >
-                              {note.content || 'Antippen, um Gedanken festzuhalten…'}
-                            </p>
-                          </div>
-                        )}
+                <div className="space-y-5">
+                  {importantNotes.length > 0 && (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between px-1">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300">
+                          <Star className="w-3.5 h-3.5 fill-current" />
+                          <span>Wichtig &amp; Oben angeheftet ({importantNotes.length})</span>
+                        </span>
                       </div>
-                    );
-                  })}
+                      <div
+                        className={
+                          noteViewLayout === 'grid'
+                            ? 'grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start'
+                            : 'grid grid-cols-1 gap-3.5'
+                        }
+                      >
+                        {importantNotes.map((note) => renderNoteCard(note, importantNotes))}
+                      </div>
+                    </div>
+                  )}
+
+                  {regularNotes.length > 0 && (
+                    <div className="space-y-2.5">
+                      {importantNotes.length > 0 && (
+                        <div className="flex items-center justify-between px-1 pt-1">
+                          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--lumina-text-muted)]">
+                            Weitere Notizen ({regularNotes.length})
+                          </span>
+                        </div>
+                      )}
+                      <div
+                        className={
+                          noteViewLayout === 'grid'
+                            ? 'grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start'
+                            : 'grid grid-cols-1 gap-3.5'
+                        }
+                      >
+                        {regularNotes.map((note) => renderNoteCard(note, regularNotes))}
+                      </div>
+                    </div>
+                  )}
+
+                  {archivedNotes.length > 0 && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowArchivedNotes((v) => !v)}
+                        className="w-full flex items-center justify-between px-4 py-2.5 rounded-2xl bg-[var(--lumina-surface)]/70 hover:bg-[var(--lumina-surface)] text-xs font-medium text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] transition-colors"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Archive className="w-3.5 h-3.5" />
+                          <span>Unwichtigeres &amp; Ablage ({archivedNotes.length})</span>
+                        </span>
+                        {showArchivedNotes ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </button>
+
+                      {showArchivedNotes && (
+                        <div
+                          className={`mt-3 opacity-85 ${
+                            noteViewLayout === 'grid'
+                              ? 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-start'
+                              : 'grid grid-cols-1 gap-3'
+                          }`}
+                        >
+                          {archivedNotes.map((note) => renderNoteCard(note, archivedNotes))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </section>

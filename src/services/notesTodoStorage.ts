@@ -7,6 +7,7 @@ export interface TodoItem {
   dueAt?: number;
   notifiedAt?: number;
   snoozedUntil?: number;
+  sortOrder?: number;
   createdAt: number;
   updatedAt?: number;
 }
@@ -18,6 +19,10 @@ export interface NoteCard {
   title: string;
   content: string;
   pinned?: boolean;
+  important?: boolean;
+  archived?: boolean;
+  collapsed?: boolean;
+  sortOrder?: number;
   color?: NoteCardColor;
   updatedAt: number;
 }
@@ -191,6 +196,7 @@ function sanitizeCategory(raw: unknown): NotesTodoCategory | null {
             ...(typeof item.dueAt === 'number' && Number.isFinite(item.dueAt) ? { dueAt: item.dueAt } : {}),
             ...(typeof item.notifiedAt === 'number' && Number.isFinite(item.notifiedAt) ? { notifiedAt: item.notifiedAt } : {}),
             ...(typeof item.snoozedUntil === 'number' && Number.isFinite(item.snoozedUntil) ? { snoozedUntil: item.snoozedUntil } : {}),
+            ...(typeof item.sortOrder === 'number' && Number.isFinite(item.sortOrder) ? { sortOrder: item.sortOrder } : {}),
             createdAt,
             ...(itemUpdatedAt !== undefined ? { updatedAt: itemUpdatedAt } : {}),
           };
@@ -214,6 +220,10 @@ function sanitizeCategory(raw: unknown): NotesTodoCategory | null {
             title: title.trim() || 'Notiz',
             content,
             pinned: Boolean(card.pinned),
+            ...(card.important ? { important: true } : {}),
+            ...(card.archived ? { archived: true } : {}),
+            ...(card.collapsed ? { collapsed: true } : {}),
+            ...(typeof card.sortOrder === 'number' && Number.isFinite(card.sortOrder) ? { sortOrder: card.sortOrder } : {}),
             color,
             updatedAt:
               typeof card.updatedAt === 'number' && Number.isFinite(card.updatedAt)
@@ -418,8 +428,8 @@ export function saveNotesTodoCategories(categories: NotesTodoCategory[]): void {
       if (cNameKey) delete tombstones[`cat_name:${cNameKey}`];
 
       const oldC = prevCatMap.get(c.id);
-      const oldOrder = oldC ? oldC.todos.map((x) => x.id).join(',') : '';
-      const newOrder = (c.todos || []).map((x) => x.id).join(',');
+      const oldOrder = oldC ? `${oldC.todos.map((x) => x.id).join(',')}|${oldC.notes.map((x) => x.id).join(',')}` : '';
+      const newOrder = `${(c.todos || []).map((x) => x.id).join(',')}|${(c.notes || []).map((x) => x.id).join(',')}`;
       const catMetaChanged =
         !oldC ||
         oldC.name !== c.name ||
@@ -444,6 +454,7 @@ export function saveNotesTodoCategories(categories: NotesTodoCategory[]): void {
             oldT.description !== t.description ||
             oldT.important !== t.important ||
             oldT.dueAt !== t.dueAt ||
+            oldT.sortOrder !== t.sortOrder ||
             oldT.snoozedUntil !== t.snoozedUntil
           ) {
             return { ...t, updatedAt: now };

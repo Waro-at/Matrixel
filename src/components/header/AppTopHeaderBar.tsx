@@ -318,6 +318,48 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
     );
   }
 
+  const headerScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const [hdrCanScrollLeft, setHdrCanScrollLeft] = React.useState(false);
+  const [hdrCanScrollRight, setHdrCanScrollRight] = React.useState(false);
+
+  const updateHeaderScrollFade = React.useCallback(() => {
+    const el = headerScrollRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setHdrCanScrollLeft(el.scrollLeft > 4);
+    setHdrCanScrollRight(maxScroll - el.scrollLeft > 4);
+  }, []);
+
+  React.useEffect(() => {
+    updateHeaderScrollFade();
+    const el = headerScrollRef.current;
+    if (!el) return;
+    const onResize = () => updateHeaderScrollFade();
+    window.addEventListener('resize', onResize);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => updateHeaderScrollFade());
+      ro.observe(el);
+      if (el.firstElementChild) ro.observe(el.firstElementChild);
+    }
+    const t = window.setTimeout(updateHeaderScrollFade, 180);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.clearTimeout(t);
+      ro?.disconnect();
+    };
+  }, [updateHeaderScrollFade, simpleMode, isNoAiMode, desktopSidebarCollapsed]);
+
+  const headerEdgeFadeClass = modelPickerOpen
+    ? ''
+    : hdrCanScrollLeft && hdrCanScrollRight
+    ? 'swipe-fade-both'
+    : hdrCanScrollLeft
+    ? 'swipe-fade-left'
+    : hdrCanScrollRight
+    ? 'swipe-fade-right'
+    : '';
+
   return (
     <>
         {/* Compact Top Bar (extra top padding clears Android status bar on phones AND tablets; KI-Auswahl protected against horizontal squeeze) */}
@@ -333,7 +375,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               : undefined
           }
         >
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 max-w-[54vw] sm:max-w-none min-w-0">
+          <div className="flex items-center gap-1 shrink-0">
             {/* Mobile Hamburger */}
             <button
               type="button"
@@ -360,15 +402,18 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
           </div>
 
           <div
-            className={`flex-1 min-w-0 py-0.5 ${modelPickerOpen ? 'overflow-visible' : 'overflow-x-auto no-scrollbar swipe-fade-edges'}`}
+            ref={headerScrollRef}
+            onScroll={updateHeaderScrollFade}
+            className={`flex-1 min-w-0 py-0.5 ${modelPickerOpen ? 'overflow-visible' : `overflow-x-auto no-scrollbar ${headerEdgeFadeClass}`}`}
             style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
             onWheel={(e) => {
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
                 e.currentTarget.scrollLeft += e.deltaY;
               }
+              updateHeaderScrollFade();
             }}
           >
-            <div className="flex items-center justify-between gap-1 sm:gap-1.5 min-w-full w-max px-2">
+            <div className="flex items-center gap-1 sm:gap-1.5 min-w-full w-max px-1.5">
               <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {/* Quick Model & Engine Switcher (calm brand title in Simple Mode) */}
             {simpleMode ? (
@@ -518,11 +563,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               )}
             </div>
             )}
-              </div>
-              <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 ml-auto pr-1">
 
-
-              {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) */}
+              {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) - fest bei der Modell-Wahl */}
               <button data-hebamme-spot="main-hdr-pause"
                 type="button"
                 onClick={handleToggleNoAiMode}
@@ -585,6 +627,9 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   </button>
                 );
               })()}
+              </div>
+              <div className="h-5 w-px bg-black/10 dark:bg-white/12 shrink-0 sm:hidden mx-0.5" aria-hidden="true" />
+              <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 sm:ml-auto pr-2">
             {(wolConfig.enabled || hebammeActiveSpot === 'main-hdr-wol') && (
               <button data-hebamme-spot="main-hdr-wol"
                 type="button"
