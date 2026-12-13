@@ -305,39 +305,54 @@ async function renderCleanWindowCanvas(
 }
 
 async function grabTrueHardwareFramebuffer(clientX: number, clientY: number): Promise<string | null> {
-  // 1. Auf Android-Tablet: Echter WebView-Hardware-Framebuffer
+  // 1. Android APK Bridge (echter WebView-Framebuffer für Romana & alle Android-Nutzer)
   try {
-    const cap = (window as any)?.Capacitor;
-    if (cap?.isNativePlatform?.() && cap?.Plugins?.MatrixelMedia?.captureWebView) {
-      const res = await cap.Plugins.MatrixelMedia.captureWebView();
-      if (res?.ok && res?.dataUrl) return String(res.dataUrl);
-    }
-  } catch {}
-
-  // 2. Auf Linux-PC: Echter Gdk/X11-GPU-Framebuffer (mit 700ms Timeout, damit der Button NIEMALS blockiert!)
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 700);
-    const resp = await fetch('/__matrixel_gpu_capture', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        clientX,
-        clientY,
-        vw: window.innerWidth,
-        vh: window.innerHeight,
-        dpr: window.devicePixelRatio || 1,
-      }),
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
-    if (resp.ok) {
-      const data = await resp.json();
-      if (data?.ok && data?.dataUrl) {
-        return String(data.dataUrl);
+    const winAny = window as any;
+    const bridge = winAny?.MatrixelMedia || winAny?.Capacitor?.Plugins?.MatrixelMedia;
+    if (bridge && typeof bridge.captureWebView === 'function') {
+      const res = await bridge.captureWebView();
+      if (res && typeof res.dataUrl === 'string' && res.dataUrl.startsWith('data:image/')) {
+        return res.dataUrl;
       }
     }
   } catch {}
+
+  // 2. Electron Desktop-App (AppImage / Windows / macOS über webContents.capturePage)
+  try {
+    const winAny = window as any;
+    const ipc = winAny?.electron?.ipcRenderer || winAny?.require?.('electron')?.ipcRenderer;
+    if (ipc && typeof ipc.invoke === 'function') {
+      const res = await ipc.invoke('matrixel-capture-page');
+      if (res?.ok && typeof res.dataUrl === 'string' && res.dataUrl.startsWith('data:image/')) {
+        return res.dataUrl;
+      }
+    }
+  } catch {}
+
+  // 3. Vite / Linux X11-Gdk Framebuffer per blitzschnellem GET ohne Body-Stream-Deadlock
+  try {
+    const params = new URLSearchParams({
+      clientX: String(clientX || 0),
+      clientY: String(clientY || 0),
+      vw: String(window.innerWidth),
+      vh: String(window.innerHeight),
+      screenX: String(window.screenX || 0),
+      screenY: String(window.screenY || 0),
+      outerWidth: String(window.outerWidth || window.innerWidth),
+      outerHeight: String(window.outerHeight || window.innerHeight),
+    });
+    const resp = await fetch(`/__matrixel_gpu_capture?${params.toString()}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data?.ok && typeof data.dataUrl === 'string' && data.dataUrl.startsWith('data:image/')) {
+        return data.dataUrl;
+      }
+    }
+  } catch {}
+
   return null;
 }
 

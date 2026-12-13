@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -148,4 +148,17 @@ app.whenReady().then(createWindow);
 app.on('window-all-closed', () => {
   app.quit();
   process.exit(0);
+});
+
+
+ipcMain.handle('matrixel-capture-page', async () => {
+  try {
+    const wins = BrowserWindow.getAllWindows();
+    const win = wins.find((w) => !w.isDestroyed()) || null;
+    if (!win) return { ok: false, error: 'No active window' };
+    const img = await win.webContents.capturePage();
+    return { ok: true, dataUrl: img.toDataURL() };
+  } catch (err) {
+    return { ok: false, error: String(err && err.message ? err.message : err) };
+  }
 });
