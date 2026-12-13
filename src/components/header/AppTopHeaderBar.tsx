@@ -452,70 +452,6 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 )}
               </button>
 
-              {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) */}
-              <button data-hebamme-spot="main-hdr-pause"
-                type="button"
-                onClick={handleToggleNoAiMode}
-                aria-pressed={isNoAiMode}
-                className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 ${
-                  isNoAiMode
-                    ? 'bg-rose-500/18 border border-rose-500/45 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25'
-                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400'
-                }`}
-                title={
-                  isNoAiMode
-                    ? t('app.resumeAiTooltip', { model: lastActiveAi.model })
-                    : t('app.pauseAiTooltip')
-                }
-                aria-label={
-                  isNoAiMode
-                    ? t('app.resumeAiTooltip', { model: lastActiveAi.model })
-                    : t('app.pauseAiTooltip')
-                }
-              >
-                <Ban className="w-4 h-4" />
-              </button>
-
-              {!isNoAiMode && (() => {
-                const isHeaderModelDefault = isSameDefaultAi(
-                  defaultAi,
-                  activeProfile.id,
-                  activeProfile.selectedModel
-                );
-                return (
-                  <button data-hebamme-spot="main-hdr-star"
-                    type="button"
-                    onClick={() => {
-                      if (isHeaderModelDefault) {
-                        handleClearDefaultAi();
-                      } else {
-                        handleSetDefaultAi(activeProfile.id, activeProfile.selectedModel);
-                      }
-                    }}
-                    className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 ${
-                      isHeaderModelDefault
-                        ? 'text-amber-500 dark:text-amber-400 bg-amber-500/12 hover:bg-amber-500/20'
-                        : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/6 dark:hover:bg-white/8 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
-                    }`}
-                    title={
-                      defaultAiToast
-                        ? t('app.defaultAiSavedToast')
-                        : isHeaderModelDefault
-                        ? t('app.defaultAiActiveTooltip')
-                        : t('settings.engines.defaultAiSetBtn')
-                    }
-                    aria-label={
-                      isHeaderModelDefault
-                        ? t('app.defaultAiActiveTooltip')
-                        : t('settings.engines.defaultAiSetBtn')
-                    }
-                    aria-pressed={isHeaderModelDefault}
-                  >
-                    <Star className={`w-4 h-4 ${isHeaderModelDefault ? 'fill-current' : ''}`} />
-                  </button>
-                );
-              })()}
-
               {modelPickerOpen && (
                 <HeaderModelPickerPopover
                   activeConversation={activeConversation}
@@ -581,6 +517,71 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             }}
           >
             <div className="flex items-center gap-0.5 sm:gap-1 w-max ml-auto pr-1">
+
+
+              {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) */}
+              <button data-hebamme-spot="main-hdr-pause"
+                type="button"
+                onClick={handleToggleNoAiMode}
+                aria-pressed={isNoAiMode}
+                className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 ${
+                  isNoAiMode
+                    ? 'bg-rose-500/18 border border-rose-500/45 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25'
+                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400'
+                }`}
+                title={
+                  isNoAiMode
+                    ? t('app.resumeAiTooltip', { model: lastActiveAi.model })
+                    : t('app.pauseAiTooltip')
+                }
+                aria-label={
+                  isNoAiMode
+                    ? t('app.resumeAiTooltip', { model: lastActiveAi.model })
+                    : t('app.pauseAiTooltip')
+                }
+              >
+                <Ban className="w-4 h-4" />
+              </button>
+
+              {!isNoAiMode && (() => {
+                const isHeaderModelDefault = isSameDefaultAi(
+                  defaultAi,
+                  activeProfile.id,
+                  activeProfile.selectedModel
+                );
+                return (
+                  <button data-hebamme-spot="main-hdr-star"
+                    type="button"
+                    onClick={() => {
+                      if (isHeaderModelDefault) {
+                        handleClearDefaultAi();
+                      } else {
+                        handleSetDefaultAi(activeProfile.id, activeProfile.selectedModel);
+                      }
+                    }}
+                    className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 ${
+                      isHeaderModelDefault
+                        ? 'text-amber-500 dark:text-amber-400 bg-amber-500/12 hover:bg-amber-500/20'
+                        : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/6 dark:hover:bg-white/8 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                    }`}
+                    title={
+                      defaultAiToast
+                        ? t('app.defaultAiSavedToast')
+                        : isHeaderModelDefault
+                        ? t('app.defaultAiActiveTooltip')
+                        : t('settings.engines.defaultAiSetBtn')
+                    }
+                    aria-label={
+                      isHeaderModelDefault
+                        ? t('app.defaultAiActiveTooltip')
+                        : t('settings.engines.defaultAiSetBtn')
+                    }
+                    aria-pressed={isHeaderModelDefault}
+                  >
+                    <Star className={`w-4 h-4 ${isHeaderModelDefault ? 'fill-current' : ''}`} />
+                  </button>
+                );
+              })()}
             {(wolConfig.enabled || hebammeActiveSpot === 'main-hdr-wol') && (
               <button data-hebamme-spot="main-hdr-wol"
                 type="button"

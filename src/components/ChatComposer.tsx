@@ -2643,7 +2643,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 : t('composer.placeholderLocalModel', { model: activeModel })
             }
             aria-label={t('composer.inputAria')}
-            className="w-full resize-none bg-transparent text-[15px] leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368] dark:placeholder:text-[#9AA0A6] focus:outline-none max-h-[180px]"
+            className="w-full resize-none bg-transparent text-[15px] leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368] dark:placeholder:text-[#9AA0A6] focus:outline-none max-h-[180px] no-scrollbar"
           />
           {input.length > 0 && (
             <button
@@ -2661,8 +2661,18 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-y-1 gap-x-1.5 px-2.5 pb-2.5 pt-0.5">
-          <div className="flex items-center gap-0.5">
+        <div className="relative flex items-center justify-between gap-1.5 px-2.5 pb-2.5 pt-0.5 flex-nowrap">
+          <div
+            className={`flex-1 min-w-0 py-0.5 ${attachMenuOpen || emojiPickerOpen || webMenuOpen || thinkingMenuOpen ? 'overflow-visible' : 'overflow-x-auto no-scrollbar'}`}
+            style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.currentTarget.scrollLeft += e.deltaY;
+              }
+            }}
+          >
+            <div className="flex items-center gap-0.5 sm:gap-1 min-w-full w-max flex-nowrap">
+              <div className="flex items-center gap-0.5 shrink-0">
             <input
               ref={fileInputRef}
               type="file"
@@ -2844,7 +2854,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             </button>
           </div>
 
-          <div className="relative flex flex-wrap items-center justify-end gap-1 ml-auto">
+              <div className="flex items-center gap-1 shrink-0 sm:ml-auto">
             {/* Schalter 0: 🔊 Antworten automatisch vorlesen (Ein-Klick-Toggle, auch in Einfach-Ansicht) */}
             {((!isNoAiMode && onToggleAutoSpeak) || hebammeActiveSpot === 'main-cmp-speak') && (
               <button
@@ -3083,6 +3093,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               </button>
             )}
 
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0 pl-0.5">
             {((showVisionButton && visionTarget) || hebammeActiveSpot === 'main-cmp-vision') && (
               <button
                 data-hebamme-spot="main-cmp-vision"
