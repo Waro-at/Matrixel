@@ -1025,12 +1025,19 @@ export function useCloudSyncEngine({
         convId,
         fallbackBeforeMs
       );
-      if (allOlder.length === 0 && fallbackBeforeMs !== undefined) {
-        allOlder = await fetchAllRemainingOlderMessages(
+      const existingIds = new Set(currentConv.messages.map((m) => m.id));
+      const newCount = allOlder.filter((m) => !existingIds.has(m.id)).length;
+      if (newCount === 0) {
+        // Wenn wegen Anker-Nachricht #1 mit fallbackBeforeMs keine neuen Nachrichten kamen,
+        // hole ohne Timestamp-Grenze alle Nachrichten des Verlaufs!
+        const retryAll = await fetchAllRemainingOlderMessages(
           cloudUser.uid,
           convId,
           undefined
         );
+        if (retryAll.length > 0) {
+          allOlder = retryAll;
+        }
       }
       hasMoreOlderMapRef.current[convId] = false;
       setHasMoreOlderByConv((prev) => ({ ...prev, [convId]: false }));
