@@ -135,6 +135,28 @@ export function EaselPanel(props: EaselPanelProps) {
     return subscribeEaselConfigChange(setCfg);
   }, []);
 
+  const maxAllowedRailW =
+    typeof window !== 'undefined' ? Math.max(340, Math.min(760, window.innerWidth - 320)) : 760;
+  const effectiveRailWidthPx = Math.max(320, Math.min(maxAllowedRailW, cfg.panelWidthPx || 390));
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--mx-easel-rail-w', `${effectiveRailWidthPx}px`);
+    }
+  }, [effectiveRailWidthPx, props.isOpen]);
+
+  useEffect(() => {
+    const onExternalLayout = (ev: Event) => {
+      const mode = (ev as CustomEvent<string>).detail;
+      if ((mode === 'split' || mode === 'backdrop') && mode !== cfg.workspaceLayout) {
+        const next = saveEaselEngineConfig({ workspaceLayout: mode });
+        setCfg(next);
+      }
+    };
+    window.addEventListener('matrixel:easel-layout', onExternalLayout);
+    return () => window.removeEventListener('matrixel:easel-layout', onExternalLayout);
+  }, [cfg.workspaceLayout]);
+
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('matrixel:easel-layout', { detail: props.isOpen ? layout : 'closed' }));
   }, [props.isOpen, layout]);
@@ -908,18 +930,21 @@ export function EaselPanel(props: EaselPanelProps) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     const startX = e.clientX;
-    const startW = Math.max(360, Math.min(780, cfg.panelWidthPx || 420));
+    const limitMax = Math.max(340, Math.min(760, (window.innerWidth || 1280) - 320));
+    const cssNow = parseInt(document.documentElement.style.getPropertyValue('--mx-easel-rail-w'), 10);
+    const startW = Number.isFinite(cssNow) && cssNow >= 300 ? cssNow : effectiveRailWidthPx;
     let latestW = startW;
     document.body.style.userSelect = 'none';
     const onMove = (ev: PointerEvent) => {
-      latestW = Math.max(350, Math.min(780, Math.round(startW + (startX - ev.clientX))));
-      patchCfg({ panelWidthPx: latestW });
+      latestW = Math.max(320, Math.min(limitMax, Math.round(startW + (startX - ev.clientX))));
+      document.documentElement.style.setProperty('--mx-easel-rail-w', `${latestW}px`);
     };
     const onUp = () => {
       document.body.style.userSelect = '';
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      patchCfg({ panelWidthPx: latestW });
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -939,7 +964,7 @@ export function EaselPanel(props: EaselPanelProps) {
             {stageNode}
           </div>
           <div
-            style={{ width: `${Math.max(350, Math.min(400, cfg.panelWidthPx || 390))}px` }}
+            style={{ width: 'var(--mx-easel-rail-w, 390px)' }}
             data-mx-panel="right"
             className="relative easel-control-rail shrink-0 border-l border-gray-200 dark:border-gray-800 text-gray-900 dark:text-gray-100 p-3 overflow-y-auto space-y-3"
           >
@@ -957,7 +982,7 @@ export function EaselPanel(props: EaselPanelProps) {
       ) : (
         /* 📐 KOMPAKT- / SPALTEN-MODUS (auf Handy < 768px automatisch volle Breite mit kleiner Leinwand oben!) */
         <aside
-          style={isCompactViewport ? undefined : { width: `${Math.max(350, Math.min(400, cfg.panelWidthPx || 390))}px` }}
+          style={isCompactViewport ? undefined : { width: 'var(--mx-easel-rail-w, 390px)' }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) void handleUploadFile(f); }}
           data-mx-panel="right"

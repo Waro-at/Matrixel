@@ -1090,14 +1090,6 @@ export const WorkbenchWhiteboardStage: React.FC<WorkbenchWhiteboardStageProps> =
           </button>
           <button
             type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent('matrixel:toggle-ui-inspector'))}
-            title="Bauteil antippen & zugehörige .tsx-Quelldatei + Screenshot holen (Etappe 3D)"
-            className="inline-flex items-center gap-1 rounded-2xl bg-white/95 border border-slate-200 shadow px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-          >
-            <span>🎯 .tsx</span>
-          </button>
-          <button
-            type="button"
             onClick={() => fileInputRef.current?.click()}
             title="Screenshot oder Bild laden (oder einfach Strg+V drücken)"
             className="inline-flex items-center gap-1 rounded-2xl bg-white/95 border border-slate-200 shadow px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"

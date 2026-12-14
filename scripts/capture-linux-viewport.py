@@ -13,8 +13,8 @@ def main():
     vh = float(data.get("vh", 800))
     win_x = float(data.get("screenX", 0))
     win_y = float(data.get("screenY", 0))
-    outer_w = float(data.get("outerWidth", vw))
     outer_h = float(data.get("outerHeight", vh))
+    dpr = float(data.get("dpr", 1.0)) or 1.0
 
     display = Gdk.Display.get_default()
     root_win = Gdk.get_default_root_window()
@@ -22,8 +22,10 @@ def main():
         print(json.dumps({"ok": False, "error": "No X11/Gdk display"}))
         return
 
-    rw_w = root_win.get_width()
-    rw_h = root_win.get_height()
+    gdk_scale = float(max(1, int(root_win.get_scale_factor() or 1)))
+    # Gdk.pixbuf_get_from_window erwartet logische Gdk-Koordinaten und liefert automatisch physische 4K-Pixel!
+    rw_log_w = max(320, int(round(root_win.get_width() / gdk_scale)))
+    rw_log_h = max(240, int(round(root_win.get_height() / gdk_scale)))
 
     seat = display.get_default_seat()
     pointer = seat.get_pointer() if seat else None
@@ -32,41 +34,38 @@ def main():
     else:
         _, root_x, root_y, _ = root_win.get_pointer()
 
-    # Aktiven Monitor ermitteln (verhindert schwarze Ränder bei 2 Monitoren!)
     mon = None
     if hasattr(display, "get_monitor_at_point"):
         ref_x = int(root_x) if (client_x > 0 or client_y > 0) else int(win_x + max(40, vw / 2))
         ref_y = int(root_y) if (client_x > 0 or client_y > 0) else int(win_y + max(40, vh / 2))
         mon = display.get_monitor_at_point(ref_x, ref_y)
 
-    mon_x, mon_y, mon_w, mon_h = 0, 0, rw_w, rw_h
-    scale = 1.0
+    mon_x, mon_y, mon_w, mon_h = 0, 0, rw_log_w, rw_log_h
     if mon is not None:
         geom = mon.get_geometry()
-        sf = max(1, int(mon.get_scale_factor() or 1))
-        # Prüfen ob Gdk bereits physische oder logische Koordinaten liefert
-        if geom.width * sf <= rw_w and sf > 1 and outer_w <= geom.width * 1.05:
-            scale = float(sf)
-        mon_x = int(geom.x * scale)
-        mon_y = int(geom.y * scale)
-        mon_w = int(geom.width * scale)
-        mon_h = int(geom.height * scale)
+        gdk_scale = float(max(1, int(mon.get_scale_factor() or gdk_scale)))
+        mon_x, mon_y, mon_w, mon_h = int(geom.x), int(geom.y), int(geom.width), int(geom.height)
 
-    eff_vw = int(round(vw * scale))
-    eff_vh = int(round(vh * scale))
+    # Berücksichtigt auch Couch-Browser-Zoom (z.B. 125% / 150% auf 4K-TV)!
+    css_to_gdk = dpr / gdk_scale if dpr > 0 else 1.0
+    if abs(css_to_gdk - 1.0) < 0.04:
+        css_to_gdk = 1.0
+
+    eff_vw = int(round(vw * css_to_gdk))
+    eff_vh = int(round(vh * css_to_gdk))
 
     if client_x > 0 and client_y > 0:
-        x0 = int(round(root_x - client_x * scale))
-        y0 = int(round(root_y - client_y * scale))
+        x0 = int(round(root_x - client_x * css_to_gdk))
+        y0 = int(round(root_y - client_y * css_to_gdk))
     else:
-        chrome_top = max(0.0, outer_h - vh)
-        x0 = int(round(win_x * scale))
-        y0 = int(round((win_y + chrome_top) * scale))
+        chrome_top = max(0.0, (outer_h - vh) * css_to_gdk)
+        x0 = int(round(win_x * css_to_gdk))
+        y0 = int(round(win_y * css_to_gdk + chrome_top))
 
     x0 = max(mon_x, min(x0, mon_x + mon_w - 20))
     y0 = max(mon_y, min(y0, mon_y + mon_h - 20))
-    w = max(20, min(eff_vw, (mon_x + mon_w) - x0, rw_w - x0))
-    h = max(20, min(eff_vh, (mon_y + mon_h) - y0, rw_h - y0))
+    w = max(20, min(eff_vw, (mon_x + mon_w) - x0))
+    h = max(20, min(eff_vh, (mon_y + mon_h) - y0))
 
     pixbuf = Gdk.pixbuf_get_from_window(root_win, x0, y0, w, h)
     if not pixbuf:

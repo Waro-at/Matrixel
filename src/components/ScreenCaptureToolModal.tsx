@@ -340,6 +340,7 @@ async function grabTrueHardwareFramebuffer(clientX: number, clientY: number): Pr
       screenY: String(window.screenY || 0),
       outerWidth: String(window.outerWidth || window.innerWidth),
       outerHeight: String(window.outerHeight || window.innerHeight),
+      dpr: String(window.devicePixelRatio || 1),
     });
     const resp = await fetch(`/__matrixel_gpu_capture?${params.toString()}`, {
       method: 'GET',

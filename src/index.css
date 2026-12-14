@@ -620,3 +620,42 @@ html:not(.dark) .easel-theme-scope .bg-gray-950 {
   -webkit-mask-image: linear-gradient(to right, transparent 0px, black 30px, black calc(100% - 34px), transparent 100%);
   mask-image: linear-gradient(to right, transparent 0px, black 30px, black calc(100% - 34px), transparent 100%);
 }
+
+/* Lesbare Lupen- & Vorhang-Pille auf der Atelier-Bühne (Light- & Dark-Mode) */
+html:not(.dark) .easel-theme-scope .easel-overlay-hud {
+  background-color: rgba(255, 255, 255, 0.90) !important;
+  color: #1e293b !important;
+  border: 1px solid rgba(100, 116, 139, 0.35) !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.10);
+}
+html:not(.dark) .easel-theme-scope .easel-overlay-hud button:not(.is-active),
+html:not(.dark) .easel-theme-scope .easel-overlay-hud span {
+  color: #1e293b !important;
+}
+html.dark .easel-theme-scope .easel-overlay-hud {
+  background-color: rgba(15, 23, 42, 0.82) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+}
+html.dark .easel-theme-scope .easel-overlay-hud button:not(.is-active),
+html.dark .easel-theme-scope .easel-overlay-hud span {
+  color: #f8fafc !important;
+}
+.easel-theme-scope .easel-overlay-hud button.is-active {
+  background-color: var(--lumina-accent) !important;
+  color: var(--lumina-accent-fg, #ffffff) !important;
+}
+
+/* Halbtransparente, übereinander schwebende Scroll-Kugeln im Chat */
+.mx-scroll-sphere {
+  background-color: color-mix(in srgb, var(--lumina-surface) 48%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--lumina-accent) 28%, rgba(148, 163, 184, 0.35)) !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  opacity: 0.72;
+}
+.mx-scroll-sphere:hover,
+.mx-scroll-sphere:active {
+  background-color: color-mix(in srgb, var(--lumina-surface) 90%, transparent) !important;
+  opacity: 1;
+}

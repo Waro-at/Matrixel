@@ -3378,13 +3378,13 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       </div>
 
       {(showScrollToMessageTop || showScrollToBottom) && (
-        <div className="sticky bottom-2.5 z-20 -mt-12 max-w-3xl mx-auto px-4 sm:px-6 flex justify-center sm:justify-end sm:pr-14 pointer-events-none">
-          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-[var(--lumina-surface-elevated)]/92 backdrop-blur-md border border-[var(--lumina-accent)]/25 p-1 shadow-md">
+        <div className="sticky bottom-3 z-20 h-0 overflow-visible max-w-3xl mx-auto px-2 sm:px-4 flex justify-end items-end pointer-events-none">
+          <div className="pointer-events-auto flex flex-col items-center gap-1.5 pb-1">
             {showScrollToMessageTop && (
               <button data-hebamme-spot="main-msg-scrolltop"
                 type="button"
                 onClick={handleScrollToMessageTopClick}
-                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-accent-soft)] hover:text-[var(--lumina-accent-text)] transition-colors"
+                className="mx-scroll-sphere h-8 w-8 sm:h-9 sm:w-9 flex items-center justify-center rounded-full text-[#444746] dark:text-[#C4C7C5] hover:text-[var(--lumina-accent-text)] shadow-sm transition-all"
                 title={t('chat.scrollToMessageTopTitle')}
                 aria-label={t('chat.scrollToMessageTopAria')}
               >
@@ -3395,7 +3395,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
               <button data-hebamme-spot="main-msg-scrollbottom"
                 type="button"
                 onClick={handleScrollToBottomClick}
-                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[#444746] dark:text-[#C4C7C5] hover:bg-[var(--lumina-accent-soft)] hover:text-[var(--lumina-accent-text)] transition-colors"
+                className="mx-scroll-sphere h-8 w-8 sm:h-9 sm:w-9 flex items-center justify-center rounded-full text-[#444746] dark:text-[#C4C7C5] hover:text-[var(--lumina-accent-text)] shadow-sm transition-all"
                 title={t('messageList.scrollToBottomTitle')}
                 aria-label={t('messageList.scrollToBottomTitle')}
               >

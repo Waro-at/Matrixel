@@ -413,16 +413,16 @@ export function EaselCanvasStage({
         </div>
 
         {/* Lupen- & Hand-Steuerung unten links auf der Bühne */}
-        <div className="absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-full bg-black/70 backdrop-blur-md border border-white/15 px-2 py-1 text-[11px] text-white">
-          <button type="button" onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))} title="Verkleinern" className="p-0.5 hover:text-blue-400"><ZoomOut className="w-3.5 h-3.5" /></button>
-          <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} title="Einpassen (100%)" className="px-1.5 font-mono text-[10px] hover:text-blue-300">{Math.round(zoom * 100)}%</button>
-          <button type="button" onClick={() => setZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))} title="Lupe vergrößern (bis 400%)" className="p-0.5 hover:text-blue-400"><ZoomIn className="w-3.5 h-3.5" /></button>
-          <button type="button" onClick={() => setHandMode((v) => !v)} title="Bild mit Hand verschieben" className={`p-0.5 rounded ${handMode ? 'bg-blue-600 text-white' : 'hover:text-blue-400'}`}><Hand className="w-3.5 h-3.5" /></button>
+        <div className="easel-overlay-hud absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-full backdrop-blur-md px-2.5 py-1 text-[11px] font-medium">
+          <button type="button" onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))} title="Verkleinern" className="p-0.5 hover:opacity-75"><ZoomOut className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} title="Einpassen (100%)" className="px-1.5 font-mono text-[10px] font-semibold hover:opacity-75">{Math.round(zoom * 100)}%</button>
+          <button type="button" onClick={() => setZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))} title="Lupe vergrößern (bis 400%)" className="p-0.5 hover:opacity-75"><ZoomIn className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => setHandMode((v) => !v)} title="Bild mit Hand verschieben" className={`p-0.5 rounded ${handMode ? 'is-active bg-blue-600 text-white' : 'hover:opacity-75'}`}><Hand className="w-3.5 h-3.5" /></button>
         </div>
 
         {/* Vorher/Nachher-Schieberegler */}
         {compareMode && previousVersion && (
-          <div className="absolute bottom-2 right-2 z-10 flex items-center gap-2 rounded-full bg-black/75 px-3 py-1 text-[11px] text-white">
+          <div className="easel-overlay-hud absolute bottom-2 right-2 z-10 flex items-center gap-2 rounded-full backdrop-blur-md px-3 py-1 text-[11px] font-medium">
             <span>Vorhang</span>
             <input type="range" min={0} max={100} value={compareSplit} onChange={(e) => setCompareSplit(Number(e.target.value))} className="w-24 accent-blue-400" />
           </div>
