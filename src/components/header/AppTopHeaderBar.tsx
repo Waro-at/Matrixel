@@ -18,7 +18,6 @@ import {
   Lock,
   Menu,
   Moon,
-  Palette,
   PanelLeftOpen,
   Crosshair,
   PenTool,
@@ -55,8 +54,6 @@ import type {
   ThinkingMode,
   ThinkingRoutedBy,
 } from '../../types/chat';
-import { COLOR_PALETTES } from '../../constants/palettes';
-import { applyActiveDesignToDom, deleteCustomDesign, exportDesignTemplateJson, getAllAvailableDesigns, importCustomDesignFromJson } from '../../designs/designRegistry';
 import {
   checkCloudHealth,
   clearLocalRouteCache,
@@ -147,10 +144,12 @@ import {
   localizeModelRole,
   localizeModelSpeed,
   localizeModelTagline,
-  localizePaletteName,
-  localizePaletteSubtitle,
 } from '../../i18n/translations';
+import { HeaderModelBadgeButton } from './HeaderModelBadgeButton';
 import { HeaderModelPickerPopover } from './HeaderModelPickerPopover';
+import { HeaderDesignPalettePopover } from './HeaderDesignPalettePopover';
+import { HeaderCollapseEdgeBtn, HeaderRestoreFloatingBtn } from './HeaderCollapseToggle';
+import { HeaderOpenWorkspacesBar, type MatrixelCenterStageId } from './HeaderOpenWorkspacesBar';
 import { HebammeWindowHelpButton } from '../../modules/hebamme/HebammeWindowHelpButton';
 import { getOpenTodoStats, subscribeNotesTodoChanges } from '../../services/notesTodoStorage';
 
@@ -248,9 +247,15 @@ export interface AppTopHeaderBarProps {
   isNotesOpen?: boolean;
   activeBackdropStage?: 'whiteboard' | 'notes-todo';
   onToggleNotes?: () => void;
+  activeCenterStage?: MatrixelCenterStageId;
+  easelStageOpen?: boolean;
+  whiteboardStageOpen?: boolean;
+  notesTodoStageOpen?: boolean;
+  onSelectCenterStage?: (stage: MatrixelCenterStageId) => void;
+  onCloseWorkspaceStage?: (stage: 'easel' | 'whiteboard' | 'notes-todo' | 'workbench') => void;
 }
 
-export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activeMemory, activePaletteId, activeProfile, activeThinkingMode, appLockActive, baseDefaultProfile, chatParamSnapshot, chatParamsHighlightTimerRef, chatParamsHighlighted, chatParamsSectionRef, cloudCategoryFilter, cloudHealth, cloudUser, defaultAi, defaultAiToast, desktopSidebarCollapsed, e2eeActive, enabledModules, fetchingGeminiLive, formatCtxShortLocalized, formatProfileDisplayName, geminiConfigured, geminiLiveError, handleActivateLiveOrManualGeminiModel, handleChangeChatNumCtx, handleChangeChatTemperature, handleChangeThinkingMode, handleClearDefaultAi, handleExportMarkdown, handleLoadLiveGeminiModels, handleNewChat, handleResetChatParamsToDefault, handleSaveCurrentAsModelDefault, handleSelectEngineProfile, handleSelectModel, handleSelectNoAiMode, handleSetDefaultAi, handleToggleNoAiMode, handleWakeHomePc, isNoAiMode, isWorkbenchRunning, language, lastActiveAi, liveGeminiModels, localRouteVersion, locale, manualGeminiId, memoryError, modelPickerOpen, modelPickerRef, openSettings, setActiveConversationId, p2pDisconnectedAlert, p2pStatus, palettePickerOpen, palettePickerRef, profiles, savedDefaultToast, setChatParamSnapshot, setChatParamsHighlighted, setCloudCategoryFilter, setDesktopSidebarCollapsed, setIsAppLocked, setLiveGeminiModels, setManualGeminiId, setMemoryInspectorInitialTab, setMemoryModalOpen, setMobileMenuOpen, setModelPickerOpen, setPalettePickerOpen, setProfileModalOpen, setSettings, setShowManualGeminiInput, setWorkbenchPanelOpen, settings, showManualGeminiInput, simpleMode, syncProvider, t, toggleTheme, userProfile, wolButtonState, wolConfig, workbenchDbStats, workbenchPanelOpen, easelPanelOpen, setEaselPanelOpen, easelVersionCount, isNotesOpen, activeBackdropStage, onToggleNotes }: AppTopHeaderBarProps) {
+export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activeMemory, activePaletteId, activeProfile, activeThinkingMode, appLockActive, baseDefaultProfile, chatParamSnapshot, chatParamsHighlightTimerRef, chatParamsHighlighted, chatParamsSectionRef, cloudCategoryFilter, cloudHealth, cloudUser, defaultAi, defaultAiToast, desktopSidebarCollapsed, e2eeActive, enabledModules, fetchingGeminiLive, formatCtxShortLocalized, formatProfileDisplayName, geminiConfigured, geminiLiveError, handleActivateLiveOrManualGeminiModel, handleChangeChatNumCtx, handleChangeChatTemperature, handleChangeThinkingMode, handleClearDefaultAi, handleExportMarkdown, handleLoadLiveGeminiModels, handleNewChat, handleResetChatParamsToDefault, handleSaveCurrentAsModelDefault, handleSelectEngineProfile, handleSelectModel, handleSelectNoAiMode, handleSetDefaultAi, handleToggleNoAiMode, handleWakeHomePc, isNoAiMode, isWorkbenchRunning, language, lastActiveAi, liveGeminiModels, localRouteVersion, locale, manualGeminiId, memoryError, modelPickerOpen, modelPickerRef, openSettings, setActiveConversationId, p2pDisconnectedAlert, p2pStatus, palettePickerOpen, palettePickerRef, profiles, savedDefaultToast, setChatParamSnapshot, setChatParamsHighlighted, setCloudCategoryFilter, setDesktopSidebarCollapsed, setIsAppLocked, setLiveGeminiModels, setManualGeminiId, setMemoryInspectorInitialTab, setMemoryModalOpen, setMobileMenuOpen, setModelPickerOpen, setPalettePickerOpen, setProfileModalOpen, setSettings, setShowManualGeminiInput, setWorkbenchPanelOpen, settings, showManualGeminiInput, simpleMode, syncProvider, t, toggleTheme, userProfile, wolButtonState, wolConfig, workbenchDbStats, workbenchPanelOpen, easelPanelOpen, setEaselPanelOpen, easelVersionCount, isNotesOpen, activeBackdropStage, onToggleNotes, activeCenterStage, easelStageOpen, whiteboardStageOpen, notesTodoStageOpen, onSelectCenterStage, onCloseWorkspaceStage }: AppTopHeaderBarProps) {
   const [hebammeActiveSpot, setHebammeActiveSpot] = React.useState<string | null>(null);
   const [isHeaderCollapsed, setIsHeaderCollapsed] = React.useState(false);
   const [todoStats, setTodoStats] = React.useState(() => getOpenTodoStats());
@@ -292,32 +297,6 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isHeaderCollapsed]);
 
-  if (isHeaderCollapsed) {
-    return (
-      <button
-        type="button"
-        onClick={() => {
-          setIsHeaderCollapsed(false);
-          window.dispatchEvent(new CustomEvent('matrixel:whiteboard-zen-mode', { detail: { active: false } }));
-        }}
-        style={
-          Capacitor.isNativePlatform()
-            ? { top: 'max(2.35rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))' }
-            : { top: 'max(0.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))' }
-        }
-        className={`fixed ${
-          Capacitor.isNativePlatform() ? 'top-9' : 'top-9 sm:top-3'
-        } ${
-          easelPanelOpen || workbenchPanelOpen ? 'right-[415px]' : 'right-3'
-        } z-[90] flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--lumina-surface)]/95 backdrop-blur-md border border-[var(--lumina-accent)]/50 text-xs font-bold text-[var(--lumina-text)] hover:scale-105 shadow-lg transition-all`}
-        title="Oberes Menü & Kopfleiste wieder einblenden (Esc)"
-      >
-        <ChevronDown className="w-4 h-4 text-[var(--lumina-accent)]" />
-        <span>Obere Leiste einblenden</span>
-      </button>
-    );
-  }
-
   const headerScrollRef = React.useRef<HTMLDivElement | null>(null);
   const [hdrCanScrollLeft, setHdrCanScrollLeft] = React.useState(false);
   const [hdrCanScrollRight, setHdrCanScrollRight] = React.useState(false);
@@ -326,29 +305,54 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
     const el = headerScrollRef.current;
     if (!el) return;
     const maxScroll = el.scrollWidth - el.clientWidth;
-    setHdrCanScrollLeft(el.scrollLeft > 4);
-    setHdrCanScrollRight(maxScroll - el.scrollLeft > 4);
+    const nextLeft = el.scrollLeft > 4;
+    const nextRight = maxScroll - el.scrollLeft > 4;
+    setHdrCanScrollLeft((prev) => (prev === nextLeft ? prev : nextLeft));
+    setHdrCanScrollRight((prev) => (prev === nextRight ? prev : nextRight));
   }, []);
 
   React.useEffect(() => {
-    updateHeaderScrollFade();
+    if (isHeaderCollapsed) return;
     const el = headerScrollRef.current;
     if (!el) return;
-    const onResize = () => updateHeaderScrollFade();
-    window.addEventListener('resize', onResize);
+    let rafId: number | null = null;
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        updateHeaderScrollFade();
+      });
+    };
+    scheduleUpdate();
+    window.addEventListener('resize', scheduleUpdate);
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => updateHeaderScrollFade());
+      ro = new ResizeObserver(() => scheduleUpdate());
       ro.observe(el);
       if (el.firstElementChild) ro.observe(el.firstElementChild);
     }
-    const t = window.setTimeout(updateHeaderScrollFade, 180);
+    const t = window.setTimeout(scheduleUpdate, 180);
     return () => {
-      window.removeEventListener('resize', onResize);
+      window.removeEventListener('resize', scheduleUpdate);
       window.clearTimeout(t);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       ro?.disconnect();
     };
-  }, [updateHeaderScrollFade, simpleMode, isNoAiMode, desktopSidebarCollapsed]);
+  }, [isHeaderCollapsed, updateHeaderScrollFade, simpleMode, isNoAiMode, desktopSidebarCollapsed]);
+
+  if (isHeaderCollapsed) {
+    return (
+      <HeaderRestoreFloatingBtn
+        onRestore={() => {
+          setIsHeaderCollapsed(false);
+          window.dispatchEvent(new CustomEvent('matrixel:whiteboard-zen-mode', { detail: { active: false } }));
+        }}
+        rightPanelOpen={Boolean(easelPanelOpen || workbenchPanelOpen)}
+        label="Obere Leiste einblenden"
+        title="Oberes Menü & Kopfleiste wieder einblenden (Esc)"
+      />
+    );
+  }
 
   const headerEdgeFadeClass = modelPickerOpen
     ? ''
@@ -364,7 +368,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
     <>
         {/* Compact Top Bar (extra top padding clears Android status bar on phones AND tablets; KI-Auswahl protected against horizontal squeeze) */}
         <header
-          className={`relative z-40 shrink-0 min-h-14 ${
+          className={`mx-header relative z-40 shrink-0 min-h-14 ${
             Capacitor.isNativePlatform()
               ? 'pt-7 pb-1.5 sm:pb-2'
               : 'pt-7 pb-1.5 sm:pt-2.5 sm:pb-2'
@@ -378,6 +382,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
           <div className="flex items-center gap-1 shrink-0">
             {/* Mobile Hamburger */}
             <button
+              data-mx-hdr-btn="true"
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8 text-[#444746] dark:text-[#C4C7C5]"
@@ -389,6 +394,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             {/* Desktop Expand Sidebar */}
             {desktopSidebarCollapsed && (
               <button
+                data-mx-hdr-btn="true"
                 type="button"
                 onClick={() => setDesktopSidebarCollapsed(false)}
                 className="hidden lg:flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl hover:bg-black/6 dark:hover:bg-white/8 text-[#444746] dark:text-[#C4C7C5]"
@@ -429,9 +435,15 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               </div>
             ) : (
             <div className="sm:relative flex flex-1 sm:flex-initial shrink-0 items-center gap-1 min-w-0" ref={modelPickerRef}>
-              <button data-hebamme-spot="main-hdr-model"
-                type="button"
-                onClick={() =>
+              <HeaderModelBadgeButton
+                activeProfile={activeProfile}
+                activeThinkingMode={activeThinkingMode}
+                desktopSidebarCollapsed={Boolean(desktopSidebarCollapsed)}
+                formatCtxShortLocalized={formatCtxShortLocalized}
+                isNoAiMode={Boolean(isNoAiMode)}
+                language={language}
+                modelPickerOpen={Boolean(modelPickerOpen)}
+                onToggleOpen={() =>
                   setModelPickerOpen((prev) => {
                     const next = !prev;
                     if (next) {
@@ -445,76 +457,9 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                     return next;
                   })
                 }
-                aria-label={t('app.modelSelectAria')}
-                className={`min-h-[40px] sm:min-h-[42px] flex-1 sm:flex-initial shrink-0 min-w-[115px] sm:min-w-[200px] flex items-center gap-1.5 sm:gap-2 rounded-2xl px-1.5 sm:px-2.5 py-1 transition-colors max-w-full sm:max-w-xs ${
-                  isNoAiMode
-                    ? 'border border-rose-500/50 bg-rose-500/10 hover:bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                    : 'hover:bg-black/5 dark:hover:bg-white/6'
-                }`}
-              >
-                <img
-                  src={MATRIXEL_LOGO_PATH}
-                  alt={t('modal.app.logoAlt')}
-                  className={`w-8 h-8 rounded-full object-cover border-2 border-amber-400/70 shadow-sm shrink-0 bg-[#0f172a] ${
-                    desktopSidebarCollapsed ? '' : 'lg:hidden'
-                  }`}
-                />
-                {isNoAiMode ? (
-                  <div className="min-w-0 flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
-                    <Ban className="w-4 h-4 shrink-0" />
-                    <span className="font-display text-sm sm:text-base font-semibold truncate">
-                      {t('common.noAi')}
-                    </span>
-                    <ChevronDown className="w-4 h-4 shrink-0" />
-                  </div>
-                ) : (
-                  <div className="min-w-0 text-left">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm sm:text-base font-semibold truncate">
-                        {formatProfileDisplayName(activeProfile)}
-                      </span>
-                      <ChevronDown className="w-4 h-4 shrink-0 text-[#5F6368] dark:text-[#9AA0A6]" />
-                    </div>
-                    <div className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6] truncate">
-                      {activeProfile.provider === 'gemini'
-                        ? (() => {
-                            const meta = getCloudModelCatalogItem(
-                              activeProfile.selectedModel,
-                              settings.customCloudModels
-                            );
-                            const isNarrowPhone = typeof window !== 'undefined' && window.innerWidth < 640;
-                            if (isNarrowPhone) {
-                              return meta.name;
-                            }
-                            const provSuffix = meta.providerLabel ? ` · ${meta.providerLabel}` : '';
-                            if (meta.category === 'image') {
-                              return `${meta.name}${provSuffix} · ${localizeModelRole(meta.roleLabel, t)}`;
-                            }
-                            if (meta.supportsThinking && meta.supportsTemperature) {
-                              return `${meta.name}${provSuffix} · T ${activeProfile.temperature.toFixed(1)} · ${formatThinkingModeLabel(activeThinkingMode, language)}`;
-                            }
-                            if (meta.supportsThinking) {
-                              return `${meta.name}${provSuffix} · ${t('app.thinkingPrefix')}: ${formatThinkingModeLabel(
-                                activeThinkingMode,
-                                language
-                              )}`;
-                            }
-                            if (meta.supportsTemperature) {
-                              return `${meta.name}${provSuffix} · T ${activeProfile.temperature.toFixed(1)}`;
-                            }
-                            return `${meta.name}${provSuffix}`;
-                          })()
-                        : typeof window !== 'undefined' && window.innerWidth < 640
-                        ? activeProfile.selectedModel
-                        : `${activeProfile.selectedModel} · T ${activeProfile.temperature.toFixed(1)}${
-                            activeProfile.provider === 'ollama'
-                              ? ` · ${formatCtxShortLocalized(activeProfile.numCtx)}`
-                              : ''
-                          }`}
-                    </div>
-                  </div>
-                )}
-              </button>
+                settings={settings}
+                t={t}
+              />
 
               {modelPickerOpen && (
                 <HeaderModelPickerPopover
@@ -571,14 +516,16 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             )}
 
               {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) - fest bei der Modell-Wahl */}
-              <button data-hebamme-spot="main-hdr-pause"
+              <button
+                data-hebamme-spot="main-hdr-pause"
+                data-mx-hdr-btn="true"
                 type="button"
                 onClick={handleToggleNoAiMode}
-                aria-pressed={isNoAiMode}
+                aria-pressed={Boolean(isNoAiMode)}
                 className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 ${
                   isNoAiMode
-                    ? 'bg-rose-500/18 border border-rose-500/45 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25'
-                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400'
+                    ? 'bg-white text-rose-700 border-2 border-rose-600 font-bold shadow-sm hover:bg-rose-50'
+                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/6 dark:hover:bg-white/8 hover:text-rose-600 dark:hover:text-rose-400'
                 }`}
                 title={
                   isNoAiMode
@@ -601,7 +548,10 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   activeProfile.selectedModel
                 );
                 return (
-                  <button data-hebamme-spot="main-hdr-star"
+                  <button
+                    data-hebamme-spot="main-hdr-star"
+                    data-mx-hdr-btn="true"
+                    data-active={isHeaderModelDefault ? 'true' : undefined}
                     type="button"
                     onClick={() => {
                       if (isHeaderModelDefault) {
@@ -634,10 +584,26 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 );
               })()}
               </div>
+              {onSelectCenterStage && onCloseWorkspaceStage && (
+                <div className="flex items-center mx-1 sm:mx-2 shrink-0">
+                  <HeaderOpenWorkspacesBar
+                    activeCenterStage={activeCenterStage || 'desktop'}
+                    easelStageOpen={Boolean(easelStageOpen)}
+                    whiteboardOpen={Boolean(whiteboardStageOpen)}
+                    notesTodoOpen={Boolean(notesTodoStageOpen)}
+                    workbenchOpen={Boolean(workbenchPanelOpen && enabledModules.workbench)}
+                    onSelectCenterStage={onSelectCenterStage}
+                    onCloseStage={onCloseWorkspaceStage}
+                  />
+                </div>
+              )}
               <div className="h-5 w-px bg-black/10 dark:bg-white/12 shrink-0 sm:hidden mx-0.5" aria-hidden="true" />
               <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 sm:ml-auto pr-2">
             {(wolConfig.enabled || hebammeActiveSpot === 'main-hdr-wol') && (
-              <button data-hebamme-spot="main-hdr-wol"
+              <button
+                data-hebamme-spot="main-hdr-wol"
+                data-mx-hdr-btn="true"
+                data-active={wolButtonState === 'awake' || wolButtonState === 'waking' ? 'true' : undefined}
                 type="button"
                 onClick={() => void handleWakeHomePc()}
                 disabled={wolButtonState === 'waking'}
@@ -686,7 +652,9 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               );
               if (showConferenceBarBelow && hebammeActiveSpot !== 'main-hdr-conf') return null;
               return (
-                <button data-hebamme-spot="main-hdr-conf"
+                <button
+                  data-hebamme-spot="main-hdr-conf"
+                  data-mx-hdr-btn="true"
                   type="button"
                   onClick={() => openSettings('conference')}
                   className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors shrink-0"
@@ -701,6 +669,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               ((cloudUser && (syncProvider === 'firebase' || syncProvider === 'supabase')) ||
                 Boolean(p2pStatus.roomCode || p2pStatus.connectedPeers.length > 0)) && (
               <button
+                data-mx-hdr-btn="true"
+                data-active="true"
                 type="button"
                 onClick={() => openSettings('data')}
                 className="inline-flex items-center gap-1 min-h-[32px] rounded-full border border-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/45 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/70 transition-colors shrink-0 mr-0.5"
@@ -712,9 +682,33 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               </button>
             )}
             {((!simpleMode && enabledModules.workbench) || hebammeActiveSpot === 'main-hdr-wb') && (
-              <button data-hebamme-spot="main-hdr-wb"
+              <button
+                data-hebamme-spot="main-hdr-wb"
+                data-mx-hdr-btn="true"
+                data-active={workbenchPanelOpen ? 'true' : undefined}
                 type="button"
-                onClick={() => setWorkbenchPanelOpen((prev) => { const next = !prev; if (next && setEaselPanelOpen) setEaselPanelOpen(false); return next; })}
+                onClick={() =>
+                  setWorkbenchPanelOpen((prev) => {
+                    const next = !prev;
+                    if (next && easelPanelOpen) {
+                      const MIN_CHAT_STAGE_WIDTH = 420;
+                      const APPROX_DUAL_PANELS_WIDTH = 860;
+                      const APPROX_LEFT_SIDEBAR_WIDTH = 300;
+                      const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1440;
+                      if (viewportW >= 1280) {
+                        if (
+                          !desktopSidebarCollapsed &&
+                          viewportW - APPROX_DUAL_PANELS_WIDTH - APPROX_LEFT_SIDEBAR_WIDTH < MIN_CHAT_STAGE_WIDTH
+                        ) {
+                          setDesktopSidebarCollapsed(true);
+                        }
+                      } else if (setEaselPanelOpen) {
+                        setEaselPanelOpen(false);
+                      }
+                    }
+                    return next;
+                  })
+                }
                 className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 transition-colors ${
                   workbenchPanelOpen || workbenchDbStats.isPopulated
                     ? 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
@@ -724,7 +718,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   t('app.wbToggleTitle')
                 }
                 aria-label={t('app.wbToggleAria')}
-                aria-pressed={workbenchPanelOpen}
+                aria-pressed={Boolean(workbenchPanelOpen)}
               >
                 <Wrench className={`w-5 h-5 shrink-0 ${isWorkbenchRunning ? 'animate-pulse' : ''}`} />
                 {Boolean(activeConvProjectId) && workbenchDbStats.blockCount > 0 && (
@@ -737,11 +731,28 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             {((!simpleMode && enabledModules.easel) || hebammeActiveSpot === 'main-hdr-easel') && setEaselPanelOpen && (
               <button
                 data-hebamme-spot="main-hdr-easel"
+                data-mx-hdr-btn="true"
+                data-active={easelPanelOpen ? 'true' : undefined}
                 type="button"
                 onClick={() =>
                   setEaselPanelOpen((prev) => {
                     const next = !prev;
-                    if (next) setWorkbenchPanelOpen(false);
+                    if (next && workbenchPanelOpen) {
+                      const MIN_CHAT_STAGE_WIDTH = 420;
+                      const APPROX_DUAL_PANELS_WIDTH = 860;
+                      const APPROX_LEFT_SIDEBAR_WIDTH = 300;
+                      const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1440;
+                      if (viewportW >= 1280) {
+                        if (
+                          !desktopSidebarCollapsed &&
+                          viewportW - APPROX_DUAL_PANELS_WIDTH - APPROX_LEFT_SIDEBAR_WIDTH < MIN_CHAT_STAGE_WIDTH
+                        ) {
+                          setDesktopSidebarCollapsed(true);
+                        }
+                      } else {
+                        setWorkbenchPanelOpen(false);
+                      }
+                    }
                     return next;
                   })
                 }
@@ -765,16 +776,18 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             {onToggleNotes && (
               <button
                 data-hebamme-spot="main-hdr-notes"
+                data-mx-hdr-btn="true"
+                data-active={activeCenterStage ? (activeCenterStage === 'whiteboard' ? 'true' : undefined) : (isNotesOpen && activeBackdropStage !== 'notes-todo' ? 'true' : undefined)}
                 type="button"
                 onClick={onToggleNotes}
                 className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center rounded-full px-2 sm:px-2.5 transition-colors ${
-                  isNotesOpen && activeBackdropStage !== 'notes-todo'
+                  (activeCenterStage ? activeCenterStage === 'whiteboard' : Boolean(isNotesOpen && activeBackdropStage !== 'notes-todo'))
                     ? 'text-[var(--lumina-accent-text)] bg-[var(--lumina-accent-soft)]/45'
                     : 'text-[var(--lumina-accent-text)]/65 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
                 }`}
                 title="Skizzenblock & Notizleinwand"
                 aria-label="Skizzenblock & Notizleinwand"
-                aria-pressed={Boolean(isNotesOpen && activeBackdropStage !== 'notes-todo')}
+                aria-pressed={Boolean(activeCenterStage ? activeCenterStage === 'whiteboard' : (isNotesOpen && activeBackdropStage !== 'notes-todo'))}
               >
                 <PenTool className="w-5 h-5 shrink-0" />
               </button>
@@ -782,12 +795,13 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             {enabledModules.inspector !== false && (
               <>
                 <button
+                  data-mx-hdr-btn="true"
                   type="button"
                   onClick={(e) => {
                     e.currentTarget.blur();
                     window.dispatchEvent(new CustomEvent('matrixel:toggle-screen-capture', { detail: { clientX: e.clientX, clientY: e.clientY } }));
                   }}
-                  className="p-2 rounded-full transition-all duration-200 text-[var(--lumina-accent)] hover:bg-[var(--lumina-accent)]/15 focus:outline-none focus-visible:outline-none focus:ring-0"
+                  className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center p-2 rounded-full transition-all duration-200 text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 focus:outline-none focus-visible:outline-none focus:ring-0"
                   title="Screenshot aufnehmen (Ganzes Fenster oder Rechteck-Auswahl · Kompakt JPG / Original PNG)"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2.1} viewBox="0 0 24 24">
@@ -796,12 +810,13 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   </svg>
                 </button>
                 <button
+                  data-mx-hdr-btn="true"
                   type="button"
                   onClick={(e) => {
                     e.currentTarget.blur();
                     window.dispatchEvent(new CustomEvent('matrixel:toggle-ui-inspector'));
                   }}
-                  className="p-2 rounded-full transition-all duration-200 text-[var(--lumina-accent)] hover:bg-[var(--lumina-accent)]/15 focus:outline-none focus-visible:outline-none focus:ring-0"
+                  className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center p-2 rounded-full transition-all duration-200 text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 focus:outline-none focus-visible:outline-none focus:ring-0"
                   title="Bauteil- & Quellcode-Inspektor (.tsx-Datei + Diagnose-Screenshot für die KI)"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2.1} viewBox="0 0 24 24">
@@ -814,6 +829,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             )}
             <OllamaVramStatusBadge baseUrl={activeProfile?.baseUrl} />
             <button
+              data-mx-hdr-btn="true"
+              data-active={activeCenterStage ? (activeCenterStage === 'notes-todo' ? 'true' : undefined) : (isNotesOpen && activeBackdropStage === 'notes-todo' ? 'true' : undefined)}
               type="button"
               onClick={() =>
                 window.dispatchEvent(
@@ -823,7 +840,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 )
               }
               className={`relative min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center rounded-full px-2 sm:px-2.5 transition-colors ${
-                isNotesOpen && activeBackdropStage === 'notes-todo'
+                (activeCenterStage ? activeCenterStage === 'notes-todo' : Boolean(isNotesOpen && activeBackdropStage === 'notes-todo'))
                   ? 'text-[var(--lumina-accent-text)] bg-[var(--lumina-accent-soft)]/45'
                   : 'text-[var(--lumina-accent-text)]/70 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
               }`}
@@ -833,7 +850,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   : 'Notizen & To-Do-Listen öffnen'
               }
               aria-label="Notizen & To-Do-Listen öffnen"
-              aria-pressed={Boolean(isNotesOpen && activeBackdropStage === 'notes-todo')}
+              aria-pressed={Boolean(activeCenterStage ? activeCenterStage === 'notes-todo' : (isNotesOpen && activeBackdropStage === 'notes-todo'))}
             >
               <ClipboardList className="w-5 h-5 shrink-0" />
               {todoStats.openTotal > 0 && (
@@ -842,17 +859,10 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => setIsHeaderCollapsed(true)}
-              className="p-2 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] hover:bg-[var(--lumina-accent-soft)]/45 rounded-xl transition-all"
-              title="Oberes Menü ausblenden"
-              aria-label="Oberes Menü ausblenden"
-            >
-              <ChevronUp className="w-4 h-4" />
-            </button>
             {(!simpleMode || hebammeActiveSpot === 'main-hdr-memory') && (
-              <button data-hebamme-spot="main-hdr-memory"
+              <button
+                data-hebamme-spot="main-hdr-memory"
+                data-mx-hdr-btn="true"
                 type="button"
                 onClick={() => {
                   setMemoryInspectorInitialTab('conversation');
@@ -896,7 +906,9 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             )}
 
             {((!simpleMode && activeConversation && activeConversation.messages.length > 0) || hebammeActiveSpot === 'main-hdr-export') && (
-              <button data-hebamme-spot="main-hdr-export"
+              <button
+                data-hebamme-spot="main-hdr-export"
+                data-mx-hdr-btn="true"
                 type="button"
                 onClick={handleExportMarkdown}
                 className="hidden sm:flex min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
@@ -908,6 +920,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             )}
 
             <button
+              data-mx-hdr-btn="true"
               type="button"
               onClick={() => handleNewChat()}
               className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
@@ -918,186 +931,20 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             </button>
 
             {/* Quick Color Palette Picker */}
-            <div className="relative" ref={palettePickerRef}>
-              <button data-hebamme-spot="main-hdr-palette"
-                type="button"
-                onClick={() => setPalettePickerOpen((prev) => !prev)}
-                className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
-                title={t('app.choosePaletteTitle')}
-                aria-label={t('app.choosePaletteTitle')}
-              >
-                <Palette className="w-5 h-5" />
-              </button>
+            <HeaderDesignPalettePopover
+              palettePickerRef={palettePickerRef}
+              palettePickerOpen={palettePickerOpen}
+              setPalettePickerOpen={setPalettePickerOpen}
+              settings={settings}
+              setSettings={setSettings}
+              activePaletteId={activePaletteId}
+              t={t}
+              language={language}
+            />
 
-              {palettePickerOpen && (
-                <div className="fixed top-14 right-2 sm:right-5 w-60 max-w-[calc(100vw-1rem)] max-h-[80vh] overflow-y-auto rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-2 z-[70]">
-                  <div className="px-1.5 pt-1 pb-2 mb-1.5 border-b border-black/8 dark:border-white/10 space-y-1.5">
-                    <span className="block px-1 text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
-                      {t('settings.designModeLabel')}
-                    </span>
-                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-black/5 dark:bg-white/6 p-0.5">
-                      {(
-                        [
-                          { id: 'system' as const, label: t('settings.themeSystemShort') },
-                          { id: 'light' as const, label: t('settings.themeLight') },
-                          { id: 'dark' as const, label: t('settings.themeDark') },
-                        ]
-                      ).map((opt) => {
-                        const active = (settings.theme ?? 'system') === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setSettings((prev) => ({ ...prev, theme: opt.id }))}
-                            className={`min-h-[30px] rounded-lg px-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-white dark:bg-[#282A2C] text-[var(--lumina-accent-text)] shadow-xs'
-                                : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className="px-2.5 pt-1 pb-1 flex items-center justify-between">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
-                      {t('app.chooseDesignTitle')}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <label className="text-[10px] px-1.5 py-0.5 rounded-md cursor-pointer text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/10" title={t('design.importHint')}>
-                        + {t('design.loadBtn')}
-                        <input
-                          type="file"
-                          accept=".json,application/json"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (!f) return;
-                            f.text().then((txt) => {
-                              try {
-                                const imported = importCustomDesignFromJson(txt);
-                                setSettings((prev) => ({ ...prev, design: imported.id }));
-                                applyActiveDesignToDom(imported.id);
-                              } catch (err) {
-                                alert(err instanceof Error ? err.message : 'Ungültige Design-Datei');
-                              }
-                            });
-                            e.currentTarget.value = '';
-                          }}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const blob = new Blob([exportDesignTemplateJson(settings.design)], { type: 'application/json' });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = `${settings.design || 'sculpted'}.matrixel-design.json`;
-                          a.click();
-                          URL.revokeObjectURL(url);
-                        }}
-                        className="text-[10px] px-1.5 py-0.5 rounded-md text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/10"
-                        title={t('design.exportHint')}
-                      >
-                        ↓ JSON
-                      </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 px-1 pb-2.5 mb-2 border-b border-black/8 dark:border-white/8">
-                    {getAllAvailableDesigns().map((dsn) => {
-                      const activeDsn = (settings.design || 'sculpted') === dsn.id;
-                      const isCustom = !['minimal', 'sculpted', 'shadow', 'glass', 'paper', 'steampunk', 'winxp', 'retro95'].includes(dsn.id);
-                      const dsnTitle = dsn.nameKey ? t(dsn.nameKey as any) : dsn.fallbackName;
-                      const dsnSub = dsn.subtitleKey ? t(dsn.subtitleKey as any) : dsn.fallbackSubtitle;
-                      return (
-                        <div key={dsn.id} className="relative group">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSettings((prev) => ({ ...prev, design: dsn.id }));
-                              applyActiveDesignToDom(dsn.id);
-                            }}
-                            className={`w-full rounded-xl px-2.5 py-2 text-left transition-all cursor-pointer border ${
-                              activeDsn
-                                ? 'bg-[var(--lumina-accent-soft)] border-[var(--lumina-accent)] text-[var(--lumina-accent-soft-fg)] shadow-xs'
-                                : 'border-black/8 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/6'
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-sm leading-none">{dsn.icon}</span>
-                              <span className="text-[11px] font-semibold truncate">{dsnTitle}</span>
-                            </div>
-                            <div className="text-[9.5px] opacity-75 truncate mt-0.5">{dsnSub}</div>
-                          </button>
-                          {isCustom && (
-                            <button
-                              type="button"
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                deleteCustomDesign(dsn.id);
-                                setSettings((prev) => ({ ...prev, design: 'sculpted' }));
-                                applyActiveDesignToDom('sculpted');
-                              }}
-                              className="absolute top-1 right-1 w-4 h-4 rounded-full bg-black/20 text-white text-[10px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100"
-                              title="Eigenes Design entfernen"
-                            >
-                              ×
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div className="px-2.5 pb-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
-                      {t('app.choosePaletteTitle')}
-                    </span>
-                  </div>
-                  <div className="space-y-1">
-                    {COLOR_PALETTES.map((pal) => {
-                      const isChosen = activePaletteId === pal.id;
-                      return (
-                        <button
-                          key={pal.id}
-                          type="button"
-                          onClick={() => {
-                            setSettings((prev) => ({ ...prev, palette: pal.id }));
-                          }}
-                          className={`w-full min-h-[40px] flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left transition-colors ${
-                            isChosen
-                              ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
-                              : 'hover:bg-black/5 dark:hover:bg-white/6'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold truncate">
-                              {localizePaletteName(pal.id, t)}
-                            </div>
-                            <div className="text-[10px] opacity-75 truncate">
-                              {localizePaletteSubtitle(pal.id, t)}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {pal.swatches.map((hex, idx) => (
-                              <span
-                                key={idx}
-                                className="w-3 h-3 rounded-full border border-black/10 dark:border-white/15"
-                                style={{ backgroundColor: hex }}
-                              />
-                            ))}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <button data-hebamme-spot="main-hdr-settings"
+            <button
+              data-hebamme-spot="main-hdr-settings"
+              data-mx-hdr-btn="true"
               type="button"
               onClick={() => openSettings('engines')}
               className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
@@ -1111,6 +958,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
 
             {appLockActive && (
               <button
+                data-mx-hdr-btn="true"
                 type="button"
                 onClick={() => setIsAppLocked(true)}
                 className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45 transition-colors"
@@ -1128,7 +976,9 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   : userProfile.userName;
               const profileLabel = t('app.myProfileTitle', { name: displayUserName });
               return (
-                <button data-hebamme-spot="main-hdr-profile"
+                <button
+                  data-hebamme-spot="main-hdr-profile"
+                  data-mx-hdr-btn="true"
                   type="button"
                   onClick={() => setProfileModalOpen(true)}
                   className="min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full hover:bg-[var(--lumina-accent-soft)]/45 transition-colors p-0.5 sm:p-1"
@@ -1149,6 +999,11 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               </div>
             </div>
           </div>
+
+          <HeaderCollapseEdgeBtn
+            onCollapse={() => setIsHeaderCollapsed(true)}
+            title="Oberes Menü ausblenden"
+          />
         </header>
     </>
   );

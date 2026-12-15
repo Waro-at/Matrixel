@@ -1019,6 +1019,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Search className="w-4 h-4 absolute left-3 text-[#5F6368] dark:text-[#9AA0A6] pointer-events-none" />
           <input
             type="search"
+            name="matrixel-sidebar-chat-search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-form-type="other"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -1181,7 +1189,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           onPointerMove={longPressHandlers.onPointerMove}
                           onPointerUp={longPressHandlers.onPointerUp}
                           onPointerCancel={longPressHandlers.onPointerCancel}
-                          className={`group flex items-center gap-1 rounded-xl px-2 transition-colors ${
+                          data-mx-row="folder"
+                          className={`mx-card group flex items-center gap-1 px-2 py-1 transition-colors ${
                             isDragTarget
                               ? 'bg-[var(--lumina-accent-soft)] ring-2 ring-[var(--lumina-accent)] text-[var(--lumina-accent-soft-fg)]'
                               : isMenuOpenForFolder
@@ -1245,12 +1254,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                               <button
                                 type="button"
+                                data-mx-ghost="true"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   onNewChatInCategory(catName);
                                   onCloseMobile();
                                 }}
-                                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/8 dark:hover:bg-white/10 text-[#5F6368] dark:text-[#9AA0A6] transition-opacity shrink-0"
+                                className="mx-icon-ghost mx-cmp-icon w-6 h-6 flex items-center justify-center p-0 opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/8 dark:hover:bg-white/10 text-[#5F6368] dark:text-[#9AA0A6] transition-opacity shrink-0"
                                 title={t('sidebar.newChatInFolderTitle', { folder: catName })}
                                 aria-label={t('sidebar.newChatInFolderTitle', { folder: catName })}
                               >
@@ -1259,12 +1269,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                               <button
                                 type="button"
+                                data-mx-ghost="true"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   const rect = e.currentTarget.getBoundingClientRect();
                                   openCategoryMenu(catName, rect.right - 12, rect.bottom + 4, 'auto');
                                 }}
-                                className={`min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg transition-opacity shrink-0 hover:bg-black/8 dark:hover:bg-white/10 ${
+                                className={`mx-icon-ghost mx-cmp-icon w-6 h-6 flex items-center justify-center p-0 transition-opacity shrink-0 hover:bg-black/8 dark:hover:bg-white/10 text-[#5F6368] dark:text-[#9AA0A6] ${
                                   isMenuOpenForFolder
                                     ? 'opacity-100'
                                     : 'opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100'

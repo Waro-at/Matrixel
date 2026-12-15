@@ -7,6 +7,7 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Cpu, Sparkles, Wand2, X } from 'lucide-react';
 import { EaselCanvasStage, type MaskExportBundle } from './EaselCanvasStage';
+import { EaselCloudModelPicker } from './EaselCloudModelPicker';
 import { EaselPortfolioHeaderBar } from './EaselPortfolioHeaderBar';
 import { EaselLightboxGrid } from './EaselLightboxGrid';
 import { saveImageBlobOnAndroidNative } from '../../utils/exportFile';
@@ -47,6 +48,7 @@ import type {
 
 interface EaselPanelProps {
   isOpen: boolean;
+  forceColumnMode?: boolean;
   onClose: () => void;
   onOpenLocalSettings: () => void;
   activeHomeRouteUrl?: string | null;
@@ -380,7 +382,7 @@ export function EaselPanel(props: EaselPanelProps) {
 
   if (!props.isOpen || !db) return null;
 
-  const isBackdrop = layout === 'backdrop' && !isCompactViewport;
+  const isBackdrop = layout === 'backdrop' && !isCompactViewport && !props.forceColumnMode;
   const resTier: EaselResolutionTier = cfg.resolutionTier || '1K';
   const activeEngineSummary =
     cfg.engineMode === 'local'
@@ -453,6 +455,97 @@ export function EaselPanel(props: EaselPanelProps) {
     }
   };
 
+  const studioSettingsDrawerNode = studioSettingsOpen ? (
+    <div data-mx-modal="window" className="mx-window p-3 space-y-2.5 text-xs z-20">
+      <div className="mx-segment grid grid-cols-2 gap-1 p-1">
+        <button
+          type="button"
+          data-active={cfg.engineMode !== 'local' ? 'true' : undefined}
+          onClick={() => patchCfg({ engineMode: 'cloud' })}
+          className="mx-btn py-1.5 px-2 text-[11px] font-medium transition-colors"
+        >
+          ☁️ Cloud-Bild-KI
+        </button>
+        <button
+          type="button"
+          data-active={cfg.engineMode === 'local' ? 'true' : undefined}
+          onClick={() => patchCfg({ engineMode: 'local', localEnabled: true })}
+          className="mx-btn py-1.5 px-2 text-[11px] font-medium transition-colors"
+        >
+          🏠 Lokale Heim-GPU
+        </button>
+      </div>
+
+      {cfg.engineMode !== 'local' ? (
+        <div className="space-y-2">
+          <div className="grid grid-cols-3 gap-1">
+            {([
+              ['gemini', 'Gemini'],
+              ['openrouter', 'OpenRouter'],
+              ['openai', 'OpenAI'],
+            ] as const).map(([prov, lbl]) => {
+              const active = cfg.cloudProvider === prov;
+              return (
+                <button
+                  key={prov}
+                  type="button"
+                  data-active={active ? 'true' : undefined}
+                  onClick={() => {
+                    const first = EASEL_CLOUD_MODEL_PRESETS[prov as EaselCloudProvider]?.[0]?.id || '';
+                    patchCfg({ cloudProvider: prov as EaselCloudProvider, cloudModel: first });
+                  }}
+                  className="mx-choice py-1.5 px-2 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors"
+                >
+                  <span>{lbl}</span>
+                  {active && <Check className="w-3 h-3 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+
+          <EaselCloudModelPicker
+            provider={cfg.cloudProvider}
+            value={cfg.cloudModel}
+            onChange={(modelId) => patchCfg({ cloudModel: modelId })}
+          />
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="rounded-xl bg-[#F8F9FA] dark:bg-[#141518] px-2.5 py-2 text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+            Nutzt deinen zentral eingerichteten Bild-Server aus dem Matrixel-Herz ({resolveEffectiveEaselLocalUrl(cfg, props.activeHomeRouteUrl)}).
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-[11px]">
+            <label className="flex flex-col">
+              <span className="text-[#5F6368] dark:text-[#9AA0A6]">Schritte (Steps): {customSteps}</span>
+              <input type="range" min={4} max={50} value={customSteps}
+                onChange={(e) => setCustomSteps(Number(e.target.value))} className="accent-[var(--lumina-accent)]" />
+            </label>
+            <label className="flex flex-col">
+              <span className="text-[#5F6368] dark:text-[#9AA0A6]">CFG-Stärke: {cfgScale}</span>
+              <input type="range" min={1} max={15} step={0.5} value={cfgScale}
+                onChange={(e) => setCfgScale(Number(e.target.value))} className="accent-[var(--lumina-accent)]" />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {/* Einheitlicher Sprung ins Matrixel-Herz (wie in der Werkbank!) */}
+      <div className="pt-1.5 border-t border-black/8 dark:border-white/8">
+        <button
+          type="button"
+          onClick={() => {
+            setStudioSettingsOpen(false);
+            props.onOpenLocalSettings();
+          }}
+          className="w-full py-1.5 px-2 rounded-xl flex items-center gap-2 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/6"
+        >
+          <Cpu className="w-4 h-4 shrink-0" />
+          <span>Anbieter & Heim-Server in Einstellungen verwalten…</span>
+        </button>
+      </div>
+    </div>
+  ) : null;
+
   const headerNode = (
     <>
       <EaselPortfolioHeaderBar
@@ -462,6 +555,7 @@ export function EaselPanel(props: EaselPanelProps) {
         settingsOpen={studioSettingsOpen}
         onToggleSettings={() => setStudioSettingsOpen((v) => !v)}
         activeEngineSummary={activeEngineSummary}
+        studioSettingsDrawer={studioSettingsDrawerNode}
         portfolios={db.portfolios}
         activePortfolioId={db.activePortfolioId}
         onSelectPortfolio={(id) => {
@@ -563,114 +657,6 @@ export function EaselPanel(props: EaselPanelProps) {
         }}
         onClose={props.onClose}
       />
-
-      {/* Aufklappbares Studio-⚙️-Fenster (exakt im Geschwister-Stil zur Werkbank!) */}
-      {studioSettingsOpen && (
-        <div className="rounded-2xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F22] shadow-lg p-3 space-y-2.5 text-xs z-20">
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F1F3F4] dark:bg-[#131314]">
-            <button
-              type="button"
-              onClick={() => patchCfg({ engineMode: 'cloud' })}
-              className={`py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
-                cfg.engineMode !== 'local'
-                  ? 'bg-white dark:bg-[#282A2E] text-[#1F1F1F] dark:text-white shadow-2xs'
-                  : 'text-[#5F6368] dark:text-[#9AA0A6]'
-              }`}
-            >
-              ☁️ Cloud-Bild-KI
-            </button>
-            <button
-              type="button"
-              onClick={() => patchCfg({ engineMode: 'local', localEnabled: true })}
-              className={`py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
-                cfg.engineMode === 'local'
-                  ? 'bg-white dark:bg-[#282A2E] text-[#1F1F1F] dark:text-white shadow-2xs'
-                  : 'text-[#5F6368] dark:text-[#9AA0A6]'
-              }`}
-            >
-              🏠 Lokale Heim-GPU
-            </button>
-          </div>
-
-          {cfg.engineMode !== 'local' ? (
-            <div className="space-y-2">
-              <div className="grid grid-cols-3 gap-1">
-                {([
-                  ['gemini', 'Gemini'],
-                  ['openrouter', 'OpenRouter'],
-                  ['openai', 'OpenAI'],
-                ] as const).map(([prov, lbl]) => {
-                  const active = cfg.cloudProvider === prov;
-                  return (
-                    <button
-                      key={prov}
-                      type="button"
-                      onClick={() => {
-                        const first = EASEL_CLOUD_MODEL_PRESETS[prov as EaselCloudProvider]?.[0]?.id || '';
-                        patchCfg({ cloudProvider: prov as EaselCloudProvider, cloudModel: first });
-                      }}
-                      className={`py-1.5 px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
-                        active
-                          ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
-                          : 'border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5'
-                      }`}
-                    >
-                      <span>{lbl}</span>
-                      {active && <Check className="w-3 h-3 shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">Aktives Bild-Modell:</label>
-                <select
-                  value={cfg.cloudModel}
-                  onChange={(e) => patchCfg({ cloudModel: e.target.value })}
-                  className="w-full rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1.5 text-xs"
-                >
-                  {(EASEL_CLOUD_MODEL_PRESETS[cfg.cloudProvider] || []).map((m) => (
-                    <option key={m.id} value={m.id}>{m.label}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="rounded-xl bg-[#F8F9FA] dark:bg-[#141518] px-2.5 py-2 text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-                Nutzt deinen zentral eingerichteten Bild-Server aus dem Matrixel-Herz ({resolveEffectiveEaselLocalUrl(cfg, props.activeHomeRouteUrl)}).
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <label className="flex flex-col">
-                  <span className="text-[#5F6368] dark:text-[#9AA0A6]">Schritte (Steps): {customSteps}</span>
-                  <input type="range" min={4} max={50} value={customSteps}
-                    onChange={(e) => setCustomSteps(Number(e.target.value))} className="accent-[var(--lumina-accent)]" />
-                </label>
-                <label className="flex flex-col">
-                  <span className="text-[#5F6368] dark:text-[#9AA0A6]">CFG-Stärke: {cfgScale}</span>
-                  <input type="range" min={1} max={15} step={0.5} value={cfgScale}
-                    onChange={(e) => setCfgScale(Number(e.target.value))} className="accent-[var(--lumina-accent)]" />
-                </label>
-              </div>
-            </div>
-          )}
-
-          {/* Einheitlicher Sprung ins Matrixel-Herz (wie in der Werkbank!) */}
-          <div className="pt-1.5 border-t border-black/8 dark:border-white/8">
-            <button
-              type="button"
-              onClick={() => {
-                setStudioSettingsOpen(false);
-                props.onOpenLocalSettings();
-              }}
-              className="w-full py-1.5 px-2 rounded-xl flex items-center gap-2 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/6"
-            >
-              <Cpu className="w-4 h-4 shrink-0" />
-              <span>Anbieter & Heim-Server in Einstellungen verwalten…</span>
-            </button>
-          </div>
-        </div>
-      )}
     </>
   );
 
@@ -740,7 +726,7 @@ export function EaselPanel(props: EaselPanelProps) {
 
   const controlsNode = (
     <div className="space-y-3">
-      {infoBanner && <div className="rounded-xl bg-blue-500/15 border border-blue-500/40 px-3 py-2 text-xs text-blue-700 dark:text-blue-200">{infoBanner}</div>}
+      {infoBanner && <div className="rounded-xl bg-[var(--lumina-accent-soft)]/55 border border-[var(--lumina-accent)]/40 px-3 py-2 text-xs text-[var(--lumina-accent-text)] font-medium">{infoBanner}</div>}
       {errorMsg && <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">{errorMsg}</div>}
 
       {/* Wunsch-Eingabe */}
@@ -772,9 +758,13 @@ export function EaselPanel(props: EaselPanelProps) {
           </div>
         </div>
 
-        <textarea rows={3} value={wish} onChange={(e) => setWish(e.target.value)}
+        <textarea
+          rows={3}
+          value={wish}
+          onChange={(e) => setWish(e.target.value)}
           placeholder="Beschreibe auf Deutsch, was du sehen oder am aktuellen Bild verändern möchtest…"
-          className="w-full rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-[var(--lumina-accent)] outline-none" />
+          className="mx-input w-full rounded-xl bg-[var(--mx-input-bg)] border border-[var(--mx-input-border)] px-3 py-2 text-xs text-[var(--mx-input-fg)] focus:ring-2 focus:ring-[var(--lumina-accent)] outline-none"
+        />
 
         {currentVersion && (
           <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none">
@@ -795,26 +785,30 @@ export function EaselPanel(props: EaselPanelProps) {
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center gap-1">
           {(['1:1', '16:9', '9:16', '4:3', '3:4', '21:9', '2:3'] as EaselAspectRatio[]).map((ar) => (
-            <button key={ar} type="button" onClick={() => setAspectRatio(ar)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold ${
-                aspectRatio === ar
-                  ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]'
-                  : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
-              }`}>
+            <button
+              key={ar}
+              type="button"
+              data-active={aspectRatio === ar ? 'true' : undefined}
+              onClick={() => setAspectRatio(ar)}
+              className={`mx-btn px-2 py-1 text-[11px] font-semibold ${
+                aspectRatio === ar ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]' : ''
+              }`}
+            >
               {ar}
             </button>
           ))}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-          <div className="inline-flex items-center gap-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5 font-semibold" title="Auflösung wählen">
+          <div className="mx-segment inline-flex items-center gap-0.5 p-0.5 font-semibold" title="Auflösung wählen">
             {(['1K', '2K', '4K'] as EaselResolutionTier[]).map((tr) => (
               <button
                 key={tr}
                 type="button"
+                data-active={resTier === tr ? 'true' : undefined}
                 onClick={() => patchCfg({ resolutionTier: tr })}
-                className={`px-2 py-0.5 rounded-md font-bold transition ${
-                  resTier === tr ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] shadow-2xs' : 'text-gray-600 dark:text-gray-300'
+                className={`mx-btn px-2 py-0.5 font-bold transition ${
+                  resTier === tr ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]' : ''
                 }`}
               >
                 {tr}
@@ -822,14 +816,15 @@ export function EaselPanel(props: EaselPanelProps) {
             ))}
           </div>
 
-          <div className="inline-flex items-center gap-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5 font-semibold" title="Anzahl Varianten pro Durchgang">
+          <div className="mx-segment inline-flex items-center gap-0.5 p-0.5 font-semibold" title="Anzahl Varianten pro Durchgang">
             {([1, 2, 4, 8, 10] as const).map((cnt) => (
               <button
                 key={cnt}
                 type="button"
+                data-active={batchCount === cnt ? 'true' : undefined}
                 onClick={() => setBatchCount(cnt)}
-                className={`px-1.5 py-0.5 rounded-md transition ${
-                  batchCount === cnt ? 'bg-white dark:bg-gray-700 shadow-2xs font-bold' : 'text-gray-500 dark:text-gray-400'
+                className={`mx-btn px-1.5 py-0.5 transition ${
+                  batchCount === cnt ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] font-bold' : ''
                 }`}
               >
                 {cnt}×
@@ -837,9 +832,27 @@ export function EaselPanel(props: EaselPanelProps) {
             ))}
           </div>
 
-          <div className="inline-flex rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5 font-semibold">
-            <button type="button" onClick={() => setQuality('draft')} className={`px-2 py-0.5 rounded-md ${quality === 'draft' ? 'bg-white dark:bg-gray-700 shadow-2xs' : ''}`}>⚡ Entwurf</button>
-            <button type="button" onClick={() => setQuality('masterpiece')} className={`px-2 py-0.5 rounded-md ${quality === 'masterpiece' ? 'bg-amber-500 text-slate-950 font-bold' : ''}`}>💎 Meister</button>
+          <div className="mx-segment inline-flex items-center gap-0.5 p-0.5 font-semibold">
+            <button
+              type="button"
+              data-active={quality === 'draft' ? 'true' : undefined}
+              onClick={() => setQuality('draft')}
+              className={`mx-btn px-2 py-0.5 ${
+                quality === 'draft' ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] font-bold' : ''
+              }`}
+            >
+              ⚡ Entwurf
+            </button>
+            <button
+              type="button"
+              data-active={quality === 'masterpiece' ? 'true' : undefined}
+              onClick={() => setQuality('masterpiece')}
+              className={`mx-btn px-2 py-0.5 ${
+                quality === 'masterpiece' ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] font-bold' : ''
+              }`}
+            >
+              💎 Meister
+            </button>
           </div>
         </div>
       </div>
@@ -848,24 +861,32 @@ export function EaselPanel(props: EaselPanelProps) {
       <div className="space-y-1.5">
         <div className="flex gap-1 overflow-x-auto pb-0.5">
           {EASEL_STYLE_CATEGORIES.map((c) => (
-            <button key={c.id} type="button" onClick={() => setCatId(c.id)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold shrink-0 ${
-                catId === c.id
-                  ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]'
-                  : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
-              }`}>
+            <button
+              key={c.id}
+              type="button"
+              data-active={catId === c.id ? 'true' : undefined}
+              onClick={() => setCatId(c.id)}
+              className={`mx-btn px-2 py-1 text-[11px] font-semibold shrink-0 ${
+                catId === c.id ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)]' : ''
+              }`}
+            >
               {c.icon} {c.label}
             </button>
           ))}
         </div>
         <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
           {visibleStyles.map((st) => (
-            <button key={st.id} type="button" onClick={() => setStyleId(st.id)}
-              className={`text-left px-2.5 py-1.5 rounded-xl border text-[11px] transition truncate ${
+            <button
+              key={st.id}
+              type="button"
+              data-active={styleId === st.id ? 'true' : undefined}
+              onClick={() => setStyleId(st.id)}
+              className={`mx-choice text-left px-2.5 py-1.5 rounded-xl border text-[11px] transition truncate ${
                 styleId === st.id
                   ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)]/50 font-bold text-[var(--lumina-accent-text)]'
                   : 'border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900/60 text-gray-700 dark:text-gray-300'
-              }`}>
+              }`}
+            >
               {st.icon} {st.name}
             </button>
           ))}

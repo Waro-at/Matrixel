@@ -8,7 +8,9 @@ html[data-design="winxp"] {
   --lumina-accent-2: #288eff;
   --lumina-accent-text: #003c9d;
   --mx-radius-card: 6px;
+  --mx-radius-modal: 8px;
   --mx-radius-btn: 4px;
+  --mx-radius-icon: 4px;
   --mx-radius-input: 3px;
   --mx-border-width: 1px;
   --mx-divider-color: #aca899;
@@ -40,6 +42,29 @@ html[data-design="winxp"] {
   --mx-fs-tile-border: #7f9db9;
   --mx-fs-tile-shadow: var(--mx-card-shadow);
   --mx-fs-window-blur: 8px;
+  /* Dialoge, klassisches XP-Luna-Menü & Luna-Kopfleisten-Tasten */
+  --mx-modal-bg: #f5f4ea;
+  --mx-modal-border: 2px solid #0054e3;
+  --mx-modal-shadow: 0 14px 36px rgba(0, 35, 102, 0.30), inset 0 1px 0 #ffffff;
+  --mx-menu-bg: #ffffff;
+  --mx-menu-border: 1px solid #7f9db9;
+  --mx-menu-radius: 4px;
+  --mx-menu-shadow: 3px 3px 8px rgba(0, 25, 75, 0.22);
+  --mx-menu-blur: 0px;
+  --mx-menu-pad: 4px;
+  --mx-menu-gap: 1px;
+  --mx-menuitem-bg: transparent;
+  --mx-menuitem-border: 1px solid transparent;
+  --mx-menuitem-radius: 3px;
+  --mx-menuitem-shadow: none;
+  --mx-menuitem-hover-bg: #c1d2ee;
+  --mx-menuitem-hover-fg: #002766;
+  --mx-menuitem-hover-border: 1px solid #316ac5;
+  --mx-menuitem-hover-shadow: none;
+  --mx-hdr-btn-bg: rgba(255, 255, 255, 0.14);
+  --mx-hdr-btn-border: 1px solid rgba(255, 255, 255, 0.36);
+  --mx-hdr-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --mx-hdr-btn-hover-bg: rgba(255, 255, 255, 0.28);
 }
 html.dark[data-design="winxp"] {
   --lumina-bg: #161b24;
@@ -55,6 +80,22 @@ html.dark[data-design="winxp"] {
   --mx-btn-soft-bg: linear-gradient(180deg, #324158 0%, #222d3e 100%);
   --mx-btn-soft-border: #4d6c99;
   --mx-roller-bg: rgba(30, 38, 52, 0.94);
+  --mx-code-bg: #131923;
+  --mx-code-gutter-bg: #1e2634;
+  --mx-fs-tile-bg: #232e40;
+  --mx-fs-tile-border: #47638a;
+  --mx-modal-bg: #1e2634;
+  --mx-modal-border: 2px solid #2b7de9;
+  --mx-modal-shadow: 0 20px 46px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --mx-menu-bg: #1f2938;
+  --mx-menu-border: 1px solid #4d6c99;
+  --mx-menu-shadow: 4px 4px 14px rgba(0, 0, 0, 0.62);
+  --mx-menuitem-hover-bg: rgba(49, 106, 197, 0.36);
+  --mx-menuitem-hover-fg: #e6f0ff;
+  --mx-menuitem-hover-border: 1px solid #52a2ff;
+  --mx-hdr-btn-bg: rgba(255, 255, 255, 0.12);
+  --mx-hdr-btn-border: 1px solid rgba(255, 255, 255, 0.30);
+  --mx-hdr-btn-hover-bg: rgba(255, 255, 255, 0.24);
 }
 /* Ikonische blaue Windows-XP-Luna-Kopfleiste oben! */
 html[data-design="winxp"] .mx-header {

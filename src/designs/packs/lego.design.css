@@ -1,0 +1,261 @@
+/* @matrixel-design: lego | capabilities: shell, chatRoller, easel, codeStage, filesystem */
+html[data-design="lego"] {
+  --lumina-bg: #eef1f5;
+  --lumina-surface: #e3e7ed;
+  --lumina-surface-elevated: #ffffff;
+  --mx-radius-card: 6px;
+  --mx-radius-modal: 8px;
+  --mx-radius-btn: 5px;
+  --mx-radius-icon: 5px;
+  --mx-radius-input: 5px;
+  --mx-border-width: 2px;
+  --mx-divider-color: #c5cbd3;
+  --mx-panel-shadow-left: 5px 0 14px -4px rgba(15, 23, 42, 0.16);
+  --mx-panel-shadow-right: -5px 0 14px -4px rgba(15, 23, 42, 0.16);
+  --mx-card-bg: #ffffff;
+  --mx-card-border: #c5cbd3;
+  --mx-card-shadow: 0 3px 0 #b4bcc6, inset 0 2px 0 #ffffff;
+  --mx-card-highlight: inset 0 2px 0 #ffffff;
+  --mx-input-bg: #ffffff;
+  --mx-input-border: #9aa4b2;
+  --mx-input-shadow: inset 0 2px 3px rgba(15, 23, 42, 0.12);
+  --mx-btn-primary-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--lumina-accent) 88%, #ffffff) 0%,
+    var(--lumina-accent) 100%
+  );
+  --mx-btn-primary-fg: var(--lumina-accent-fg, #ffffff);
+  --mx-btn-primary-border: color-mix(in srgb, var(--lumina-accent) 70%, #000000);
+  --mx-btn-primary-shadow: 0 3px 0 color-mix(in srgb, var(--lumina-accent) 68%, #000000), inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+  --mx-btn-soft-bg: linear-gradient(180deg, #ffffff 0%, #f1f4f8 100%);
+  --mx-btn-soft-border: #adb6c2;
+  --mx-btn-soft-shadow: 0 3px 0 #9aa4b2, inset 0 1.5px 0 #ffffff;
+  --mx-roller-bg: rgba(240, 243, 247, 0.96);
+  --mx-roller-blur: 6px;
+  --mx-roller-shadow: 0 -3px 0 var(--lumina-accent), 0 -10px 24px rgba(0, 35, 95, 0.18);
+  --mx-code-bg: #ffffff;
+  --mx-code-gutter-bg: #e6e9ef;
+  --mx-code-tab-radius: 5px;
+  --mx-fs-grid-gap: 14px;
+  --mx-fs-tile-radius: 6px;
+  --mx-fs-tile-bg: #ffffff;
+  --mx-fs-tile-border: #b4bcc6;
+  --mx-fs-tile-shadow: 0 3px 0 #b4bcc6, inset 0 2px 0 #ffffff;
+  --mx-fs-window-blur: 6px;
+  /* Dialoge, plastisches 3D-Klemmbaustein-Kontextmenü & Kopfleisten-Kacheln */
+  --mx-modal-bg: #ffffff;
+  --mx-modal-border: 2px solid #b4bcc6;
+  --mx-modal-shadow: 0 5px 0 #9aa4b2, 0 20px 44px -10px rgba(15, 23, 42, 0.28), inset 0 2px 0 #ffffff;
+  --mx-menu-bg: #eef1f5;
+  --mx-menu-border: 2px solid #adb6c2;
+  --mx-menu-radius: 8px;
+  --mx-menu-shadow: 0 4px 0 #9aa4b2, 0 16px 36px -8px rgba(15, 23, 42, 0.24), inset 0 1.5px 0 #ffffff;
+  --mx-menu-blur: 0px;
+  --mx-menu-pad: 8px;
+  --mx-menu-gap: 5px;
+  --mx-menuitem-bg: linear-gradient(180deg, #ffffff 0%, #f1f4f8 100%);
+  --mx-menuitem-border: 1.5px solid #adb6c2;
+  --mx-menuitem-radius: 5px;
+  --mx-menuitem-shadow: 0 2px 0 rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --mx-menuitem-hover-bg: var(--lumina-accent-soft);
+  --mx-menuitem-hover-fg: var(--lumina-accent-soft-fg, var(--lumina-accent-text));
+  --mx-menuitem-hover-border: 1.5px solid var(--lumina-accent);
+  --mx-menuitem-hover-shadow: 0 3px 0 color-mix(in srgb, var(--lumina-accent) 45%, rgba(15, 23, 42, 0.28)), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --mx-menuitem-hover-transform: translateY(-1px);
+  --mx-hdr-btn-bg: rgba(0, 0, 0, 0.17);
+  --mx-hdr-btn-border: 1.5px solid rgba(255, 255, 255, 0.42);
+  --mx-hdr-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 0 rgba(0, 0, 0, 0.20);
+  --mx-hdr-btn-hover-bg: rgba(255, 255, 255, 0.20);
+}
+
+html[data-design="lego"]:not([data-palette-override="true"]) {
+  --lumina-accent: #0055bf;
+  --lumina-accent-2: #d01012;
+  --lumina-accent-fg: #ffffff;
+  --lumina-accent-text: #004499;
+  --lumina-accent-soft: #dceafe;
+  --lumina-accent-soft-fg: #004499;
+  --mx-btn-primary-bg: linear-gradient(180deg, #e31b1d 0%, #c91012 100%);
+  --mx-btn-primary-fg: #ffffff;
+  --mx-btn-primary-border: #8f080a;
+  --mx-btn-primary-shadow: 0 3px 0 #8f080a, inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+}
+
+html.dark[data-design="lego"] {
+  --lumina-bg: #181c24;
+  --lumina-surface: #212733;
+  --lumina-surface-elevated: #2b3342;
+  --mx-divider-color: #364154;
+  --mx-card-bg: #28303e;
+  --mx-card-border: #3d495e;
+  --mx-card-shadow: 0 3px 0 #11151c, inset 0 1.5px 0 rgba(255, 255, 255, 0.12);
+  --mx-input-bg: #141820;
+  --mx-input-border: #3d495e;
+  --mx-btn-soft-bg: linear-gradient(180deg, #323c4e 0%, #262e3d 100%);
+  --mx-btn-soft-border: #46546d;
+  --mx-btn-soft-shadow: 0 3px 0 #12161f, inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --mx-roller-bg: rgba(33, 39, 51, 0.96);
+  --mx-code-bg: #141820;
+  --mx-code-gutter-bg: #212733;
+  --mx-fs-tile-bg: #28303e;
+  --mx-fs-tile-border: #3d495e;
+  --mx-fs-tile-shadow: 0 3px 0 #11151c, inset 0 1.5px 0 rgba(255, 255, 255, 0.12);
+  --mx-modal-bg: #28303e;
+  --mx-modal-border: 2px solid #3d495e;
+  --mx-modal-shadow: 0 5px 0 #11151c, 0 24px 52px -10px rgba(0, 0, 0, 0.65), inset 0 1.5px 0 rgba(255, 255, 255, 0.12);
+  --mx-menu-bg: #212733;
+  --mx-menu-border: 2px solid #3d495e;
+  --mx-menu-shadow: 0 4px 0 #11151c, 0 20px 44px -8px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --mx-menuitem-bg: linear-gradient(180deg, #323c4e 0%, #262e3d 100%);
+  --mx-menuitem-border: 1.5px solid #46546d;
+  --mx-menuitem-shadow: 0 2px 0 #12161f, inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --mx-menuitem-hover-bg: var(--lumina-accent-soft);
+  --mx-menuitem-hover-fg: var(--lumina-accent-soft-fg, #dbeafe);
+  --mx-menuitem-hover-border: 1.5px solid var(--lumina-accent);
+  --mx-menuitem-hover-shadow: 0 3px 0 #0d121a, inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+html.dark[data-design="lego"]:not([data-palette-override="true"]) {
+  --lumina-accent: #2573d9;
+  --lumina-accent-2: #e31b1d;
+  --lumina-accent-fg: #ffffff;
+  --lumina-accent-text: #7cb3ff;
+  --lumina-accent-soft: #1e3a66;
+  --lumina-accent-soft-fg: #dbeafe;
+  --mx-btn-primary-bg: linear-gradient(180deg, #e31b1d 0%, #c91012 100%);
+  --mx-btn-primary-fg: #ffffff;
+  --mx-btn-primary-border: #8f080a;
+  --mx-btn-primary-shadow: 0 3px 0 #8f080a, inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+}
+
+/* 1A. Signalrote 3D-Noppen-Kopfleiste (Werksfarbe ohne Paletten-Override) */
+html[data-design="lego"]:not([data-palette-override="true"]) .mx-header {
+  background-image:
+    radial-gradient(circle at 10px 10px, rgba(255, 255, 255, 0.24) 0px, rgba(255, 255, 255, 0.10) 4px, rgba(120, 0, 0, 0.32) 5.5px, transparent 6.5px),
+    linear-gradient(180deg, #e01618 0%, #c40d0f 100%) !important;
+  background-size: 20px 20px, 100% 100% !important;
+  background-repeat: repeat, no-repeat !important;
+  border-bottom: 3px solid #820608 !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), 0 4px 12px rgba(130, 6, 8, 0.28) !important;
+  color: #ffffff !important;
+}
+
+/* 1B. Dynamische 3D-Noppen-Kopfleiste bei aktiver Farbpaletten-Kombination */
+html[data-design="lego"][data-palette-override="true"] .mx-header {
+  background-image:
+    radial-gradient(
+      circle at 10px 10px,
+      color-mix(in srgb, var(--lumina-accent) 76%, #ffffff) 0px,
+      color-mix(in srgb, var(--lumina-accent) 88%, #ffffff) 4px,
+      color-mix(in srgb, var(--lumina-accent) 62%, #000000) 5.5px,
+      transparent 6.5px
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--lumina-accent) 86%, #ffffff) 0%,
+      color-mix(in srgb, var(--lumina-accent) 82%, #000000) 100%
+    ) !important;
+  background-size: 20px 20px, 100% 100% !important;
+  background-repeat: repeat, no-repeat !important;
+  border-bottom: 3px solid color-mix(in srgb, var(--lumina-accent) 60%, #000000) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.42), 0 4px 12px rgba(0, 0, 0, 0.22) !important;
+  color: #ffffff !important;
+}
+
+html[data-design="lego"] .mx-header span,
+html[data-design="lego"] .mx-header button,
+html[data-design="lego"] .mx-header svg,
+html[data-design="lego"] .mx-header [data-hebamme-spot] {
+  color: #ffffff !important;
+}
+
+html[data-design="lego"] .mx-header [role="menu"],
+html[data-design="lego"] .mx-header .absolute {
+  color: #1f2328 !important;
+}
+
+html.dark[data-design="lego"] .mx-header [role="menu"],
+html.dark[data-design="lego"] .mx-header .absolute {
+  color: #e5e7eb !important;
+}
+
+html[data-design="lego"] .mx-header .absolute span,
+html[data-design="lego"] .mx-header .absolute button,
+html[data-design="lego"] .mx-header .absolute svg {
+  color: inherit !important;
+}
+
+/* Modell-Knopf (☁️/🏠 + echter KI-Name + dezente Infozeile) gestochen scharf weiß auf farbigem Noppen-Header */
+html[data-design="lego"] .mx-header [data-hebamme-spot="main-hdr-model"] div,
+html[data-design="lego"] .mx-header [data-hebamme-spot="main-hdr-model"] span {
+  color: rgba(255, 255, 255, 0.90) !important;
+}
+html[data-design="lego"] .mx-header [data-hebamme-spot="main-hdr-model"] .font-display,
+html[data-design="lego"] .mx-header [data-hebamme-spot="main-hdr-model"] svg {
+  color: #ffffff !important;
+}
+
+/* Einheitliche viereckige Klemmbaustein-Kacheln mit feiner Hinterlegung & Rahmen für ALLE Kopfleisten-Tasten */
+html[data-design="lego"] .mx-header button[data-mx-hdr-btn="true"]:not([data-hebamme-spot="main-hdr-pause"][aria-pressed="true"]),
+html[data-design="lego"] .mx-header [data-hebamme-spot="main-hdr-model"],
+html[data-design="lego"] .mx-header [data-hebamme-spot="main-hdr-star"],
+html[data-design="lego"] .mx-header [data-hebamme-spot="main-hdr-pause"]:not([aria-pressed="true"]),
+html[data-design="lego"] .mx-header [data-hebamme-help-btn] {
+  background: rgba(0, 0, 0, 0.17) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.42) !important;
+  border-radius: 5px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 0 rgba(0, 0, 0, 0.20) !important;
+  color: #ffffff !important;
+}
+
+html[data-design="lego"] .mx-header button[data-mx-hdr-btn="true"]:not([aria-pressed="true"]):not([data-active="true"]):hover,
+html[data-design="lego"] .mx-header [data-hebamme-help-btn]:not([data-active="true"]):hover {
+  background: rgba(255, 255, 255, 0.20) !important;
+  border-color: rgba(255, 255, 255, 0.78) !important;
+}
+
+html[data-design="lego"] .mx-header button[aria-pressed="true"]:not([data-hebamme-spot="main-hdr-pause"]):not([data-hebamme-spot="main-hdr-noai"]),
+html[data-design="lego"] .mx-header button[data-active="true"]:not([data-hebamme-spot="main-hdr-pause"]):not([data-hebamme-spot="main-hdr-noai"]),
+html[data-design="lego"] .mx-header button > span.absolute[class*="lumina-accent"] {
+  background: rgba(0, 0, 0, 0.34) !important;
+  border: 1.5px solid #ffffff !important;
+  border-radius: 5px !important;
+  color: #ffffff !important;
+}
+
+/* Aktiver KI-Pause-Knopf (🚫): Heller Kontrast-Baustein mit kräftig signalrotem Symbol statt Weiß-auf-Weiß */
+html[data-design="lego"] .mx-header button[data-hebamme-spot="main-hdr-pause"][aria-pressed="true"],
+html[data-design="lego"] .mx-header button[data-hebamme-spot="main-hdr-noai"][aria-pressed="true"] {
+  background: #ffffff !important;
+  border: 2px solid #be123c !important;
+  border-radius: 5px !important;
+  color: #be123c !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28) !important;
+}
+html[data-design="lego"] .mx-header button[data-hebamme-spot="main-hdr-pause"][aria-pressed="true"] svg,
+html[data-design="lego"] .mx-header button[data-hebamme-spot="main-hdr-noai"][aria-pressed="true"] svg {
+  color: #be123c !important;
+}
+
+/* 2. Dezente Bauplatten-Noppen auf linker & rechter Seitenleiste sowie Leuchttisch-Hintergrund */
+html[data-design="lego"] [data-mx-panel="left"],
+html[data-design="lego"] [data-mx-panel="right"],
+html[data-design="lego"] .easel-control-rail,
+html[data-design="lego"] [data-mx-layer="easel-backdrop"] {
+  background-image: radial-gradient(circle at 11px 11px, rgba(255, 255, 255, 0.38) 0px, rgba(0, 0, 0, 0.055) 5px, transparent 6px) !important;
+  background-size: 22px 22px !important;
+}
+
+html.dark[data-design="lego"] [data-mx-panel="left"],
+html.dark[data-design="lego"] [data-mx-panel="right"],
+html.dark[data-design="lego"] .easel-control-rail,
+html.dark[data-design="lego"] [data-mx-layer="easel-backdrop"] {
+  background-image: radial-gradient(circle at 11px 11px, rgba(255, 255, 255, 0.04) 0px, rgba(0, 0, 0, 0.22) 5px, transparent 6px) !important;
+  background-size: 22px 22px !important;
+}
+
+/* 3. Spürbarer 2px-Einrast-Tastendruck */
+html[data-design="lego"] button:active:not([disabled]) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+}

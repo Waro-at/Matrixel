@@ -16,6 +16,7 @@ import { p2pSync, type P2PStatusSnapshot } from '../services/p2pSync';
 import { type LocalUserProfile } from '../constants/avatars';
 import { APP_FULL_VERSION } from '../version';
 import { SettingsAppLockCard } from './settings/SettingsAppLockCard';
+import { ResizableModalFrame } from './ui/ResizableModalFrame';
 import { SettingsCloudEnginesSection } from './settings/SettingsCloudEnginesSection';
 import { SettingsLocalEnginesSection } from './settings/SettingsLocalEnginesSection';
 import { SettingsModulesAndLanguageCard } from './settings/SettingsModulesAndLanguageCard';
@@ -571,11 +572,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4">
-      <div
-        role="dialog" data-mx-modal="window"
-        aria-modal="true"
-        aria-label={t('settings.title')}
-        className="w-full sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-2xl overflow-hidden"
+      <ResizableModalFrame
+        storageKey="settings"
+        defaultWidth={680}
+        minWidth={520}
+        maxWidth={1180}
+        ariaLabel={t('settings.title')}
+        className="w-full max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-2xl overflow-hidden"
       >
         {/* Mobile Drag Handle */}
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
@@ -1038,9 +1041,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <span className="font-mono">
             {APP_FULL_VERSION}
           </span>
-          <span>{t('settings.footerVault')}</span>
+          <span className="pr-3">{t('settings.footerVault')}</span>
         </div>
-      </div>
+      </ResizableModalFrame>
 
       <ConfirmDialog
         isOpen={confirmClear}

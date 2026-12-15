@@ -8,7 +8,9 @@ html[data-design="steampunk"] {
   --lumina-accent-2: #b87333;
   --lumina-accent-text: #653705;
   --mx-radius-card: 6px;
+  --mx-radius-modal: 8px;
   --mx-radius-btn: 6px;
+  --mx-radius-icon: 4px;
   --mx-radius-input: 5px;
   --mx-border-width: 2px;
   --mx-divider-color: #9a6b2f;
@@ -40,6 +42,29 @@ html[data-design="steampunk"] {
   --mx-fs-tile-border: #a87431;
   --mx-fs-tile-shadow: var(--mx-card-shadow);
   --mx-fs-window-blur: 14px;
+  /* Dialoge, Messingwerk-Kontextmenü & geprägte Kopftasten */
+  --mx-modal-bg: linear-gradient(180deg, #faf1de 0%, #ead7b3 100%);
+  --mx-modal-border: 2px solid #9a6b2f;
+  --mx-modal-shadow: inset 0 0 0 1px rgba(245, 194, 107, 0.45), 0 22px 48px rgba(28, 15, 4, 0.45);
+  --mx-menu-bg: linear-gradient(180deg, #faf1de 0%, #e7d4b0 100%);
+  --mx-menu-border: 2px solid #9a6b2f;
+  --mx-menu-radius: 7px;
+  --mx-menu-shadow: inset 0 0 0 1px rgba(245, 194, 107, 0.35), 0 18px 38px rgba(20, 10, 2, 0.45);
+  --mx-menu-blur: 0px;
+  --mx-menu-pad: 6px;
+  --mx-menu-gap: 4px;
+  --mx-menuitem-bg: rgba(255, 248, 232, 0.48);
+  --mx-menuitem-border: 1px solid rgba(154, 107, 47, 0.42);
+  --mx-menuitem-radius: 4px;
+  --mx-menuitem-shadow: inset 0 1px 0 rgba(255, 250, 238, 0.75), 0 1px 2px rgba(58, 34, 10, 0.14);
+  --mx-menuitem-hover-bg: linear-gradient(180deg, #edd6ae 0%, #d8b57c 100%);
+  --mx-menuitem-hover-fg: #4a2602;
+  --mx-menuitem-hover-border: 1px solid #8a5618;
+  --mx-menuitem-hover-shadow: inset 0 1px 0 rgba(255, 242, 210, 0.8), 0 2px 5px rgba(58, 34, 10, 0.22);
+  --mx-hdr-btn-bg: linear-gradient(180deg, #f6e8cb 0%, #dec496 100%);
+  --mx-hdr-btn-border: 1px solid rgba(154, 107, 47, 0.45);
+  --mx-hdr-btn-shadow: 0 2px 4px rgba(58, 34, 10, 0.18), inset 0 1px 0 #fff7e5;
+  --mx-hdr-btn-hover-bg: linear-gradient(180deg, #faefd7 0%, #d4b279 100%);
 }
 html.dark[data-design="steampunk"] {
   --lumina-bg: #1b130d;
@@ -54,4 +79,25 @@ html.dark[data-design="steampunk"] {
   --mx-input-bg: #18100a;
   --mx-btn-soft-bg: linear-gradient(180deg, #3d291a 0%, #26190f 100%);
   --mx-roller-bg: rgba(34, 23, 15, 0.93);
+  --mx-code-bg: #1c130c;
+  --mx-code-gutter-bg: #271b11;
+  --mx-fs-tile-bg: #2c1e14;
+  --mx-fs-tile-border: #8c5e26;
+  --mx-modal-bg: linear-gradient(180deg, #352417 0%, #24180f 100%);
+  --mx-modal-border: 2px solid #9a6b2f;
+  --mx-modal-shadow: inset 0 0 0 1px rgba(245, 194, 107, 0.25), 0 26px 58px rgba(0, 0, 0, 0.78);
+  --mx-menu-bg: linear-gradient(180deg, #352417 0%, #24180f 100%);
+  --mx-menu-border: 2px solid #9a6b2f;
+  --mx-menu-shadow: inset 0 0 0 1px rgba(245, 194, 107, 0.24), 0 20px 44px rgba(0, 0, 0, 0.75);
+  --mx-menuitem-bg: rgba(255, 214, 140, 0.05);
+  --mx-menuitem-border: 1px solid rgba(154, 107, 47, 0.42);
+  --mx-menuitem-shadow: inset 0 1px 0 rgba(255, 214, 140, 0.12), 0 2px 4px rgba(0, 0, 0, 0.40);
+  --mx-menuitem-hover-bg: linear-gradient(180deg, #4f3520 0%, #382414 100%);
+  --mx-menuitem-hover-fg: #ffe3a8;
+  --mx-menuitem-hover-border: 1px solid #c98f3b;
+  --mx-menuitem-hover-shadow: inset 0 1px 0 rgba(255, 224, 160, 0.25), 0 3px 8px rgba(0, 0, 0, 0.52);
+  --mx-hdr-btn-bg: linear-gradient(180deg, #3d291a 0%, #26190f 100%);
+  --mx-hdr-btn-border: 1px solid rgba(154, 107, 47, 0.50);
+  --mx-hdr-btn-shadow: 0 2px 5px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 214, 140, 0.14);
+  --mx-hdr-btn-hover-bg: linear-gradient(180deg, #4c3320 0%, #332114 100%);
 }

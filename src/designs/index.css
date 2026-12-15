@@ -6,5 +6,10 @@
 @import './packs/sculpted.design.css';
 @import './packs/glass.design.css';
 @import './packs/paper.design.css';
+@import './packs/lego.design.css';
+@import './packs/cosmos.design.css';
+@import './packs/matrix.design.css';
 @import './designBridge.css';
+@import './uiGrammar.css';
+@import './menuGrammar.css';
 @import './packs/studio.design.css';

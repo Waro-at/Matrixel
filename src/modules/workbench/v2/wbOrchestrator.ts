@@ -308,72 +308,217 @@ export async function runWorkbenchV2Orchestrator(
   const trimmedReq = requirement.trim();
   const startedAt = Date.now();
   const settings = getWorkbenchAgentSettings();
-  const activeTier: WorkbenchExecutionTier = getWorkbenchExecutionTier();
-  const customTierModels = getWorkbenchTierModels();
-  const extractModelId = (val: string, fallback: string) => {
-    if (!val) return fallback;
-    return val.includes('::') ? (val.split('::').pop() || fallback) : val;
-  };
-  const resolveTierModelAndProfile = (tier: WorkbenchExecutionTier, isFallbackUpgrade = false): { activeProfile: EngineProfile; activeModel: string; tierLabel: string } => {
-    const baseTemp = typeof settings.temperature === 'number' ? settings.temperature : 0.2;
-    if (isFallbackUpgrade || tier === 'flagship') {
-      const flagModel = (profile.provider === 'ollama' || profile.provider === 'openai-compatible')
-        ? extractModelId(customTierModels.flagship, 'gemini-4-carbon')
-        : (model.includes('flash') ? extractModelId(customTierModels.flagship, 'gemini-4-carbon') : model);
-      return {
-        activeProfile: {
-          ...profile,
-          provider: (profile.provider === 'ollama' || profile.provider === 'openai-compatible') ? 'gemini' : profile.provider,
-          temperature: baseTemp,
-        },
-        activeModel: flagModel,
-        tierLabel: isFallbackUpgrade ? '🧠 Meister-Fallback' : '🧠 Meister',
-      };
-    }
-    if (tier === 'local') {
-      return {
-        activeProfile: {
-          ...profile,
-          provider: 'ollama',
-          baseUrl: profile.provider === 'ollama' && profile.baseUrl ? profile.baseUrl : 'http://localhost:11434',
-          temperature: baseTemp,
-        },
-        activeModel: (profile.provider === 'ollama' && model) ? model : extractModelId(customTierModels.local, 'qwen2.5-coder:14b'),
-        tierLabel: '🏠 Lokal (0 €)',
-      };
-    }
-    if (profile.provider === 'ollama' || profile.provider === 'openai-compatible') {
-      if (tier === 'auto') {
-        return {
-          activeProfile: { ...profile, provider: 'gemini', temperature: baseTemp },
-          activeModel: extractModelId(customTierModels.flash, 'gemini-3.1-flash-lite'),
-          tierLabel: '⚡ Auto (Turbo-Spar)',
-        };
-      }
-      return {
-        activeProfile: { ...profile, temperature: baseTemp },
-        activeModel: model,
-        tierLabel: '🏠 Lokal',
-      };
-    }
-    const flashModel = (profile.provider === 'gemini' || !model.includes(':'))
-      ? extractModelId(customTierModels.flash, 'gemini-3.1-flash-lite')
-      : model;
-    return {
-      activeProfile: { ...profile, temperature: baseTemp },
-      activeModel: flashModel,
-      tierLabel: tier === 'auto' ? '⚡ Auto (Turbo-Spar)' : '⚡ Turbo-Spar',
-    };
+  const isTrulyLocalEndpoint = (prof: EngineProfile): boolean => {
+    if (prof.provider === 'ollama') return true;
+    if (prof.provider !== 'openai-compatible') return false;
+    const b = (prof.baseUrl || '').trim().toLowerCase();
+    if (!b) return true;
+    return (
+      b.includes('localhost') ||
+      b.includes('127.0.0.1') ||
+      b.includes('0.0.0.0') ||
+      b.includes('192.168.') ||
+      b.includes('10.') ||
+      b.includes(':11434') ||
+      b.includes(':1234')
+    );
   };
 
-  let currentTierState = resolveTierModelAndProfile(activeTier, false);
-  let effectiveProfile: EngineProfile = currentTierState.activeProfile;
-  let activeRunModel: string = currentTierState.activeModel;
-  let activeTierBadge: string = currentTierState.tierLabel;
-  const isLocalModel = effectiveProfile.provider === 'ollama' || effectiveProfile.provider === 'openai-compatible';
-  const effectiveMaxOutputTokens = isLocalModel
-    ? 8192
-    : Math.max(8192, settings.maxOutputTokens || 16384);
+  // Dirigenten-Stab aus dem Haupt-Chat auslesen: [ORCHESTER: stufe=... | grund=... | pflicht=...]
+  const orchestraMatch = /\[ORCHESTER:\s*([^\]]+)\]/i.exec(trimmedReq);
+  let directorTierOverride: WorkbenchExecutionTier | null = null;
+  let directorReason = '';
+  const directorPinnedPaths: string[] = [];
+  if (orchestraMatch) {
+    const parts = orchestraMatch[1].split('|').map((s) => s.trim());
+    for (const part of parts) {
+      const [rawK, ...rest] = part.split('=');
+      const k = (rawK || '').trim().toLowerCase();
+      const v = rest.join('=').trim();
+      if (!v) continue;
+      if (k === 'stufe' || k === 'tier') {
+        if (/lokal|local/i.test(v)) directorTierOverride = 'local';
+        else if (/spar|flash|turbo/i.test(v)) directorTierOverride = 'flash';
+        else if (/meister|flagship|pro|carbon/i.test(v)) directorTierOverride = 'flagship';
+      } else if (k === 'grund' || k === 'reason') {
+        directorReason = v;
+      } else if (k === 'pflicht' || k === 'dateien' || k === 'files') {
+        for (const fp of v.split(',').map((x) => x.trim()).filter(Boolean)) {
+          directorPinnedPaths.push(fp);
+        }
+      }
+    }
+  }
+
+  const configuredTier: WorkbenchExecutionTier = getWorkbenchExecutionTier();
+  const activeTier: WorkbenchExecutionTier = directorTierOverride || configuredTier;
+  const customTierModels = getWorkbenchTierModels();
+  const parseCustomModelSpec = (spec: string): { providerPrefix?: string; modelId?: string } => {
+    const clean = (spec || '').trim();
+    if (!clean) return {};
+    if (clean.includes('::')) {
+      const [prov, ...rest] = clean.split('::');
+      return { providerPrefix: prov.trim().toLowerCase(), modelId: rest.join('::').trim() };
+    }
+    return { modelId: clean };
+  };
+
+  const chatIsLocal = isTrulyLocalEndpoint(profile);
+
+  const resolveStageSpec = (stage: 'local' | 'flash' | 'flagship') => {
+    const baseTemp = typeof settings.temperature === 'number' ? settings.temperature : 0.2;
+    const specStr = customTierModels[stage];
+    const parseCustomModelSpec = (spec: string): { providerPrefix?: string; modelId?: string } => {
+      const clean = (spec || '').trim();
+      if (!clean) return {};
+      if (clean.includes('::')) {
+        const [prov, ...rest] = clean.split('::');
+        return { providerPrefix: prov.trim().toLowerCase(), modelId: rest.join('::').trim() };
+      }
+      return { modelId: clean };
+    };
+    const spec = parseCustomModelSpec(specStr);
+    
+    if (stage === 'local' && !spec.modelId) spec.modelId = 'qwen2.5-coder:14b';
+    if (stage === 'flash' && !spec.modelId) spec.modelId = 'gemini-3.1-flash-lite';
+    if (stage === 'flagship' && !spec.modelId) spec.modelId = 'openrouter:google/gemini-4-carbon';
+
+    if (stage === 'local') {
+      return {
+        activeProfile: {
+          ...profile,
+          provider: 'ollama' as const,
+          baseUrl: (profile.provider === 'ollama' && profile.baseUrl) ? profile.baseUrl : 'http://localhost:11434',
+          temperature: baseTemp
+        } as EngineProfile,
+        activeModel: spec.modelId!,
+        shortName: spec.modelId!.split('/').pop() || spec.modelId!,
+        stageTitle: '🏠 Lokal (Heim-GPU)'
+      };
+    } else {
+      const isCloudPrefix = !spec.providerPrefix || ['gemini-cloud', 'gemini', 'openrouter', 'openai', 'anthropic', 'mistral', 'deepseek', 'xai', 'groq'].includes(spec.providerPrefix);
+      return {
+        activeProfile: {
+          ...profile,
+          id: 'gemini-cloud',
+          provider: 'gemini' as const,
+          baseUrl: '/api/gemini/chat',
+          transport: profile.provider === 'gemini' ? profile.transport : 'server-proxy',
+          temperature: baseTemp
+        } as EngineProfile,
+        activeModel: spec.modelId!,
+        shortName: spec.modelId!.split('/').pop() || spec.modelId!,
+        stageTitle: stage === 'flash' ? '⚡ Schnell-Chirurg' : '🧠 Meister-Chirurg'
+      };
+    }
+  };
+
+  const prePaths = Array.from(new Set([
+    ...directorPinnedPaths,
+    ...(trimmedReq.match(/(?:src|server)\/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+/g) || [])
+  ]));
+
+  let startStage: 'local' | 'flash' | 'flagship' = 'flash';
+  let startReason = '';
+
+  if (configuredTier !== 'auto') {
+    startStage = configuredTier as 'local' | 'flash' | 'flagship';
+    startReason = `Manuell auf Stufe ${startStage} fixiert`;
+  } else {
+    if (directorTierOverride === 'local' || (!directorTierOverride && prePaths.length <= 1 && trimmedReq.length < 950)) {
+      startStage = 'local';
+      startReason = '🧭 Einschätzung: Kompakter 1-Datei-Auftrag → Start auf Stufe 1 (Lokal · 0 €)';
+    } else if (prePaths.length >= 4) {
+      startStage = 'flagship';
+      startReason = `🧭 Einschätzung: Große Mehrdatei-OP (${prePaths.length} Dateien) → Direktstart auf Stufe 3 (Meister)`;
+    } else {
+      startStage = 'flash';
+      startReason = `🧭 Einschätzung: Mittlerer Auftrag (${Math.max(1, prePaths.length)} Datei${prePaths.length === 1 ? '' : 'en'}) → Start auf Stufe 2 (Turbo-Spar), Meister in Reserve`;
+    }
+  }
+
+  const stageStates: Record<'local' | 'flash' | 'flagship', 'skipped' | 'active' | 'escalated' | 'standby' | 'solved' | 'aborted'> = {
+    local: startStage === 'local' ? 'active' : 'skipped',
+    flash: startStage === 'flash' ? 'active' : (startStage === 'local' ? 'standby' : 'skipped'),
+    flagship: startStage === 'flagship' ? 'active' : 'standby'
+  };
+
+  let currentStage = startStage;
+  let effectiveProfile: EngineProfile = resolveStageSpec(currentStage).activeProfile;
+  let activeRunModel: string = resolveStageSpec(currentStage).activeModel;
+  let activeTierBadge: string = resolveStageSpec(currentStage).stageTitle;
+  let activeReasonText: string = startReason;
+  let isLocalModel = isTrulyLocalEndpoint(effectiveProfile);
+  let effectiveMaxOutputTokens = isLocalModel ? 12288 : Math.max(24576, settings.maxOutputTokens || 32768);
+
+  const emitRelayState = (reason: string) => {
+    const spec = resolveStageSpec(currentStage);
+    onProgress?.({
+      id: 'orchestra-cast',
+      label: `${spec.stageTitle} · ${spec.shortName}`,
+      detail: reason,
+      status: 'done'
+    });
+    onProgress?.({
+      id: 'relay-ladder',
+      label: reason,
+      detail: JSON.stringify({
+        mode: configuredTier,
+        currentStage,
+        reason,
+        stages: (['local', 'flash', 'flagship'] as const).map((id) => ({
+          id,
+          model: resolveStageSpec(id).shortName,
+          state: stageStates[id]
+        }))
+      }),
+      status: 'done'
+    });
+  };
+
+  const detectHardStopReason = (rawErr: string, stage: 'local' | 'flash' | 'flagship'): string | null => {
+    if (stage !== 'local' && /\b(401|402|403)\b|insufficient\s+credits|payment\s+required|invalid\s+api\s+key/i.test(rawErr)) {
+      return '🛑 Not-Aus: API-Schlüssel- oder Guthaben-Fehler';
+    }
+    const tsMatch = rawErr.match(/error TS2307:\s*Cannot find module ['"]([^./'"][^'"]*)['"]/i);
+    if (tsMatch) {
+      return '🛑 Not-Aus: Nicht installiertes externes Paket — Chef-Entscheidung nötig';
+    }
+    if (/ENOSPC|EACCES|EROFS/i.test(rawErr)) {
+      return '🛑 Not-Aus: Dateisystem-/Rechtefehler';
+    }
+    return null;
+  };
+
+  const escalateStage = (shortProblem: string, rawErr = '') => {
+    const hardStop = detectHardStopReason(rawErr, currentStage);
+    if (hardStop) {
+      stageStates[currentStage] = 'aborted';
+      emitRelayState(hardStop);
+      throw new Error(hardStop);
+    }
+    
+    const prev = currentStage;
+    if (currentStage === 'local') currentStage = 'flash';
+    else if (currentStage === 'flash') currentStage = 'flagship';
+    else {
+      stageStates[currentStage] = 'aborted';
+      emitRelayState(`🛑 Abbruch: Meister-Stufe gescheitert — ${shortProblem}`);
+      throw new Error(`Meister-Stufe gescheitert: ${shortProblem}`);
+    }
+    
+    stageStates[prev] = 'escalated';
+    stageStates[currentStage] = 'active';
+    
+    const nextSpec = resolveStageSpec(currentStage);
+    effectiveProfile = nextSpec.activeProfile;
+    activeRunModel = nextSpec.activeModel;
+    activeTierBadge = nextSpec.stageTitle;
+    isLocalModel = isTrulyLocalEndpoint(effectiveProfile);
+    effectiveMaxOutputTokens = isLocalModel ? 12288 : Math.max(24576, settings.maxOutputTokens || 32768);
+    
+    emitRelayState(`↪️ Weitergegeben an ${nextSpec.stageTitle} (${nextSpec.shortName}) — ${shortProblem}`);
+  };
 
   if (isLocalModel) {
     notifyLocalModelSlotClaimed(model);
@@ -399,6 +544,7 @@ export async function runWorkbenchV2Orchestrator(
   }
 
   try {
+    emitRelayState(startReason);
     onProgress?.({
       id: 'source-sync',
       label: 'Gleiche Projekt-Quellen mit Festplatte ab…',
@@ -443,7 +589,7 @@ export async function runWorkbenchV2Orchestrator(
       sourceConversationId,
       sourceConversationTitle,
       createdAt: startedAt,
-    });
+    }, { persist: false });
 
     onProgress?.({
       id: 'plan',
@@ -454,13 +600,24 @@ export async function runWorkbenchV2Orchestrator(
     const focusedReqMatch = /Fertigungsauftrag\s*:\s*([\s\S]+)$/i.exec(trimmedReq);
     const scoringReq = focusedReqMatch ? focusedReqMatch[1].trim() : trimmedReq;
     const isPureInquiry = detectNaturalCodeDeliveryIntent(scoringReq);
-    const explicitPaths = extractExplicitFilePaths(db, scoringReq);
-    const charBudget = isLocalModel ? 58_000 : 105_000;
+    const explicitPaths = Array.from(
+      new Set([...directorPinnedPaths, ...extractExplicitFilePaths(db, trimmedReq)])
+    );
+    const charBudget = isLocalModel ? 85_000 : 185_000;
     const assembled = assembleWorkbenchContext(db, scoringReq, explicitPaths, charBudget);
 
     const latestByPath = new Map<string, WorkbenchSourceRecord>();
     for (const s of (db.sources || []).filter((x) => x.isLatest)) {
       latestByPath.set(s.filePath, s);
+    }
+
+    for (const p of directorPinnedPaths) {
+      if (!latestByPath.has(p) && !/neue\s+Datei|anlegen|erstellen/i.test(trimmedReq)) {
+        const hardStop = `🛑 Not-Aus vor Start: Pflicht-Datei "${p}" existiert nicht im Projekt`;
+        stageStates[currentStage] = 'aborted';
+        emitRelayState(hardStop);
+        throw new Error(hardStop);
+      }
     }
 
     const openedPaths = [
@@ -489,19 +646,19 @@ export async function runWorkbenchV2Orchestrator(
         ].join('\n'),
         openedSourceIds,
         createdAt: Date.now(),
-      });
+      }, { persist: false });
     }
 
     const agentEntryId = `wb-agent-${Date.now()}`;
     await appendWorkLogEntry({
       id: agentEntryId,
       kind: 'agent_output',
-      title: isPureInquiry ? `🔍 Werkbank 2.0 Auskunft (${model})` : `🛠️ Werkbank 2.0 Fertigung (${model})`,
-      body: 'Ingenieur analysiert Arbeitsblatt…',
+      title: isPureInquiry ? `🔍 Werkbank-Orchester Auskunft (${activeRunModel})` : `🎻 Werkbank-Orchester Fertigung (${activeRunModel})`,
+      body: 'Meister-Chirurg analysiert Arbeitsblatt…',
       isStreaming: true,
-      model,
+      model: activeRunModel,
       createdAt: Date.now(),
-    });
+    }, { persist: false });
 
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
@@ -522,7 +679,7 @@ export async function runWorkbenchV2Orchestrator(
         messages: turnMessages,
         allowArchiveAccess: false,
         systemPrompt: buildEngineerSystemPrompt(isPureInquiry),
-        thinkingLevel: isLocalModel ? 'LOW' : (settings.thinkingLevel || thinkingLevel),
+        thinkingLevel: isLocalModel ? 'LOW' : (currentStage === 'flash' && explicitPaths.length > 0 && explicitPaths.length <= 3 ? 'MEDIUM' : (settings.thinkingLevel || thinkingLevel)),
         maxOutputTokens: effectiveMaxOutputTokens,
         webSearchEnabled: false,
         signal,
@@ -530,7 +687,7 @@ export async function runWorkbenchV2Orchestrator(
           onToken: (partial) => {
             finalTurnText = partial;
             const nowMs = Date.now();
-            if (nowMs - lastUiFlush >= 400) {
+            if (nowMs - lastUiFlush >= 900) {
               lastUiFlush = nowMs;
               const live = extractLiveUnderstandingAndThinking(partial);
               if (live.thinking) {
@@ -552,7 +709,7 @@ export async function runWorkbenchV2Orchestrator(
                 ...prev,
                 body: visiblePreview || '🧠 Ingenieur plant chirurgische Code-Änderungen…',
                 isStreaming: true,
-              }));
+              }), { persist: false });
             }
           },
           onComplete: (full, metrics?: MessageMetrics) => {
@@ -593,7 +750,7 @@ export async function runWorkbenchV2Orchestrator(
 
     let rawEngineerOutput = await runSingleEngineerTurn(
       conversationTurns,
-      isPureInquiry ? `Erstelle präzise Code-Auskunft (${model})…` : `Ingenieur erstellt Patch (${model})…`
+      isPureInquiry ? `Erstelle präzise Code-Auskunft (${activeRunModel.split('/').pop() || activeRunModel})…` : `Meister-Chirurg schreibt Patch (${activeRunModel.split('/').pop() || activeRunModel})…`
     );
     let cleanEngineerOutput = stripWorkbenchThinking(rawEngineerOutput);
 
@@ -656,7 +813,7 @@ export async function runWorkbenchV2Orchestrator(
 
       rawEngineerOutput = await runSingleEngineerTurn(
         conversationTurns,
-        `Ingenieur verarbeitet Erkundungs-Treffer (${model})…`
+        `Meister-Chirurg verarbeitet Späher-Treffer (${activeRunModel.split('/').pop() || activeRunModel})…`
       );
       cleanEngineerOutput = stripWorkbenchThinking(rawEngineerOutput);
     }
@@ -728,8 +885,9 @@ export async function runWorkbenchV2Orchestrator(
     let patchErrors: Array<{ filePath: string; error: string }> = [];
     let drydockPassed = false;
     let lastDrydockError = '';
+    let stageHealAttempted = false;
 
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= 4; attempt++) {
       const editBlocks = parseWorkbenchEditBlocks(cleanEngineerOutput);
       patchErrors = [];
 
@@ -780,22 +938,29 @@ export async function runWorkbenchV2Orchestrator(
       }
 
       if (patchErrors.length > 0) {
-        if (attempt < 3) {
-        if (activeTier !== 'flagship' && !activeTierBadge.includes('Meister')) {
-          currentTierState = resolveTierModelAndProfile('flagship', true);
-          effectiveProfile = currentTierState.activeProfile;
-          activeRunModel = currentTierState.activeModel;
-          activeTierBadge = currentTierState.tierLabel;
-          onProgress?.({
-            id: `tier-upgrade-${attempt}`,
-            label: `⚡➡️🧠 Auto-Fallback schaltet für Selbstheilung auf ${activeRunModel} hoch…`,
-            status: 'done',
-          });
-        }
+        if (attempt < 4) {
+          if (stageHealAttempted) {
+            try {
+              escalateStage('Patch-Anker nicht gefunden');
+              stagedFiles.clear();
+              conversationTurns.length = 1;
+              rawEngineerOutput = await runSingleEngineerTurn(
+                conversationTurns,
+                `Neustart nach Patch-Fehler (Versuch ${attempt + 1}/4)…`
+              );
+              cleanEngineerOutput = stripWorkbenchThinking(rawEngineerOutput);
+              stageHealAttempted = false;
+              continue;
+            } catch {
+              // Fallback if escalation fails
+            }
+          } else {
+            stageHealAttempted = true;
+          }
 
           onProgress?.({
             id: `patch-heal-${attempt}`,
-            label: `Heile Patch-Anker automatisch (Runde ${attempt}/2)…`,
+            label: `Heile Patch-Anker automatisch (Runde ${attempt}/3)…`,
             status: 'running',
           });
           const realSlices = patchErrors.map((pe) => {
@@ -807,7 +972,31 @@ export async function runWorkbenchV2Orchestrator(
                   : s
               ),
             };
-            return `Fehler: ${pe.error}\n${executeWorkbenchReadTool(wsDb, pe.filePath, { startLine: 1, endLine: 240 })}`;
+            const block = editBlocks.find(b => b.filePath === pe.filePath);
+            let hitLine = -1;
+            if (block && block.hunks.length > 0) {
+              const searchLines = block.hunks[0].search.split('\n');
+              const anchorLine = searchLines.find(l => l.trim().length >= 8);
+              if (anchorLine) {
+                const targetSrc = wsDb.sources.find(s => s.isLatest && s.filePath === pe.filePath);
+                if (targetSrc && targetSrc.rawCode) {
+                  const targetLines = targetSrc.rawCode.split('\n');
+                  const anchorLower = anchorLine.trim().toLowerCase();
+                  hitLine = targetLines.findIndex(l => l.toLowerCase().includes(anchorLower)) + 1;
+                }
+              }
+            }
+            const targetSrc = wsDb.sources.find(s => s.isLatest && s.filePath === pe.filePath);
+            const totalLines = targetSrc && targetSrc.rawCode ? targetSrc.rawCode.split('\n').length : 0;
+            
+            let startLine = 1;
+            let endLine = 420;
+            if (hitLine > 0 && totalLines > 420) {
+              startLine = Math.max(1, hitLine - 50);
+              endLine = hitLine + 90;
+            }
+            
+            return `Fehler: ${pe.error}\n${executeWorkbenchReadTool(wsDb, pe.filePath, { startLine, endLine })}`;
           });
           conversationTurns.push({
             id: `a-perr-${attempt}`,
@@ -865,23 +1054,30 @@ export async function runWorkbenchV2Orchestrator(
       onProgress?.({
         id: `drydock-${attempt}`,
         label:
-          attempt < 3
-            ? `Trockendock meldet ${drydock.diagnostics.length || 1} Typfehler — starte Selbstheilung ${attempt}/2…`
+          attempt < 4
+            ? `Trockendock meldet ${drydock.diagnostics.length || 1} Typfehler — starte Selbstheilung ${attempt}/3…`
             : 'Trockendock hat Fehler blockiert (Live-Projekt bleibt unberührt!)',
-        status: attempt < 3 ? 'running' : 'error',
+        status: attempt < 4 ? 'running' : 'error',
       });
 
-      if (attempt < 3) {
-        if (activeTier !== 'flagship' && !activeTierBadge.includes('Meister')) {
-          currentTierState = resolveTierModelAndProfile('flagship', true);
-          effectiveProfile = currentTierState.activeProfile;
-          activeRunModel = currentTierState.activeModel;
-          activeTierBadge = currentTierState.tierLabel;
-          onProgress?.({
-            id: `tier-upgrade-${attempt}`,
-            label: `⚡➡️🧠 Auto-Fallback schaltet für Selbstheilung auf ${activeRunModel} hoch…`,
-            status: 'done',
-          });
+      if (attempt < 4) {
+        if (stageHealAttempted) {
+          try {
+            escalateStage('Trockendock-Fehler', lastDrydockError);
+            stagedFiles.clear();
+            conversationTurns.length = 1;
+            rawEngineerOutput = await runSingleEngineerTurn(
+              conversationTurns,
+              `Neustart nach Trockendock-Fehler (Versuch ${attempt + 1}/4)…`
+            );
+            cleanEngineerOutput = stripWorkbenchThinking(rawEngineerOutput);
+            stageHealAttempted = false;
+            continue;
+          } catch {
+            // Fallback if escalation fails
+          }
+        } else {
+          stageHealAttempted = true;
         }
         const virtualSources = [...db.sources];
         for (const [fp, st] of Array.from(stagedFiles.entries())) {
@@ -941,7 +1137,7 @@ export async function runWorkbenchV2Orchestrator(
 
         rawEngineerOutput = await runSingleEngineerTurn(
           conversationTurns,
-          `Selbstheilung für TypeScript-Fehler (Runde ${attempt}/2)…`
+          `Selbstheilung für TypeScript-Fehler (Runde ${attempt}/3)…`
         );
         cleanEngineerOutput = stripWorkbenchThinking(rawEngineerOutput);
       }
@@ -984,6 +1180,11 @@ export async function runWorkbenchV2Orchestrator(
 
     const validChanges = proposedChanges.filter((c) => !c.rejected);
     const closingSummary = extractClosingSummaryOutsideCode(cleanEngineerOutput);
+
+    if (validChanges.length > 0 && drydockPassed && patchErrors.length === 0) {
+      stageStates[currentStage] = 'solved';
+      emitRelayState(activeReasonText);
+    }
 
     // Baue Vorher/Nachher-Snapshots + Grün/Rot-Diff für jede geänderte Datei (3A Rollback & 3B Diff-Ansicht)
     const fileSnapshots: Array<{ path: string; beforeContent: string | null; afterContent: string; diffLines: string[] }> = [];

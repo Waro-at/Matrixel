@@ -476,9 +476,7 @@ export async function ingestFilesIntoWorkbenchDb(
     .sort((a, b) => a.filePath.localeCompare(b.filePath));
 
   let nextSourceSeq = existingDb.nextSourceSeq;
-  let nextBlockId = existingDb.nextBlockId;
   const nextSources: WorkbenchSourceRecord[] = [...existingDb.sources];
-  const nextBlocks: WorkbenchStenoBlock[] = [...existingDb.stenoBlocks];
 
   let addedFiles = 0;
   let updatedFiles = 0;
@@ -526,11 +524,15 @@ export async function ingestFilesIntoWorkbenchDb(
       continue;
     }
 
-    // Mark previous version(s) as non-latest without deleting anything
+    // Mark previous version(s) as non-latest and keep only 1 predecessor
     if (prevLatest) {
-      for (let idx = 0; idx < nextSources.length; idx += 1) {
-        if (nextSources[idx].filePath === file.filePath && nextSources[idx].isLatest) {
-          nextSources[idx] = { ...nextSources[idx], isLatest: false };
+      for (let idx = nextSources.length - 1; idx >= 0; idx -= 1) {
+        if (nextSources[idx].filePath === file.filePath) {
+          if (nextSources[idx].isLatest) {
+            nextSources[idx] = { ...nextSources[idx], isLatest: false };
+          } else {
+            nextSources.splice(idx, 1);
+          }
         }
       }
     }
@@ -560,31 +562,6 @@ export async function ingestFilesIntoWorkbenchDb(
 
     nextSources.push(sourceRecord);
     latestByPath.set(file.filePath, sourceRecord);
-
-    const blockType = prevLatest ? 'WORK_LOG' : 'INITIAL_SCAN';
-    const summary = buildFileStenoSummary({
-      filePath: file.filePath,
-      version,
-      lineCount,
-      symbols,
-      imports,
-      exports: exportsList,
-      previousVersion: prevLatest,
-    });
-
-    const stenoBlock: WorkbenchStenoBlock = {
-      blockId: nextBlockId,
-      blockType,
-      title: prevLatest
-        ? `${file.filePath} (v${version} aktualisiert)`
-        : `${file.filePath} (v1)`,
-      summary,
-      linkedSourceIds: [sourceId],
-      createdAt: now + i,
-    };
-    nextBlockId += 1;
-    nextBlocks.push(stenoBlock);
-    newBlocksCreated += 1;
 
     if (prevLatest) {
       updatedFiles += 1;
@@ -617,9 +594,8 @@ export async function ingestFilesIntoWorkbenchDb(
     projectName: options?.projectName || existingDb.projectName || 'Matrixel',
     lastScanAt: now,
     nextSourceSeq,
-    nextBlockId,
     sources: nextSources,
-    stenoBlocks: nextBlocks,
+    stenoBlocks: [],
   });
 
   options?.onProgress?.({

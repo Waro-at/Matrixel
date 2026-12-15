@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -17,23 +17,51 @@ export default defineConfig(() => {
         configureServer(server) {
           server.middlewares.use('/__matrixel_gpu_capture', (req: any, res: any) => {
             const runCapture = (inputJson: string) => {
-              try {
-                const scriptPath = path.resolve(rootDir, 'scripts/capture-linux-viewport.py');
-                const proc = spawnSync('python3', [scriptPath], {
-                  input: inputJson,
-                  encoding: 'utf-8',
-                  timeout: 5000,
-                  maxBuffer: 64 * 1024 * 1024,
-                });
-                res.statusCode = 200;
+              let settled = false;
+              const finish = (statusCode: number, bodyStr: string) => {
+                if (settled) return;
+                settled = true;
+                res.statusCode = statusCode;
                 res.setHeader('Content-Type', 'application/json');
                 res.setHeader('Cache-Control', 'no-store');
-                const out = (proc.stdout || '').trim();
-                res.end(out || JSON.stringify({ ok: false, error: String(proc.stderr || proc.error || 'empty stdout') }));
+                res.end(bodyStr);
+              };
+
+              try {
+                const scriptPath = path.resolve(rootDir, 'scripts/capture-linux-viewport.py');
+                const proc = spawn('python3', [scriptPath], {
+                  stdio: ['pipe', 'pipe', 'pipe'],
+                });
+
+                const stdoutChunks: Buffer[] = [];
+                const stderrChunks: Buffer[] = [];
+
+                const killTimer = setTimeout(() => {
+                  try {
+                    proc.kill('SIGKILL');
+                  } catch {}
+                  finish(200, JSON.stringify({ ok: false, error: 'capture timeout (3500ms)' }));
+                }, 3500);
+
+                proc.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+                proc.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
+
+                proc.on('error', (err: any) => {
+                  clearTimeout(killTimer);
+                  finish(200, JSON.stringify({ ok: false, error: String(err?.message || err) }));
+                });
+
+                proc.on('close', () => {
+                  clearTimeout(killTimer);
+                  const out = Buffer.concat(stdoutChunks).toString('utf-8').trim();
+                  const errOut = Buffer.concat(stderrChunks).toString('utf-8').trim();
+                  finish(200, out || JSON.stringify({ ok: false, error: errOut || 'empty stdout' }));
+                });
+
+                proc.stdin.on('error', () => {});
+                proc.stdin.end(inputJson, 'utf-8');
               } catch (err: any) {
-                res.statusCode = 500;
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+                finish(500, JSON.stringify({ ok: false, error: String(err?.message || err) }));
               }
             };
 

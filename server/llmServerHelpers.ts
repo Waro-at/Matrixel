@@ -568,7 +568,7 @@ export function getExternalCloudConfig(provider: ExternalCloudProvider): {
         apiKey: hasConfiguredEnvKey(process.env.OPENROUTER_API_KEY)
           ? process.env.OPENROUTER_API_KEY!.trim()
           : null,
-        modelsUrl: 'https://openrouter.ai/api/v1/models',
+        modelsUrl: 'https://openrouter.ai/api/v1/models?output_modalities=all',
         chatUrl: 'https://openrouter.ai/api/v1/chat/completions',
       };
     case 'mistral':

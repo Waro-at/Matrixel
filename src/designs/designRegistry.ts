@@ -8,6 +8,9 @@ import { paperDesign } from './packs/paper';
 import { steampunkDesign } from './packs/steampunk';
 import { winxpDesign } from './packs/winxp';
 import { retro95Design } from './packs/retro95';
+import { legoDesign } from './packs/lego';
+import { cosmosDesign } from './packs/cosmos';
+import { matrixDesign } from './packs/matrix';
 
 export const CUSTOM_DESIGNS_STORAGE_KEY = 'matrixel.customDesigns.v1';
 
@@ -21,6 +24,9 @@ export const BUILT_IN_ID_LIST: BuiltInDesignId[] = [
   'steampunk',
   'winxp',
   'retro95',
+  'lego',
+  'cosmos',
+  'matrix',
 ];
 
 export const BUILT_IN_DESIGNS: DesignManifest[] = [
@@ -33,6 +39,9 @@ export const BUILT_IN_DESIGNS: DesignManifest[] = [
   steampunkDesign,
   winxpDesign,
   retro95Design,
+  legoDesign,
+  cosmosDesign,
+  matrixDesign,
 ];
 
 export function loadCustomDesigns(): DesignManifest[] {
@@ -63,6 +72,15 @@ export function applyActiveDesignToDom(designId?: DesignId): void {
 
   root.setAttribute('data-design', baseId);
   root.setAttribute('data-design-id', found.id);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage.getItem('matrixel_palette_override') === '1') {
+      root.setAttribute('data-palette-override', 'true');
+    } else {
+      root.removeAttribute('data-palette-override');
+    }
+  } catch {
+    // ignore storage errors
+  }
 
   let styleEl = document.getElementById('matrixel-custom-design-vars') as HTMLStyleElement | null;
   if (found.tokens || found.darkTokens || found.customCss) {
@@ -104,8 +122,23 @@ export function exportDesignTemplateJson(activeDesignId?: DesignId): string {
     capabilities: ['shell', 'chatRoller', 'easel', 'codeStage', 'filesystem'],
     tokens: {
       '--mx-radius-card': '16px',
+      '--mx-radius-modal': '20px',
       '--mx-radius-btn': '14px',
+      '--mx-radius-icon': '14px',
       '--mx-border-width': '1px',
+      '--mx-modal-shadow': '0 22px 52px -12px rgba(15, 23, 42, 0.26)',
+      '--mx-menu-bg': 'var(--lumina-surface-elevated)',
+      '--mx-menu-border': '1px solid rgba(148, 163, 184, 0.24)',
+      '--mx-menu-radius': '18px',
+      '--mx-menu-shadow': '0 16px 38px -8px rgba(15, 23, 42, 0.22)',
+      '--mx-menu-gap': '2px',
+      '--mx-menuitem-bg': 'transparent',
+      '--mx-menuitem-border': '0px solid transparent',
+      '--mx-menuitem-radius': '12px',
+      '--mx-menuitem-shadow': 'none',
+      '--mx-hdr-btn-bg': 'transparent',
+      '--mx-hdr-btn-border': '0px solid transparent',
+      '--mx-hdr-btn-shadow': 'none',
       '--mx-fs-grid-gap': '16px',
       '--mx-fs-tile-radius': '14px',
     },

@@ -32,6 +32,8 @@ import {
   syncWorkbenchWithCloudNow,
   MATRIXEL_CORE_WORKBENCH_ID,
   WorkbenchProjectMeta,
+  removeQueuedWorkbenchOrder,
+  type WorkbenchQueuedOrder,
 } from './workbenchDb';
 import { useTranslation } from '../../i18n/LanguageContext';
 import {
@@ -90,7 +92,7 @@ export interface WorkbenchPanelProps {
   activeModelLabel?: string;
   availableModelOptions?: Array<{ value: string; label: string; group: 'cloud' | 'local' }>;
   externalOrder?: { id: number; requirement: string } | null;
-  onExternalOrderComplete?: (summaryForMainChat: string) => void;
+  onExternalOrderComplete?: (summaryForMainChat: string, targetConversationId?: string) => void;
   onRunOrder?: (
     instruction: string,
     onProgress?: (step: WorkbenchProgressStep) => void
@@ -156,6 +158,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   const [projects, setProjects] = useState<WorkbenchProjectMeta[]>([]);
   const [blockCount, setBlockCount] = useState<number>(0);
   const [fileCount, setFileCount] = useState<number>(0);
+  const [queuedOrders, setQueuedOrders] = useState<WorkbenchQueuedOrder[]>([]);
   const [wbTier, setWbTier] = useState<WorkbenchExecutionTier>(() => getWorkbenchExecutionTier());
   const [wbTierModels, setWbTierModelsState] = useState<WorkbenchTierModels>(() => getWorkbenchTierModels());
   useEffect(() => {
@@ -260,10 +263,12 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
     if (isProjectLinked && activeProjectId) {
       const db = await loadWorkbenchDb(activeProjectId);
       setBlockCount(db.stenoBlocks?.length || 0);
-      setFileCount((db.sources || []).filter((s) => s.isLatest).length);
+      setFileCount((db.sources || []).filter((s) => s.isLatest && s.filePath !== '__REPO_MAP__.md').length);
+      setQueuedOrders(db.queuedOrders || []);
     } else {
       setBlockCount(0);
       setFileCount(0);
+      setQueuedOrders([]);
     }
   };
 
@@ -474,7 +479,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
     setAgentCfg(next);
   };
 
-  const executeStudioRun = async (overrideRequirement?: string) => {
+  const executeStudioRun = async (overrideRequirement?: string, targetConversationId?: string) => {
     const isExternal = typeof overrideRequirement === 'string';
     const text = (isExternal ? overrideRequirement : orderText).trim();
     if (!text || effectiveBusy || !onRunOrder) return;
@@ -551,8 +556,8 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
       setTimeout(() => {
         scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
       }, 80);
-      if (isExternal && res?.summaryForMainChat && onExternalOrderComplete) {
-        onExternalOrderComplete(res.summaryForMainChat);
+      if (res?.summaryForMainChat && onExternalOrderComplete) {
+        onExternalOrderComplete(res.summaryForMainChat, targetConversationId);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -777,9 +782,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
             >
               <Cpu className="w-3 h-3 shrink-0 text-[var(--lumina-accent-text)]" />
               <span className="truncate">
-                {effectiveModelOverride
-                  ? (availableModelOptions.find((o) => o.value === effectiveModelOverride)?.label.replace(/^[^:]+:\s*/, '') || effectiveModelOverride.split('::').pop())
-                  : (activeModelLabel || t('wbPanel.pickModelFallback'))}
+                {wbTier === 'auto' ? '🤖 Auto-Staffel' : wbTier === 'local' ? '🏠 Lokal' : wbTier === 'flash' ? '⚡ Turbo-Spar' : '🧠 Meister'}
               </span>
               <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
             </button>
@@ -964,6 +967,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                       e.stopPropagation();
                       setWorkbenchExecutionTier(item.id);
                       setWbTier(item.id);
+                      if (effectiveModelOverride) updateCfg({ modelOverride: '' });
                     }}
                     className="p-0 rounded-xl text-left transition-all cursor-pointer overflow-hidden"
                     style={{
@@ -1021,7 +1025,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   onChange={(e) => {
                     const next = setWorkbenchTierModels({ local: e.target.value });
                     setWbTierModelsState(next);
-                    if (wbTier === 'local') updateCfg({ modelOverride: e.target.value });
+                    if (effectiveModelOverride) updateCfg({ modelOverride: '' });
                   }}
                   className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-[#131314] text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3]"
                 >
@@ -1042,7 +1046,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   onChange={(e) => {
                     const next = setWorkbenchTierModels({ flash: e.target.value });
                     setWbTierModelsState(next);
-                    if (wbTier === 'flash' || wbTier === 'auto') updateCfg({ modelOverride: e.target.value });
+                    if (effectiveModelOverride) updateCfg({ modelOverride: '' });
                   }}
                   className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-[#131314] text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3]"
                 >
@@ -1064,7 +1068,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   onChange={(e) => {
                     const next = setWorkbenchTierModels({ flagship: e.target.value });
                     setWbTierModelsState(next);
-                    if (wbTier === 'flagship') updateCfg({ modelOverride: e.target.value });
+                    if (effectiveModelOverride) updateCfg({ modelOverride: '' });
                   }}
                   className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-[#131314] text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3]"
                 >
@@ -1076,38 +1080,6 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                 </select>
               </div>
             </div>
-          </div>
-          <div data-hebamme-spot="wbp-opt-chatmodel" className="rounded-lg p-1 -mx-1">
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.chatModelLabel')}</label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
-                <input type="checkbox" checked={isChatModelAuto} onChange={(e) => {
-                  if (e.target.checked) onUpdateChatWbSettings?.({ useActiveChatModel: true, lastCustomModel: effectiveModelOverride || chatWbSettings?.lastCustomModel, modelOverride: '' });
-                  else { const next = chatWbSettings?.lastCustomModel || firstGroupModel(); onUpdateChatWbSettings?.({ useActiveChatModel: false, modelOverride: next, lastCustomModel: next }); }
-                }} className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer" />
-                <span>{t('wbPanel.useActiveAi')}</span>
-              </label>
-            </div>
-            <select disabled={isChatModelAuto} value={isChatModelAuto ? '' : effectiveModelOverride} onChange={(e) => updateCfg({ modelOverride: e.target.value })} className={`w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] transition-opacity ${isChatModelAuto ? 'opacity-50 cursor-not-allowed' : ''}`}>
-              {isChatModelAuto && <option value="">{t('wbPanel.activeChatAiOption', { model: activeModelLabel || t('wbPanel.defaultModel') })}</option>}
-              {assistantModelGroups.map((g) => (<optgroup key={g.groupLabel} label={g.groupLabel}>{g.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}</optgroup>))}
-            </select>
-          </div>
-          <div data-hebamme-spot="wbp-opt-maintmodel" className="rounded-lg p-1 -mx-1">
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <label className="block text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5]">{t('wbPanel.maintenanceLabel')}</label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] select-none">
-                <input type="checkbox" checked={isMaintAuto} onChange={(e) => {
-                  if (e.target.checked) onUpdateChatWbSettings?.({ useActiveForMaintenance: true, lastCustomMaintenanceModel: (!isMaintAuto && effectiveMaintModel !== 'auto') ? effectiveMaintModel : chatWbSettings?.lastCustomMaintenanceModel, maintenanceModel: 'auto' });
-                  else { const next = chatWbSettings?.lastCustomMaintenanceModel || firstGroupModel() || 'auto'; onUpdateChatWbSettings?.({ useActiveForMaintenance: false, maintenanceModel: next, lastCustomMaintenanceModel: next }); }
-                }} className="h-3.5 w-3.5 rounded accent-[var(--lumina-accent)] cursor-pointer" />
-                <span>{t('wbPanel.useActiveAi')}</span>
-              </label>
-            </div>
-            <select disabled={isMaintAuto} value={isMaintAuto ? 'auto' : effectiveMaintModel} onChange={(e) => updateCfg({ maintenanceModel: e.target.value })} className={`w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] transition-opacity ${isMaintAuto ? 'opacity-50 cursor-not-allowed' : ''}`}>
-              {isMaintAuto && <option value="auto">{t('wbPanel.activeAiUsedAuto')}</option>}
-              {assistantModelGroups.map((g) => (<optgroup key={g.groupLabel} label={g.groupLabel}>{g.items.map((it) => (<option key={it.value} value={it.value}>{it.label}</option>))}</optgroup>))}
-            </select>
           </div>
 
           <div data-hebamme-spot="wbp-opt-depth" className="grid grid-cols-2 gap-2 rounded-lg p-1 -mx-1">
@@ -1287,6 +1259,51 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
           }`}
         >
           <div className="flex items-center justify-between gap-2"><span>{cloudSyncMsg.text}</span><button type="button" onClick={() => setCloudSyncMsg(null)} className="opacity-70 hover:opacity-100">✕</button></div>
+        </div>
+      )}
+
+      {isProjectLinked && queuedOrders.length > 0 && (
+        <div className="mx-3.5 mt-2 rounded-xl border border-blue-500/20 bg-blue-500/5 dark:bg-blue-500/10 p-2.5 space-y-1.5">
+          <div className="text-xs font-semibold text-blue-700 dark:text-blue-300 flex items-center gap-1.5">
+            <Download className="w-3.5 h-3.5" />
+            📥 Vorgemerkte Aufträge ({queuedOrders.length})
+          </div>
+          <div className="space-y-1.5">
+            {queuedOrders.map((ord) => (
+              <div key={ord.id} className="flex items-center justify-between gap-2 bg-white/50 dark:bg-black/20 p-2 rounded-lg border border-black/5 dark:border-white/5">
+                <div className="flex-1 min-w-0 flex items-center gap-2">
+                  <span className="text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] truncate">{ord.title}</span>
+                  {ord.createdFrom === 'mobile' && (
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[#5F6368] dark:text-[#9AA0A6] whitespace-nowrap">📱 Tablet</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isRunning || localRunning}
+                    onClick={async () => {
+                      const updated = await removeQueuedWorkbenchOrder(ord.id);
+                      setQueuedOrders(updated.queuedOrders || []);
+                      void executeStudioRun(ord.requirement, ord.sourceConversationId);
+                    }}
+                    className="flex items-center gap-1 px-2 py-1 rounded-md bg-blue-500 text-white text-[10px] font-medium hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    ▶ Ausführen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const updated = await removeQueuedWorkbenchOrder(ord.id);
+                      setQueuedOrders(updated.queuedOrders || []);
+                    }}
+                    className="p-1 rounded-md text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1494,24 +1511,193 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   </div>
                 </div>
 
-                {/* 0. Sichtbarer Live-Quellen-Abgleich */}
-                {sourceSyncStep && (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/6 dark:border-white/8 text-[11px] text-[#444746] dark:text-[#C4C7C5]">
-                    {sourceSyncStep.status === 'running' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
-                    ) : (
-                      <span className="text-emerald-600 dark:text-emerald-400 font-bold shrink-0">✓</span>
-                    )}
-                    <span className="truncate">{sourceSyncStep.label}</span>
-                  </div>
-                )}
+                {/* 0. Ruhige 4-Stationen-Orchester-Bühne (Dirigent · Späher · Chirurg · Prüfer) */}
+                {(() => {
+                  const castStep = card.steps.find((s) => s.id === 'orchestra-cast');
+                  const drydockSteps = card.steps.filter((s) => s.id.startsWith('drydock-'));
+                  const lastDrydock = drydockSteps[drydockSteps.length - 1];
+                  const writeStep = card.steps.find((s) => s.id === 'write-disk');
+                  const exploreSteps = card.steps.filter((s) => s.id.startsWith('explore-'));
+                  const castHeadline =
+                    castStep?.label ||
+                    (card.runStats?.model ? card.runStats.model : (card as any).executionTierLabel || '🧠 Meister-Chirurg');
+                  const castReason =
+                    castStep?.detail ||
+                    (card.isFinished ? 'Abgeschlossener Werkbank-Durchlauf' : 'Bereite Orchester-Besetzung vor…');
+
+                  const scoutState: 'idle' | 'active' | 'done' | 'error' =
+                    sourceSyncStep?.status === 'running' || contextStep?.status === 'running' || exploreSteps.some((e) => e.status === 'running')
+                      ? 'active'
+                      : contextStep?.status === 'done' || card.isFinished
+                        ? 'done'
+                        : 'idle';
+
+                  const surgeonState: 'idle' | 'active' | 'done' | 'error' =
+                    llmLiveStep?.status === 'running'
+                      ? 'active'
+                      : fileSteps.some((f) => f.status === 'error')
+                        ? 'error'
+                        : fileSteps.length > 0 || (card.isFinished && !hasAnyError)
+                          ? 'done'
+                          : 'idle';
+
+                  const verifierState: 'idle' | 'active' | 'done' | 'error' =
+                    lastDrydock?.status === 'running' || writeStep?.status === 'running' || buildStep?.status === 'running'
+                      ? 'active'
+                      : lastDrydock?.status === 'error' || buildStep?.status === 'error' || (card.isFinished && hasAnyError)
+                        ? 'error'
+                        : lastDrydock?.status === 'done' || buildStep?.status === 'done' || (card.isFinished && !hasAnyError)
+                          ? 'done'
+                          : 'idle';
+
+                  const stations: Array<{ icon: string; title: string; sub: string; state: 'idle' | 'active' | 'done' | 'error' }> = [
+                    {
+                      icon: '🎼',
+                      title: 'Dirigent',
+                      sub: 'Auftrag & Stab',
+                      state: 'done',
+                    },
+                    {
+                      icon: '🔎',
+                      title: 'Späher',
+                      sub: contextStep
+                        ? (/\((\d+\s+Kern[^)]*)\)/.exec(contextStep.label)?.[1]?.replace('Aufrufer/API-Nachbarn', 'Nachbarn') || 'Quellen bereit')
+                        : (sourceSyncStep?.status === 'running' ? 'Scannt…' : 'Quellen'),
+                      state: scoutState,
+                    },
+                    {
+                      icon: '✍️',
+                      title: 'Chirurg',
+                      sub:
+                        fileSteps.length > 0
+                          ? `${fileSteps.length} Datei${fileSteps.length > 1 ? 'en' : ''}`
+                          : surgeonState === 'active'
+                            ? 'Arbeitet…'
+                            : card.isFinished
+                              ? 'Auskunft'
+                              : 'Wartet',
+                      state: surgeonState,
+                    },
+                    {
+                      icon: '🛡️',
+                      title: 'Prüfer',
+                      sub:
+                        verifierState === 'active'
+                          ? 'Trockendock…'
+                          : verifierState === 'error'
+                            ? 'Geschützt!'
+                            : verifierState === 'done'
+                              ? 'Geprüft ✓'
+                              : 'Airbag bereit',
+                      state: verifierState,
+                    },
+                  ];
+
+                  const relayStep = card.steps.find((s) => s.id === 'relay-ladder');
+                  let relayData: any = null;
+                  try { if (relayStep?.detail) relayData = JSON.parse(relayStep.detail); } catch {}
+
+                  return (
+                    <div className="mx-card rounded-2xl border border-black/10 dark:border-white/10 bg-[var(--lumina-surface)] px-3 py-2.5 space-y-2">
+                      {relayData && relayData.stages ? (
+                        <div className="mb-3 space-y-2">
+                          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
+                            {relayData.stages.map((stg: any, idx: number) => {
+                              const isLast = idx === relayData.stages.length - 1;
+                              const stgTitle = stg.id === 'local' ? '🏠 1. Lokal' : stg.id === 'flash' ? '⚡ 2. Turbo-Spar' : '🧠 3. Meister';
+                              const stgModel = (stg.model || '').split('/').pop() || stg.model;
+                              
+                              let stgColor = 'border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[#5F6368] dark:text-[#9AA0A6]';
+                              let stgStatus = 'Reserve';
+                              if (stg.state === 'active') {
+                                stgColor = 'border-[var(--lumina-accent)]/50 bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]';
+                                stgStatus = '● Aktiv';
+                              } else if (stg.state === 'solved') {
+                                stgColor = 'border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200';
+                                stgStatus = '✓ Gelöst';
+                              } else if (stg.state === 'escalated') {
+                                stgColor = 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200';
+                                stgStatus = '↪️ Weiter';
+                              } else if (stg.state === 'aborted') {
+                                stgColor = 'border-rose-500/40 bg-rose-500/10 text-rose-900 dark:text-rose-200';
+                                stgStatus = '🛑 Not-Aus';
+                              } else if (stg.state === 'skipped') {
+                                stgColor = 'border-transparent bg-transparent text-[#5F6368]/50 dark:text-[#9AA0A6]/50';
+                                stgStatus = 'Übersprungen';
+                              }
+
+                              return (
+                                <React.Fragment key={stg.id}>
+                                  <div className={`mx-card flex-1 min-w-[100px] rounded-xl border px-2 py-1.5 flex flex-col gap-0.5 ${stgColor}`}>
+                                    <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">{stgTitle}</div>
+                                    <div className="text-[11px] font-medium truncate" title={stgModel}>{stgModel}</div>
+                                    <div className="text-[9.5px] font-semibold mt-0.5">{stgStatus}</div>
+                                  </div>
+                                  {!isLast && <div className="text-[#5F6368]/40 dark:text-[#9AA0A6]/40 text-xs font-bold">➔</div>}
+                                </React.Fragment>
+                              );
+                            })}
+                          </div>
+                          <div className="mx-card text-[10.5px] text-[#5F6368] dark:text-[#9AA0A6] leading-snug bg-black/5 dark:bg-white/5 rounded-lg px-2.5 py-1.5">
+                            {relayData.reason}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#1F1F1F] dark:text-[#F1F3F4]">
+                              <span>🎻</span>
+                              <span className="truncate">{castHeadline}</span>
+                            </div>
+                            <div className="text-[10.5px] text-[#5F6368] dark:text-[#9AA0A6] leading-snug mt-0.5">
+                              {castReason}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {stations.map((st) => {
+                          const tone =
+                            st.state === 'active'
+                              ? 'border-[var(--lumina-accent)]/60 bg-[var(--lumina-accent)]/10 text-[#1F1F1F] dark:text-white'
+                              : st.state === 'done'
+                                ? 'border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-950 dark:text-emerald-200'
+                                : st.state === 'error'
+                                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-900 dark:text-rose-200'
+                                  : 'border-black/8 dark:border-white/8 bg-white/60 dark:bg-black/20 text-[#5F6368] dark:text-[#9AA0A6] opacity-75';
+                          return (
+                            <div
+                              key={st.title}
+                              className={`mx-card rounded-xl border px-2 py-1.5 min-w-0 transition-all ${tone}`}
+                            >
+                              <div className="flex items-center justify-between gap-1 text-[10.5px] font-semibold">
+                                <span className="truncate">
+                                  {st.icon} {st.title}
+                                </span>
+                                {st.state === 'active' && !card.isFinished ? (
+                                  <Loader2 className="w-3 h-3 animate-spin shrink-0 text-[var(--lumina-accent-text)]" />
+                                ) : st.state === 'done' ? (
+                                  <span className="text-emerald-600 dark:text-emerald-400 text-[10px] font-bold shrink-0">✓</span>
+                                ) : st.state === 'error' ? (
+                                  <span className="text-rose-500 text-[10px] font-bold shrink-0">!</span>
+                                ) : null}
+                              </div>
+                              <div className="text-[9.5px] truncate opacity-85 mt-0.5">{st.sub}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {(() => {
     const tTitle = t('wbPanel.planTitle'), tThink = t('wbPanel.planThinking'), tEmpty = t('wbPanel.planEmpty'), tWork = t('wbPanel.planAnalyzing');
     const isOpen = planExpand[card.id] ?? (effectiveDetailLevel === 'detailed');
     const prev = (card.understanding || '').split('\n').map((s) => s.trim()).find((s) => s && !/^#+\s/.test(s))?.replace(/^[-*•\d.)\s]+/, '') || (!card.isFinished ? (llmLiveStep?.label || sourceSyncStep?.label || tWork) : tEmpty);
     return (
-      <div className="rounded-2xl bg-white dark:bg-[#1B1C1F] border border-black/10 dark:border-white/10 shadow-2xs overflow-hidden">
+      <div className="mx-card rounded-2xl bg-white dark:bg-[#1B1C1F] border border-black/10 dark:border-white/10 shadow-2xs overflow-hidden">
         <button type="button" onClick={() => setPlanExpand((pr) => ({ ...pr, [card.id]: !isOpen }))} className="w-full px-3.5 py-2.5 flex items-start justify-between gap-2 text-left hover:bg-black/[0.02] dark:hover:bg-white/[0.02]">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--lumina-accent-text)]">
@@ -1539,7 +1725,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
   })()}
 
                 {/* 2. Aufklappbare Technik-Checkliste (in "Einfach" dezent 1-zeilig, per Mausklick sofort offen!) */}
-                <div className="rounded-xl border border-black/8 dark:border-white/10 bg-white/80 dark:bg-[#17181B] overflow-hidden">
+                <div className="mx-card rounded-xl border border-black/8 dark:border-white/10 bg-white/80 dark:bg-[#17181B] overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setManualExpand((prev) => ({ ...prev, [card.id]: !isTechOpen }))}
@@ -1583,7 +1769,8 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                           {fileSteps.map((fsItem) => (
                             <div
                               key={fsItem.id}
-                              className="flex items-center justify-between gap-2 py-1 px-2 rounded-lg bg-[#F8F9FA] dark:bg-[#121316]"
+                              style={{ borderRadius: 'var(--mx-radius-btn, 0.5rem)' }}
+                              className="flex items-center justify-between gap-2 py-1 px-2 bg-[#F8F9FA] dark:bg-[#121316] border border-black/5 dark:border-white/8"
                             >
                               <span className="font-mono text-[11px] text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
                                 {fsItem.label}
@@ -1614,14 +1801,17 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                       )}
 
                       {card.zipArtifact && (
-                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-[11px]">
+                        <div
+                          style={{ borderRadius: 'var(--mx-radius-btn, 0.5rem)' }}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-emerald-500/10 border border-emerald-500/25 text-emerald-800 dark:text-emerald-300 text-[11px]"
+                        >
                           <span className="truncate">📦 {card.zipArtifact.fileName}</span>
                           <a
                             href={card.zipArtifact.downloadUrl}
                             download={card.zipArtifact.fileName}
-                            className="inline-flex items-center gap-1 font-semibold underline shrink-0"
+                            className="mx-btn inline-flex items-center gap-1 px-2 py-0.5 font-semibold shrink-0"
                           >
-                            <Download className="w-3 h-3" />
+                            <Download className="w-3 h-3 text-[var(--lumina-accent-text)]" />
                             <span>ZIP</span>
                           </a>
                         </div>
@@ -1636,19 +1826,15 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                   )}
                 </div>
 
-                {/* 2b. wb-open-diff-rollback-bar: Offen sichtbare 3E Gang-Pille + 3B Grün/Rot-Diff + 3A 1-Klick-Rollback */}
+                {/* 2b. wb-open-diff-rollback-bar: Offen sichtbare 3E Gang-Plakette + 3B Grün/Rot-Diff + 3A 1-Klick-Rollback */}
                 {card.isFinished && (((card as any).executionTierLabel) || ((card as any).fileSnapshots && (card as any).fileSnapshots.length > 0)) && (
-                  <div className="rounded-xl border border-purple-500/25 bg-purple-500/[0.06] dark:bg-purple-500/[0.09] px-3 py-2 space-y-2">
+                  <div className="mx-card rounded-xl border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] px-3 py-2 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {(card as any).executionTierLabel && (
                           <span
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold"
-                            style={{
-                              backgroundColor: 'rgba(124, 58, 237, 0.16)',
-                              color: '#7c3aed',
-                              border: '1px solid rgba(124, 58, 237, 0.32)',
-                            }}
+                            style={{ borderRadius: 'var(--mx-radius-btn, 0.5rem)' }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border border-[var(--lumina-accent)]/35"
                           >
                             ⚙️ {(card as any).executionTierLabel}
                           </span>
@@ -1664,12 +1850,12 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                               onClick={() => {
                                 if (hasDiff) toggleDiffKey(dKey);
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/14 hover:bg-emerald-500/24 text-emerald-800 dark:text-emerald-300 text-[10.5px] font-mono transition-colors cursor-pointer border border-emerald-500/30"
+                              className="mx-btn inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-[10.5px] font-mono transition-colors cursor-pointer border border-emerald-500/30"
                               title={hasDiff ? 'Klicken für Vorher/Nachher Grün/Rot-Diff' : snap.path}
                             >
                               <span>✓ {snap.path.split('/').pop()}</span>
                               {hasDiff && (
-                                <span className="text-[10px] font-sans font-bold text-purple-700 dark:text-purple-300 ml-0.5">
+                                <span className="text-[10px] font-sans font-bold text-[var(--lumina-accent-text)] ml-0.5">
                                   {isOpen ? '▴ Diff schließen' : '▾ Grün/Rot-Diff'}
                                 </span>
                               )}
@@ -1692,7 +1878,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                             }
                             void handleRollbackCard(card);
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer border"
+                          className="mx-btn inline-flex items-center gap-1 px-2.5 py-0.5 text-[10.5px] font-bold transition-all cursor-pointer border"
                           style={{
                             backgroundColor: (card as any).rolledBack ? 'rgba(16, 185, 129, 0.16)' : 'rgba(239, 68, 68, 0.14)',
                             color: (card as any).rolledBack ? '#059669' : '#dc2626',
@@ -1715,7 +1901,7 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
                       return (
                         <div
                           key={`diff-box-${snap.path}`}
-                          className="rounded-xl border border-black/20 dark:border-white/20 bg-white dark:bg-[#141518] p-2.5 text-[11px] font-mono overflow-x-auto max-h-64 overflow-y-auto space-y-1 shadow-xs"
+                          className="mx-card rounded-xl border border-black/20 dark:border-white/20 bg-white dark:bg-[#141518] p-2.5 text-[11px] font-mono overflow-x-auto max-h-64 overflow-y-auto space-y-1 shadow-xs"
                         >
                           <div className="flex items-center justify-between text-[10.5px] text-[#374151] dark:text-gray-300 pb-1.5 mb-1 border-b border-black/10 dark:border-white/10 font-sans">
                             <span>🔍 Vorher / Nachher Code-Diff: <b className="text-[#111827] dark:text-white font-semibold">{snap.path}</b></span>
@@ -1746,8 +1932,8 @@ export const WorkbenchPanel: React.FC<WorkbenchPanelProps> = ({
 
                 {/* 3. Freundliches Abschlussfazit */}
                 {card.isFinished && card.closingNote && (
-                  <div className="px-1 text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
-                    {card.closingNote}
+                  <div className="px-1 text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed whitespace-pre-line">
+                    {card.closingNote.replace(/^###\s*/gm, '')}
                   </div>
                 )}
 

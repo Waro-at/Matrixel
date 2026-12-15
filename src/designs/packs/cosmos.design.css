@@ -1,0 +1,200 @@
+/* @matrixel-design: cosmos | capabilities: shell, chatRoller, easel, codeStage, filesystem */
+html[data-design="cosmos"] {
+  --lumina-bg: #f3f6fc !important;
+  --lumina-surface: #e7eef9 !important;
+  --lumina-surface-hover: #dbe6f6 !important;
+  --lumina-surface-elevated: #fbfdff !important;
+  --mx-card-fg: #13203b;
+  --mx-input-fg: #0f1b33;
+  --mx-input-placeholder: #5a6d8c;
+
+  --mx-radius-card: 22px;
+  --mx-radius-modal: 26px;
+  --mx-radius-btn: 9999px;
+  --mx-radius-icon: 9999px;
+  --mx-radius-input: 18px;
+  --mx-border-width: 1px;
+  --mx-divider-color: rgba(14, 165, 233, 0.18);
+  --mx-panel-shadow-left: 12px 0 36px -10px rgba(14, 116, 144, 0.12);
+  --mx-panel-shadow-right: -12px 0 36px -10px rgba(217, 119, 6, 0.10);
+
+  --mx-card-bg: rgba(255, 255, 255, 0.78);
+  --mx-card-border: rgba(56, 189, 248, 0.30);
+  --mx-card-shadow: 0 10px 28px -8px rgba(14, 116, 144, 0.10), 0 4px 14px -4px rgba(245, 196, 105, 0.14);
+  --mx-card-highlight: inset 0 1px 1px rgba(255, 255, 255, 0.94);
+
+  --mx-input-bg: rgba(255, 255, 255, 0.74);
+  --mx-input-border: rgba(56, 189, 248, 0.34);
+  --mx-input-shadow: 0 4px 14px -6px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+
+  --mx-btn-primary-bg: linear-gradient(135deg, var(--lumina-accent), var(--lumina-accent-2));
+  --mx-btn-primary-fg: var(--lumina-accent-fg, #ffffff);
+  --mx-btn-primary-border: rgba(255, 255, 255, 0.55);
+  --mx-btn-primary-shadow: 0 8px 22px -4px color-mix(in srgb, var(--lumina-accent) 40%, transparent), inset 0 1px 1px rgba(255, 255, 255, 0.55);
+
+  --mx-btn-soft-bg: rgba(255, 255, 255, 0.68);
+  --mx-btn-soft-border: rgba(56, 189, 248, 0.28);
+  --mx-btn-soft-shadow: 0 4px 12px -4px rgba(14, 116, 144, 0.08);
+
+  --mx-roller-bg: rgba(243, 246, 252, 0.76);
+  --mx-roller-blur: 28px;
+  --mx-roller-shadow: 0 -12px 38px -6px rgba(14, 116, 144, 0.14);
+
+  /* Code-Editor & Dateisystem */
+  --mx-code-bg: rgba(255, 255, 255, 0.76);
+  --mx-code-gutter-bg: rgba(231, 238, 249, 0.55);
+  --mx-code-tab-radius: 9999px;
+  --mx-fs-grid-gap: 18px;
+  --mx-fs-tile-radius: 22px;
+  --mx-fs-tile-bg: rgba(255, 255, 255, 0.74);
+  --mx-fs-tile-border: rgba(56, 189, 248, 0.30);
+  --mx-fs-tile-shadow: var(--mx-card-shadow);
+  --mx-fs-window-blur: 28px;
+
+  /* Dialoge, Sternenglas-Menü & Kopfleiste */
+  --mx-modal-bg: rgba(250, 252, 255, 0.88);
+  --mx-modal-border: 1px solid rgba(56, 189, 248, 0.36);
+  --mx-modal-shadow: 0 26px 60px -10px rgba(14, 116, 144, 0.20), 0 8px 26px -6px rgba(245, 196, 105, 0.16), inset 0 1px 1px rgba(255, 255, 255, 0.95);
+  --mx-menu-bg: rgba(250, 252, 255, 0.86);
+  --mx-menu-border: 1px solid rgba(56, 189, 248, 0.34);
+  --mx-menu-radius: 22px;
+  --mx-menu-shadow: 0 18px 46px -8px rgba(14, 116, 144, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.92);
+  --mx-menu-blur: 28px;
+  --mx-menu-pad: 6px;
+  --mx-menu-gap: 3px;
+  --mx-menuitem-bg: transparent;
+  --mx-menuitem-border: 1px solid transparent;
+  --mx-menuitem-radius: 9999px;
+  --mx-menuitem-shadow: none;
+  --mx-menuitem-hover-bg: color-mix(in srgb, var(--lumina-accent) 14%, rgba(255, 255, 255, 0.78));
+  --mx-menuitem-hover-fg: var(--lumina-accent-text);
+  --mx-menuitem-hover-border: 1px solid rgba(245, 196, 105, 0.45);
+  --mx-menuitem-hover-shadow: 0 4px 12px -4px rgba(14, 116, 144, 0.10);
+
+  --mx-hdr-btn-bg: rgba(255, 255, 255, 0.52);
+  --mx-hdr-btn-border: 1px solid rgba(56, 189, 248, 0.32);
+  --mx-hdr-btn-shadow: 0 2px 8px -2px rgba(14, 116, 144, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  --mx-hdr-btn-hover-bg: rgba(255, 255, 255, 0.86);
+}
+
+html[data-design="cosmos"]:not([data-palette-override="true"]) {
+  --lumina-accent: #0284c7 !important;
+  --lumina-accent-2: #d97706 !important;
+  --lumina-accent-fg: #ffffff !important;
+  --lumina-accent-text: #0369a1 !important;
+  --lumina-accent-soft: #e0f2fe !important;
+  --lumina-accent-soft-hover: #bae6fd !important;
+  --lumina-accent-soft-fg: #0c4a6e !important;
+  --lumina-glow-a: rgba(56, 189, 248, 0.18) !important;
+  --lumina-glow-b: rgba(245, 196, 105, 0.18) !important;
+}
+
+html.dark[data-design="cosmos"] {
+  --lumina-bg: #070b19 !important;
+  --lumina-surface: #0c1328 !important;
+  --lumina-surface-hover: #131d3b !important;
+  --lumina-surface-elevated: #111a36 !important;
+  --mx-card-fg: #eaf2ff;
+  --mx-input-fg: #f4f8ff;
+  --mx-input-placeholder: #8ca0c4;
+
+  --mx-divider-color: rgba(56, 189, 248, 0.18);
+  --mx-panel-shadow-left: 14px 0 42px -10px rgba(2, 6, 23, 0.78);
+  --mx-panel-shadow-right: -14px 0 42px -10px rgba(2, 6, 23, 0.78);
+
+  --mx-card-bg: rgba(15, 24, 50, 0.66);
+  --mx-card-border: rgba(56, 189, 248, 0.24);
+  --mx-card-shadow: 0 12px 32px -8px rgba(2, 6, 23, 0.72), 0 0 22px -8px rgba(45, 212, 191, 0.14);
+  --mx-card-highlight: inset 0 1px 0 rgba(245, 196, 105, 0.20);
+
+  --mx-input-bg: rgba(10, 16, 36, 0.72);
+  --mx-input-border: rgba(56, 189, 248, 0.26);
+  --mx-input-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  --mx-btn-soft-bg: rgba(19, 30, 62, 0.68);
+  --mx-btn-soft-border: rgba(56, 189, 248, 0.24);
+  --mx-btn-soft-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.52);
+
+  --mx-roller-bg: rgba(7, 11, 25, 0.74);
+
+  --mx-code-bg: rgba(8, 13, 30, 0.74);
+  --mx-code-gutter-bg: rgba(5, 9, 22, 0.48);
+  --mx-fs-tile-bg: rgba(16, 26, 54, 0.66);
+  --mx-fs-tile-border: rgba(56, 189, 248, 0.24);
+
+  --mx-modal-bg: rgba(11, 18, 40, 0.86);
+  --mx-modal-border: 1px solid rgba(245, 196, 105, 0.30);
+  --mx-modal-shadow: 0 30px 68px -10px rgba(0, 0, 0, 0.80), 0 0 34px -8px rgba(56, 189, 248, 0.20), inset 0 1px 0 rgba(245, 196, 105, 0.22);
+
+  --mx-menu-bg: rgba(11, 18, 40, 0.88);
+  --mx-menu-border: 1px solid rgba(56, 189, 248, 0.28);
+  --mx-menu-shadow: 0 24px 54px -8px rgba(0, 0, 0, 0.76), inset 0 1px 0 rgba(245, 196, 105, 0.18);
+  --mx-menuitem-hover-bg: color-mix(in srgb, var(--lumina-accent) 22%, rgba(245, 196, 105, 0.10));
+  --mx-menuitem-hover-fg: #f8fbff;
+  --mx-menuitem-hover-border: 1px solid rgba(245, 196, 105, 0.38);
+
+  --mx-hdr-btn-bg: rgba(18, 29, 60, 0.62);
+  --mx-hdr-btn-border: 1px solid rgba(56, 189, 248, 0.24);
+  --mx-hdr-btn-shadow: 0 2px 10px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(245, 196, 105, 0.16);
+  --mx-hdr-btn-hover-bg: rgba(30, 46, 90, 0.78);
+}
+
+html.dark[data-design="cosmos"]:not([data-palette-override="true"]) {
+  --lumina-accent: #2dd4bf !important;
+  --lumina-accent-2: #f5c469 !important;
+  --lumina-accent-fg: #041f1e !important;
+  --lumina-accent-text: #5eead4 !important;
+  --lumina-accent-soft: #113847 !important;
+  --lumina-accent-soft-hover: #164b5e !important;
+  --lumina-accent-soft-fg: #e0f9ff !important;
+  --lumina-glow-a: rgba(45, 212, 191, 0.20) !important;
+  --lumina-glow-b: rgba(245, 196, 105, 0.18) !important;
+}
+
+/* Seidige, hochauflösende Kosmos-Lichtsphären (Kristall-Türkis links + warmes Sternengold rechts) */
+html[data-design="cosmos"] [data-mx-layer="easel-backdrop"],
+html[data-design="cosmos"] main {
+  background-image:
+    radial-gradient(circle at 18% 24%, rgba(56, 189, 248, 0.16) 0%, rgba(45, 212, 191, 0.07) 32%, transparent 62%),
+    radial-gradient(circle at 82% 28%, rgba(245, 196, 105, 0.18) 0%, rgba(251, 191, 36, 0.06) 30%, transparent 60%),
+    radial-gradient(circle at 50% 88%, rgba(99, 102, 241, 0.10) 0%, transparent 58%);
+}
+
+html.dark[data-design="cosmos"] [data-mx-layer="easel-backdrop"],
+html.dark[data-design="cosmos"] main {
+  background-image:
+    radial-gradient(circle at 18% 24%, rgba(45, 212, 191, 0.16) 0%, rgba(56, 189, 248, 0.08) 34%, transparent 64%),
+    radial-gradient(circle at 82% 26%, rgba(245, 196, 105, 0.16) 0%, rgba(217, 119, 6, 0.06) 32%, transparent 62%),
+    radial-gradient(circle at 50% 85%, rgba(56, 189, 248, 0.10) 0%, transparent 60%);
+}
+
+/* Hauchzarter Gold-Türkis-Schimmerrahmen auf Kopfleiste, Eingabehaus & großen Fenstern */
+html[data-design="cosmos"] .mx-header {
+  background:
+    linear-gradient(90deg, rgba(56, 189, 248, 0.10) 0%, rgba(255, 255, 255, 0.65) 50%, rgba(245, 196, 105, 0.12) 100%) !important;
+  backdrop-filter: blur(24px) saturate(150%);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.26) !important;
+  box-shadow: 0 4px 20px -6px rgba(14, 116, 144, 0.10), inset 0 -1px 0 rgba(245, 196, 105, 0.22) !important;
+}
+
+html.dark[data-design="cosmos"] .mx-header {
+  background:
+    linear-gradient(90deg, rgba(13, 32, 58, 0.80) 0%, rgba(10, 16, 36, 0.84) 50%, rgba(36, 29, 44, 0.78) 100%) !important;
+  backdrop-filter: blur(24px) saturate(150%);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.24) !important;
+  box-shadow: 0 6px 24px -6px rgba(0, 0, 0, 0.62), inset 0 -1px 0 rgba(245, 196, 105, 0.20) !important;
+}
+
+html[data-design="cosmos"] .mx-composer,
+html[data-design="cosmos"] .mx-window {
+  backdrop-filter: blur(24px) saturate(145%);
+  box-shadow:
+    var(--mx-card-shadow),
+    inset 0 1px 0 rgba(245, 196, 105, 0.28),
+    inset 0 -1px 0 rgba(56, 189, 248, 0.18);
+}
+
+html[data-design="cosmos"] .mx-sidebar,
+html[data-design="cosmos"] .easel-control-rail {
+  backdrop-filter: blur(22px) saturate(145%);
+}

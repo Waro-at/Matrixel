@@ -15,6 +15,7 @@ import {
 import type { Conversation } from '../types/chat';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useTranslation } from '../i18n/LanguageContext';
+import { ResizableModalFrame } from './ui/ResizableModalFrame';
 
 interface ArchiveModalProps {
   isOpen: boolean;
@@ -160,12 +161,14 @@ export const ArchiveModal: React.FC<ArchiveModalProps> = ({
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4"
       onClick={onClose}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('archive.title')}
+      <ResizableModalFrame
+        storageKey="archive"
+        defaultWidth={768}
+        minWidth={520}
+        maxWidth={1180}
+        ariaLabel={t('archive.title')}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-3xl max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-2xl overflow-hidden"
+        className="mx-window w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
       >
         {/* Mobile Grab Handle */}
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
@@ -461,7 +464,7 @@ export const ArchiveModal: React.FC<ArchiveModalProps> = ({
             })
           )}
         </div>
-      </div>
+      </ResizableModalFrame>
 
       <ConfirmDialog
         isOpen={Boolean(pendingDeleteConv)}

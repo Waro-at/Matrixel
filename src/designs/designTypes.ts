@@ -1,4 +1,4 @@
-export type BuiltInDesignId = 'studio' | 'minimal' | 'sculpted' | 'shadow' | 'glass' | 'paper' | 'steampunk' | 'winxp' | 'retro95';
+export type BuiltInDesignId = 'studio' | 'minimal' | 'sculpted' | 'shadow' | 'glass' | 'paper' | 'steampunk' | 'winxp' | 'retro95' | 'lego' | 'cosmos' | 'matrix';
 export type DesignId = BuiltInDesignId | string;
 
 export type DesignLayerCapability =

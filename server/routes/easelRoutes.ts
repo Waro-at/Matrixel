@@ -142,18 +142,95 @@ async function generateViaOpenAiImages(opts: {
   throw new Error('Keine Bilddaten vom Bild-Server erhalten.');
 }
 
+interface ServerOrModelArch {
+  in: string[];
+  out: string[];
+}
+
+const serverOrArchCache = new Map<string, ServerOrModelArch>();
+let serverOrArchFetchedAt = 0;
+
+async function getServerOpenRouterArch(
+  modelId: string,
+  clientHint?: ServerOrModelArch
+): Promise<ServerOrModelArch | null> {
+  const key = modelId.trim().toLowerCase();
+  if (
+    clientHint &&
+    Array.isArray(clientHint.in) &&
+    Array.isArray(clientHint.out) &&
+    (clientHint.in.length > 0 || clientHint.out.length > 0)
+  ) {
+    serverOrArchCache.set(key, clientHint);
+    return clientHint;
+  }
+  const cached = serverOrArchCache.get(key);
+  if (cached && Date.now() - serverOrArchFetchedAt < 3_600_000) {
+    return cached;
+  }
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/models?output_modalities=all', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (r.ok) {
+      const json = (await r.json()) as { data?: Array<any> };
+      for (const item of json.data ?? []) {
+        if (!item || typeof item.id !== 'string') continue;
+        const arch = item.architecture;
+        if (!arch) continue;
+        const rawIn = Array.isArray(arch.input_modalities)
+          ? arch.input_modalities.map((x: unknown) => String(x).toLowerCase())
+          : [];
+        const rawOut = Array.isArray(arch.output_modalities)
+          ? arch.output_modalities.map((x: unknown) => String(x).toLowerCase())
+          : [];
+        const modStr = String(arch.modality || '').toLowerCase();
+        if (rawIn.length === 0 && modStr.includes('->')) {
+          const left = modStr.split('->')[0] || '';
+          if (left.includes('text')) rawIn.push('text');
+          if (left.includes('image')) rawIn.push('image');
+        }
+        if (rawOut.length === 0 && modStr.includes('->')) {
+          const right = modStr.split('->')[1] || '';
+          if (right.includes('image')) rawOut.push('image');
+          if (right.includes('text')) rawOut.push('text');
+        }
+        if (rawIn.length > 0 || rawOut.length > 0) {
+          serverOrArchCache.set(item.id.trim().toLowerCase(), {
+            in: Array.from(new Set(rawIn)),
+            out: Array.from(new Set(rawOut)),
+          });
+        }
+      }
+      serverOrArchFetchedAt = Date.now();
+    }
+  } catch {
+    // ignore catalog fetch errors; retry cascade handles unknown models seamlessly
+  }
+  return serverOrArchCache.get(key) || null;
+}
+
 async function generateViaOpenRouter(opts: {
   prompt: string;
   modelId: string;
   aspectRatio: string;
   referenceImages: Array<{ mimeType: string; base64: string }>;
+  clientApiKey?: string;
+  modelArchitecture?: ServerOrModelArch;
 }): Promise<{ buffer: Buffer; mimeType: string; engineLabel: string }> {
   syncLocalEnvFromFile();
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!hasConfiguredEnvKey(apiKey)) {
+  const envKey = process.env.OPENROUTER_API_KEY;
+  const apiKey =
+    (typeof opts.clientApiKey === 'string' && opts.clientApiKey.trim()) ||
+    (hasConfiguredEnvKey(envKey) ? envKey : undefined);
+  if (!apiKey) {
     throw new Error('Kein OpenRouter-API-Schlüssel in den Einstellungen hinterlegt.');
   }
   const model = opts.modelId || 'black-forest-labs/flux.2-pro';
+  const promptText = `${opts.prompt} (Aspect ratio: ${opts.aspectRatio})`;
+  const hasReferenceImages = opts.referenceImages.length > 0;
   const contentParts: Array<any> = [];
   for (const ref of opts.referenceImages) {
     contentParts.push({
@@ -163,43 +240,189 @@ async function generateViaOpenRouter(opts: {
   }
   contentParts.push({
     type: 'text',
-    text: `${opts.prompt} (Aspect ratio: ${opts.aspectRatio})`,
+    text: promptText,
   });
 
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-      'HTTP-Referer': 'https://matrixel.org',
-      'X-Title': 'Matrixel Studio',
-    },
-    body: JSON.stringify({
+  const arch = await getServerOpenRouterArch(model, opts.modelArchitecture);
+  const supportsTextAndImageOut = arch
+    ? arch.out.includes('image') && arch.out.includes('text')
+    : false;
+  const supportsImageInput = arch ? arch.in.includes('image') : true;
+
+  const primaryModalities = supportsTextAndImageOut ? ['image', 'text'] : ['image'];
+  const oppositeModalities = supportsTextAndImageOut ? ['image'] : ['image', 'text'];
+  const initialTextOnly = !hasReferenceImages || !supportsImageInput;
+  const allowedRatios = new Set(['1:1', '16:9', '9:16', '4:3', '3:4', '21:9', '2:3', '3:2']);
+
+  const doOpenRouterRequest = async (
+    modalities: string[],
+    includeImageConfig: boolean,
+    textOnly = false
+  ) => {
+    const userContent = !hasReferenceImages || textOnly ? promptText : contentParts;
+    const bodyPayload: Record<string, unknown> = {
       model,
-      modalities: ['image', 'text'],
-      messages: [{ role: 'user', content: contentParts }],
-    }),
-    signal: AbortSignal.timeout(180_000),
-  });
-  if (!res.ok) {
-    const errTxt = await res.text().catch(() => '');
-    throw new Error(`OpenRouter HTTP ${res.status}: ${errTxt.slice(0, 260)}`);
-  }
-  const json = (await res.json()) as any;
-  const msg = json?.choices?.[0]?.message;
-  const imgUrl: string | undefined =
-    msg?.images?.[0]?.image_url?.url ||
-    (Array.isArray(msg?.content)
-      ? msg.content.find((c: any) => c?.image_url?.url)?.image_url?.url
-      : undefined);
+      modalities,
+      messages: [{ role: 'user', content: userContent }],
+    };
+    if (includeImageConfig && allowedRatios.has(opts.aspectRatio)) {
+      bodyPayload.image_config = { aspect_ratio: opts.aspectRatio };
+    }
+    return fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+        'HTTP-Referer': 'https://matrixel.org',
+        'X-Title': 'Matrixel Studio',
+      },
+      body: JSON.stringify(bodyPayload),
+      signal: AbortSignal.timeout(180_000),
+    });
+  };
 
+  const extractImageFromOpenRouterMessage = (msg: any) => {
+    let foundUrl: string | undefined;
+    let foundBase64: string | undefined;
+    let foundMime: string | undefined;
+
+    if (Array.isArray(msg?.images) && msg.images.length > 0) {
+      const firstImg = msg.images[0];
+      foundUrl =
+        typeof firstImg === 'string'
+          ? firstImg
+          : firstImg?.image_url?.url ||
+            (typeof firstImg?.image_url === 'string' ? firstImg.image_url : undefined) ||
+            firstImg?.url;
+    }
+
+    if (!foundUrl && Array.isArray(msg?.content)) {
+      for (const part of msg.content) {
+        if (!part || typeof part !== 'object') continue;
+        const candUrl =
+          part?.image_url?.url ||
+          (typeof part?.image_url === 'string' ? part.image_url : undefined) ||
+          part?.url;
+        if (typeof candUrl === 'string' && candUrl) {
+          foundUrl = candUrl;
+          break;
+        }
+        const inline = part?.inline_data || part?.inlineData;
+        if (inline && typeof inline.data === 'string' && inline.data.trim()) {
+          const trimmed = inline.data.trim();
+          if (/^data:image\//i.test(trimmed)) {
+            foundUrl = trimmed;
+          } else {
+            foundBase64 = trimmed;
+            foundMime = inline.mime_type || inline.mimeType || 'image/png';
+          }
+          break;
+        }
+        if (typeof part?.text === 'string') {
+          const mdMatch = part.text.match(/data:image\/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=]+/);
+          if (mdMatch) {
+            foundUrl = mdMatch[0];
+            break;
+          }
+        }
+      }
+    }
+
+    if (!foundUrl && !foundBase64 && typeof msg?.content === 'string') {
+      const mdMatch = msg.content.match(/data:image\/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=]+/);
+      if (mdMatch) {
+        foundUrl = mdMatch[0];
+      }
+    }
+    return { imgUrl: foundUrl, inlineBase64: foundBase64, inlineMime: foundMime };
+  };
+
+  let activeModalities = primaryModalities;
+  let activeTextOnly = initialTextOnly;
+  const modelKeyLow = model.trim().toLowerCase();
+
+  let res = await doOpenRouterRequest(activeModalities, true, activeTextOnly);
+  let lastErrTxt = '';
+
+  if (!res.ok) {
+    lastErrTxt = await res.text().catch(() => '');
+    const lowerErr = lastErrTxt.toLowerCase();
+
+    // Step 1: Parse exact OpenRouter output modality error and heal immediately
+    if (lowerErr.includes('output modalities: image, text') || lowerErr.includes('output modalities: text, image')) {
+      activeModalities = ['image'];
+      const prev = serverOrArchCache.get(modelKeyLow) || { in: ['text'], out: ['image'] };
+      serverOrArchCache.set(modelKeyLow, { ...prev, out: ['image'] });
+      res = await doOpenRouterRequest(activeModalities, true, activeTextOnly);
+      if (!res.ok) lastErrTxt = await res.text().catch(() => '');
+    } else if (lowerErr.includes('output modalities: image')) {
+      activeModalities = ['image', 'text'];
+      const prev = serverOrArchCache.get(modelKeyLow) || { in: ['text'], out: ['image', 'text'] };
+      serverOrArchCache.set(modelKeyLow, { ...prev, out: ['image', 'text'] });
+      res = await doOpenRouterRequest(activeModalities, true, activeTextOnly);
+      if (!res.ok) lastErrTxt = await res.text().catch(() => '');
+    } else if (res.status === 400 || res.status === 404 || res.status === 422) {
+      // Step 2: Strip unsupported image_config or reference images
+      if (!activeTextOnly && (lowerErr.includes('image_url') || lowerErr.includes('input') || lowerErr.includes('multimodal') || lowerErr.includes('content'))) {
+        activeTextOnly = true;
+        const prev = serverOrArchCache.get(modelKeyLow) || { in: ['text'], out: activeModalities };
+        serverOrArchCache.set(modelKeyLow, { ...prev, in: ['text'] });
+      }
+      res = await doOpenRouterRequest(activeModalities, false, activeTextOnly);
+      if (!res.ok) lastErrTxt = await res.text().catch(() => '');
+    }
+
+    // Step 3: If reference images were sent and still failing, retry pure text-only
+    if (!res.ok && !activeTextOnly) {
+      activeTextOnly = true;
+      res = await doOpenRouterRequest(activeModalities, false, true);
+      if (!res.ok) lastErrTxt = await res.text().catch(() => '');
+    }
+
+    // Step 4: Final opposite modality fallback
+    if (!res.ok && (res.status === 400 || res.status === 404 || res.status === 422)) {
+      res = await doOpenRouterRequest(oppositeModalities, false, true);
+      if (!res.ok) lastErrTxt = await res.text().catch(() => '');
+    }
+  }
+
+  if (!res.ok) {
+    const finalErr = lastErrTxt || (await res.text().catch(() => ''));
+    throw new Error(`OpenRouter HTTP ${res.status}: ${finalErr.slice(0, 260)}`);
+  }
+  let json = (await res.json()) as any;
+  let { imgUrl, inlineBase64, inlineMime } = extractImageFromOpenRouterMessage(
+    json?.choices?.[0]?.message
+  );
+
+  // Automatic text-only / modality retry if model returned empty text without image
+  if (!imgUrl && !inlineBase64) {
+    const retryMods = activeModalities.length === 1 ? ['image', 'text'] : ['image'];
+    const retryRes = await doOpenRouterRequest(retryMods, false, true);
+    if (retryRes.ok) {
+      json = (await retryRes.json()) as any;
+      ({ imgUrl, inlineBase64, inlineMime } = extractImageFromOpenRouterMessage(
+        json?.choices?.[0]?.message
+      ));
+    }
+  }
+
+  const label = `OpenRouter · ${model.split('/').pop() || model}`;
+
+  if (inlineBase64) {
+    return {
+      buffer: Buffer.from(inlineBase64, 'base64'),
+      mimeType: inlineMime || 'image/png',
+      engineLabel: label,
+    };
+  }
   if (imgUrl && imgUrl.startsWith('data:image/')) {
     const comma = imgUrl.indexOf(',');
     const mimeMatch = imgUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,/);
     return {
       buffer: Buffer.from(imgUrl.slice(comma + 1), 'base64'),
       mimeType: mimeMatch?.[1] || 'image/png',
-      engineLabel: `OpenRouter · ${model.split('/').pop() || model}`,
+      engineLabel: label,
     };
   }
   if (imgUrl && /^https?:\/\//i.test(imgUrl)) {
@@ -208,7 +431,7 @@ async function generateViaOpenRouter(opts: {
     return {
       buffer: Buffer.from(arr),
       mimeType: r.headers.get('content-type') || 'image/png',
-      engineLabel: `OpenRouter · ${model.split('/').pop() || model}`,
+      engineLabel: label,
     };
   }
   throw new Error('OpenRouter-Modell lieferte kein Bild zurück (prüfe, ob das Modell Bildausgabe unterstützt).');
@@ -366,13 +589,45 @@ async function generateViaGeminiCloud(opts: {
   aspectRatio: string;
   modelId: string;
   referenceImages: Array<{ mimeType: string; base64: string }>;
+  clientApiKey?: string;
 }): Promise<{ buffer: Buffer; mimeType: string; engineLabel: string }> {
   syncLocalEnvFromFile();
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!hasConfiguredEnvKey(apiKey, 'YOUR_GEMINI_API_KEY')) {
+  const envKey = process.env.GEMINI_API_KEY;
+  const apiKey =
+    (typeof opts.clientApiKey === 'string' && opts.clientApiKey.trim()) ||
+    (hasConfiguredEnvKey(envKey, 'YOUR_GEMINI_API_KEY') ? envKey : undefined);
+  if (!apiKey) {
     throw new Error('Kein Gemini-API-Schlüssel konfiguriert (oder aktiviere deinen lokalen Bild-Server).');
   }
-  const ai = new GoogleGenAI({ apiKey: apiKey! });
+  const ai = new GoogleGenAI({ apiKey });
+
+  const allowed = new Set(['1:1', '16:9', '9:16', '4:3', '3:4']);
+  const safeRatio = allowed.has(opts.aspectRatio) ? opts.aspectRatio : '1:1';
+  const model = (opts.modelId || 'gemini-2.5-flash-image').replace(/^models\//i, '').trim();
+  const isImagen = /^imagen-/i.test(model);
+
+  if (isImagen) {
+    const imagenRes = await ai.models.generateImages({
+      model,
+      prompt: opts.prompt,
+      config: {
+        numberOfImages: 1,
+        aspectRatio: safeRatio,
+        outputMimeType: 'image/png',
+      },
+    });
+    const imageBytes = imagenRes.generatedImages?.[0]?.image?.imageBytes;
+    const mime = imagenRes.generatedImages?.[0]?.image?.mimeType || 'image/png';
+    if (imageBytes) {
+      return {
+        buffer: Buffer.from(imageBytes, 'base64'),
+        mimeType: mime,
+        engineLabel: `Imagen · ${model}`,
+      };
+    }
+    throw new Error(`Imagen (${model}) lieferte kein Bild zurück.`);
+  }
+
   const parts: Array<any> = [];
   for (const ref of opts.referenceImages) {
     parts.push({
@@ -384,14 +639,11 @@ async function generateViaGeminiCloud(opts: {
   }
   parts.push({ text: opts.prompt });
 
-  const allowed = new Set(['1:1', '16:9', '9:16', '4:3', '3:4']);
-  const safeRatio = allowed.has(opts.aspectRatio) ? opts.aspectRatio : '1:1';
-  const model = opts.modelId || 'gemini-3.1-flash-lite-image';
-
   const imgRes = await ai.models.generateContent({
     model,
     contents: { parts },
     config: {
+      responseModalities: ['TEXT', 'IMAGE'],
       imageConfig: { aspectRatio: safeRatio },
     },
   });
@@ -670,7 +922,9 @@ export function registerEaselRoutes(app: Express): void {
         freeOllamaVram = true,
         ollamaUrl = 'http://localhost:11434',
         cloudProvider = 'gemini',
-        cloudModel = 'gemini-3.1-flash-lite-image',
+        cloudModel = 'gemini-2.5-flash-image',
+        clientApiKey,
+        modelArchitecture,
         initImageMediaId,
         referenceMediaIds = [],
         maskBase64,
@@ -790,22 +1044,30 @@ export function registerEaselRoutes(app: Express): void {
 
       if (!result) {
         const provider = (cloudProvider || 'gemini') as CloudProvider;
+        const trimmedClientKey = typeof clientApiKey === 'string' ? clientApiKey.trim() : undefined;
         if (provider === 'openrouter') {
           result = await generateViaOpenRouter({
             prompt: effectivePrompt,
             modelId: String(cloudModel || 'black-forest-labs/flux.2-pro'),
             aspectRatio: String(aspectRatio),
             referenceImages,
+            clientApiKey: trimmedClientKey,
+            modelArchitecture:
+              modelArchitecture && typeof modelArchitecture === 'object'
+                ? (modelArchitecture as ServerOrModelArch)
+                : undefined,
           });
         } else if (provider === 'openai') {
           syncLocalEnvFromFile();
-          const oaiKey = process.env.OPENAI_API_KEY;
-          if (!hasConfiguredEnvKey(oaiKey)) {
+          const envOaiKey = process.env.OPENAI_API_KEY;
+          const oaiKey =
+            trimmedClientKey || (hasConfiguredEnvKey(envOaiKey) ? envOaiKey : undefined);
+          if (!oaiKey) {
             throw new Error('Kein OpenAI-API-Schlüssel in den Einstellungen hinterlegt.');
           }
           result = await generateViaOpenAiImages({
             baseUrl: 'https://api.openai.com',
-            apiKey: oaiKey!,
+            apiKey: oaiKey,
             model: String(cloudModel || 'gpt-image-1'),
             prompt: effectivePrompt,
             width,
@@ -818,8 +1080,9 @@ export function registerEaselRoutes(app: Express): void {
           result = await generateViaGeminiCloud({
             prompt: effectivePrompt,
             aspectRatio: String(aspectRatio),
-            modelId: String(cloudModel || 'gemini-3.1-flash-lite-image'),
+            modelId: String(cloudModel || 'gemini-2.5-flash-image'),
             referenceImages,
+            clientApiKey: trimmedClientKey,
           });
         }
       }

@@ -342,10 +342,13 @@ async function grabTrueHardwareFramebuffer(clientX: number, clientY: number): Pr
       outerHeight: String(window.outerHeight || window.innerHeight),
       dpr: String(window.devicePixelRatio || 1),
     });
+    const ctrl = new AbortController();
+    const abortTimer = window.setTimeout(() => ctrl.abort(), 700);
     const resp = await fetch(`/__matrixel_gpu_capture?${params.toString()}`, {
       method: 'GET',
       cache: 'no-store',
-    });
+      signal: ctrl.signal,
+    }).finally(() => window.clearTimeout(abortTimer));
     if (resp.ok) {
       const data = await resp.json();
       if (data?.ok && typeof data.dataUrl === 'string' && data.dataUrl.startsWith('data:image/')) {
@@ -539,47 +542,46 @@ export const ScreenCaptureToolModal: React.FC = () => {
       {/* Leichte Abdunklung über dem eingefrorenen Bild, damit das Auswahl-Rechteck leuchtet */}
       <div className="pointer-events-none fixed inset-0 bg-slate-950/15" />
 
-      {/* Edle, einzeilige Matrixel-Milchglas-Pille oben mittig */}
+      {/* Edle, einzeilige Matrixel-Werkzeugleiste oben mittig */}
       <div
         data-capture-toolbar="true"
+        data-mx-modal="window"
         onPointerDown={(e) => e.stopPropagation()}
-        className="fixed top-3 left-1/2 -translate-x-1/2 z-[99999] flex flex-nowrap items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-slate-100 shadow-[0_12px_40px_rgba(15,23,42,0.28)] border border-slate-200/90 dark:border-slate-700/80 backdrop-blur-xl text-xs whitespace-nowrap max-w-[98vw] overflow-x-auto"
+        style={{
+          boxShadow: 'var(--mx-card-shadow), 0 12px 40px rgba(15, 23, 42, 0.28)',
+        }}
+        className="mx-window fixed top-3 left-1/2 -translate-x-1/2 z-[99999] px-3 py-1.5 flex flex-nowrap items-center gap-2 backdrop-blur-xl text-xs whitespace-nowrap max-w-[98vw] overflow-x-auto"
       >
         {/* Zone 1: Qualität (Kompakt = Standard) */}
         <div
-          className="inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200/80 dark:border-slate-700"
+          className="mx-segment p-0.5 inline-flex items-center gap-0.5"
           title="Kompakt = kleinere Auflösung (JPG) | Original = 100% volle Auflösung (PNG)"
         >
           <button
             type="button"
+            data-active={quality === 'compact' ? 'true' : undefined}
             onClick={() => setQuality('compact')}
-            className={`px-2.5 py-1 rounded-full font-semibold transition-all ${
-              quality === 'compact'
-                ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
+            className="mx-btn px-2.5 py-1 font-semibold transition-all cursor-pointer"
           >
             ⚡ Kompakt
           </button>
           <button
             type="button"
+            data-active={quality === 'original' ? 'true' : undefined}
             onClick={() => setQuality('original')}
-            className={`px-2.5 py-1 rounded-full font-semibold transition-all ${
-              quality === 'original'
-                ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
+            className="mx-btn px-2.5 py-1 font-semibold transition-all cursor-pointer"
           >
             💎 Original
           </button>
         </div>
 
-        <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
+        <div className="h-4 w-px bg-black/12 dark:bg-white/15" />
 
         {/* Zone 2: Aktiver Bereich (Ganzes Fenster vs. Gezogener Rahmen) */}
         {!hasValidSelection ? (
           <div
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border border-[var(--lumina-accent)]/35 font-semibold"
+            style={{ borderRadius: 'var(--mx-radius-pill)' }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg,var(--lumina-accent-text))] border border-[var(--lumina-accent)]/35 font-semibold"
             title="Aktuell wird das ganze Fenster aufgenommen. Ziehe mit der Maus einen Rahmen auf dem Bildschirm, wenn du nur einen Ausschnitt möchtest."
           >
             <span>🖼️</span>
@@ -589,7 +591,10 @@ export const ScreenCaptureToolModal: React.FC = () => {
             </span>
           </div>
         ) : (
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold">
+          <div
+            style={{ borderRadius: 'var(--mx-radius-pill)' }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold"
+          >
             <span>✂️</span>
             <span>
               Ausschnitt ({Math.round(selection!.w)}×{Math.round(selection!.h)})
@@ -597,7 +602,8 @@ export const ScreenCaptureToolModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setSelection(null)}
-              className="ml-0.5 px-1.5 py-0.5 rounded-full bg-emerald-200/70 hover:bg-emerald-300 dark:bg-emerald-800 dark:hover:bg-emerald-700 text-emerald-900 dark:text-emerald-100 text-[10px] font-bold transition"
+              style={{ borderRadius: 'var(--mx-radius-pill)' }}
+              className="ml-0.5 px-1.5 py-0.5 bg-emerald-200/70 hover:bg-emerald-300 dark:bg-emerald-800 dark:hover:bg-emerald-700 text-emerald-900 dark:text-emerald-100 text-[10px] font-bold transition cursor-pointer"
               title="Rahmen aufheben und wieder das ganze Fenster wählen"
             >
               ↺ Ganzes Fenster
@@ -605,14 +611,15 @@ export const ScreenCaptureToolModal: React.FC = () => {
           </div>
         )}
 
-        <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
+        <div className="h-4 w-px bg-black/12 dark:bg-white/15" />
 
         {/* Zone 3: Wohin senden? (Immer dieselben 3 glasklaren Aktions-Buttons!) */}
         <button
           type="button"
+          data-variant="primary"
           disabled={busy}
           onClick={() => executeCapture('chat', !hasValidSelection)}
-          className="px-3 py-1 rounded-full bg-[var(--lumina-accent)] hover:brightness-110 text-[var(--lumina-accent-fg)] font-semibold shadow-sm transition flex items-center gap-1.5"
+          className="mx-btn px-3 py-1 hover:brightness-110 font-semibold transition flex items-center gap-1.5 cursor-pointer"
           title={hasValidSelection ? 'Gezogenen Ausschnitt in den Chat einfügen' : 'Ganzes Fenster in den Chat einfügen'}
         >
           <span>💬</span>
@@ -623,7 +630,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
           type="button"
           disabled={busy}
           onClick={() => executeCapture('sketchpad', !hasValidSelection)}
-          className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5"
+          className="mx-btn px-3 py-1 hover:brightness-97 dark:hover:brightness-110 font-semibold transition flex items-center gap-1.5 cursor-pointer"
           title={hasValidSelection ? 'Gezogenen Ausschnitt im Skizzenbrett öffnen' : 'Ganzes Fenster im Skizzenbrett öffnen'}
         >
           <span>✏️</span>
@@ -634,7 +641,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
           type="button"
           disabled={busy}
           onClick={() => executeCapture('save', !hasValidSelection)}
-          className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5"
+          className="mx-btn px-3 py-1 hover:brightness-97 dark:hover:brightness-110 font-semibold transition flex items-center gap-1.5 cursor-pointer"
           title={hasValidSelection ? 'Gezogenen Ausschnitt als Bilddatei speichern' : 'Ganzes Fenster als Bilddatei speichern'}
         >
           <span>💾</span>
@@ -650,7 +657,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
             setActive(false);
             setFrozenSnapshotUrl(null);
           }}
-          className="ml-0.5 w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-500 text-rose-600 hover:text-white dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white flex items-center justify-center font-bold transition"
+          className="mx-btn ml-0.5 w-7 h-7 !bg-rose-50 hover:!bg-rose-500 !text-rose-600 hover:!text-white dark:!bg-rose-950/60 dark:!text-rose-300 dark:hover:!bg-rose-600 dark:hover:!text-white flex items-center justify-center font-bold transition cursor-pointer"
           title="Schließen (Esc)"
         >
           ✕

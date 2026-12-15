@@ -268,6 +268,9 @@ import {
 import { mapFirebaseUserToCloudUser, STORAGE_KEYS, loadDeviceChatConfigs, saveDeviceChatConfigs, DEFAULT_SETTINGS, safeLoadJSON, makeTitleFromPrompt, buildDraftConfigFromDefaultAi, NO_AI_PROFILE, isNoAiConfig, LAST_ACTIVE_AI_KEYS } from './app/appConfigHelpers';
 import type { DeviceChatConfig, DraftChatConfig } from './app/appConfigHelpers';
 import { AppTopHeaderBar } from './components/header/AppTopHeaderBar';
+import type { MatrixelCenterStageId } from './components/header/HeaderOpenWorkspacesBar';
+import { DesktopKioskSurface } from './modules/desktop/DesktopKioskSurface';
+import { ChatRollerGripBar, ChatRollerRestorePill } from './components/chat/ChatRollerGripBar';
 import { NotesTodoBoardModal } from './components/NotesTodoBoardModal';
 import { ConferenceStatusBar } from './components/header/ConferenceStatusBar';
 import { AppModalsHost, LazyWorkbenchPane } from './components/modals/AppModalsAndWorkbench';
@@ -1963,10 +1966,15 @@ export default function App() {
     return true;
   });
   const [chatSheetCollapsed, setChatSheetCollapsed] = useState(false);
-  const [chatSheetHeightPct, setChatSheetHeightPct] = useState(54);
+  const [chatSheetHeightPct, setChatSheetHeightPct] = useState(64);
   const prevChatSheetCollapsedRef = useRef(chatSheetCollapsed);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [activeBackdropStage, setActiveBackdropStage] = useState<'whiteboard' | 'notes-todo'>('whiteboard');
+  const [activeCenterStage, setActiveCenterStage] = useState<MatrixelCenterStageId>('desktop');
+  const [openStages, setOpenStages] = useState<{ whiteboard: boolean; notesTodo: boolean }>({
+    whiteboard: false,
+    notesTodo: false,
+  });
   const zenRestoreLayoutRef = useRef<{
     desktopSidebarCollapsed: boolean;
     workbenchPanelOpen: boolean;
@@ -1999,18 +2007,31 @@ export default function App() {
         },
       })
     );
-    setIsNotesOpen(false);
   };
 
   useEffect(() => {
     const onEaselLayout = (ev: Event) => {
       const mode = (ev as CustomEvent<string>).detail;
-      if (mode === 'backdrop') setEaselBackdropMode(true);
-      else if (mode === 'split') setEaselBackdropMode(false);
+      if (mode === 'backdrop') {
+        setEaselBackdropMode(true);
+        setActiveCenterStage('easel');
+      } else if (mode === 'split' || mode === 'closed') {
+        if (mode === 'split') setEaselBackdropMode(false);
+        // When Studio Stage is turned off (split) or closed, fall cleanly back to Desktop Kiosk!
+        setActiveCenterStage((prev) => (prev === 'easel' ? 'desktop' : prev));
+      }
     };
     /* tablet-studio-autocolapse */ window.addEventListener('matrixel:easel-layout', onEaselLayout);
     return () => window.removeEventListener('matrixel:easel-layout', onEaselLayout);
   }, []);
+
+  useEffect(() => {
+    if (easelPanelOpen && Boolean(enabledModules.easel) && easelBackdropMode) {
+      setActiveCenterStage((prev) => (prev === 'desktop' ? 'easel' : prev));
+    } else {
+      setActiveCenterStage((prev) => (prev === 'easel' ? 'desktop' : prev));
+    }
+  }, [easelPanelOpen, enabledModules.easel, easelBackdropMode]);
   const [workbenchBackdropMode, setWorkbenchBackdropMode] = useState<boolean>(() => {
     try {
       const v = localStorage.getItem('matrixel.workbench.backdrop.v1');
@@ -2032,24 +2053,93 @@ export default function App() {
     return () => window.removeEventListener('matrixel:workbench-layout', onWbLayout);
   }, []);
   const isRightDockOpen = (workbenchPanelOpen && Boolean(enabledModules.workbench)) || (easelPanelOpen && Boolean(enabledModules.easel));
-  const isWorkbenchBackdropActive =
-    Boolean(
-      isNotesOpen ||
-        chatSheetCollapsed ||
-        (workbenchPanelOpen && Boolean(enabledModules.workbench) && workbenchBackdropMode)
-    ) && !(easelPanelOpen && easelBackdropMode);
-  const isEaselBackdropActive = (easelPanelOpen && Boolean(enabledModules.easel) && easelBackdropMode) || isWorkbenchBackdropActive;
+  const easelStageAvailable = Boolean(easelPanelOpen && enabledModules.easel && easelBackdropMode);
+  const effectiveCenterStage: MatrixelCenterStageId =
+    activeCenterStage === 'easel' && easelStageAvailable
+      ? 'easel'
+      : activeCenterStage === 'whiteboard' && openStages.whiteboard
+      ? 'whiteboard'
+      : activeCenterStage === 'notes-todo' && openStages.notesTodo
+      ? 'notes-todo'
+      : 'desktop';
+  const effectiveEaselBackdrop = effectiveCenterStage === 'easel';
+  const isWorkbenchBackdropActive = effectiveCenterStage === 'whiteboard' || effectiveCenterStage === 'notes-todo';
+  // Permanent Chat-Roller over Desktop, Studio Stage, Sketchboard & Notes-Todo!
+  const isEaselBackdropActive = true;
+
+  const handleSelectCenterStage = (stage: MatrixelCenterStageId) => {
+    if (stage === 'desktop') {
+      setActiveCenterStage('desktop');
+      return;
+    }
+    if (stage === 'easel') {
+      if (!enabledModules.easel) {
+        const nextMods = setModuleEnabled('easel', true);
+        setEnabledModules(nextMods);
+      }
+      setEaselPanelOpen(true);
+      if (!easelBackdropMode) {
+        setEaselBackdropMode(true);
+        saveEaselEngineConfig({ workspaceLayout: 'backdrop' });
+        window.dispatchEvent(new CustomEvent('matrixel:easel-layout', { detail: 'backdrop' }));
+      }
+      setActiveCenterStage('easel');
+      return;
+    }
+    if (stage === 'whiteboard') {
+      setOpenStages((prev) => ({ ...prev, whiteboard: true }));
+      setActiveBackdropStage('whiteboard');
+      setIsNotesOpen(true);
+      setActiveCenterStage('whiteboard');
+      return;
+    }
+    if (stage === 'notes-todo') {
+      setOpenStages((prev) => ({ ...prev, notesTodo: true }));
+      setActiveBackdropStage('notes-todo');
+      setIsNotesOpen(true);
+      setActiveCenterStage('notes-todo');
+    }
+  };
+
+  const handleCloseWorkspaceStage = (stage: 'easel' | 'whiteboard' | 'notes-todo' | 'workbench') => {
+    if (stage === 'workbench') {
+      setWorkbenchPanelOpen(false);
+      return;
+    }
+    if (stage === 'easel') {
+      setEaselBackdropMode(false);
+      saveEaselEngineConfig({ workspaceLayout: 'split' });
+      window.dispatchEvent(new CustomEvent('matrixel:easel-layout', { detail: 'split' }));
+      setActiveCenterStage((prev) => (prev === 'easel' ? 'desktop' : prev));
+      return;
+    }
+    if (stage === 'whiteboard') {
+      setOpenStages((prev) => {
+        const next = { ...prev, whiteboard: false };
+        if (!next.notesTodo) setIsNotesOpen(false);
+        return next;
+      });
+      setActiveCenterStage((prev) => (prev === 'whiteboard' ? 'desktop' : prev));
+      return;
+    }
+    if (stage === 'notes-todo') {
+      setOpenStages((prev) => {
+        const next = { ...prev, notesTodo: false };
+        if (!next.whiteboard) setIsNotesOpen(false);
+        return next;
+      });
+      setActiveCenterStage((prev) => (prev === 'notes-todo' ? 'desktop' : prev));
+    }
+  };
 
   const applyChatSheetMode = (mode: 'full' | 'mid' | 'min') => {
     if (mode === 'full') {
-      setIsNotesOpen(false);
       setChatSheetCollapsed(false);
+      setChatSheetHeightPct(100);
     } else if (mode === 'mid') {
-      setIsNotesOpen(true);
       setChatSheetCollapsed(false);
-      setChatSheetHeightPct((h) => (h < 38 || h > 72 ? 52 : h));
+      setChatSheetHeightPct((h) => (h < 38 || h > 72 ? 54 : h));
     } else {
-      setIsNotesOpen(true);
       setChatSheetCollapsed(true);
     }
   };
@@ -2061,33 +2151,26 @@ export default function App() {
       const forceOpen = Boolean(detail?.forceOpen);
       if (stage !== 'whiteboard' && stage !== 'notes-todo') return;
 
-      const isCurrentlyFull = !isWorkbenchBackdropActive || (!chatSheetCollapsed && chatSheetHeightPct >= 98 && !isNotesOpen);
-      if (!forceOpen && isNotesOpen && activeBackdropStage === stage && !isCurrentlyFull) {
-        applyChatSheetMode('full');
+      const isAlreadyFront = effectiveCenterStage === stage;
+      if (!forceOpen && isAlreadyFront) {
+        handleCloseWorkspaceStage(stage);
       } else {
-        if (easelPanelOpen && easelBackdropMode) {
-                setEaselBackdropMode(false);
-                saveEaselEngineConfig({ workspaceLayout: 'split' });
-                window.dispatchEvent(new CustomEvent('matrixel:easel-layout', { detail: 'split' }));
-              }
+        setOpenStages((prev) => ({
+          ...prev,
+          whiteboard: stage === 'whiteboard' ? true : prev.whiteboard,
+          notesTodo: stage === 'notes-todo' ? true : prev.notesTodo,
+        }));
         setActiveBackdropStage(stage);
         setIsNotesOpen(true);
-        if (isCurrentlyFull) {
-          applyChatSheetMode('min');
+        setActiveCenterStage(stage);
+        if (!chatSheetCollapsed && chatSheetHeightPct >= 92) {
+          setChatSheetHeightPct(54);
         }
       }
     };
     window.addEventListener('matrixel:open-backdrop-stage', onOpenBackdropStage);
     return () => window.removeEventListener('matrixel:open-backdrop-stage', onOpenBackdropStage);
-  }, [activeBackdropStage, isWorkbenchBackdropActive, chatSheetCollapsed, chatSheetHeightPct, isNotesOpen, easelPanelOpen]);
-
-  // Wenn das Chat-Rollo im Skizzenblock-Modus aktiv genutzt oder versenkt wird,
-  // merken wir uns isNotesOpen = true, damit das Schließen der rechten Werkbank den Skizzenblock + Rollo nicht verschwinden lässt.
-  useEffect(() => {
-    if (isWorkbenchBackdropActive && (chatSheetCollapsed || chatSheetHeightPct < 98) && !isNotesOpen) {
-      setIsNotesOpen(true);
-    }
-  }, [isWorkbenchBackdropActive, chatSheetCollapsed, chatSheetHeightPct, isNotesOpen]);
+  }, [effectiveCenterStage, chatSheetCollapsed, chatSheetHeightPct]);
 
   const liveZenStateRef = useRef({
     desktopSidebarCollapsed,
@@ -2109,6 +2192,9 @@ export default function App() {
           workbenchPanelOpen: liveZenStateRef.current.workbenchPanelOpen,
           chatSheetCollapsed: liveZenStateRef.current.chatSheetCollapsed,
         };
+        setOpenStages((prev) => ({ ...prev, whiteboard: true }));
+        setActiveBackdropStage('whiteboard');
+        setActiveCenterStage('whiteboard');
         setIsNotesOpen(true);
         setChatSheetCollapsed(true);
         setDesktopSidebarCollapsed(true);
@@ -2339,15 +2425,29 @@ export default function App() {
       }
     };
 
+    const onWorkbenchCallDirector = (ev: Event) => {
+      const d = (ev as CustomEvent<{ orderId: number; conversationId: string }>).detail;
+      if (!d || !d.orderId) return;
+      const reported = (window as any)._wbReportedOrders || new Set<number>();
+      (window as any)._wbReportedOrders = reported;
+      if (reported.has(d.orderId)) return;
+      reported.add(d.orderId);
+      if (!isGenerating) {
+        void handleSend('📞 [Werkbank ruft Chefbüro]: Die Arbeiter melden ein Problem beim letzten Bauauftrag (siehe Schutzmeldung direkt darüber). Bitte prüfe kurz die Ursache und sag mir auf Deutsch, wie wir vorgehen.', []);
+      }
+    };
+
     window.addEventListener('matrixel:start-hebamme-intro', onManualStart);
     window.addEventListener('matrixel:hebamme-choice', onChoice);
     window.addEventListener('matrixel:hebamme-open', onDoor);
+    window.addEventListener('matrixel:workbench-call-director', onWorkbenchCallDirector);
     return () => {
       window.removeEventListener('matrixel:start-hebamme-intro', onManualStart);
       window.removeEventListener('matrixel:hebamme-choice', onChoice);
       window.removeEventListener('matrixel:hebamme-open', onDoor);
+      window.removeEventListener('matrixel:workbench-call-director', onWorkbenchCallDirector);
     };
-  }, [profiles, enabledModules, setEnabledModules, handleSend, runHebammeSpokenIntro]);
+  }, [profiles, enabledModules, setEnabledModules, handleSend, runHebammeSpokenIntro, isGenerating]);
 
   return (
     <div className="mx-left-wing flex h-[100dvh] w-full overflow-hidden bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors duration-200">
@@ -2508,19 +2608,22 @@ export default function App() {
           easelVersionCount={easelVersionCount}
           isNotesOpen={isNotesOpen}
           activeBackdropStage={activeBackdropStage}
+          activeCenterStage={effectiveCenterStage}
+          easelStageOpen={easelStageAvailable}
+          whiteboardStageOpen={openStages.whiteboard}
+          notesTodoStageOpen={openStages.notesTodo}
+          onSelectCenterStage={handleSelectCenterStage}
+          onCloseWorkspaceStage={handleCloseWorkspaceStage}
           onToggleNotes={() => {
-            if (isNotesOpen && activeBackdropStage === 'whiteboard' && (chatSheetCollapsed || chatSheetHeightPct < 98)) {
-              applyChatSheetMode('full');
+            if (effectiveCenterStage === 'whiteboard') {
+              handleCloseWorkspaceStage('whiteboard');
             } else {
-              if (easelPanelOpen && easelBackdropMode) {
-                setEaselBackdropMode(false);
-                saveEaselEngineConfig({ workspaceLayout: 'split' });
-                window.dispatchEvent(new CustomEvent('matrixel:easel-layout', { detail: 'split' }));
-              }
+              setOpenStages((prev) => ({ ...prev, whiteboard: true }));
               setActiveBackdropStage('whiteboard');
               setIsNotesOpen(true);
-              if (!chatSheetCollapsed && chatSheetHeightPct >= 98) {
-                applyChatSheetMode('min');
+              setActiveCenterStage('whiteboard');
+              if (!chatSheetCollapsed && chatSheetHeightPct >= 92) {
+                setChatSheetHeightPct(54);
               }
             }
           }}
@@ -2539,25 +2642,83 @@ export default function App() {
           setActiveConversationId={setActiveConversationId}
         />
 
-        {/* Split-Screen Workspace: Left Conversation Chat + Right Live Workbench / Backdrop Atelier */}
+        {/* Split-Screen Workspace: Permanent Desktop Kiosk Ground Floor + Center Stage + Right Docks */}
         <div data-mx-layer="chat-roller" className="mx-chat-roller flex flex-1 min-h-0 overflow-hidden relative">
-          <div
-            style={
-              easelPanelOpen && easelBackdropMode && Boolean(enabledModules.easel)
-                ? { marginRight: 'var(--mx-easel-rail-w, 390px)' }
-                : undefined
-            }
-            className="flex flex-1 flex-col min-w-0 min-h-0 relative overflow-hidden max-md:!mr-0"
-          >
+          <div className="flex flex-1 flex-col min-w-0 min-h-0 relative overflow-hidden">
+          {/* Layer 0: Permanent Matrixel OS Desktop (File Kiosk) */}
+          <div className="absolute inset-0 z-0">
+            <DesktopKioskSurface
+              onOpenEaselStage={() => handleSelectCenterStage('easel')}
+              onOpenWhiteboardStage={() => handleSelectCenterStage('whiteboard')}
+              onOpenNotesTodoStage={() => handleSelectCenterStage('notes-todo')}
+              onShowChat={() => setChatSheetCollapsed(false)}
+              isChatCollapsed={chatSheetCollapsed}
+            />
+          </div>
+
+          {/* Layer 1a: Studio Center Stage (positioned inside center column so Workbench never covers its 390px rail!) */}
+          {effectiveEaselBackdrop && (
+            <div className="absolute inset-0 z-10 flex overflow-hidden">
+              <LazyEaselPane
+                isOpen={easelPanelOpen}
+                enabled={Boolean(enabledModules.easel)}
+                forceColumnMode={false}
+                onClose={() => setEaselPanelOpen(false)}
+                onOpenLocalSettings={() => openSettings('engines')}
+                activeHomeRouteUrl={activeProfile.baseUrl}
+                activeOllamaModel={activeProfile.provider === 'ollama' ? activeProfile.selectedModel : ''}
+                pendingImport={pendingEaselImport}
+                onConsumePendingImport={() => setPendingEaselImport(null)}
+                onSendImageToChat={async ({ mediaId, previewUrl, mimeType, title, engineLabel }) => {
+                  const now = Date.now();
+                  const loaded = await readLocalMediaBase64(mediaId, previewUrl).catch(() => null);
+                  const imgMsg = {
+                    id: `msg-easel-${now}-${Math.random().toString(36).slice(2, 6)}`,
+                    role: 'assistant' as const,
+                    content: `🎨 **Staffelei-Werk:** ${title} *(${engineLabel})*`,
+                    createdAt: now,
+                    modelLabel: engineLabel,
+                    attachments: [
+                      {
+                        id: `att-easel-${now}`,
+                        name: `${title.slice(0, 32).replace(/[^a-zA-Z0-9äöüß_-]+/g, '-') || 'staffelei'}.png`,
+                        mimeType: loaded?.mimeType || mimeType,
+                        dataBase64: loaded?.base64 || '',
+                        mediaId,
+                        previewUrl,
+                      },
+                    ],
+                  };
+                  if (activeConversation) {
+                    setConversations((prev) =>
+                      prev.map((c) =>
+                        c.id === activeConversation.id
+                          ? {
+                              ...c,
+                              messages: [...c.messages, imgMsg],
+                              updatedAt: now,
+                              hasImages: true,
+                              messageCount: (c.messageCount ?? c.messages.length) + 1,
+                            }
+                          : c
+                      )
+                    );
+                  }
+                }}
+              />
+            </div>
+          )}
+
+          {/* Layer 1b: Sketchboard or Notes-Todo Stage */}
           {isWorkbenchBackdropActive && (
             <div className="absolute inset-0 z-10">
-              {activeBackdropStage === 'notes-todo' ? (
+              {effectiveCenterStage === 'notes-todo' ? (
                 <NotesTodoBoardModal
                   isOpen={true}
                   embeddedStage={true}
                   onRequestChatSheet={applyChatSheetMode}
                   onClose={() => {
-                    applyChatSheetMode('full');
+                    handleCloseWorkspaceStage('notes-todo');
                   }}
                 />
               ) : (
@@ -2570,93 +2731,63 @@ export default function App() {
               )}
             </div>
           )}
-          {/* Schwebender runder ↑ Knopf unten über dem großen Bild, wenn der Chat versenkt ist */}
-          {isEaselBackdropActive && chatSheetCollapsed && (
-            <div className="absolute bottom-3 left-0 right-0 z-30 flex items-center justify-center gap-2 pointer-events-none">
-              <button
-                type="button"
-                onClick={() => setChatSheetCollapsed(false)}
-                title="Chat übers Bild hochholen"
-                className="pointer-events-auto group flex items-center gap-2.5 rounded-full bg-white text-slate-900 pl-2 pr-4 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.55)] border border-gray-200 hover:scale-105 transition font-bold text-xs"
-              >
-                <span className="w-8 h-8 rounded-full bg-slate-100 group-hover:bg-[var(--lumina-accent)] group-hover:text-[var(--lumina-accent-fg)] flex items-center justify-center text-base font-black shadow-inner transition">
-                  ↑
-                </span>
-                <span>💬 Chat einblenden</span>
-              </button>
-            </div>
-          )}
+
+          {/* Layer 2: Floating Chat Sheet Roller (works over Desktop, Studio Stage, Sketchboard & To-Do) */}
+          <div
+            style={
+              effectiveEaselBackdrop
+                ? { right: 'var(--mx-easel-rail-w, 390px)' }
+                : undefined
+            }
+            className="pointer-events-none absolute inset-y-0 left-0 right-0 z-20 max-md:!right-0"
+          >
+            {isEaselBackdropActive && chatSheetCollapsed && (
+              <div className="pointer-events-auto">
+                <ChatRollerRestorePill
+                  onRestore={() => setChatSheetCollapsed(false)}
+                  label="💬 Chat einblenden"
+                  title="Chat über die Fläche hochholen"
+                />
+              </div>
+            )}
 
           <div
             style={isEaselBackdropActive && !chatSheetCollapsed ? { height: `${chatSheetHeightPct}%` } : undefined}
             className={
               !isEaselBackdropActive
-                ? 'flex flex-1 flex-col min-w-0 min-h-0'
+                ? 'pointer-events-auto flex flex-1 flex-col min-w-0 min-h-0 h-full'
                 : chatSheetCollapsed
                   ? 'pointer-events-none opacity-0 fixed -bottom-full left-0 w-0 h-0 overflow-hidden'
-                  : "absolute bottom-0 left-0 right-0 z-20 flex flex-col min-w-0 min-h-0 rounded-t-3xl border-t border-x border-white/30 dark:border-gray-700/80 easel-frosted-chat backdrop-blur-xl shadow-[0_-18px_50px_rgba(0,0,0,0.5)]"
+                  : "pointer-events-auto absolute bottom-0 left-0 right-0 z-20 flex flex-col min-w-0 min-h-0 rounded-t-3xl border-t border-x border-white/30 dark:border-gray-700/80 easel-frosted-chat backdrop-blur-xl shadow-[0_-18px_50px_rgba(0,0,0,0.5)]"
             }
           >
-            {/* Zieh-Griff & weiße runde ↑ / ↓ Buttons am oberen Rand des Milchglas-Chats */}
+            {/* Zieh-Griff & runde ↑ / ↓ Steuerkugeln am oberen Rand des Milchglas-Chats */}
             {isEaselBackdropActive && !chatSheetCollapsed && (
-              <div
-                onPointerDown={(e) => {
-                  if ((e.target as HTMLElement).closest('button')) return;
-                  const startY = e.clientY;
-                  const startH = chatSheetHeightPct;
-                  const vh = window.innerHeight || 900;
-                  const onMove = (me: PointerEvent) => {
-                    const deltaPct = ((startY - me.clientY) / vh) * 100;
-                    const next = Math.max(18, Math.min(100, Math.round(startH + deltaPct)));
-                    if (!easelPanelOpen) {
-                      setIsNotesOpen(true);
-                    }
-                    if (next <= 20) {
-                      setChatSheetCollapsed(true);
-                    } else {
-                      setChatSheetHeightPct(next);
-                    }
-                  };
-                  const onUp = () => {
-                    window.removeEventListener('pointermove', onMove);
-                    window.removeEventListener('pointerup', onUp);
-                  };
-                  window.addEventListener('pointermove', onMove);
-                  window.addEventListener('pointerup', onUp);
+              <ChatRollerGripBar
+                heightPct={chatSheetHeightPct}
+                statusLabel={`💬 ${
+                  effectiveCenterStage === 'notes-todo'
+                    ? 'Chat über Notizen & To-Do-Board'
+                    : effectiveCenterStage === 'whiteboard'
+                    ? 'Chat über Werkbank-Skizzenbrett'
+                    : effectiveCenterStage === 'easel'
+                    ? 'Chat über Atelier-Leinwand'
+                    : 'Chat über Matrixel-Schreibtisch'
+                } · Griff ziehen (${chatSheetHeightPct}%)`}
+                expandTitle={chatSheetHeightPct < 78 ? 'Chat höher ziehen' : 'Chat halbhoch (Fläche dahinter sichtbar)'}
+                collapseTitle="Chat nach unten versenken (100 % freie Sicht auf Schreibtisch / Bühne!)"
+                onDragResize={(next, shouldCollapse) => {
+                  if (shouldCollapse) {
+                    setChatSheetCollapsed(true);
+                  } else {
+                    setChatSheetHeightPct(next);
+                  }
                 }}
-                className="shrink-0 flex items-center justify-between px-4 py-1.5 cursor-ns-resize select-none border-b border-gray-200/60 dark:border-gray-800/70 bg-white/50 dark:bg-gray-900/50 rounded-t-3xl"
-              >
-                <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                  💬{' '}
-                  {isWorkbenchBackdropActive
-                    ? activeBackdropStage === 'notes-todo'
-                      ? 'Chat über Notizen & To-Do-Board'
-                      : 'Chat über Werkbank-Skizzenbrett'
-                    : 'Chat über Atelier-Leinwand'}{' '}
-                  · Griff ziehen ({chatSheetHeightPct}%)
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setChatSheetHeightPct((h) => (h < 68 ? 78 : h < 98 ? 100 : 50))}
-                    title={chatSheetHeightPct < 78 ? 'Chat höher ziehen' : 'Chat halbhoch (Bild oben sichtbar)'}
-                    className="w-7 h-7 rounded-full bg-white text-slate-900 shadow-md border border-gray-200 hover:bg-[var(--lumina-accent-soft)] hover:text-[var(--lumina-accent-text)] flex items-center justify-center font-black text-sm transition"
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!easelPanelOpen) setIsNotesOpen(true);
-                      setChatSheetCollapsed(true);
-                    }}
-                    title="Chat nach unten versenken (freie Sicht aufs Blatt / Kunstwerk!)"
-                    className="w-7 h-7 rounded-full bg-white text-slate-900 shadow-md border border-gray-200 hover:bg-amber-50 flex items-center justify-center font-black text-sm transition"
-                  >
-                    ↓
-                  </button>
-                </div>
-              </div>
+                onStepHeight={() => setChatSheetHeightPct((h) => (h < 68 ? 78 : h < 98 ? 100 : 52))}
+                onCollapse={() => {
+                  setChatSheetCollapsed(true);
+                }}
+              />
             )}
         {/* Scrollable Chat Viewport */}
         <main
@@ -3143,6 +3274,57 @@ export default function App() {
         </footer>
           </div>
           </div>
+          </div>
+
+          {!effectiveEaselBackdrop && (
+            <LazyEaselPane
+              isOpen={easelPanelOpen}
+              enabled={Boolean(enabledModules.easel)}
+              forceColumnMode={true}
+              onClose={() => setEaselPanelOpen(false)}
+              onOpenLocalSettings={() => openSettings('engines')}
+              activeHomeRouteUrl={activeProfile.baseUrl}
+              activeOllamaModel={activeProfile.provider === 'ollama' ? activeProfile.selectedModel : ''}
+              pendingImport={pendingEaselImport}
+              onConsumePendingImport={() => setPendingEaselImport(null)}
+              onSendImageToChat={async ({ mediaId, previewUrl, mimeType, title, engineLabel }) => {
+                const now = Date.now();
+                const loaded = await readLocalMediaBase64(mediaId, previewUrl).catch(() => null);
+                const imgMsg = {
+                  id: `msg-easel-${now}-${Math.random().toString(36).slice(2, 6)}`,
+                  role: 'assistant' as const,
+                  content: `🎨 **Staffelei-Werk:** ${title} *(${engineLabel})*`,
+                  createdAt: now,
+                  modelLabel: engineLabel,
+                  attachments: [
+                    {
+                      id: `att-easel-${now}`,
+                      name: `${title.slice(0, 32).replace(/[^a-zA-Z0-9äöüß_-]+/g, '-') || 'staffelei'}.png`,
+                      mimeType: loaded?.mimeType || mimeType,
+                      dataBase64: loaded?.base64 || '',
+                      mediaId,
+                      previewUrl,
+                    },
+                  ],
+                };
+                if (activeConversation) {
+                  setConversations((prev) =>
+                    prev.map((c) =>
+                      c.id === activeConversation.id
+                        ? {
+                            ...c,
+                            messages: [...c.messages, imgMsg],
+                            updatedAt: now,
+                            hasImages: true,
+                            messageCount: (c.messageCount ?? c.messages.length) + 1,
+                          }
+                        : c
+                    )
+                  );
+                }
+              }}
+            />
+          )}
 
           <div className="wb-right-dock-wrap relative z-30 h-full flex shrink-0"><LazyWorkbenchPane
             activeConvProjectId={activeConvProjectId}
@@ -3179,52 +3361,6 @@ export default function App() {
             workbenchModelOptions={workbenchModelOptions}
             workbenchPanelOpen={workbenchPanelOpen}
           /></div>
-          <LazyEaselPane
-            isOpen={easelPanelOpen}
-            enabled={Boolean(enabledModules.easel)}
-            onClose={() => setEaselPanelOpen(false)}
-            onOpenLocalSettings={() => openSettings('engines')}
-            activeHomeRouteUrl={activeProfile.baseUrl}
-            activeOllamaModel={activeProfile.provider === 'ollama' ? activeProfile.selectedModel : ''}
-            pendingImport={pendingEaselImport}
-            onConsumePendingImport={() => setPendingEaselImport(null)}
-            onSendImageToChat={async ({ mediaId, previewUrl, mimeType, title, engineLabel }) => {
-              const now = Date.now();
-              const loaded = await readLocalMediaBase64(mediaId, previewUrl).catch(() => null);
-              const imgMsg = {
-                id: `msg-easel-${now}-${Math.random().toString(36).slice(2, 6)}`,
-                role: 'assistant' as const,
-                content: `🎨 **Staffelei-Werk:** ${title} *(${engineLabel})*`,
-                createdAt: now,
-                modelLabel: engineLabel,
-                attachments: [
-                  {
-                    id: `att-easel-${now}`,
-                    name: `${title.slice(0, 32).replace(/[^a-zA-Z0-9äöüß_-]+/g, '-') || 'staffelei'}.png`,
-                    mimeType: loaded?.mimeType || mimeType,
-                    dataBase64: loaded?.base64 || '',
-                    mediaId,
-                    previewUrl,
-                  },
-                ],
-              };
-              if (activeConversation) {
-                setConversations((prev) =>
-                  prev.map((c) =>
-                    c.id === activeConversation.id
-                      ? {
-                          ...c,
-                          messages: [...c.messages, imgMsg],
-                          updatedAt: now,
-                          hasImages: true,
-                          messageCount: (c.messageCount ?? c.messages.length) + 1,
-                        }
-                      : c
-                  )
-                );
-              }
-            }}
-          />
         </div>
       </div>
 

@@ -321,7 +321,10 @@ export function useMemoryAndModelActions({
       const freezeStyleForHotCache = mode === 'chunk' && hasExistingStyle && getPearlThermalStatus(convId).isWarm;
       const computedNextMemory: ConversationMemory = {
         ...baseMem,
-        styleAndFacts: freezeStyleForHotCache ? baseMem.styleAndFacts : result.updatedStyleAndFacts || baseMem.styleAndFacts,
+        styleAndFacts:
+          freezeStyleForHotCache || baseMem.styleLocked
+            ? baseMem.styleAndFacts
+            : result.updatedStyleAndFacts || baseMem.styleAndFacts,
         summaryBlocks: nextBlocks,
         lastCompressedMsgIndex: recalcLastCompressedIndex(nextBlocks),
         updatedAt: now,

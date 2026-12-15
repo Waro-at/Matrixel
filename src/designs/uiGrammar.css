@@ -1,0 +1,213 @@
+/* === MATRIXEL DESIGN-GRAMMATIK (Die 8 semantischen Wortarten) === */
+
+:root {
+  /* Fallbacks für Fenster-, Symbol- und Pillen-Radien über alle Designs hinweg */
+  --mx-radius-modal: var(--mx-radius-card, 18px);
+  --mx-radius-icon: var(--mx-radius-btn, 9999px);
+  --mx-radius-pill: var(--mx-radius-btn, 9999px);
+
+  /* 5 adaptive Notiz-Farbtönungen (24% Farbsättigung auf aktuellem Karten-Hintergrund für klare Sichtbarkeit in allen Designs) */
+  --mx-tint-rose-bg: color-mix(in srgb, #fb7185 24%, var(--mx-card-bg, #ffffff));
+  --mx-tint-rose-border: color-mix(in srgb, #f43f5e 52%, var(--mx-card-border, transparent));
+
+  --mx-tint-amber-bg: color-mix(in srgb, #fbbf24 24%, var(--mx-card-bg, #ffffff));
+  --mx-tint-amber-border: color-mix(in srgb, #f59e0b 52%, var(--mx-card-border, transparent));
+
+  --mx-tint-emerald-bg: color-mix(in srgb, #34d399 24%, var(--mx-card-bg, #ffffff));
+  --mx-tint-emerald-border: color-mix(in srgb, #10b981 52%, var(--mx-card-border, transparent));
+
+  --mx-tint-sky-bg: color-mix(in srgb, #38bdf8 24%, var(--mx-card-bg, #ffffff));
+  --mx-tint-sky-border: color-mix(in srgb, #0ea5e9 52%, var(--mx-card-border, transparent));
+
+  --mx-tint-violet-bg: color-mix(in srgb, #a78bfa 24%, var(--mx-card-bg, #ffffff));
+  --mx-tint-violet-border: color-mix(in srgb, #8b5cf6 52%, var(--mx-card-border, transparent));
+}
+
+/* 1. mx-window / mx-roller (Große Gehäuse) */
+.mx-window, [data-mx-ui="window"] {
+  background: var(--mx-card-bg);
+  color: var(--mx-card-fg);
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border);
+  border-radius: var(--mx-radius-window, var(--mx-radius-card));
+  box-shadow: var(--mx-card-shadow);
+}
+
+/* 2. mx-card (Inhaltskarten, Notizen, Chat-Blasen) */
+.mx-card, [data-mx-ui="card"] {
+  background: var(--mx-card-bg);
+  color: var(--mx-card-fg);
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border);
+  border-radius: var(--mx-radius-card);
+  box-shadow: var(--mx-card-shadow);
+}
+html body .mx-card[data-mx-tint="rose"],
+html body [data-mx-ui="card"][data-mx-tint="rose"],
+html body [data-mx-tint="rose"] {
+  background: var(--mx-tint-rose-bg) !important;
+  border-color: var(--mx-tint-rose-border) !important;
+}
+html body .mx-card[data-mx-tint="amber"],
+html body [data-mx-ui="card"][data-mx-tint="amber"],
+html body [data-mx-tint="amber"] {
+  background: var(--mx-tint-amber-bg) !important;
+  border-color: var(--mx-tint-amber-border) !important;
+}
+html body .mx-card[data-mx-tint="emerald"],
+html body [data-mx-ui="card"][data-mx-tint="emerald"],
+html body [data-mx-tint="emerald"] {
+  background: var(--mx-tint-emerald-bg) !important;
+  border-color: var(--mx-tint-emerald-border) !important;
+}
+html body .mx-card[data-mx-tint="sky"],
+html body [data-mx-ui="card"][data-mx-tint="sky"],
+html body [data-mx-tint="sky"] {
+  background: var(--mx-tint-sky-bg) !important;
+  border-color: var(--mx-tint-sky-border) !important;
+}
+html body .mx-card[data-mx-tint="violet"],
+html body [data-mx-ui="card"][data-mx-tint="violet"],
+html body [data-mx-tint="violet"] {
+  background: var(--mx-tint-violet-bg) !important;
+  border-color: var(--mx-tint-violet-border) !important;
+}
+
+/* 3. mx-segment (Schalter-Schienen) */
+.mx-segment, [data-mx-ui="segment"] {
+  background: var(--mx-card-bg);
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border);
+  border-radius: var(--mx-radius-card);
+  box-shadow: var(--mx-card-shadow);
+}
+
+/* 4. mx-btn (Knöpfe & Pillen) */
+.mx-btn, [data-mx-ui="btn"] {
+  background: var(--mx-btn-soft-bg, var(--mx-card-bg));
+  color: var(--mx-card-fg);
+  border: var(--mx-border-width, 1px) solid var(--mx-btn-soft-border, var(--mx-card-border));
+  border-radius: var(--mx-radius-btn);
+  box-shadow: var(--mx-btn-soft-shadow);
+}
+.mx-btn[data-variant="primary"], [data-mx-ui="btn"][data-variant="primary"],
+.mx-btn[data-active="true"], [data-mx-ui="btn"][data-active="true"],
+.mx-btn[aria-pressed="true"], [data-mx-ui="btn"][aria-pressed="true"] {
+  background: var(--lumina-accent) !important;
+  color: var(--lumina-accent-fg, #ffffff) !important;
+  border-color: var(--lumina-accent) !important;
+  box-shadow: var(--mx-btn-primary-shadow, var(--mx-btn-soft-shadow)) !important;
+}
+.mx-btn[data-variant="accent-soft"], [data-mx-ui="btn"][data-variant="accent-soft"] {
+  background: var(--lumina-accent-soft) !important;
+  color: var(--lumina-accent-soft-fg, var(--lumina-accent-text)) !important;
+  border-color: color-mix(in srgb, var(--lumina-accent) 45%, var(--mx-btn-soft-border, transparent)) !important;
+}
+.mx-btn[data-shape="pill"], [data-mx-ui="btn"][data-shape="pill"] {
+  border-radius: var(--mx-radius-pill) !important;
+}
+
+/* 5. mx-choice (Große Auswahl-Kacheln) */
+.mx-choice, [data-mx-ui="choice"] {
+  background: var(--mx-card-bg);
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border);
+  border-radius: var(--mx-radius-btn);
+  box-shadow: var(--mx-btn-soft-shadow);
+}
+.mx-choice[data-active="true"], [data-mx-ui="choice"][data-active="true"],
+.mx-choice[aria-pressed="true"], [data-mx-ui="choice"][aria-pressed="true"] {
+  border: 2px solid var(--lumina-accent) !important;
+  background: color-mix(in srgb, var(--lumina-accent) 13%, var(--mx-card-bg)) !important;
+  border-radius: var(--mx-radius-btn) !important;
+}
+
+/* 6. mx-input & mx-input-wrap (Eingabefelder) */
+.mx-input, [data-mx-ui="input"],
+.mx-input-wrap, [data-mx-ui="input-wrap"] {
+  background: var(--mx-input-bg);
+  color: var(--mx-input-fg);
+  border: var(--mx-border-width, 1px) solid var(--mx-input-border);
+  border-radius: var(--mx-radius-input);
+  box-shadow: var(--mx-input-shadow);
+}
+.mx-input-wrap input,
+[data-mx-ui="input-wrap"] input,
+input[data-mx-bare-input="true"] {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* 7. mx-composer (Chat-Eingabehaus) */
+.mx-composer, [data-mx-ui="composer"] {
+  background: var(--mx-card-bg);
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border);
+  border-radius: var(--mx-radius-card);
+  box-shadow: var(--mx-card-shadow);
+}
+.mx-composer textarea, [data-mx-ui="composer"] textarea {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* 8. mx-swatch (Geschützte Farbpunkte & Abhak-Kreise) */
+.mx-swatch, [data-mx-ui="swatch"] {
+  background: var(--mx-swatch-bg) !important;
+  border: 1.5px solid var(--mx-swatch-border) !important;
+  border-radius: 9999px !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+.mx-swatch[aria-pressed="true"],
+.mx-swatch[data-active="true"],
+[data-mx-ui="swatch"][aria-pressed="true"],
+[data-mx-ui="swatch"][data-active="true"] {
+  background: var(--mx-swatch-bg) !important;
+  border: 1.5px solid var(--mx-swatch-border) !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 0 0 2px var(--mx-card-bg, #ffffff), 0 0 0 4px var(--lumina-accent) !important;
+}
+
+/* 9. mx-icon-ghost (Rahmenlose Symbol-Knöpfe wie ⭐ & ⋮) */
+[data-mx-ghost="true"], .mx-icon-ghost {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* 10. mx-roller-sphere (Kreisrunde ↑ / ↓ Steuerkugeln im Milchglas-Roller-Chat) */
+.mx-roller-sphere {
+  border-radius: 9999px !important;
+  background: var(--mx-card-bg, #ffffff) !important;
+  color: var(--mx-card-fg, #0f172a) !important;
+  border: 1.5px solid var(--mx-card-border, rgba(148, 163, 184, 0.45)) !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12) !important;
+}
+.mx-roller-sphere:hover,
+.group:hover > .mx-roller-sphere {
+  background: var(--lumina-accent) !important;
+  color: var(--lumina-accent-fg, #ffffff) !important;
+  border-color: var(--lumina-accent) !important;
+  transform: translateY(-1px);
+}
+
+/* 11. Form-Symmetrie Oben === Unten: Kopfleisten-Symbole & Eingabeleisten-Symbole teilen exakt denselben Design-Radius */
+.mx-cmp-icon,
+.mx-cmp-send,
+.mx-header button[data-mx-hdr-btn="true"] {
+  border-radius: var(--mx-radius-icon, var(--mx-radius-btn, 9999px)) !important;
+}
+
+/* 12. mx-filmstrip-sprocket (Dezente Filmrollen-Perforation für Romanas Sammelbilder-Band) */
+.mx-filmstrip-sprocket {
+  height: 5px;
+  width: 100%;
+  opacity: 0.35;
+  background-image: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--mx-card-fg, #64748b) 42%, transparent) 0px,
+    color-mix(in srgb, var(--mx-card-fg, #64748b) 42%, transparent) 6px,
+    transparent 6px,
+    transparent 14px
+  );
+  border-radius: 2px;
+}

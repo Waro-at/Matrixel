@@ -164,7 +164,10 @@ export interface HeaderModelPickerPopoverProps {
 
 export function HeaderModelPickerPopover({ activeConversation, activeProfile, activeThinkingMode, baseDefaultProfile, chatParamSnapshot, chatParamsHighlightTimerRef, chatParamsHighlighted, chatParamsSectionRef, cloudCategoryFilter, cloudHealth, defaultAi, defaultAiToast, fetchingGeminiLive, formatCtxShortLocalized, formatProfileDisplayName, geminiConfigured, geminiLiveError, handleActivateLiveOrManualGeminiModel, handleChangeChatNumCtx, handleChangeChatTemperature, handleChangeThinkingMode, handleClearDefaultAi, handleLoadLiveGeminiModels, handleResetChatParamsToDefault, handleSaveCurrentAsModelDefault, handleSelectEngineProfile, handleSelectModel, handleSelectNoAiMode, handleSetDefaultAi, isNoAiMode, language, liveGeminiModels, localRouteVersion, locale, manualGeminiId, openSettings, profiles, savedDefaultToast, setChatParamsHighlighted, setCloudCategoryFilter, setLiveGeminiModels, setManualGeminiId, setModelPickerOpen, setShowManualGeminiInput, settings, showManualGeminiInput, t }: HeaderModelPickerPopoverProps) {
   return (
-                <div className="absolute left-2 right-2 sm:left-0 sm:right-auto top-full mt-1.5 sm:w-[26rem] max-w-[calc(100vw-1rem)] max-h-[75vh] overflow-y-auto rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-2xl p-2.5 z-50 space-y-2.5">
+                <div
+                  data-mx-modal="window"
+                  className="mx-window absolute left-2 right-2 sm:left-0 sm:right-auto top-full mt-1.5 sm:w-[26rem] max-w-[calc(100vw-1rem)] max-h-[75vh] overflow-y-auto shadow-2xl p-2.5 z-50 space-y-2.5"
+                >
                   {/* First Entry: Red "🚫 Keine KI" option */}
                   <button
                     type="button"
@@ -190,7 +193,7 @@ export function HeaderModelPickerPopover({ activeConversation, activeProfile, ac
                   </button>
 
                   {/* Engine Tabs */}
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--lumina-surface)] border border-black/6 dark:border-white/6">
+                  <div className="mx-segment grid grid-cols-3 gap-1 p-1">
                     {profiles.map((p) => {
                       const isSelected = !isNoAiMode && p.id === activeProfile.id;
                       const shortLabel =
@@ -203,12 +206,9 @@ export function HeaderModelPickerPopover({ activeConversation, activeProfile, ac
                         <button
                           key={p.id}
                           type="button"
+                          data-active={isSelected ? 'true' : undefined}
                           onClick={() => handleSelectEngineProfile(p.id)}
-                          className={`min-h-[34px] rounded-lg px-2 py-1 text-xs font-medium transition-colors truncate ${
-                            isSelected
-                              ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)] shadow-xs'
-                              : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
-                          }`}
+                          className="mx-btn min-h-[34px] px-2 py-1 text-xs font-medium transition-colors truncate"
                         >
                           {shortLabel}
                         </button>
@@ -224,7 +224,7 @@ export function HeaderModelPickerPopover({ activeConversation, activeProfile, ac
                       activeProfile.selectedModel
                     );
                     return (
-                      <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--lumina-surface)] border border-black/6 dark:border-white/6 px-2.5 py-1.5">
+                      <div className="mx-card flex items-center justify-between gap-2 px-2.5 py-1.5">
                         <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate">
                           {defaultAiToast
                             ? t('app.defaultAiSavedToast')
@@ -234,6 +234,7 @@ export function HeaderModelPickerPopover({ activeConversation, activeProfile, ac
                         </span>
                         <button
                           type="button"
+                          data-variant={isPickerModelDefault ? undefined : 'accent-soft'}
                           onClick={() => {
                             if (isPickerModelDefault) {
                               handleClearDefaultAi();
@@ -241,10 +242,10 @@ export function HeaderModelPickerPopover({ activeConversation, activeProfile, ac
                               handleSetDefaultAi(activeProfile.id, activeProfile.selectedModel);
                             }
                           }}
-                          className={`min-h-[28px] inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors shrink-0 ${
+                          className={`mx-btn min-h-[28px] inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium transition-colors shrink-0 ${
                             isPickerModelDefault
-                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                              : 'bg-[var(--lumina-accent-soft)]/70 hover:bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
+                              ? '!bg-amber-500/15 !text-amber-700 dark:!text-amber-300 !border-amber-500/35'
+                              : ''
                           }`}
                         >
                           <Star
@@ -503,10 +504,11 @@ export function HeaderModelPickerPopover({ activeConversation, activeProfile, ac
                           return (
                             <div
                               key={m.id}
-                              className={`w-full min-h-[54px] flex items-center justify-between gap-1 rounded-xl transition-colors ${
+                              data-active={isChosen ? 'true' : undefined}
+                              className={`mx-choice w-full min-h-[54px] flex items-center justify-between gap-1 transition-colors ${
                                 isChosen
-                                  ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
-                                  : 'hover:bg-black/5 dark:hover:bg-white/6'
+                                  ? 'text-[var(--lumina-accent-soft-fg,var(--lumina-accent-text))]'
+                                  : 'hover:brightness-98 dark:hover:brightness-110'
                               }`}
                             >
                               <button
@@ -668,9 +670,9 @@ export function HeaderModelPickerPopover({ activeConversation, activeProfile, ac
                         return (
                           <div
                             ref={chatParamsSectionRef}
-                            className={`pt-2.5 border-t border-black/8 dark:border-white/8 px-1.5 pb-1 space-y-2 rounded-xl transition-colors ${
+                            className={`mx-card p-2.5 space-y-2 transition-colors ${
                               chatParamsHighlighted
-                                ? 'bg-[var(--lumina-accent-soft)]/25'
+                                ? 'ring-2 ring-[var(--lumina-accent)]'
                                 : ''
                             }`}
                           >
@@ -857,10 +859,11 @@ export function HeaderModelPickerPopover({ activeConversation, activeProfile, ac
                               return (
                                 <div
                                   key={m.id}
-                                  className={`w-full min-h-[40px] flex items-center justify-between gap-1 rounded-xl transition-colors ${
+                                  data-active={isChosen ? 'true' : undefined}
+                                  className={`mx-choice w-full min-h-[40px] flex items-center justify-between gap-1 transition-colors ${
                                     isChosen
-                                      ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
-                                      : 'hover:bg-black/5 dark:hover:bg-white/6'
+                                      ? 'text-[var(--lumina-accent-soft-fg,var(--lumina-accent-text))]'
+                                      : 'hover:brightness-98 dark:hover:brightness-110'
                                   }`}
                                 >
                                   <button
@@ -1001,9 +1004,9 @@ export function HeaderModelPickerPopover({ activeConversation, activeProfile, ac
                         return (
                           <div
                             ref={chatParamsSectionRef}
-                            className={`pt-2.5 border-t border-black/8 dark:border-white/8 px-1.5 pb-1 space-y-2.5 rounded-xl transition-colors ${
+                            className={`mx-card p-2.5 space-y-2.5 transition-colors ${
                               chatParamsHighlighted
-                                ? 'bg-[var(--lumina-accent-soft)]/25'
+                                ? 'ring-2 ring-[var(--lumina-accent)]'
                                 : ''
                             }`}
                           >

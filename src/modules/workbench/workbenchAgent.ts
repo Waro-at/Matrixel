@@ -1300,10 +1300,14 @@ export async function applyProposedChangesToWorkbench(params: {
     const newSourceId = formatSourceId(nextSourceSeq);
     nextSourceSeq += 1;
 
-    // Mark all older versions of this file as isLatest: false (never overwrite!)
-    for (let i = 0; i < nextSources.length; i += 1) {
-      if (nextSources[i].filePath === chg.filePath && nextSources[i].isLatest) {
-        nextSources[i] = { ...nextSources[i], isLatest: false };
+    // Mark previous version(s) as non-latest and keep only 1 predecessor
+    for (let i = nextSources.length - 1; i >= 0; i -= 1) {
+      if (nextSources[i].filePath === chg.filePath) {
+        if (nextSources[i].isLatest) {
+          nextSources[i] = { ...nextSources[i], isLatest: false };
+        } else {
+          nextSources.splice(i, 1);
+        }
       }
     }
 
@@ -1366,9 +1370,13 @@ export async function applyProposedChangesToWorkbench(params: {
           const verSourceId = formatSourceId(nextSourceSeq);
           nextSourceSeq += 1;
 
-          for (let i = 0; i < nextSources.length; i += 1) {
-            if (nextSources[i].filePath === 'src/version.ts' && nextSources[i].isLatest) {
-              nextSources[i] = { ...nextSources[i], isLatest: false };
+          for (let i = nextSources.length - 1; i >= 0; i -= 1) {
+            if (nextSources[i].filePath === 'src/version.ts') {
+              if (nextSources[i].isLatest) {
+                nextSources[i] = { ...nextSources[i], isLatest: false };
+              } else {
+                nextSources.splice(i, 1);
+              }
             }
           }
 
@@ -1406,8 +1414,6 @@ export async function applyProposedChangesToWorkbench(params: {
     }
   }
 
-  let nextBlockId = currentDb.nextBlockId;
-  const nextStenoBlocks = [...currentDb.stenoBlocks];
   let createdBlockId: number | undefined;
   let nextWorkLog = [...currentDb.workLogMessages];
 
@@ -1433,45 +1439,20 @@ export async function applyProposedChangesToWorkbench(params: {
   }
 
   if (appliedFiles.length > 0) {
-    createdBlockId = nextBlockId;
-    nextBlockId += 1;
-
     const fileListStr = appliedFiles
       .map((f) => `${f.filePath} (${f.sourceId}, v${f.version})`)
       .join(', ');
     const stenoTitle =
       appliedFiles.length === 1
         ? `Fertigung: ${appliedFiles[0].filePath} (v${appliedFiles[0].version})`
-        : `Fertigungs-Protokoll #${createdBlockId} (${appliedFiles.length} Dateien)`;
-
-    const cleanReason = reasonSummary
-      .replace(/===\s*PATCH:[\s\S]*?(?:===\s*END[_ ]PATCH\s*===|$)/gi, '')
-      .replace(/===\s*FILE:[\s\S]*?(?:===\s*END[_ ]FILE\s*===|$)/gi, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 420);
-
-    const stenoBlock: WorkbenchStenoBlock = {
-      blockId: createdBlockId,
-      blockType: 'WORK_LOG',
-      title: stenoTitle,
-      summary: [
-        `Geänderte Dateien: ${fileListStr}`,
-        cleanReason ? `Was & Warum: ${cleanReason}` : 'Werkbank-Änderung ins Projekt übernommen und versioniert.',
-        'Vorherige Versionen bleiben vollständig als Backup (isLatest: false) erhalten.',
-      ].join('\n'),
-      linkedSourceIds: appliedFiles.map((f) => f.sourceId),
-      createdAt: Date.now(),
-    };
-    nextStenoBlocks.push(stenoBlock);
+        : `Fertigungs-Protokoll (${appliedFiles.length} Dateien)`;
 
     nextWorkLog.push({
-      id: `wb-steno-${Date.now()}-${createdBlockId}`,
-      kind: 'steno_created',
-      title: `🧠 Neuer Stenoblock #${createdBlockId} erzeugt`,
-      body: `${stenoTitle}\nVerknüpfte Quellen: ${fileListStr}`,
+      id: `wb-steno-${Date.now()}`,
+      kind: 'agent_output',
+      title: `🧠 ${stenoTitle}`,
+      body: `Verknüpfte Quellen: ${fileListStr}`,
       openedSourceIds: appliedFiles.map((f) => f.sourceId),
-      createdBlockId,
       createdAt: Date.now(),
     });
   }
@@ -1479,10 +1460,9 @@ export async function applyProposedChangesToWorkbench(params: {
   currentDb = await saveWorkbenchDb({
     ...currentDb,
     nextSourceSeq,
-    nextBlockId,
     sources: nextSources,
-    stenoBlocks: nextStenoBlocks,
-    workLogMessages: nextWorkLog.slice(-200),
+    stenoBlocks: [],
+    workLogMessages: nextWorkLog.slice(-40),
   });
 
   return {

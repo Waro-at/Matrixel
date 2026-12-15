@@ -13,6 +13,7 @@ export function registerExternalCloudRoutes(app: Express): void {
       name: string;
       contextLength?: number;
       description?: string;
+      tags?: string[];
     }> = [];
     const seen = new Set<string>();
     let pageToken: string | undefined;
@@ -51,15 +52,21 @@ export function registerExternalCloudRoutes(app: Express): void {
 
       const rawList = Array.isArray(json.models) ? json.models : [];
       for (const m of rawList) {
-        if (
-          !Array.isArray(m.supportedGenerationMethods) ||
-          !m.supportedGenerationMethods.includes('generateContent')
-        ) {
-          continue;
-        }
+        const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
         const id = typeof m.name === 'string' ? m.name.replace(/^models\//i, '').trim() : '';
         if (!id || seen.has(id)) continue;
+        const idLow = id.toLowerCase();
+        const supportsGenerate = methods.includes('generateContent');
+        const supportsImagePredict =
+          methods.includes('predict') && (idLow.includes('imagen') || idLow.includes('image'));
+        if (!supportsGenerate && !supportsImagePredict) {
+          continue;
+        }
         seen.add(id);
+        const tags: string[] = [];
+        if (/imagen|-image|image-generation/i.test(id)) {
+          tags.push('image');
+        }
         collected.push({
           id,
           name: (typeof m.displayName === 'string' && m.displayName.trim()) || id,
@@ -68,6 +75,7 @@ export function registerExternalCloudRoutes(app: Express): void {
             typeof m.description === 'string' && m.description.trim()
               ? m.description.trim()
               : undefined,
+          tags,
         });
       }
 
@@ -165,11 +173,24 @@ export function registerExternalCloudRoutes(app: Express): void {
         headers['X-Title'] = 'Matrixel';
       }
 
-      const upstream = await fetch(cfg.modelsUrl, {
+      const upstreamPromise = fetch(cfg.modelsUrl, {
         method: 'GET',
         headers,
         signal: AbortSignal.timeout(12000),
       });
+      const openRouterImagePromise =
+        provider === 'openrouter'
+          ? fetch('https://openrouter.ai/api/v1/models?output_modalities=image', {
+              method: 'GET',
+              headers,
+              signal: AbortSignal.timeout(12000),
+            }).catch(() => null)
+          : Promise.resolve(null);
+
+      const [upstream, openRouterImgRes] = await Promise.all([
+        upstreamPromise,
+        openRouterImagePromise,
+      ]);
 
       if (!upstream.ok) {
         const errText = await upstream.text().catch(() => '');
@@ -180,16 +201,68 @@ export function registerExternalCloudRoutes(app: Express): void {
       }
 
       const json = (await upstream.json()) as {
-        data?: Array<{
-          id: string;
-          display_name?: string;
-          name?: string;
-          context_length?: number;
-          description?: string;
-        }>;
+        data?: Array<any>;
       };
 
       let list = Array.isArray(json.data) ? json.data : [];
+
+      if (provider === 'openrouter') {
+        const byId = new Map<string, any>();
+        for (const item of list) {
+          if (item && typeof item.id === 'string' && item.id.trim()) {
+            byId.set(item.id.trim(), item);
+          }
+        }
+        if (openRouterImgRes && openRouterImgRes.ok) {
+          const imgJson = (await openRouterImgRes.json().catch(() => null)) as {
+            data?: Array<any>;
+          } | null;
+          for (const item of imgJson?.data ?? []) {
+            if (item && typeof item.id === 'string' && item.id.trim()) {
+              const idKey = item.id.trim();
+              const existing = byId.get(idKey);
+              byId.set(idKey, {
+                ...(existing || {}),
+                ...item,
+                architecture: {
+                  ...(existing?.architecture || {}),
+                  ...(item.architecture || {}),
+                  output_modalities: Array.from(
+                    new Set([
+                      ...(Array.isArray(existing?.architecture?.output_modalities)
+                        ? existing.architecture.output_modalities
+                        : []),
+                      ...(Array.isArray(item.architecture?.output_modalities)
+                        ? item.architecture.output_modalities
+                        : []),
+                      'image',
+                    ])
+                  ),
+                },
+              });
+            }
+          }
+        }
+        const STUDIO_OPENROUTER_IMAGE_FALLBACKS: Array<{ id: string; name: string }> = [
+          { id: 'black-forest-labs/flux.2-pro', name: 'Black Forest Labs: FLUX.2 Pro' },
+          { id: 'black-forest-labs/flux.2-flex', name: 'Black Forest Labs: FLUX.2 Flex' },
+          { id: 'black-forest-labs/flux.2-klein-4b', name: 'Black Forest Labs: FLUX.2 Klein 4B' },
+          { id: 'black-forest-labs/flux.2-max', name: 'Black Forest Labs: FLUX.2 Max' },
+          { id: 'google/gemini-2.5-flash-image-preview', name: 'Google: Gemini 2.5 Flash Image Preview' },
+          { id: 'bytedance-seed/seedream-4.5', name: 'ByteDance: Seedream 4.5' },
+        ];
+        for (const fb of STUDIO_OPENROUTER_IMAGE_FALLBACKS) {
+          if (!byId.has(fb.id)) {
+            byId.set(fb.id, {
+              id: fb.id,
+              name: fb.name,
+              architecture: { modality: 'text->image', output_modalities: ['image'] },
+            });
+          }
+        }
+        list = Array.from(byId.values());
+      }
+
       if (provider === 'openai') {
         list = list.filter((m) => {
           const id = m.id.toLowerCase();
@@ -228,13 +301,16 @@ export function registerExternalCloudRoutes(app: Express): void {
           const pComp = m.pricing?.completion !== undefined ? parseFloat(String(m.pricing.completion)) : NaN;
 
           if (idLow.endsWith(':free') || (!Number.isNaN(pPrompt) && pPrompt === 0 && !Number.isNaN(pComp) && pComp === 0)) tags.push('free');
-          if (outMods.includes('image') || modalityStr.includes('->image') || /flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image/.test(idLow)) tags.push('image');
+          if (outMods.includes('image') || modalityStr.includes('->image') || /flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image|seedream|gpt-image|grok-.*image|photon/.test(idLow)) tags.push('image');
           if (supParams.includes('reasoning') || supParams.includes('include_reasoning') || /coder|deepseek-r1|deepseek-pro|qwq|-pro\b|sonnet|opus|\bo1\b|\bo3\b|\bo4\b|argon|neon|carbon/.test(idLow)) tags.push('pro');
           if (tags.includes('free') || (!Number.isNaN(pPrompt) && pPrompt > 0 && pPrompt <= 0.00000045) || /flash|lite|mini|nano|haiku|hydrogen|8b|7b|3b/.test(idLow)) tags.push('budget');
 
+          const pImg = m.pricing?.image !== undefined ? parseFloat(String(m.pricing.image)) : NaN;
           let priceHint: string | undefined;
           if (!Number.isNaN(pPrompt) && !Number.isNaN(pComp) && (pPrompt > 0 || pComp > 0)) {
             priceHint = `${(pPrompt * 1_000_000).toFixed(2)}/${(pComp * 1_000_000).toFixed(2)} pro 1M`;
+          } else if (!Number.isNaN(pImg) && pImg > 0) {
+            priceHint = `$${pImg < 0.01 ? pImg.toFixed(4) : pImg.toFixed(3)}/img`;
           }
           return {
             id: m.id,
@@ -244,7 +320,12 @@ export function registerExternalCloudRoutes(app: Express): void {
             priceHint,
           };
         })
-        .sort((a, b) => a.id.replace(/^~+/, '').localeCompare(b.id.replace(/^~+/, '')));
+        .sort((a, b) => {
+          const aExp = a.id.startsWith('~') || a.name.startsWith('~') ? 1 : 0;
+          const bExp = b.id.startsWith('~') || b.name.startsWith('~') ? 1 : 0;
+          if (aExp !== bExp) return aExp - bExp;
+          return a.id.localeCompare(b.id);
+        });
 
       res.json({ models });
     } catch (err: unknown) {
@@ -539,10 +620,14 @@ export function registerExternalCloudRoutes(app: Express): void {
           continue;
         }
         if (m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {
+          const mWithReasoning = m as { reasoning_details?: unknown[] };
           openAiMessages.push({
             role: 'assistant',
             content: m.content || '',
             tool_calls: m.tool_calls,
+            ...(Array.isArray(mWithReasoning.reasoning_details) && mWithReasoning.reasoning_details.length > 0
+              ? { reasoning_details: mWithReasoning.reasoning_details }
+              : {}),
           });
           continue;
         }
@@ -591,14 +676,19 @@ export function registerExternalCloudRoutes(app: Express): void {
         provider === 'openrouter' &&
         !isOpenRouterImageModel &&
         /carbon|neon|argon|pro|thinking|r1|qwq|o1|o3|o4|gpt-5/i.test(lowerModel);
-      const openRouterMaxTokens =
+      const hasTools = Array.isArray(body.tools) && body.tools.length > 0 && !isOpenRouterImageModel;
+      const requestedToolChoice =
+        (body as { toolChoice?: unknown }).toolChoice === 'none' ? 'none' : 'auto';
+      const rawOpenRouterMaxTokens =
         typeof body.maxOutputTokens === 'number' &&
         Number.isFinite(body.maxOutputTokens) &&
         body.maxOutputTokens >= 1024
           ? Math.round(body.maxOutputTokens)
           : undefined;
-
-      const hasTools = Array.isArray(body.tools) && body.tools.length > 0 && !isOpenRouterImageModel;
+      const openRouterMaxTokens =
+        rawOpenRouterMaxTokens !== undefined && (isOpenRouterReasoning || hasTools)
+          ? Math.max(32768, rawOpenRouterMaxTokens)
+          : rawOpenRouterMaxTokens;
       const requestBody: Record<string, unknown> = {
         model: requestedModel,
         messages: (() => {
@@ -621,7 +711,7 @@ export function registerExternalCloudRoutes(app: Express): void {
           })(),
         stream: true,
         ...(provider !== 'mistral' ? { stream_options: { include_usage: true } } : {}),
-        ...(hasTools ? { tools: body.tools, tool_choice: 'auto' } : {}),
+        ...(hasTools ? { tools: body.tools, tool_choice: requestedToolChoice } : {}),
         ...(isOpenAiReasoningOnly
           ? {
               reasoning_effort:
@@ -647,7 +737,9 @@ export function registerExternalCloudRoutes(app: Express): void {
                     },
                   }
                 : {}),
-              ...(isOpenRouterImageModel ? { modalities: ['image', 'text'] } : {}),
+              ...(isOpenRouterImageModel
+                ? { modalities: /gemini|gpt-|omni|claude/i.test(lowerModel) ? ['image', 'text'] : ['image'] }
+                : {}),
             }
           : {}),
       };
@@ -750,11 +842,18 @@ export function registerExternalCloudRoutes(app: Express): void {
 
       let usageStats: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; totalTokens?: number } | undefined;
       let emittedTextOrThought = false;
+      let emittedVisibleText = false;
       let lastFinishReason = '';
       const toolCallsMap = new Map<
         number,
-        { id: string; type: 'function'; function: { name: string; arguments: string } }
+        {
+          id: string;
+          type: 'function';
+          function: { name: string; arguments: string };
+          extra_content?: Record<string, unknown>;
+        }
       >();
+      const reasoningDetailsMap = new Map<string, Record<string, unknown>>();
       const seenAttachmentKeys = new Set<string>();
       let emittedAttachmentSeq = 0;
 
@@ -969,7 +1068,31 @@ export function registerExternalCloudRoutes(app: Express): void {
                 existing.function.arguments += fn.arguments;
               }
             }
+            if (tcRaw.extra_content && typeof tcRaw.extra_content === 'object') {
+              existing.extra_content = tcRaw.extra_content as Record<string, unknown>;
+            }
             toolCallsMap.set(idx, existing);
+          }
+        }
+        if (deltaOrMsg && Array.isArray(deltaOrMsg.reasoning_details)) {
+          for (let ri = 0; ri < deltaOrMsg.reasoning_details.length; ri++) {
+            const rdRaw = deltaOrMsg.reasoning_details[ri];
+            if (!rdRaw || typeof rdRaw !== 'object') continue;
+            const rd = rdRaw as Record<string, unknown>;
+            const rType = typeof rd.type === 'string' ? rd.type : 'reasoning.text';
+            const rIdx = typeof rd.index === 'number' ? rd.index : ri;
+            const key = `${rType}:${rIdx}`;
+            const prev = reasoningDetailsMap.get(key);
+            if (!prev) {
+              reasoningDetailsMap.set(key, { ...rd });
+            } else {
+              if (typeof rd.text === 'string') prev.text = `${typeof prev.text === 'string' ? prev.text : ''}${rd.text}`;
+              if (typeof rd.summary === 'string') prev.summary = `${typeof prev.summary === 'string' ? prev.summary : ''}${rd.summary}`;
+              if (typeof rd.data === 'string') prev.data = `${typeof prev.data === 'string' ? prev.data : ''}${rd.data}`;
+              if (rd.signature !== undefined) prev.signature = rd.signature;
+              if (rd.id !== undefined) prev.id = rd.id;
+              if (rd.format !== undefined) prev.format = rd.format;
+            }
           }
         }
         extractAndEmitAttachments(deltaOrMsg);
@@ -981,6 +1104,7 @@ export function registerExternalCloudRoutes(app: Express): void {
         const textChunk = extractContentText(deltaOrMsg?.content);
         if (textChunk) {
           emittedTextOrThought = true;
+          emittedVisibleText = true;
           writeSse({ text: textChunk });
         }
         return true;
@@ -1049,17 +1173,28 @@ export function registerExternalCloudRoutes(app: Express): void {
         .map(([, tc]) => tc)
         .filter((tc) => Boolean(tc.function.name));
 
+      const collectedReasoningDetails = Array.from(reasoningDetailsMap.values());
+
       if (collectedToolCalls.length > 0) {
         if (usageStats) {
           writeSse({ usage: usageStats });
         }
-        writeSse({ toolCalls: collectedToolCalls });
+        writeSse({
+          toolCalls: collectedToolCalls,
+          ...(collectedReasoningDetails.length > 0 ? { reasoningDetails: collectedReasoningDetails } : {}),
+        });
         writeSse({ done: true });
         res.end();
         return;
       }
 
-      if (!emittedTextOrThought) {
+      if (
+        !emittedTextOrThought ||
+        (!emittedVisibleText &&
+          (lastFinishReason === 'length' ||
+            lastFinishReason === 'malformed_function_call' ||
+            lastFinishReason === 'error'))
+      ) {
         console.warn(
           `[cloud-chat] Empty response from ${cfg.label} (${requestedModel}), status=${upstream.status}, finish_reason=${lastFinishReason || 'none'}`
         );

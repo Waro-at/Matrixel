@@ -155,6 +155,7 @@ export interface ConversationMemory {
   windowSize: number;
   chunkSize: number;
   styleAndFacts: string;
+  styleLocked?: boolean;
   summaryBlocks: MemorySummaryBlock[];
   lastCompressedMsgIndex: number;
   updatedAt?: number;

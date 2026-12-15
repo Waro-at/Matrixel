@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const LOC_DIR = path.join(ROOT, 'src/i18n/locales');
-const LANGS = ['de','en','fr','es','it','nl','pl','pt','uk','ru','tr','ja','zh'];
+const LANGS = ['de', 'en'];
 
 let errors = 0;
 const dicts = {};
@@ -53,4 +53,4 @@ function walkUi(dir) {
 walkUi(path.join(ROOT, 'src'));
 
 if (errors > 0) { console.error(`\n❌ i18n-TÜV fehlgeschlagen (${errors} Probleme).`); process.exit(1); }
-console.log(`✅ i18n-TÜV bestanden: 13 Sprachen × ${masterKeys.length} Keys synchron, alle {platzhalter} intakt!`);
+console.log(`✅ i18n-TÜV bestanden: ${LANGS.length} aktive Sprachen (DE/EN) × ${masterKeys.length} Keys synchron, alle {platzhalter} intakt!`);

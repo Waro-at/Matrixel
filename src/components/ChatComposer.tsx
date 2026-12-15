@@ -45,6 +45,8 @@ import { getFirebaseAuthHeaders } from '../firebase';
 import { ContextMenu, type ContextMenuState } from './ContextMenu';
 import { getContextMenuLabels } from '../constants/contextMenuLabels';
 import { useTranslation } from '../i18n/LanguageContext';
+import { ComposerImageCompressionBar } from './chat/ComposerImageCompressionBar';
+import { ComposerMemoryLimitPopover } from './chat/ComposerMemoryLimitPopover';
 
 export type WebSearchDepth = 'fast' | 'thorough' | 'deep';
 export type ComposerThinkingSelection = 'off' | 'auto' | 'low' | 'medium' | 'high';
@@ -857,7 +859,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   ];
 
   const getUnifiedSwitchClass = (isActive: boolean) =>
-    `flex items-center gap-1.5 px-2 py-1 rounded-lg transition-colors text-xs font-medium ${
+    `mx-cmp-icon flex items-center gap-1.5 px-2 py-1 rounded-lg transition-colors text-xs font-medium ${
       isActive
         ? 'text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/8'
         : 'opacity-55 text-zinc-500 dark:text-zinc-400 hover:opacity-90 hover:bg-black/5 dark:hover:bg-white/6'
@@ -2320,183 +2322,200 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         </div>
       )}
 
+      {(() => {
+        const isDemoWarn = hebammeActiveSpot === 'main-cmp-warners';
+        const canShowWarners = (!simpleMode && !isNoAiMode) || isDemoWarn;
+        const showArc = canShowWarners && (isDemoWarn || Boolean(warnerPrefs.archive && allowArchiveAccess && onToggleArchive));
+        const showWeb = canShowWarners && (isDemoWarn || Boolean(warnerPrefs.web && webEnabled && !imageMode && activeCloudMeta?.category !== 'image' && (onChangeWebSearch || onToggleWeb)));
+        const showWb = canShowWarners && (isDemoWarn || Boolean(warnerPrefs.workbench && showWorkbenchSendButton && workbenchContextEnabled));
+        const showThink = canShowWarners && (isDemoWarn || Boolean(warnerPrefs.thinking && activeProfile.provider === 'gemini' && !imageMode && activeCloudMeta?.category !== 'image' && activeCloudMeta?.supportsThinking && (effectiveThinkingSelection === 'medium' || effectiveThinkingSelection === 'high')));
+        const showHelpWarn = canShowWarners && manualHelpOn;
+        const hasAnyWarner = showArc || showWeb || showWb || showThink || showHelpWarn;
+        const showPearls = !simpleMode && !isNoAiMode && cachePrefs.showComposerPearls;
+        if (!hasAnyWarner && !showPearls) return null;
+
+        const warnerBtnClass = 'mx-btn h-6 inline-flex items-center gap-1 px-2 text-xs transition-all hover:scale-[1.03] active:scale-95 matrixel-conf-breathe';
+        const thinkLvl = thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.shortLabel ?? effectiveThinkingSelection;
+        const timeStr = `${Math.floor(pearlStatus.remainingSec / 60)}:${String(pearlStatus.remainingSec % 60).padStart(2, '0')} min`;
+        const hitStr = pearlStatus.cachedPct && pearlStatus.cachedPct > 0 ? ` · ⚡ ${pearlStatus.cachedPct}% Cache` : '';
+        const pearlTip = isCompressingMemory
+          ? t('composer.cachePearlsCompressing')
+          : pearlStatus.isWarm
+          ? t('composer.cachePearlsWarm', { time: timeStr, lit: pearlStatus.litPearls, hit: hitStr })
+          : t('composer.cachePearlsCold', { hit: hitStr });
+
+        return (
+          <div className="mb-1.5 px-2 flex flex-wrap items-center justify-between gap-2">
+            <div data-hebamme-spot="main-cmp-warners" className="flex flex-wrap items-center gap-1.5">
+              {showArc && (
+                <button
+                  type="button"
+                  data-shape="pill"
+                  data-variant="accent-soft"
+                  onClick={onToggleArchive}
+                  title={t('composer.pillTurnOffTitle', { name: t('composer.pillArchiveActive') })}
+                  aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillArchiveActive') })}
+                  className={warnerBtnClass}
+                >
+                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                  <X className="w-3 h-3 opacity-75 shrink-0" />
+                </button>
+              )}
+              {showWeb && (
+                <button
+                  type="button"
+                  data-shape="pill"
+                  data-variant="accent-soft"
+                  onClick={() => {
+                    if (onChangeWebSearch) onChangeWebSearch(false, webSearchDepth);
+                    else onToggleWeb?.();
+                  }}
+                  title={t('composer.pillTurnOffTitle', { name: t('composer.pillWebActive') })}
+                  aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWebActive') })}
+                  className={warnerBtnClass}
+                >
+                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <X className="w-3 h-3 opacity-75 shrink-0" />
+                </button>
+              )}
+              {showHelpWarn && (
+                <button
+                  type="button"
+                  data-shape="pill"
+                  data-variant="accent-soft"
+                  onClick={() => setManualHelpActive(false)}
+                  title="Matrixel-Handbuch im Prompt aktiv – klicken zum Ausschalten"
+                  className={warnerBtnClass}
+                >
+                  <span className="text-xs font-extrabold leading-none">?</span>
+                  <X className="w-3 h-3 opacity-75" />
+                </button>
+              )}
+              {showWb && (
+                <button
+                  type="button"
+                  data-shape="pill"
+                  data-variant="accent-soft"
+                  onClick={() => {
+                    setWorkbenchContextEnabled(false);
+                    try {
+                      localStorage.setItem('matrixel_workbench_context_enabled', 'false');
+                    } catch {}
+                    window.dispatchEvent(new CustomEvent('matrixel-workbench-context-change'));
+                  }}
+                  title={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })}
+                  aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })}
+                  className={warnerBtnClass}
+                >
+                  <Wrench className="w-3.5 h-3.5 shrink-0" />
+                  <X className="w-3 h-3 opacity-75 shrink-0" />
+                </button>
+              )}
+              {showThink && (
+                <button
+                  type="button"
+                  data-shape="pill"
+                  data-variant="accent-soft"
+                  onClick={() => {
+                    if (onChangeThinkingSelection) onChangeThinkingSelection('auto');
+                    else onChangeThinkingMode('auto');
+                  }}
+                  title={t('composer.pillTurnOffTitle', { name: t('composer.pillThinkingActive', { level: thinkLvl }) })}
+                  aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillThinkingActive', { level: thinkLvl }) })}
+                  className={warnerBtnClass}
+                >
+                  <Brain className="w-3.5 h-3.5 shrink-0" />
+                  <X className="w-3 h-3 opacity-75 shrink-0" />
+                </button>
+              )}
+            </div>
+
+            {showPearls && (
+              <div className="relative ml-auto">
+                <button
+                  type="button"
+                  data-hebamme-spot="main-cmp-pearls"
+                  data-shape="pill"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsMemoryLimitPopoverOpen((v: boolean) => !v);
+                  }}
+                  title={pearlTip}
+                  aria-label={pearlTip}
+                  className="mx-btn whitespace-nowrap h-6 inline-flex items-center gap-1 px-2.5 py-0.5 transition-all active:scale-95"
+                >
+                  <span className="whitespace-nowrap inline-flex items-center gap-[3px]" aria-hidden="true">
+                    {Array.from({ length: pearlStatus.totalPearls }).map((_, idx) => {
+                      const isLit = pearlStatus.isWarm && idx < pearlStatus.litPearls;
+                      return (
+                        <span
+                          key={idx}
+                          style={isLit || isCompressingMemory ? { backgroundColor: 'var(--lumina-accent)' } : undefined}
+                          className={`w-1.5 h-1.5 rounded-full transition-all duration-500 ${
+                            isCompressingMemory
+                              ? 'animate-pulse opacity-85'
+                              : isLit
+                              ? pearlStatus.isCoolingSoon
+                                ? 'opacity-65 animate-pulse'
+                                : 'opacity-95 shadow-[0_0_4px_var(--lumina-accent)]'
+                              : 'bg-black/15 dark:bg-white/18 opacity-55'
+                          }`}
+                        />
+                      );
+                    })}
+                  </span>
+                  {pearlStatus.isWarm && pearlStatus.cachedPct !== undefined && pearlStatus.cachedPct > 0 && (
+                    <span className="whitespace-nowrap ml-0.5 text-[9.5px] font-mono font-semibold tabular-nums leading-none text-[var(--lumina-accent-text)]">
+                      ⚡{pearlStatus.cachedPct}%
+                    </span>
+                  )}
+                  <span className="ml-1 text-[10px] font-bold tracking-tight whitespace-nowrap shrink-0">
+                    · {memoryBlocksLimit === 'all' ? 'Alle' : memoryBlocksLimit} ▾
+                  </span>
+                </button>
+                {isMemoryLimitPopoverOpen && (
+                  <ComposerMemoryLimitPopover
+                    memoryBlocksLimit={memoryBlocksLimit}
+                    onSelectLimit={(opt) => {
+                      setMemoryBlocksLimit(opt);
+                      setMemoryBlocksLimitState(opt);
+                    }}
+                    onClose={() => setIsMemoryLimitPopoverOpen(false)}
+                    onOpenMemoryInspector={onOpenMemoryInspector}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       <div
         data-hebamme-spot="main-cmp-box"
+        data-mx-composer="box"
         onPaste={handlePaste}
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`relative rounded-[28px] bg-[var(--lumina-surface)] border transition-colors shadow-sm ${
+        className={`mx-composer relative rounded-[28px] bg-[var(--lumina-surface)] border transition-colors shadow-sm ${
           isDraggingOver
             ? 'border-dashed border-[var(--lumina-accent)] ring-2 ring-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/15'
             : 'border-black/8 dark:border-white/8 focus-within:border-[var(--lumina-accent)]'
         }`}
       >
-        {((!simpleMode && !isNoAiMode) || hebammeActiveSpot === 'main-cmp-warners') && (() => {
-          const isDemoWarn = hebammeActiveSpot === 'main-cmp-warners';
-          const showArc = isDemoWarn || Boolean(warnerPrefs.archive && allowArchiveAccess && onToggleArchive);
-          const showWeb = isDemoWarn || Boolean(warnerPrefs.web && webEnabled && !imageMode && activeCloudMeta?.category !== 'image' && (onChangeWebSearch || onToggleWeb));
-          const showWb = isDemoWarn || Boolean(warnerPrefs.workbench && showWorkbenchSendButton && workbenchContextEnabled);
-          const showThink = isDemoWarn || Boolean(warnerPrefs.thinking && activeProfile.provider === 'gemini' && !imageMode && activeCloudMeta?.category !== 'image' && activeCloudMeta?.supportsThinking && (effectiveThinkingSelection === 'medium' || effectiveThinkingSelection === 'high'));
-          if (!showArc && !showWeb && !showWb && !showThink && !manualHelpOn) return null;
-          const base = 'pointer-events-auto h-6 inline-flex items-center gap-1 rounded-full px-2 backdrop-blur-md bg-[var(--lumina-surface)] border border-[var(--lumina-accent)]/55 text-[var(--lumina-accent-text)] shadow-xs transition-all hover:scale-[1.04] active:scale-95 matrixel-conf-breathe';
-          const thinkLvl = thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.shortLabel ?? effectiveThinkingSelection;
-          return (
-            <div data-hebamme-spot="main-cmp-warners" className="absolute -top-3 left-6 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none rounded-full px-1">
-              {showArc && (
-                <button type="button" onClick={onToggleArchive} title={t('composer.pillTurnOffTitle', { name: t('composer.pillArchiveActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillArchiveActive') })} className={base}>
-                  <BookOpen className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
-                </button>
-              )}
-              {showWeb && (
-                <button type="button" onClick={() => { if (onChangeWebSearch) onChangeWebSearch(false, webSearchDepth); else onToggleWeb?.(); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillWebActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWebActive') })} className={base}>
-                  <Globe className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
-                </button>
-              )}
-                        {manualHelpOn && (
-                          <button
-                            type="button"
-                            onClick={() => setManualHelpActive(false)}
-                            title="Matrixel-Handbuch im Prompt aktiv – klicken zum Ausschalten"
-                            className={base}
-                          >
-                            <span className="text-xs font-extrabold leading-none">?</span>
-                            <X className="w-3 h-3 opacity-75" />
-                          </button>
-                        )}
-              {showWb && (
-                <button type="button" onClick={() => { setWorkbenchContextEnabled(false); try { localStorage.setItem('matrixel_workbench_context_enabled', 'false'); } catch {} window.dispatchEvent(new CustomEvent('matrixel-workbench-context-change')); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillWorkbenchActive') })} className={base}>
-                  <Wrench className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
-                </button>
-              )}
-              {showThink && (
-                <button type="button" onClick={() => { if (onChangeThinkingSelection) onChangeThinkingSelection('auto'); else onChangeThinkingMode('auto'); }} title={t('composer.pillTurnOffTitle', { name: t('composer.pillThinkingActive', { level: thinkLvl }) })} aria-label={t('composer.pillTurnOffTitle', { name: t('composer.pillThinkingActive', { level: thinkLvl }) })} className={base}>
-                  <Brain className="w-3.5 h-3.5 shrink-0" /><X className="w-3 h-3 opacity-75 shrink-0" />
-                </button>
-              )}
-            </div>
-          );
-        })()}
-        {!simpleMode && !isNoAiMode && cachePrefs.showComposerPearls && (() => {
-          const timeStr = `${Math.floor(pearlStatus.remainingSec / 60)}:${String(pearlStatus.remainingSec % 60).padStart(2, '0')} min`;
-          const hitStr = pearlStatus.cachedPct && pearlStatus.cachedPct > 0 ? ` · ⚡ ${pearlStatus.cachedPct}% Cache` : '';
-          const tip = isCompressingMemory ? t('composer.cachePearlsCompressing') : pearlStatus.isWarm ? t('composer.cachePearlsWarm', { time: timeStr, lit: pearlStatus.litPearls, hit: hitStr }) : t('composer.cachePearlsCold', { hit: hitStr });
-          return (
-            <div className="contents">
-      <button type="button" data-hebamme-spot="main-cmp-pearls" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsMemoryLimitPopoverOpen((v: boolean) => !v); }} title={tip} aria-label={tip} className="whitespace-nowrap absolute top-0 -translate-y-1/2 right-5 sm:right-6 z-20 inline-flex items-center gap-1 rounded-full bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-2 py-0.5 shadow-2xs transition-all hover:border-[var(--lumina-accent)]/50 active:scale-95">
-              <span className="whitespace-nowrap inline-flex items-center gap-[3px]" aria-hidden="true">
-                {Array.from({ length: pearlStatus.totalPearls }).map((_, idx) => {
-                  const isLit = pearlStatus.isWarm && idx < pearlStatus.litPearls;
-                  return (
-                    <span key={idx} style={isLit || isCompressingMemory ? { backgroundColor: 'var(--lumina-accent)' } : undefined} className={`w-1.5 h-1.5 rounded-full transition-all duration-500 ${isCompressingMemory ? 'animate-pulse opacity-85' : isLit ? (pearlStatus.isCoolingSoon ? 'opacity-65 animate-pulse' : 'opacity-95 shadow-[0_0_4px_var(--lumina-accent)]') : 'bg-black/15 dark:bg-white/18 opacity-55'}`} />
-                  );
-                })}
-              </span>
-              {pearlStatus.isWarm && pearlStatus.cachedPct !== undefined && pearlStatus.cachedPct > 0 && (
-                <span className="whitespace-nowrap ml-0.5 text-[9.5px] font-mono font-semibold tabular-nums leading-none text-[var(--lumina-accent-text)]">⚡{pearlStatus.cachedPct}%</span>
-              )}
-            <span className="ml-1 text-[10px] font-bold tracking-tight whitespace-nowrap shrink-0">· {memoryBlocksLimit === 'all' ? 'Alle' : memoryBlocksLimit} ▾</span></button>
-      {isMemoryLimitPopoverOpen && (
-        <div
-          className="absolute right-4 -top-3 -translate-y-full z-[120] w-64 rounded-2xl p-3 shadow-2xl border bg-white/95 dark:bg-zinc-900/95 text-zinc-800 dark:text-zinc-100 border-purple-300/70 dark:border-purple-500/40 backdrop-blur-xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold text-purple-900 dark:text-purple-200">🧠 Gedächtnis-Blöcke im Prompt</span>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); setIsMemoryLimitPopoverOpen(false); }}
-              className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-white px-1 font-bold"
-            >✕</button>
-          </div>
-          <div className="grid grid-cols-4 gap-1.5 mb-2">
-            {(['all', 30, 15, 10, 5, 2, 0] as MemoryBlocksLimit[]).map((opt) => {
-              const active = memoryBlocksLimit === opt;
-              return (
-                <button
-                  key={String(opt)}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setMemoryBlocksLimit(opt);
-                    setMemoryBlocksLimitState(opt);
-                  }}
-                  className={
-                    active
-                      ? "px-2 py-1 rounded-xl text-[11px] font-bold transition-all border bg-purple-600 text-white border-purple-700 shadow-sm"
-                      : "px-2 py-1 rounded-xl text-[11px] font-semibold transition-all border bg-purple-50/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border-purple-200 dark:border-zinc-700 hover:bg-purple-100 dark:hover:bg-zinc-700"
-                  }
-                >
-                  {opt === 'all' ? 'Alle' : opt}
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[10px] text-zinc-600 dark:text-zinc-300 mb-2.5 leading-snug">
-            {memoryBlocksLimit === 'all'
-              ? 'Alle komprimierten Langzeit-Blöcke werden mitgesendet.'
-              : memoryBlocksLimit === 0
-                ? '0 alte Blöcke (nur Stil-Profil & Kurzzeit-Fenster – maximale Token-Ersparnis).'
-                : `Nur die neuesten ${memoryBlocksLimit} Gedächtnis-Blöcke werden mitgesendet.`}
-          </p>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsMemoryLimitPopoverOpen(false);
-              onOpenMemoryInspector?.();
+        {attachments.some((a) => (a.mimeType || '').startsWith('image/')) && (
+          <ComposerImageCompressionBar
+            imgCompMode={imgCompMode}
+            lastImgStats={lastImgStats}
+            onSelectMode={(mode) => {
+              setImageCompressionMode(mode);
+              setImgCompMode(mode);
             }}
-            className="w-full py-1.5 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border border-purple-300 dark:border-zinc-700 bg-purple-50/60 dark:bg-zinc-800/80 text-purple-900 dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-zinc-700 transition-colors"
-          >
-            <span>🧠 Gedächtnis-Inspektor öffnen…</span>
-          </button>
-        </div>
-      )}
-    </div>
-          );
-        })()}
-              {attachments.some((a) => (a.mimeType || '').startsWith('image/')) && (
-        <div className="flex flex-wrap items-center justify-between gap-1.5 pl-2.5 pr-32 py-1 mt-1.5 mb-1.5 rounded-xl bg-purple-500/10 border border-purple-500/25 text-[10px]">
-          <div className="flex items-center gap-1.5">
-            <span className="font-bold text-purple-800 dark:text-purple-200">🖼️ Bild-Komprimierer:</span>
-            {lastImgStats && (
-              <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 font-bold">
-                ✓ {lastImgStats}
-              </span>
-            )}
-          </div>
-          <div className="inline-flex items-center gap-1">
-            {([
-              { id: 'ai-optimal', label: '⚡ KI-Optimal (1600px)', tip: '90% kleinere Datei bei 100% Text-Lesbarkeit für KI' },
-              { id: 'ultra-save', label: '🪶 Spar (1024px)', tip: 'Maximale Ersparnis für schnelle Übersichten' },
-              { id: 'original', label: '💎 Original', tip: 'Unkomprimierte Originaldatei für nächsten Anhang' },
-            ] as Array<{ id: ImageCompressionMode; label: string; tip: string }>).map((m) => {
-              const active = imgCompMode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  title={m.tip}
-                  onClick={() => {
-                    setImageCompressionMode(m.id);
-                    setImgCompMode(m.id);
-                  }}
-                  className="px-2 py-0.5 rounded-lg font-bold transition-all cursor-pointer"
-                  style={{
-                    backgroundColor: active ? '#7c3aed' : 'rgba(255,255,255,0.75)',
-                    color: active ? '#ffffff' : '#374151',
-                    border: active ? '1px solid #6d28d9' : '1px solid rgba(124,58,237,0.25)',
-                  }}
-                >
-                  {m.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      {attachments.length > 0 && (
+          />
+        )}
+        {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 px-4 pt-3.5">
             {attachments.map((att) => {
               const effectiveBytes = !att.sendOriginalQuality && att.compactSizeBytes ? att.compactSizeBytes : att.sizeBytes;
@@ -2508,7 +2527,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               return (
                 <div
                   key={att.id}
-                  className="relative group flex items-center gap-2 rounded-xl bg-[var(--lumina-surface-elevated)] border border-black/8 dark:border-white/10 p-1.5 pr-2 max-w-[260px] sm:max-w-[280px]"
+                  className="mx-card relative group flex items-center gap-2 rounded-xl bg-[var(--lumina-surface-elevated)] border border-black/8 dark:border-white/10 p-1.5 pr-2 max-w-[260px] sm:max-w-[280px]"
                 >
                   {att.previewUrl ? (
                     <img
@@ -2696,7 +2715,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     fileInputRef.current?.click();
                   }
                 }}
-                className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
+                className="mx-cmp-icon min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8 transition-colors"
                 title={t('composer.attachFileTooltip')}
                 aria-label={t('composer.attachFileTooltip')}
               >
@@ -2705,7 +2724,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               {attachMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setAttachMenuOpen(false)} />
-                  <div className="absolute bottom-12 left-0 z-50 w-64 rounded-2xl bg-white dark:bg-[#1E1F22] border border-black/15 dark:border-white/15 shadow-2xl p-2 space-y-1 text-xs">
+                  <div data-mx-modal="window" className="mx-window absolute bottom-12 left-0 z-50 w-64 rounded-2xl bg-white dark:bg-[#1E1F22] border border-black/15 dark:border-white/15 shadow-2xl p-2 space-y-1 text-xs">
                     <div className="flex items-center justify-between px-2 py-1 border-b border-black/10 dark:border-white/10">
                       <span className="font-bold text-gray-700 dark:text-gray-200">📎 Anhang hinzufügen</span>
                       <button
@@ -2749,7 +2768,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 type="button"
                 onClick={() => setEmojiPickerOpen((prev) => !prev)}
                 className={
-                  'min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full transition-colors ' +
+                  'mx-cmp-icon min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center transition-colors ' +
                   (emojiPickerOpen
                     ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
                     : 'text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8')
@@ -2760,7 +2779,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 <span className="text-[18px] leading-none select-none">😊</span>
               </button>
               {emojiPickerOpen && (
-                <div className="absolute bottom-12 left-0 z-50 w-72 sm:w-80 rounded-2xl bg-white dark:bg-[#1E1F22] border border-black/15 dark:border-white/15 shadow-2xl p-2.5">
+                <div data-mx-modal="window" className="mx-window absolute bottom-12 left-0 z-50 w-72 sm:w-80 rounded-2xl bg-white dark:bg-[#1E1F22] border border-black/15 dark:border-white/15 shadow-2xl p-2.5">
                   <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-black/10 dark:border-white/10 px-1">
                     <span className="text-xs font-bold text-gray-700 dark:text-gray-200">😊 Smileys & Emojis</span>
                     <button
@@ -2814,7 +2833,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               <button data-hebamme-spot="main-cmp-imgmode"
                 type="button"
                 onClick={() => setImageMode((prev) => !prev)}
-                className={'min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full transition-colors ' + (imageMode ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]' : 'text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8')}
+                className={'mx-cmp-icon min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center transition-colors ' + (imageMode ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]' : 'text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8')}
                 title={t('composer.imageModeTitle')}
                 aria-label={t('composer.imageModeAria')}
                 aria-pressed={imageMode}
@@ -2827,7 +2846,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               type="button"
               onClick={toggleVoice}
               disabled={isTranscribing}
-              className={`min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full transition-colors ${
+              className={`mx-cmp-icon min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center transition-colors ${
                 isListening
                   ? 'bg-rose-500/18 text-rose-600 dark:text-rose-400 ring-2 ring-rose-500/35'
                   : isTranscribing
@@ -2951,7 +2970,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   </button>
 
                   {webMenuOpen && (
-                    <div className="absolute right-0 bottom-full mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-1.5 z-40">
+                    <div data-mx-modal="window" className="mx-window absolute right-0 bottom-full mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-1.5 z-40">
                       <div className="px-2.5 py-1.5 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
                         {t('composer.webSearchLabel')}
                       </div>
@@ -3022,7 +3041,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   </button>
 
                   {thinkingMenuOpen && (
-                    <div className="absolute right-0 bottom-full mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-1.5 z-40">
+                    <div data-mx-modal="window" className="mx-window absolute right-0 bottom-full mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-1.5 z-40">
                       <div className="px-2.5 py-1.5 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
                         {t('composer.thinkingMenuHeader')}
                       </div>
@@ -3103,7 +3122,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 data-hebamme-spot="main-cmp-vision"
                 type="button"
                 onClick={showVisionButton && visionTarget ? handleVisionSubmit : undefined}
-                className={`relative min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full shadow-sm active:scale-95 transition-all ${
+                className={`mx-cmp-send relative min-h-[44px] min-w-[44px] flex items-center justify-center shadow-sm active:scale-95 transition-all ${
                   visionWarning
                     ? 'bg-rose-500/18 text-rose-600 dark:text-rose-400 border-2 border-rose-500 ring-2 ring-rose-500/40 animate-pulse'
                     : 'bg-[var(--lumina-accent-soft)] hover:bg-[var(--lumina-accent-soft-hover)] text-[var(--lumina-accent-soft-fg)] border border-[var(--lumina-accent)]/45'
@@ -3143,7 +3162,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 type="button"
                 onClick={handleWorkbenchSubmit}
                 disabled={!canSendWorkbench}
-                className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-all ${
+                className={`mx-cmp-send min-h-[44px] min-w-[44px] flex items-center justify-center transition-all ${
                   canSendWorkbench
                     ? 'bg-[var(--lumina-accent-soft)] hover:bg-[var(--lumina-accent-soft-hover)] text-[var(--lumina-accent-soft-fg)] border border-[var(--lumina-accent)]/45 shadow-sm active:scale-95'
                     : 'bg-black/6 dark:bg-white/6 text-[#9AA0A6] dark:text-[#5F6368] cursor-not-allowed'
@@ -3174,7 +3193,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               type="button"
               onClick={handleSubmit}
               disabled={!canSend}
-              className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-all ${
+              className={`mx-cmp-send min-h-[44px] min-w-[44px] flex items-center justify-center transition-all ${
                 isGenerating
                   ? 'bg-[#1F1F1F] dark:bg-[#E3E3E3] text-white dark:text-[#131314]'
                   : canSend

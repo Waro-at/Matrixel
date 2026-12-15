@@ -38,7 +38,7 @@ function clearMobileModifiedPaths(projectId: string): void {
 
 function scheduleBackgroundCloudPush(projectId: string, db: WorkbenchDatabase): void {
   if (!getWorkbenchCloudSyncUid() || !projectId || projectId === '__unlinked__') return;
-  const hasContent = (db.sources && db.sources.length > 0) || (db.stenoBlocks && db.stenoBlocks.length > 0);
+  const hasContent = (db.sources && db.sources.length > 0) || (db.stenoBlocks && db.stenoBlocks.length > 0) || (db.queuedOrders && db.queuedOrders.length > 0);
   if (!hasContent) return;
   if (cloudPushTimer) clearTimeout(cloudPushTimer);
   cloudPushTimer = setTimeout(() => {
@@ -109,6 +109,15 @@ export type WorkbenchWorkLogKind =
   | 'build_result'
   | 'rollback';
 
+export interface WorkbenchQueuedOrder {
+  id: string;
+  title: string;
+  requirement: string;
+  sourceConversationId?: string;
+  createdFrom?: 'mobile' | 'desktop';
+  createdAt: number;
+}
+
 export interface WorkbenchWorkLogEntry {
   id: string;
   kind: WorkbenchWorkLogKind;
@@ -144,6 +153,8 @@ export interface WorkbenchDatabase {
   sources: WorkbenchSourceRecord[];
   stenoBlocks: WorkbenchStenoBlock[];
   workLogMessages: WorkbenchWorkLogEntry[];
+  queuedOrders?: WorkbenchQueuedOrder[];
+  removedOrderIds?: string[];
 }
 
 export interface WorkbenchDbStats {
@@ -176,6 +187,8 @@ export interface WorkbenchProjectSummary { projectId: string; projectName: strin
 let activeWorkbenchProjectId: string = MATRIXEL_CORE_WORKBENCH_ID;
 let cachedDb: WorkbenchDatabase | null = null;
 const cachedDbByProject = new Map<string, WorkbenchDatabase>();
+const inflightLoadsByProject = new Map<string, Promise<WorkbenchDatabase>>();
+const lastLoadedAtByProject = new Map<string, number>();
 let lastKnownStorageBackend: 'disk+idb' | 'idb' = 'idb';
 export function sanitizeClientWorkbenchId(raw?: string | null): string {
   if (!raw || typeof raw !== 'string') return MATRIXEL_CORE_WORKBENCH_ID;
@@ -202,6 +215,8 @@ export function createEmptyWorkbenchDb(projectName = 'Matrixel'): WorkbenchDatab
     sources: [],
     stenoBlocks: [],
     workLogMessages: [],
+    queuedOrders: [],
+    removedOrderIds: [],
   };
 }
 
@@ -261,26 +276,25 @@ function normalizeWorkbenchDb(raw: unknown): WorkbenchDatabase {
         }))
     : [];
 
-  const stenoBlocks: WorkbenchStenoBlock[] = Array.isArray(rec.stenoBlocks)
-    ? rec.stenoBlocks
+  const stenoBlocks: WorkbenchStenoBlock[] = [];
+
+  const removedOrderIds = Array.isArray(rec.removedOrderIds)
+    ? rec.removedOrderIds.filter((id): id is string => typeof id === 'string').slice(-50)
+    : [];
+
+  const queuedOrders: WorkbenchQueuedOrder[] = Array.isArray(rec.queuedOrders)
+    ? rec.queuedOrders
         .filter(
-          (b): b is WorkbenchStenoBlock =>
-            Boolean(b) &&
-            typeof b === 'object' &&
-            typeof b.blockId === 'number' &&
-            typeof b.title === 'string' &&
-            typeof b.summary === 'string'
+          (o): o is WorkbenchQueuedOrder =>
+            Boolean(o) &&
+            typeof o === 'object' &&
+            typeof o.id === 'string' &&
+            typeof o.title === 'string' &&
+            typeof o.requirement === 'string' &&
+            !removedOrderIds.includes(o.id)
         )
-        .map((b) => ({
-          blockId: Math.floor(b.blockId),
-          blockType: b.blockType === 'WORK_LOG' ? 'WORK_LOG' : 'INITIAL_SCAN',
-          title: b.title,
-          summary: b.summary,
-          linkedSourceIds: Array.isArray(b.linkedSourceIds)
-            ? b.linkedSourceIds.filter((id): id is string => typeof id === 'string')
-            : [],
-          createdAt: typeof b.createdAt === 'number' ? b.createdAt : Date.now(),
-        }))
+        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+        .slice(-30)
     : [];
 
   const workLogMessages: WorkbenchWorkLogEntry[] = Array.isArray(rec.workLogMessages)
@@ -293,7 +307,7 @@ function normalizeWorkbenchDb(raw: unknown): WorkbenchDatabase {
             typeof m.kind === 'string' &&
             typeof m.title === 'string'
         )
-        .slice(-200)
+        .slice(-40)
         .map((m) => ({
           ...m,
           body: typeof m.body === 'string' ? m.body : '',
@@ -303,14 +317,29 @@ function normalizeWorkbenchDb(raw: unknown): WorkbenchDatabase {
     : [];
 
   let maxSourceSeq = 0;
+  const byPath = new Map<string, WorkbenchSourceRecord[]>();
   for (const s of sources) {
     const m = /^SRC-(\d+)$/i.exec(s.sourceId);
     if (m) {
       const n = Number.parseInt(m[1], 10);
       if (!Number.isNaN(n) && n > maxSourceSeq) maxSourceSeq = n;
     }
+    const list = byPath.get(s.filePath) || [];
+    list.push(s);
+    byPath.set(s.filePath, list);
   }
-  const maxBlockId = stenoBlocks.reduce((m, b) => Math.max(m, b.blockId), 0);
+
+  const compactedSources: WorkbenchSourceRecord[] = [];
+  for (const [_, list] of byPath.entries()) {
+    list.sort((a, b) => b.version - a.version);
+    const latest = list[0];
+    if (latest) {
+      compactedSources.push({ ...latest, isLatest: true });
+      if (list.length > 1) {
+        compactedSources.push({ ...list[1], isLatest: false });
+      }
+    }
+  }
 
   return {
     schemaVersion: 1,
@@ -318,19 +347,18 @@ function normalizeWorkbenchDb(raw: unknown): WorkbenchDatabase {
       typeof rec.nextSourceSeq === 'number' ? Math.floor(rec.nextSourceSeq) : 1,
       maxSourceSeq + 1
     ),
-    nextBlockId: Math.max(
-      typeof rec.nextBlockId === 'number' ? Math.floor(rec.nextBlockId) : 1,
-      maxBlockId + 1
-    ),
+    nextBlockId: 1,
     projectName:
       typeof rec.projectName === 'string' && rec.projectName.trim()
         ? rec.projectName.trim()
         : 'Matrixel',
     lastScanAt: typeof rec.lastScanAt === 'number' ? rec.lastScanAt : null,
     updatedAt: typeof rec.updatedAt === 'number' ? rec.updatedAt : 0,
-    sources,
+    sources: compactedSources,
     stenoBlocks,
     workLogMessages,
+    queuedOrders,
+    removedOrderIds,
   };
 }
 
@@ -514,14 +542,29 @@ export function subscribeWorkbenchDbChange(
 export async function loadWorkbenchDb(explicitProjectId?: string | null): Promise<WorkbenchDatabase> {
   const targetProjectId = explicitProjectId === null ? '__unlinked__' : (explicitProjectId ? sanitizeClientWorkbenchId(explicitProjectId) : activeWorkbenchProjectId);
   if (targetProjectId === "__unlinked__") { const empty = createEmptyWorkbenchDb("Nicht angedockt"); cachedDb = empty; return empty; }
-  const [diskDb, idbDb] = await Promise.all([readWorkbenchFromDisk(targetProjectId), readWorkbenchFromIdb(targetProjectId)]);
 
-  let chosen: WorkbenchDatabase;
+  const now = Date.now();
+  const lastLoaded = lastLoadedAtByProject.get(targetProjectId) || 0;
+  const existingCache = cachedDbByProject.get(targetProjectId);
+  if (existingCache && (now - lastLoaded < 2000)) {
+    if (targetProjectId === activeWorkbenchProjectId) cachedDb = existingCache;
+    return existingCache;
+  }
+
+  const inflight = inflightLoadsByProject.get(targetProjectId);
+  if (inflight) {
+    const res = await inflight;
+    if (targetProjectId === activeWorkbenchProjectId) cachedDb = res;
+    return res;
+  }
+
+  const loadPromise = (async () => {
+    const [diskDb, idbDb] = await Promise.all([readWorkbenchFromDisk(targetProjectId), readWorkbenchFromIdb(targetProjectId)]);
+
+    let chosen: WorkbenchDatabase;
   if (diskDb && idbDb) {
-    const diskScore =
-      diskDb.sources.length + diskDb.stenoBlocks.length + diskDb.workLogMessages.length;
-    const idbScore =
-      idbDb.sources.length + idbDb.stenoBlocks.length + idbDb.workLogMessages.length;
+    const diskScore = diskDb.sources.filter((s) => s.isLatest).length;
+    const idbScore = idbDb.sources.filter((s) => s.isLatest).length;
     if (diskDb.updatedAt > idbDb.updatedAt && diskScore >= idbScore) {
       chosen = diskDb;
     } else if (idbDb.updatedAt > diskDb.updatedAt && idbScore >= diskScore) {
@@ -548,19 +591,52 @@ export async function loadWorkbenchDb(explicitProjectId?: string | null): Promis
       const shouldPull =
         cloudMeta &&
         cloudMeta.chunkCount > 0 &&
-        (localLatestCount === 0 ||
-          (cloudMeta.updatedAt > (chosen.updatedAt || 0) + 1500 &&
-            cloudMeta.blockCount >= (chosen.stenoBlocks?.length || 0)));
+        (localLatestCount === 0 || cloudMeta.updatedAt > (chosen.updatedAt || 0) + 1500);
 
       if (shouldPull) {
         const pulled = await pullWorkbenchFromCloud(targetProjectId);
         if (pulled?.db) {
           const cloudNorm = normalizeWorkbenchDb(pulled.db);
-          // Ältere lokale Dateiversionen am PC bewahren
+          // Ältere lokale Dateiversionen am PC bewahren (max 1 Vorgänger pro Datei)
           const historicalLocal = (chosen.sources || []).filter((s) => !s.isLatest);
+          const mergedSources = [...historicalLocal, ...(cloudNorm.sources || [])];
+          
+          const byPath = new Map<string, WorkbenchSourceRecord[]>();
+          for (const s of mergedSources) {
+            const list = byPath.get(s.filePath) || [];
+            list.push(s);
+            byPath.set(s.filePath, list);
+          }
+          const compactedSources: WorkbenchSourceRecord[] = [];
+          for (const [_, list] of byPath.entries()) {
+            list.sort((a, b) => b.version - a.version);
+            const latest = list[0];
+            if (latest) {
+              compactedSources.push({ ...latest, isLatest: true });
+              if (list.length > 1) {
+                compactedSources.push({ ...list[1], isLatest: false });
+              }
+            }
+          }
+
+          const combinedRemovedIds = Array.from(new Set([
+            ...(chosen.removedOrderIds || []),
+            ...(cloudNorm.removedOrderIds || [])
+          ])).slice(-50);
+
+          const mergedOrdersMap = new Map<string, WorkbenchQueuedOrder>();
+          for (const o of [...(chosen.queuedOrders || []), ...(cloudNorm.queuedOrders || [])]) {
+            if (!combinedRemovedIds.includes(o.id)) {
+              mergedOrdersMap.set(o.id, o);
+            }
+          }
+          const mergedOrders = Array.from(mergedOrdersMap.values()).sort((a, b) => a.createdAt - b.createdAt).slice(-30);
+
           const mergedDb: WorkbenchDatabase = {
             ...cloudNorm,
-            sources: [...historicalLocal, ...(cloudNorm.sources || [])],
+            sources: compactedSources,
+            queuedOrders: mergedOrders,
+            removedOrderIds: combinedRemovedIds,
             updatedAt: pulled.meta.updatedAt || cloudNorm.updatedAt,
           };
           chosen = mergedDb;
@@ -584,23 +660,88 @@ export async function loadWorkbenchDb(explicitProjectId?: string | null): Promis
     } catch {}
   }
 
-  cachedDb = chosen;
-  cachedDbByProject.set(targetProjectId, chosen);
-  if (targetProjectId === activeWorkbenchProjectId) notifyWorkbenchChange(chosen);
-  return chosen;
+    cachedDbByProject.set(targetProjectId, chosen);
+    lastLoadedAtByProject.set(targetProjectId, Date.now());
+    inflightLoadsByProject.delete(targetProjectId);
+    if (targetProjectId === activeWorkbenchProjectId) {
+      cachedDb = chosen;
+      notifyWorkbenchChange(chosen);
+    }
+    return chosen;
+  })();
+
+  inflightLoadsByProject.set(targetProjectId, loadPromise);
+  return loadPromise;
+}
+
+export function buildRepoMapMarkdown(sources: WorkbenchSourceRecord[], projectName = 'Matrixel'): string {
+  const latest = sources.filter((s) => s.isLatest && s.filePath !== '__REPO_MAP__.md');
+  if (latest.length === 0) return `# ${projectName} - Projekt-Landkarte\n\nKeine Dateien vorhanden.`;
+
+  const byFolder = new Map<string, WorkbenchSourceRecord[]>();
+  for (const s of latest) {
+    const parts = s.filePath.split('/');
+    const folder = parts.length > 1 ? parts.slice(0, -1).join('/') + '/' : '/ (Root)';
+    const list = byFolder.get(folder) || [];
+    list.push(s);
+    byFolder.set(folder, list);
+  }
+
+  const sortedFolders = Array.from(byFolder.keys()).sort();
+  const lines: string[] = [`# ${projectName} - Projekt-Landkarte\n`];
+
+  for (const folder of sortedFolders) {
+    lines.push(`## ${folder}`);
+    const files = byFolder.get(folder)!.sort((a, b) => a.filePath.localeCompare(b.filePath));
+    for (const f of files) {
+      const topSymbols = (f.symbols || [])
+        .filter((sym) => sym.exported || sym.kind === 'component' || sym.kind === 'function')
+        .slice(0, 12)
+        .map((sym) => `${sym.name}:L${sym.line}`)
+        .join(', ');
+      lines.push(`- \`${f.filePath}\` (${f.lineCount} Z.)${topSymbols ? ' — ' + topSymbols : ''}`);
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n');
 }
 
 export async function saveWorkbenchDb(
   db: WorkbenchDatabase,
   options?: { allowClear?: boolean; skipDisk?: boolean }
 ): Promise<WorkbenchDatabase> {
-  const normalized: WorkbenchDatabase = {
+  let normalized: WorkbenchDatabase = {
     ...normalizeWorkbenchDb(db),
     workLogMessages: Array.isArray(db.workLogMessages)
-      ? db.workLogMessages.slice(-200)
+      ? db.workLogMessages.slice(-40)
       : [],
     updatedAt: Date.now(),
   };
+
+  const realFiles = normalized.sources.filter((s) => s.isLatest && s.filePath !== '__REPO_MAP__.md');
+  if (realFiles.length > 0) {
+    const mapMd = buildRepoMapMarkdown(realFiles, normalized.projectName);
+    const mapHash = computeFastContentHash(mapMd);
+    const existingMap = normalized.sources.find((s) => s.filePath === '__REPO_MAP__.md' && s.isLatest);
+    
+    if (!existingMap || existingMap.contentHash !== mapHash) {
+      const newMapRec: WorkbenchSourceRecord = {
+        sourceId: existingMap ? existingMap.sourceId : formatSourceId(normalized.nextSourceSeq++),
+        filePath: '__REPO_MAP__.md',
+        version: existingMap ? existingMap.version + 1 : 1,
+        isLatest: true,
+        lineCount: mapMd.split('\n').length,
+        symbols: [],
+        rawCode: mapMd,
+        contentHash: mapHash,
+        createdAt: Date.now(),
+      };
+      const filteredSources = normalized.sources.map(s => s.filePath === '__REPO_MAP__.md' ? { ...s, isLatest: false } : s);
+      filteredSources.push(newMapRec);
+      normalized.sources = filteredSources;
+    }
+  }
 
   if (options?.skipDisk) {
     notifyWorkbenchChange(normalized);
@@ -697,7 +838,7 @@ export async function appendWorkLogEntry(
   const current = cachedDb ?? (await loadWorkbenchDb());
   const nextDb: WorkbenchDatabase = {
     ...current,
-    workLogMessages: [...current.workLogMessages, entry].slice(-200),
+    workLogMessages: [...current.workLogMessages, entry].slice(-40),
     updatedAt: Date.now(),
   };
   if (options?.persist === false) {
@@ -912,31 +1053,20 @@ export async function restoreSourceVersionToProject(
     `\`${target.sourceId}\` (v${target.version}) ist wieder als aktive Version (isLatest: true) markiert.`,
   ].join('\n');
 
-  const newBlock: WorkbenchStenoBlock = {
-    blockId: nextBlockId,
-    blockType: 'WORK_LOG',
-    title: `Rollback: ${target.filePath} → v${target.version} (${target.sourceId})`,
-    summary: summaryText,
-    linkedSourceIds: [target.sourceId],
-    createdAt: now,
-  };
-
   const rollbackLogEntry: WorkbenchWorkLogEntry = {
     id: `wb-rollback-${now}`,
     kind: 'rollback',
     title: `⏪ Rollback: ${target.filePath} auf v${target.version} (${target.sourceId})`,
-    body: `${summaryText}\n\n🧠 Als Stenoblock #${nextBlockId} (WORK_LOG) protokolliert.`,
+    body: summaryText,
     openedSourceIds: [target.sourceId],
-    createdBlockId: nextBlockId,
     createdAt: now,
   };
 
   const saved = await saveWorkbenchDb({
     ...db,
-    nextBlockId: nextBlockId + 1,
     sources: updatedSources,
-    stenoBlocks: [...db.stenoBlocks, newBlock],
-    workLogMessages: [...db.workLogMessages, rollbackLogEntry].slice(-200),
+    stenoBlocks: [],
+    workLogMessages: [...db.workLogMessages, rollbackLogEntry].slice(-40),
   });
 
   return {
@@ -973,7 +1103,7 @@ export function appendWorkLogMessage(a: any, b?: any): any {
   };
   const nextDb: WorkbenchDatabase = {
     ...current,
-    workLogMessages: [...(current.workLogMessages || []), nextEntry].slice(-200),
+    workLogMessages: [...(current.workLogMessages || []), nextEntry].slice(-40),
     updatedAt: Date.now(),
   };
   void saveWorkbenchDb(nextDb);
@@ -1240,6 +1370,31 @@ export async function syncWorkbenchWithCloudNow(explicitProjectId?: string): Pro
   const pushRes = await pushWorkbenchToCloud(pid, localDb, { mobileModifiedPaths: mods });
   if (!pushRes.ok) return { ok: false, error: pushRes.error || 'Sync fehlgeschlagen.' };
   return { ok: true, direction: 'pushed', fileCount: localFiles, blockCount: localBlocks };
+}
+
+export async function enqueueWorkbenchOrder(order: Omit<WorkbenchQueuedOrder, 'id' | 'createdAt'>): Promise<WorkbenchQueuedOrder> {
+  const db = await loadWorkbenchDb();
+  const newOrder: WorkbenchQueuedOrder = {
+    ...order,
+    id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    createdAt: Date.now(),
+  };
+  const nextDb = {
+    ...db,
+    queuedOrders: [...(db.queuedOrders || []), newOrder],
+  };
+  await saveWorkbenchDb(nextDb);
+  return newOrder;
+}
+
+export async function removeQueuedWorkbenchOrder(orderId: string): Promise<WorkbenchDatabase> {
+  const db = await loadWorkbenchDb();
+  const nextDb = {
+    ...db,
+    queuedOrders: (db.queuedOrders || []).filter((o) => o.id !== orderId),
+    removedOrderIds: [...(db.removedOrderIds || []), orderId].slice(-50),
+  };
+  return saveWorkbenchDb(nextDb);
 }
 
 export async function deleteWorkbenchProject(projectId: string): Promise<boolean> {

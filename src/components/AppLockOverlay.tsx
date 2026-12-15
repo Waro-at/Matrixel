@@ -100,7 +100,8 @@ export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({ isOpen, onUnlock
 
       <div
         key={shakeCount}
-        className={`relative w-full max-w-md rounded-3xl border border-black/10 dark:border-white/10 bg-[var(--lumina-surface-elevated)] shadow-2xl p-6 sm:p-8 space-y-6 ${
+        data-mx-modal="window"
+        className={`mx-window relative w-full max-w-md shadow-2xl p-6 sm:p-8 space-y-6 ${
           shakeCount > 0 ? 'animate-matrixel-shake' : ''
         }`}
       >

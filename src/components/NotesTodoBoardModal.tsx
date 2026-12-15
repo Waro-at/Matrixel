@@ -54,6 +54,13 @@ import {
   type NotesTodoSyncStatus,
   type TodoItem,
 } from '../services/notesTodoStorage';
+import {
+  getNoteCardColorClass,
+  getNoteCardTint,
+  getNoteColorRank,
+  NoteColorSwatchPicker,
+} from './notes/noteColorGrammar';
+import { NoteActionMenu, TodoActionMenu } from './notes/BoardItemActionMenu';
 
 export interface NotesTodoBoardModalProps {
   isOpen: boolean;
@@ -69,68 +76,6 @@ const NOTE_SORT_STORAGE_KEY = 'matrixel_notes_sort_mode_v1';
 
 type NoteViewLayout = 'cards' | 'grid' | 'compact';
 type NoteSortMode = 'manual' | 'recent' | 'alpha' | 'color';
-
-const NOTE_COLOR_OPTIONS: Array<{
-  id: NoteCardColor;
-  label: string;
-  order: number;
-  cardClass: string;
-  swatchClass: string;
-}> = [
-  {
-    id: 'default',
-    label: 'Neutral',
-    order: 5,
-    cardClass: 'bg-[var(--lumina-surface)] border-[var(--lumina-border)]/60',
-    swatchClass: 'bg-[var(--lumina-surface)] border-[var(--lumina-border)]',
-  },
-  {
-    id: 'rose',
-    label: 'Rosé',
-    order: 0,
-    cardClass: 'bg-rose-500/10 border-rose-400/35',
-    swatchClass: 'bg-rose-400/80 border-rose-400',
-  },
-  {
-    id: 'amber',
-    label: 'Sonnenschein',
-    order: 1,
-    cardClass: 'bg-amber-500/10 border-amber-400/35',
-    swatchClass: 'bg-amber-400/80 border-amber-400',
-  },
-  {
-    id: 'sage',
-    label: 'Salbei',
-    order: 2,
-    cardClass: 'bg-emerald-500/10 border-emerald-400/35',
-    swatchClass: 'bg-emerald-400/80 border-emerald-400',
-  },
-  {
-    id: 'sky',
-    label: 'Himmelblau',
-    order: 3,
-    cardClass: 'bg-sky-500/10 border-sky-400/35',
-    swatchClass: 'bg-sky-400/80 border-sky-400',
-  },
-  {
-    id: 'lavender',
-    label: 'Lavendel',
-    order: 4,
-    cardClass: 'bg-violet-500/10 border-violet-400/35',
-    swatchClass: 'bg-violet-400/80 border-violet-400',
-  },
-];
-
-function getNoteCardColorClass(color?: NoteCardColor): string {
-  return (
-    NOTE_COLOR_OPTIONS.find((opt) => opt.id === (color ?? 'default'))?.cardClass ??
-    NOTE_COLOR_OPTIONS[0].cardClass
-  );
-}
-
-function getNoteColorRank(color?: NoteCardColor): number {
-  return NOTE_COLOR_OPTIONS.find((opt) => opt.id === (color ?? 'default'))?.order ?? 9;
-}
 
 function createLocalId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -1206,7 +1151,8 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
           setDragNoteId(null);
           setDragOverNoteId(null);
         }}
-        className={`group rounded-3xl ${
+        data-mx-tint={getNoteCardTint(activeColor)}
+        className={`mx-card group rounded-3xl ${
           isCompactView && !isEditing ? 'px-4 py-3' : 'p-4 sm:p-5'
         } shadow-sm border transition-all ${getNoteCardColorClass(activeColor)} ${
           isImportant && !note.archived ? 'ring-1 ring-amber-400/45' : ''
@@ -1250,28 +1196,16 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5">
-                  {NOTE_COLOR_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setDraftNoteColor(opt.id)}
-                      title={opt.label}
-                      className={`w-6 h-6 rounded-full border transition-transform ${
-                        opt.swatchClass
-                      } ${
-                        draftNoteColor === opt.id
-                          ? 'scale-110 ring-2 ring-[var(--lumina-accent)]'
-                          : 'opacity-75 hover:opacity-100'
-                      }`}
-                    />
-                  ))}
-                </div>
+                <NoteColorSwatchPicker
+                  value={draftNoteColor}
+                  onSelect={(c) => setDraftNoteColor(c)}
+                  size="md"
+                />
 
                 <button
                   type="button"
                   onClick={handleInsertNoteCheckboxLine}
-                  className="inline-flex items-center gap-1 rounded-full bg-[var(--lumina-bg)]/85 px-2.5 py-1 text-xs font-medium text-[var(--lumina-text)] hover:bg-[var(--lumina-bg)] transition-colors"
+                  className="mx-btn inline-flex items-center gap-1 rounded-full bg-[var(--lumina-bg)]/85 px-2.5 py-1 text-xs font-medium text-[var(--lumina-text)] hover:bg-[var(--lumina-bg)] transition-colors"
                   title="Abhakbares Kästchen in die Notiz einfügen"
                 >
                   <CheckSquare className="w-3.5 h-3.5 text-emerald-500" />
@@ -1304,14 +1238,15 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingNoteId(null)}
-                  className="px-3.5 py-1.5 rounded-full text-xs text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                  className="mx-btn px-3.5 py-1.5 rounded-full text-xs text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
                 >
                   Abbrechen
                 </button>
                 <button
                   type="button"
+                  data-variant="primary"
                   onClick={handleSaveNoteEdit}
-                  className="px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--lumina-accent)] text-white shadow-sm"
+                  className="mx-btn px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--lumina-accent)] text-white shadow-sm"
                 >
                   Speichern
                 </button>
@@ -1328,22 +1263,6 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 >
                   <GripVertical className="w-4 h-4" />
                 </span>
-                <button
-                  type="button"
-                  onClick={() => handleToggleImportantNote(note.id)}
-                  className={`p-1 rounded-full transition-colors shrink-0 ${
-                    isImportant
-                      ? 'text-amber-500'
-                      : 'text-[var(--lumina-text-muted)] opacity-55 hover:opacity-100 hover:text-amber-500'
-                  }`}
-                  title={
-                    isImportant
-                      ? 'Aus „Wichtig & Angeheftet“ lösen'
-                      : 'Als WICHTIG oben anheften (⭐)'
-                  }
-                >
-                  <Star className="w-4 h-4" fill={isImportant ? 'currentColor' : 'none'} />
-                </button>
 
                 <h4
                   onClick={() =>
@@ -1358,100 +1277,37 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </h4>
               </div>
 
-              <div className="flex items-center gap-0.5 opacity-85 hover:opacity-100 transition-opacity shrink-0">
-                <div className="hidden sm:flex items-center gap-1 mr-1">
-                  {NOTE_COLOR_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleQuickColorNote(note.id, opt.id)}
-                      title={`Farbe: ${opt.label}`}
-                      className={`w-3.5 h-3.5 rounded-full border ${opt.swatchClass} ${
-                        (note.color ?? 'default') === opt.id
-                          ? 'ring-2 ring-[var(--lumina-accent)]'
-                          : 'opacity-65 hover:opacity-100'
-                      }`}
-                    />
-                  ))}
-                </div>
-
-                {sectionList.findIndex((x) => x.id === note.id) > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => handleMoveNoteInSection(sectionList, note.id, 'top')}
-                    className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-                    title="Ganz nach oben setzen"
-                  >
-                    <ArrowUpToLine className="w-3.5 h-3.5" />
-                  </button>
-                )}
+              <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => handleMoveNoteInSection(sectionList, note.id, -1)}
-                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-                  title="Weiter nach oben"
-                >
-                  <ChevronUp className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleMoveNoteInSection(sectionList, note.id, 1)}
-                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-                  title="Weiter nach unten"
-                >
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleToggleCollapseNote(note.id)}
-                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-                  title={note.collapsed ? 'Notiz aufklappen' : 'Auf 1 Zeile zusammenfalten'}
-                >
-                  {note.collapsed ? (
-                    <Maximize2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Minimize2 className="w-3.5 h-3.5" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleToggleArchiveNote(note.id)}
-                  className={`p-1 rounded-full transition-colors ${
-                    note.archived
-                      ? 'text-sky-600 dark:text-sky-400'
-                      : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
+                  data-mx-ghost="true"
+                  onClick={() => handleToggleImportantNote(note.id)}
+                  className={`mx-icon-ghost p-1.5 rounded-full transition-colors shrink-0 ${
+                    isImportant
+                      ? 'text-amber-500 opacity-100'
+                      : 'text-[var(--lumina-text-muted)] opacity-70 group-hover:opacity-100 hover:text-amber-500'
                   }`}
                   title={
-                    note.archived
-                      ? 'Wieder nach oben zu den aktiven Notizen holen'
-                      : 'In „Unwichtigeres / Ablage“ unten verschieben'
+                    isImportant
+                      ? 'Aus „Wichtig & Angeheftet“ lösen'
+                      : 'Als WICHTIG oben anheften (⭐)'
                   }
                 >
-                  {note.archived ? (
-                    <ArchiveRestore className="w-3.5 h-3.5" />
-                  ) : (
-                    <Archive className="w-3.5 h-3.5" />
-                  )}
+                  <Star className="w-4 h-4" fill={isImportant ? 'currentColor' : 'none'} />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleStartEditNote(note)}
-                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
-                  title="Bearbeiten / Verschieben"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteNote(note.id)}
-                  className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-rose-500"
-                  title="Kärtchen löschen"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <NoteActionMenu
+                  currentColor={note.color ?? 'default'}
+                  isCollapsed={Boolean(note.collapsed)}
+                  isArchived={Boolean(note.archived)}
+                  canMoveTop={sectionList.findIndex((x) => x.id === note.id) > 1}
+                  onSelectColor={(c) => handleQuickColorNote(note.id, c)}
+                  onEdit={() => handleStartEditNote(note)}
+                  onToggleCollapse={() => handleToggleCollapseNote(note.id)}
+                  onMove={(dir) => handleMoveNoteInSection(sectionList, note.id, dir)}
+                  onToggleArchive={() => handleToggleArchiveNote(note.id)}
+                  onDelete={() => handleDeleteNote(note.id)}
+                />
               </div>
             </div>
 
@@ -1498,13 +1354,14 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 <button
                   key={cat.id}
                   type="button"
+                  data-active={isActive ? 'true' : undefined}
                   onClick={() => {
                     setActiveCategoryId(cat.id);
                     setEditingNoteId(null);
                     setEditingTodoId(null);
                     setConfirmDeleteListId(null);
                   }}
-                  className={`inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium transition-all shrink-0 ${
+                  className={`mx-btn inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium transition-all shrink-0 ${
                     isActive
                       ? 'bg-[var(--lumina-accent)] text-white shadow-sm'
                       : 'bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm'
@@ -1534,7 +1391,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                   setCreatingList(true);
                   setRenamingListId(null);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium bg-[var(--lumina-surface)]/80 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors shrink-0"
+                className="mx-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium bg-[var(--lumina-surface)]/80 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 <span>Neue Liste</span>
@@ -1740,23 +1597,23 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </button>
               </form>
             ) : (
-              <div className="inline-flex items-center gap-1 text-xs text-[var(--lumina-text-muted)] flex-wrap">
+              <div className="inline-flex items-center gap-1.5 text-xs text-[var(--lumina-text-muted)] flex-wrap">
                 <button
                   type="button"
                   onClick={() => handleStartRenameList(activeCategory)}
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 hover:bg-[var(--lumina-surface)] hover:text-[var(--lumina-text)] transition-colors"
+                  className="mx-btn inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:text-[var(--lumina-text)] transition-colors"
                 >
                   <Pencil className="w-3 h-3" />
                   <span>Liste umbenennen</span>
                 </button>
 
                 {categories.length > 1 && (
-                  <div className="inline-flex items-center rounded-full bg-[var(--lumina-surface)]/70 px-1 py-0.5">
+                  <div className="mx-segment inline-flex items-center p-0.5 gap-0.5">
                     <button
                       type="button"
                       disabled={activeCatIndex <= 0}
                       onClick={() => handleMoveCategoryTab(-1)}
-                      className="p-1 rounded-full hover:text-[var(--lumina-text)] disabled:opacity-30"
+                      className="mx-btn p-1 hover:text-[var(--lumina-text)] disabled:opacity-30"
                       title="Listen-Reiter nach links schieben"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
@@ -1765,7 +1622,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                       type="button"
                       disabled={activeCatIndex >= categories.length - 1}
                       onClick={() => handleMoveCategoryTab(1)}
-                      className="p-1 rounded-full hover:text-[var(--lumina-text)] disabled:opacity-30"
+                      className="mx-btn p-1 hover:text-[var(--lumina-text)] disabled:opacity-30"
                       title="Listen-Reiter nach rechts schieben"
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
@@ -1775,19 +1632,19 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
 
                 {categories.length > 1 &&
                   (confirmDeleteListId === activeCategory.id ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--lumina-surface)]">
+                    <span className="mx-card inline-flex items-center gap-1.5 px-3 py-1">
                       <span>Liste löschen?</span>
                       <button
                         type="button"
                         onClick={() => handleDeleteList(activeCategory.id)}
-                        className="px-2 py-0.5 rounded-full bg-rose-500 text-white font-semibold"
+                        className="mx-btn px-2 py-0.5 bg-rose-500 text-white font-semibold"
                       >
                         Ja
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteListId(null)}
-                        className="px-1.5"
+                        className="mx-btn px-2 py-0.5"
                       >
                         Nein
                       </button>
@@ -1796,7 +1653,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteListId(activeCategory.id)}
-                      className="inline-flex items-center gap-1 rounded-full px-2 py-1 hover:bg-[var(--lumina-surface)] hover:text-rose-500 transition-colors"
+                      className="mx-btn inline-flex items-center gap-1 px-2 py-1 hover:text-rose-500 transition-colors"
                       title="Ganze Liste löschen"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -1989,7 +1846,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             {/* LINKE SEITE: TO-DO-BEREICH */}
             <section
-              className={`flex flex-col rounded-3xl bg-[var(--lumina-surface)]/85 p-5 sm:p-6 shadow-sm ${
+              className={`mx-card flex flex-col rounded-3xl bg-[var(--lumina-surface)]/85 p-5 sm:p-6 shadow-sm ${
                 mobileSection === 'notes' ? 'hidden lg:flex' : 'flex'
               }`}
             >
@@ -2008,8 +1865,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                   {hasAnyDescriptions && (
                     <button
                       type="button"
+                      data-active={areAllDescriptionsExpanded ? 'true' : undefined}
                       onClick={handleToggleAllDescriptions}
-                      className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] bg-[var(--lumina-bg)] transition-colors"
+                      className="mx-btn inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-colors"
                     >
                       {areAllDescriptionsExpanded ? (
                         <>
@@ -2028,8 +1886,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                     <>
                       <button
                         type="button"
+                        data-active={hideCompletedTodos ? 'true' : undefined}
                         onClick={() => setHideCompletedTodos((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] bg-[var(--lumina-bg)] transition-colors"
+                        className="mx-btn inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-colors"
                       >
                         {hideCompletedTodos ? (
                           <>
@@ -2046,7 +1905,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                       <button
                         type="button"
                         onClick={handleClearCompletedTodos}
-                        className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs text-[var(--lumina-text-muted)] hover:text-rose-500 bg-[var(--lumina-bg)] transition-colors"
+                        className="mx-btn inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:text-rose-500 transition-colors"
                         title="Abgehakte Einträge entfernen"
                       >
                         <span>Aufräumen</span>
@@ -2057,20 +1916,24 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
               </div>
 
               {totalCount > 0 && (
-                <div className="w-full h-1.5 rounded-full bg-[var(--lumina-bg)] overflow-hidden mb-4">
+                <div
+                  className="w-full h-2 bg-black/10 dark:bg-white/15 overflow-hidden mb-4"
+                  style={{ borderRadius: 'var(--mx-radius-pill)' }}
+                >
                   <div
-                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
-                    style={{ width: `${progressPct}%` }}
+                    className="h-full bg-[var(--lumina-accent)] transition-all duration-300"
+                    style={{ width: `${progressPct}%`, borderRadius: 'var(--mx-radius-pill)' }}
                   />
                 </div>
               )}
 
               <form onSubmit={handleAddTodo} className="flex flex-col gap-2 mb-3.5">
-                <div className="flex items-center gap-1.5 rounded-full bg-[var(--lumina-bg)] px-2.5 py-2 shadow-sm border border-[var(--lumina-border)]/50 focus-within:border-[var(--lumina-accent)] transition-colors">
+                <div className="mx-input-wrap flex items-center gap-1.5 px-2.5 py-1.5 focus-within:border-[var(--lumina-accent)] transition-colors">
                   <button
                     type="button"
+                    data-mx-ghost="true"
                     onClick={() => setNewTodoImportant((v) => !v)}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
+                    className={`mx-icon-ghost mx-cmp-icon w-7 h-7 flex items-center justify-center transition-colors shrink-0 ${
                       newTodoImportant
                         ? 'bg-amber-400/20 text-amber-500'
                         : 'text-[var(--lumina-text-muted)] hover:text-amber-500'
@@ -2081,16 +1944,18 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                   </button>
                   <input
                     type="text"
+                    data-mx-bare-input="true"
                     value={newTodoText}
                     onChange={(e) => setNewTodoText(e.target.value)}
                     placeholder="Neue Aufgabe oder Idee eintragen…"
-                    className="flex-1 min-w-0 bg-transparent text-sm text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none"
+                    className="flex-1 min-w-0 border-0 bg-transparent shadow-none outline-none text-sm text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none"
                   />
                   {newTodoText && (
                     <button
                       type="button"
+                      data-mx-ghost="true"
                       onClick={() => setNewTodoText('')}
-                      className="p-1 rounded-full text-[var(--lumina-text-muted)] hover:text-rose-500 shrink-0"
+                      className="mx-icon-ghost p-1 text-[var(--lumina-text-muted)] hover:text-rose-500 shrink-0"
                       title="Eingabe leeren"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -2098,10 +1963,11 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                   )}
                   <button
                     type="button"
+                    data-mx-ghost="true"
                     onClick={() => setShowNewTodoDueMenu((v) => !v)}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
+                    className={`mx-icon-ghost mx-cmp-icon w-7 h-7 flex items-center justify-center transition-colors shrink-0 ${
                       newTodoDueAt
-                        ? 'bg-violet-500/20 text-violet-600 dark:text-violet-300'
+                        ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
                         : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
                     }`}
                     title="Direkt eine Erinnerung / Uhrzeit dazugeben"
@@ -2110,8 +1976,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                   </button>
                   <button
                     type="submit"
+                    data-variant="primary"
                     disabled={!newTodoText.trim()}
-                    className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--lumina-accent)] text-white disabled:opacity-35 transition-opacity shrink-0"
+                    className="mx-btn w-8 h-8 flex items-center justify-center p-0 bg-[var(--lumina-accent)] text-white disabled:opacity-35 transition-opacity shrink-0"
                     aria-label="Hinzufügen"
                   >
                     <Plus className="w-4 h-4" />
@@ -2119,10 +1986,10 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </div>
 
                 {(showNewTodoDueMenu || newTodoDueAt) && (
-                  <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-2xl bg-[var(--lumina-bg)]/80 border border-[var(--lumina-border)]/40 text-xs">
+                  <div className="mx-card flex flex-wrap items-center gap-1.5 px-3 py-2 border border-[var(--lumina-accent)]/40 text-xs">
                     <Clock className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
                     {newTodoDueBadge ? (
-                      <span className="font-semibold text-violet-700 dark:text-violet-300 mr-1">
+                      <span className="font-semibold text-[var(--lumina-accent-text)] mr-1">
                         ⏰ {newTodoDueBadge.label}
                       </span>
                     ) : (
@@ -2198,8 +2065,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                       <button
                         key={f.id}
                         type="button"
+                        data-active={todoFilter === f.id ? 'true' : undefined}
                         onClick={() => setTodoFilter(f.id)}
-                        className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                        className={`mx-btn px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
                           todoFilter === f.id
                             ? 'bg-[var(--lumina-accent)] text-white shadow-xs'
                             : 'bg-[var(--lumina-bg)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
@@ -2210,20 +2078,22 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                     ))}
                   </div>
 
-                  <div className="relative flex-1 min-w-[140px] max-w-[220px]">
-                    <Search className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <div className="mx-input-wrap relative flex-1 min-w-[140px] max-w-[220px] flex items-center px-2.5 py-1">
+                    <Search className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0 mr-1.5 pointer-events-none" />
                     <input
                       type="text"
+                      data-mx-bare-input="true"
                       value={todoSearch}
                       onChange={(e) => setTodoSearch(e.target.value)}
                       placeholder="Aufgaben filtern…"
-                      className="w-full pl-8 pr-7 py-1 rounded-full text-xs bg-[var(--lumina-bg)] text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none"
+                      className="w-full text-xs border-0 bg-transparent shadow-none outline-none text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none"
                     />
                     {todoSearch && (
                       <button
                         type="button"
+                        data-mx-ghost="true"
                         onClick={() => setTodoSearch('')}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                        className="mx-icon-ghost ml-1 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -2272,7 +2142,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                           setDragTodoId(null);
                           setDragOverTodoId(null);
                         }}
-                        className={`group flex flex-col px-3.5 py-3 rounded-2xl transition-all ${
+                        className={`mx-card group flex flex-col px-3.5 py-3 rounded-2xl transition-all ${
                           todo.done
                             ? 'bg-[var(--lumina-bg)]/45 opacity-65'
                             : 'bg-[var(--lumina-bg)] hover:shadow-sm'
@@ -2289,10 +2159,14 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                           <button
                             type="button"
                             onClick={() => handleToggleTodo(todo.id)}
-                            className={`rounded-full w-6 h-6 flex items-center justify-center border-2 transition-all shrink-0 ${
-                              todo.done
-                                ? 'bg-emerald-500 border-emerald-500 text-white'
-                                : 'border-[var(--lumina-border)] hover:border-[var(--lumina-accent)] bg-[var(--lumina-surface)]'
+                            style={
+                              {
+                                '--mx-swatch-bg': todo.done ? '#10b981' : 'var(--mx-card-bg)',
+                                '--mx-swatch-border': todo.done ? '#059669' : 'var(--mx-card-border)',
+                              } as React.CSSProperties
+                            }
+                            className={`mx-swatch rounded-full w-6 h-6 flex items-center justify-center transition-all shrink-0 ${
+                              todo.done ? 'text-white' : 'hover:opacity-90'
                             }`}
                             title={todo.done ? 'Wieder öffnen' : 'Sanft abhaken'}
                           >
@@ -2310,6 +2184,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                               }`}
                             >
                               {todo.text}
+                              {hasDesc && (
+                                <FileText className="w-3.5 h-3.5 inline-block ml-1.5 opacity-55 align-text-bottom" />
+                              )}
                             </span>
                             {(() => {
                               const dueInfo = formatTodoDueBadge(todo.dueAt, todo.snoozedUntil);
@@ -2321,14 +2198,14 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                     onClick={() =>
                                       setOpenDuePickerTodoId((prev) => (prev === todo.id ? null : todo.id))
                                     }
-                                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-all ${
+                                    className={`mx-btn inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-medium transition-all ${
                                       todo.done
                                         ? 'bg-black/5 dark:bg-white/5 text-[var(--lumina-text-muted)]'
                                         : dueInfo.isOverdue
                                         ? 'bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/40 animate-pulse font-semibold'
                                         : dueInfo.isToday
                                         ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30'
-                                        : 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25'
+                                        : 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] border border-[var(--lumina-accent)]/40'
                                     }`}
                                   >
                                     <Bell className="w-3 h-3" />
@@ -2352,79 +2229,12 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                             })()}
                           </div>
 
-                          <div className="ml-auto shrink-0 flex items-center gap-0.5 sm:gap-1">
+                          <div className="ml-auto shrink-0 flex items-center gap-0.5">
                             <button
                               type="button"
-                              onClick={() => handleMoveTodo(todo.id, -1)}
-                              className="p-1 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5"
-                              title="Nach oben"
-                            >
-                              <ChevronUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleMoveTodo(todo.id, 1)}
-                              className="p-1 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5"
-                              title="Nach unten"
-                            >
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setOpenDuePickerTodoId((prev) => (prev === todo.id ? null : todo.id))
-                              }
-                              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-1 text-[11px] font-medium transition-all ${
-                                todo.dueAt || todo.snoozedUntil
-                                  ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300 opacity-100'
-                                  : openDuePickerTodoId === todo.id
-                                  ? 'bg-[var(--lumina-accent)]/15 text-[var(--lumina-accent-text)] opacity-100'
-                                  : 'text-[var(--lumina-text-muted)] opacity-65 group-hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 hover:text-[var(--lumina-text)]'
-                              }`}
-                              title="Datum & Uhrzeit (Erinnerung) festlegen"
-                            >
-                              <Bell className="w-3.5 h-3.5" />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                isEditing ? setEditingTodoId(null) : handleStartEditTodo(todo)
-                              }
-                              className={`p-1.5 rounded-full transition-all ${
-                                isEditing
-                                  ? 'bg-[var(--lumina-accent)]/15 text-[var(--lumina-accent-text)] opacity-100'
-                                  : 'text-[var(--lumina-text-muted)] opacity-70 group-hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 hover:text-[var(--lumina-text)]'
-                              }`}
-                              title="Titel, Beschreibung oder Liste ändern"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-
-                            {hasDesc && (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleExpandTodo(todo, false)}
-                                className={`inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-medium transition-all ${
-                                  isExpanded
-                                    ? 'bg-[var(--lumina-accent)]/15 text-[var(--lumina-accent-text)]'
-                                    : 'bg-black/5 dark:bg-white/5 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
-                                }`}
-                                title={isExpanded ? 'Info zuklappen' : 'Info anzeigen'}
-                              >
-                                <FileText className="w-3.5 h-3.5" />
-                                {isExpanded ? (
-                                  <ChevronUp className="w-3 h-3" />
-                                ) : (
-                                  <ChevronDown className="w-3 h-3" />
-                                )}
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
+                              data-mx-ghost="true"
                               onClick={() => handleToggleTodoImportant(todo.id)}
-                              className={`p-1.5 rounded-full transition-opacity shrink-0 ${
+                              className={`mx-icon-ghost p-1.5 rounded-full transition-opacity shrink-0 ${
                                 todo.important
                                   ? 'text-amber-500 opacity-100'
                                   : 'text-[var(--lumina-text-muted)] opacity-70 group-hover:opacity-100 hover:text-amber-500'
@@ -2437,14 +2247,20 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                               />
                             </button>
 
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTodo(todo.id)}
-                              className="p-1.5 rounded-full text-[var(--lumina-text-muted)] opacity-70 group-hover:opacity-100 hover:text-rose-500 transition-opacity shrink-0"
-                              title="Eintrag entfernen"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            <TodoActionMenu
+                              hasDue={Boolean(todo.dueAt || todo.snoozedUntil)}
+                              hasDescription={hasDesc}
+                              isExpanded={isExpanded}
+                              onEdit={() =>
+                                isEditing ? setEditingTodoId(null) : handleStartEditTodo(todo)
+                              }
+                              onToggleDuePicker={() =>
+                                setOpenDuePickerTodoId((prev) => (prev === todo.id ? null : todo.id))
+                              }
+                              onToggleExpand={() => handleToggleExpandTodo(todo, false)}
+                              onMove={(dir) => handleMoveTodo(todo.id, dir)}
+                              onDelete={() => handleDeleteTodo(todo.id)}
+                            />
                           </div>
                         </div>
 
@@ -2629,14 +2445,15 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => setEditingTodoId(null)}
-                                      className="px-3 py-1 rounded-full text-xs text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                                      className="mx-btn px-3 py-1 rounded-full text-xs text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
                                     >
                                       Abbrechen
                                     </button>
                                     <button
                                       type="button"
+                                      data-variant="primary"
                                       onClick={() => handleSaveTodoEdit(todo.id)}
-                                      className="px-3.5 py-1 rounded-full text-xs font-semibold bg-[var(--lumina-accent)] text-white shadow-sm"
+                                      className="mx-btn px-3.5 py-1 rounded-full text-xs font-semibold bg-[var(--lumina-accent)] text-white shadow-sm"
                                     >
                                       Speichern
                                     </button>
@@ -2688,20 +2505,22 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
-                  <div className="relative flex-1 sm:w-44">
-                    <Search className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <div className="mx-input-wrap relative flex-1 sm:w-44 flex items-center px-3 py-1.5">
+                    <Search className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0 mr-2 pointer-events-none" />
                     <input
                       type="text"
+                      data-mx-bare-input="true"
                       value={noteSearch}
                       onChange={(e) => setNoteSearch(e.target.value)}
                       placeholder="Notizen suchen…"
-                      className="w-full pl-9 pr-7 py-1.5 rounded-full text-xs bg-[var(--lumina-surface)] text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] shadow-sm focus:outline-none"
+                      className="w-full text-xs border-0 bg-transparent shadow-none outline-none text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none"
                     />
                     {noteSearch && (
                       <button
                         type="button"
+                        data-mx-ghost="true"
                         onClick={() => setNoteSearch('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--lumina-text-muted)]"
+                        className="mx-icon-ghost ml-1 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -2710,8 +2529,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
 
                   <button
                     type="button"
+                    data-variant="primary"
                     onClick={() => handleCreateNote(false)}
-                    className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium bg-[var(--lumina-accent)] text-white shadow-sm hover:opacity-95 transition-opacity shrink-0"
+                    className="mx-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[var(--lumina-accent)] text-white shadow-sm hover:opacity-95 transition-opacity shrink-0"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Neues Kärtchen</span>
@@ -2721,27 +2541,25 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
 
               {/* Ordnungs- & Übersichts-Leiste (Wichtig-Filter, Farben, Ansicht & Sortierung) */}
               {activeCategory.notes.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[var(--lumina-surface)]/80 shadow-xs">
+                <div className="mx-card px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
+                      data-active={noteFilterImportant ? 'true' : undefined}
                       onClick={() => setNoteFilterImportant((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                        noteFilterImportant
-                          ? 'bg-amber-400/25 text-amber-700 dark:text-amber-300 border border-amber-400/40'
-                          : 'bg-[var(--lumina-bg)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
-                      }`}
+                      className="mx-btn inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium transition-colors"
                       title="Nur wichtige Notizen anzeigen"
                     >
                       <Star className="w-3 h-3" fill={noteFilterImportant ? 'currentColor' : 'none'} />
                       <span>Wichtig</span>
                     </button>
 
-                    <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--lumina-bg)]">
+                    <div className="mx-segment inline-flex items-center gap-1.5 px-2.5 py-1">
                       <button
                         type="button"
+                        data-mx-ghost="true"
                         onClick={() => setNoteFilterColor('all')}
-                        className={`text-[11px] px-1.5 rounded-full font-medium ${
+                        className={`mx-icon-ghost text-[11px] px-1 font-medium ${
                           noteFilterColor === 'all'
                             ? 'text-[var(--lumina-text)] font-bold underline'
                             : 'text-[var(--lumina-text-muted)]'
@@ -2750,23 +2568,12 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                       >
                         Alle
                       </button>
-                      {NOTE_COLOR_OPTIONS.filter((o) => o.id !== 'default').map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            setNoteFilterColor((prev) => (prev === opt.id ? 'all' : opt.id))
-                          }
-                          title={`Nach Farbe filtern: ${opt.label}`}
-                          className={`w-3.5 h-3.5 rounded-full border transition-transform ${
-                            opt.swatchClass
-                          } ${
-                            noteFilterColor === opt.id
-                              ? 'scale-125 ring-2 ring-[var(--lumina-accent)]'
-                              : 'opacity-70 hover:opacity-100'
-                          }`}
-                        />
-                      ))}
+                      <NoteColorSwatchPicker
+                        value={noteFilterColor}
+                        onSelect={(c) => setNoteFilterColor((prev) => (prev === c ? 'all' : c))}
+                        size="sm"
+                        includeDefault={false}
+                      />
                     </div>
                   </div>
 
@@ -2774,7 +2581,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                     <select
                       value={noteSortMode}
                       onChange={(e) => handleSetNoteSortMode(e.target.value as NoteSortMode)}
-                      className="rounded-full bg-[var(--lumina-bg)] px-2.5 py-1 text-xs text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] focus:outline-none cursor-pointer"
+                      className="mx-input px-2.5 py-1 text-xs cursor-pointer focus:outline-none"
                       title="Sortierung der Notizen wählen"
                     >
                       <option value="manual">✋ Eigene Ordnung</option>
@@ -2783,39 +2590,30 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                       <option value="alpha">🔤 A–Z</option>
                     </select>
 
-                    <div className="inline-flex items-center rounded-full bg-[var(--lumina-bg)] p-0.5">
+                    <div className="mx-segment p-0.5 inline-flex items-center gap-0.5">
                       <button
                         type="button"
+                        data-active={noteViewLayout === 'cards' ? 'true' : undefined}
                         onClick={() => handleSetNoteLayout('cards')}
-                        className={`p-1 rounded-full transition-colors ${
-                          noteViewLayout === 'cards'
-                            ? 'bg-[var(--lumina-accent)] text-white'
-                            : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
-                        }`}
+                        className="mx-btn p-1 transition-colors"
                         title="Große Karten-Ansicht"
                       >
                         <Rows3 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
+                        data-active={noteViewLayout === 'grid' ? 'true' : undefined}
                         onClick={() => handleSetNoteLayout('grid')}
-                        className={`p-1 rounded-full transition-colors ${
-                          noteViewLayout === 'grid'
-                            ? 'bg-[var(--lumina-accent)] text-white'
-                            : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
-                        }`}
+                        className="mx-btn p-1 transition-colors"
                         title="2-Spalten-Pinwand (nebeneinander)"
                       >
                         <LayoutGrid className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
+                        data-active={noteViewLayout === 'compact' ? 'true' : undefined}
                         onClick={() => handleSetNoteLayout('compact')}
-                        className={`p-1 rounded-full transition-colors ${
-                          noteViewLayout === 'compact'
-                            ? 'bg-[var(--lumina-accent)] text-white'
-                            : 'text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
-                        }`}
+                        className="mx-btn p-1 transition-colors"
                         title="Kompakte 1-Zeilen-Übersicht"
                       >
                         <List className="w-3.5 h-3.5" />
@@ -2825,8 +2623,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                     {noteViewLayout !== 'compact' && activeCategory.notes.filter((n) => !n.archived).length >= 2 && (
                       <button
                         type="button"
+                        data-active={areAllNotesCollapsed ? 'true' : undefined}
                         onClick={handleToggleCollapseAllNotes}
-                        className="p-1.5 rounded-full bg-[var(--lumina-bg)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]"
+                        className="mx-btn p-1.5 transition-colors"
                         title={areAllNotesCollapsed ? 'Alle Kärtchen aufklappen' : 'Alle Kärtchen kompakt einklappen'}
                       >
                         {areAllNotesCollapsed ? (

@@ -97,6 +97,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
     <div
       ref={menuRef}
       role="menu"
+      data-mx-menu="true"
       aria-label={menu.title || t('messageList.moreOptionsTitle')}
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
@@ -112,63 +113,43 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
       }
       className={
         isMobileSheet
-          ? 'w-full max-w-lg mx-auto rounded-t-3xl bg-[var(--lumina-surface-elevated)] border-t border-black/10 dark:border-white/12 shadow-2xl px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]'
-          : 'fixed z-[80] w-64 rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/12 shadow-2xl p-1.5 backdrop-blur-md'
+          ? 'mx-menu mx-menu-sheet w-full max-w-lg mx-auto'
+          : 'mx-menu fixed z-[80] w-72 max-w-[calc(100vw-1.5rem)]'
       }
     >
-      {isMobileSheet && (
-        <div className="w-10 h-1 rounded-full bg-black/20 dark:bg-white/25 mx-auto mb-2.5" />
-      )}
+      {isMobileSheet && <div className="mx-menu-sheet-grabber" />}
 
       {(menu.title || menu.subtitle) && (
-        <div className="px-3 py-2 mb-1 border-b border-black/8 dark:border-white/8">
-          {menu.title && (
-            <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
-              {menu.title}
-            </div>
-          )}
-          {menu.subtitle && (
-            <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate mt-0.5">
-              {menu.subtitle}
-            </div>
-          )}
+        <div className="mx-menu-header">
+          {menu.title && <div className="mx-menu-title truncate">{menu.title}</div>}
+          {menu.subtitle && <div className="mx-menu-subtitle truncate">{menu.subtitle}</div>}
         </div>
       )}
 
-      <div className="space-y-0.5 max-h-[65vh] overflow-y-auto">
+      <div className="mx-menu-list">
         {menu.items.map((item) => (
           <React.Fragment key={item.id}>
-            {item.dividerBefore && (
-              <div className="my-1 border-t border-black/8 dark:border-white/8" />
-            )}
+            {item.dividerBefore && <div className="mx-menu-divider" />}
             <button
               type="button"
               role="menuitem"
+              data-mx-menuitem="true"
+              data-destructive={item.destructive ? 'true' : undefined}
               disabled={item.disabled}
               onClick={() => {
                 if (item.disabled) return;
                 onClose();
                 item.onSelect();
               }}
-              className={`w-full flex items-center justify-between gap-2.5 rounded-xl px-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lumina-accent)] ${
+              className={`mx-menuitem ${
                 isMobileSheet ? 'min-h-[48px] text-sm' : 'min-h-[38px] text-[13px]'
-              } ${
-                item.disabled
-                  ? 'opacity-45 cursor-not-allowed text-[#5F6368] dark:text-[#9AA0A6]'
-                  : item.destructive
-                  ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 focus-visible:bg-rose-500/12'
-                  : 'text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-[var(--lumina-accent-soft)]/70 hover:text-[var(--lumina-accent-soft-fg)] focus-visible:bg-[var(--lumina-accent-soft)]/70'
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 {item.icon && <span className="shrink-0 opacity-85">{item.icon}</span>}
                 <span className="font-medium truncate">{item.label}</span>
               </span>
-              {item.hint && (
-                <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] shrink-0 font-mono">
-                  {item.hint}
-                </span>
-              )}
+              {item.hint && <span className="mx-menuitem-hint">{item.hint}</span>}
             </button>
           </React.Fragment>
         ))}

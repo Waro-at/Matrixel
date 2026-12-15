@@ -87,7 +87,12 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
   >('all');
   const [selectedCloudProvider, setSelectedCloudProvider] = useState<CloudProviderId>('gemini');
   const [liveCloudModels, setLiveCloudModels] = useState<
-    Partial<Record<CloudProviderId, Array<{ id: string; name: string; contextLength?: number }>>>
+    Partial<
+      Record<
+        CloudProviderId,
+        Array<{ id: string; name: string; contextLength?: number; tags?: string[]; priceHint?: string }>
+      >
+    >
   >({});
   const [fetchingCloudProvider, setFetchingCloudProvider] = useState<CloudProviderId | null>(null);
   const [cloudCatalogError, setCloudCatalogError] = useState<string | null>(null);
@@ -334,11 +339,115 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
     setEditingModelId(null);
   };
 
+  const mergeCuratedOpenRouterImageModels = (
+    rawList: Array<{ id: string; name: string; contextLength?: number; tags?: string[]; priceHint?: string }>
+  ) => {
+    const curatedOpenRouterImages: Array<{
+      id: string;
+      name: string;
+      tags: string[];
+    }> = [
+      {
+        id: 'black-forest-labs/flux.2-pro',
+        name: 'Black Forest Labs: FLUX.2 Pro',
+        tags: ['image', 'pro'],
+      },
+      {
+        id: 'black-forest-labs/flux.2-flex',
+        name: 'Black Forest Labs: FLUX.2 Flex',
+        tags: ['image', 'pro'],
+      },
+      {
+        id: 'black-forest-labs/flux.2-klein-4b',
+        name: 'Black Forest Labs: FLUX.2 Klein 4B (Schnell)',
+        tags: ['image', 'budget'],
+      },
+      {
+        id: 'black-forest-labs/flux-1.1-pro',
+        name: 'Black Forest Labs: FLUX 1.1 Pro',
+        tags: ['image', 'pro'],
+      },
+      {
+        id: 'black-forest-labs/flux-schnell',
+        name: 'Black Forest Labs: FLUX.1 Schnell',
+        tags: ['image', 'budget'],
+      },
+      {
+        id: 'google/gemini-2.5-flash-image-preview',
+        name: 'Google: Gemini 2.5 Flash Image',
+        tags: ['image', 'budget'],
+      },
+      {
+        id: 'google/gemini-3.1-flash-image-preview',
+        name: 'Google: Gemini 3.1 Flash Image',
+        tags: ['image', 'pro'],
+      },
+      {
+        id: 'bytedance-seed/seedream-4.5',
+        name: 'ByteDance: Seedream 4.5',
+        tags: ['image', 'pro'],
+      },
+      {
+        id: 'openai/gpt-5-image-mini',
+        name: 'OpenAI: GPT-5 Image Mini',
+        tags: ['image', 'budget'],
+      },
+    ];
+
+    const byId = new Map<
+      string,
+      { id: string; name: string; contextLength?: number; tags?: string[]; priceHint?: string }
+    >();
+
+    for (const m of rawList) {
+      if (!m || !m.id) continue;
+      const cleanId = m.id.trim();
+      const lower = cleanId.toLowerCase();
+      const autoTags = new Set<string>(Array.isArray(m.tags) ? m.tags : []);
+      if (
+        /flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image|gpt-image|nano-banana|seedream/i.test(
+          lower
+        )
+      ) {
+        autoTags.add('image');
+      }
+      byId.set(cleanId, {
+        ...m,
+        id: cleanId,
+        tags: Array.from(autoTags),
+      });
+    }
+
+    for (const cur of curatedOpenRouterImages) {
+      const existing = byId.get(cur.id);
+      if (existing) {
+        const mergedTags = Array.from(new Set([...(existing.tags ?? []), ...cur.tags]));
+        byId.set(cur.id, {
+          ...existing,
+          name: existing.name || cur.name,
+          tags: mergedTags,
+        });
+      } else {
+        byId.set(cur.id, {
+          id: cur.id,
+          name: cur.name,
+          tags: cur.tags,
+        });
+      }
+    }
+
+    return Array.from(byId.values()).sort((a, b) => a.id.localeCompare(b.id));
+  };
+
   const handleFetchLiveCloudModels = async (provider: CloudProviderId) => {
     setFetchingCloudProvider(provider);
     setCloudCatalogError(null);
     try {
-      const models = await fetchCloudProviderModels(provider);
+      const rawModels = await fetchCloudProviderModels(provider);
+      const models =
+        provider === 'openrouter'
+          ? mergeCuratedOpenRouterImageModels(rawModels as Array<{ id: string; name: string; contextLength?: number; tags?: string[]; priceHint?: string }>)
+          : rawModels;
       setLiveCloudModels((prev) => ({ ...prev, [provider]: models }));
     } catch (err: unknown) {
       setCloudCatalogError(
@@ -484,7 +593,11 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                       )
                     : providerModels;
 
-                const liveModelsForProvider = liveCloudModels[activeProviderMeta.id] ?? [];
+                const rawLiveModelsForProvider = liveCloudModels[activeProviderMeta.id] ?? [];
+                const liveModelsForProvider =
+                  activeProviderMeta.id === 'openrouter' && rawLiveModelsForProvider.length > 0
+                    ? mergeCuratedOpenRouterImageModels(rawLiveModelsForProvider)
+                    : rawLiveModelsForProvider;
 
                 const activeEnabledProvidersSummary = Array.from(
                   new Set(
@@ -807,9 +920,8 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                       )}
                     </div>
 
-                    {/* Category Filter (Gemini) */}
-                    {(activeProviderMeta.id === 'gemini' || hebammeActiveSpot === 'set-cloud-catalog') && (
-                      <div data-hebamme-spot="set-cloud-catalog" className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/6">
+                    {/* Category Filter (All Cloud Providers) */}
+                    <div data-hebamme-spot="set-cloud-catalog" className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/6">
                         {(
                           [
                             { id: 'all', label: t('settings.engines.catAll') },
@@ -832,7 +944,6 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                           </button>
                         ))}
                       </div>
-                    )}
 
                     {/* Curated + Custom Models for Selected Provider */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

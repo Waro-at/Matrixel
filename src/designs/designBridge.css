@@ -1,89 +1,133 @@
 /* === MATRIXEL VOLL-SYMMETRIE (Links === Atelier === Werkbank === Chat === Einstellungen) === */
 
-/* 0. THEMEN-FARBEN RESTLOS DURCHSETZEN (Kein Limettengrün-Rest mehr bei Retro 95, XP, Steampunk & Papier!) */
+:root {
+  --mx-card-fg: #1f2328;
+  --mx-input-fg: #111827;
+  --mx-input-placeholder: #6b7280;
+}
+html.dark {
+  --mx-card-fg: #e5e7eb;
+  --mx-input-fg: #f3f4f6;
+  --mx-input-placeholder: #9ca3af;
+}
+
+/* 0. THEMEN-OBERFLÄCHEN & OPTIONAL FREI KOMBINIERBARE FARBPALETTEN (data-palette-override="true") */
 html[data-design="retro95"] {
   --lumina-bg: #d4d0c8 !important;
   --lumina-surface: #c0c0c0 !important;
   --lumina-surface-elevated: #dfdfdf !important;
+}
+html[data-design="retro95"]:not([data-palette-override="true"]) {
   --lumina-accent: #000080 !important;
   --lumina-accent-2: #1084d0 !important;
   --lumina-accent-fg: #ffffff !important;
   --lumina-accent-text: #000080 !important;
-  --lumina-accent-soft: #000080 !important;
-  --lumina-accent-soft-fg: #ffffff !important;
+  --lumina-accent-soft: #d6dff2 !important;
+  --lumina-accent-soft-fg: #000080 !important;
 }
 html.dark[data-design="retro95"] {
   --lumina-bg: #1e2229 !important;
   --lumina-surface: #2c313a !important;
   --lumina-surface-elevated: #383e4a !important;
+}
+html.dark[data-design="retro95"]:not([data-palette-override="true"]) {
   --lumina-accent: #0055aa !important;
   --lumina-accent-2: #1084d0 !important;
   --lumina-accent-fg: #ffffff !important;
   --lumina-accent-text: #7cc4ff !important;
-  --lumina-accent-soft: #0055aa !important;
-  --lumina-accent-soft-fg: #ffffff !important;
+  --lumina-accent-soft: #1d3557 !important;
+  --lumina-accent-soft-fg: #e6f1ff !important;
 }
 
 html[data-design="winxp"] {
   --lumina-bg: #ece9d8 !important;
   --lumina-surface: #e4e0ce !important;
   --lumina-surface-elevated: #f7f5ec !important;
+}
+html[data-design="winxp"]:not([data-palette-override="true"]) {
   --lumina-accent: #0054e3 !important;
   --lumina-accent-2: #3c8cf0 !important;
   --lumina-accent-fg: #ffffff !important;
   --lumina-accent-text: #0046d5 !important;
-  --lumina-accent-soft: #0054e3 !important;
-  --lumina-accent-soft-fg: #ffffff !important;
+  --lumina-accent-soft: #d8e6fc !important;
+  --lumina-accent-soft-fg: #0046d5 !important;
 }
 html.dark[data-design="winxp"] {
   --lumina-bg: #162033 !important;
   --lumina-surface: #1d2a44 !important;
   --lumina-surface-elevated: #253656 !important;
+}
+html.dark[data-design="winxp"]:not([data-palette-override="true"]) {
   --lumina-accent: #2b7de9 !important;
-  --lumina-accent-soft: #2b7de9 !important;
-  --lumina-accent-soft-fg: #ffffff !important;
+  --lumina-accent-fg: #ffffff !important;
+  --lumina-accent-text: #8ec0ff !important;
+  --lumina-accent-soft: #1e3a68 !important;
+  --lumina-accent-soft-fg: #e8f1ff !important;
 }
 
 html[data-design="steampunk"] {
   --lumina-bg: #efe3cc !important;
   --lumina-surface: #e3d1b0 !important;
   --lumina-surface-elevated: #f5ebd8 !important;
+}
+html[data-design="steampunk"]:not([data-palette-override="true"]) {
   --lumina-accent: #8c4a19 !important;
   --lumina-accent-2: #b86b28 !important;
   --lumina-accent-fg: #fff8eb !important;
   --lumina-accent-text: #70380e !important;
-  --lumina-accent-soft: #8c4a19 !important;
-  --lumina-accent-soft-fg: #fff8eb !important;
+  --lumina-accent-soft: #ebd8bc !important;
+  --lumina-accent-soft-fg: #5c2c09 !important;
 }
 html.dark[data-design="steampunk"] {
   --lumina-bg: #1b140e !important;
   --lumina-surface: #251b13 !important;
   --lumina-surface-elevated: #312419 !important;
+}
+html.dark[data-design="steampunk"]:not([data-palette-override="true"]) {
   --lumina-accent: #c57d34 !important;
+  --lumina-accent-fg: #fff8eb !important;
   --lumina-accent-text: #e8b06a !important;
-  --lumina-accent-soft: #9c5b1e !important;
-  --lumina-accent-soft-fg: #fff8eb !important;
+  --lumina-accent-soft: #422b18 !important;
+  --lumina-accent-soft-fg: #f7dfc0 !important;
 }
 
+/* Papier behält warmen Papier-Hintergrund und nutzt immer live die aktive Farbpalette */
 html[data-design="paper"] {
   --lumina-bg: #f8f3e7 !important;
   --lumina-surface: #efe7d5 !important;
   --lumina-surface-elevated: #fbf8f0 !important;
-  --lumina-accent: #6b3f26 !important;
-  --lumina-accent-2: #8c583a !important;
-  --lumina-accent-fg: #ffffff !important;
-  --lumina-accent-text: #59321c !important;
-  --lumina-accent-soft: #6b3f26 !important;
-  --lumina-accent-soft-fg: #ffffff !important;
 }
 html.dark[data-design="paper"] {
   --lumina-bg: #1c1916 !important;
   --lumina-surface: #25211c !important;
   --lumina-surface-elevated: #2f2a24 !important;
-  --lumina-accent: #b5835a !important;
-  --lumina-accent-text: #e0b692 !important;
-  --lumina-accent-soft: #875c3b !important;
-  --lumina-accent-soft-fg: #ffffff !important;
+}
+
+html[data-design="lego"] {
+  --lumina-bg: #eef1f5 !important;
+  --lumina-surface: #e3e7ed !important;
+  --lumina-surface-elevated: #ffffff !important;
+}
+html[data-design="lego"]:not([data-palette-override="true"]) {
+  --lumina-accent: #0055bf !important;
+  --lumina-accent-2: #d01012 !important;
+  --lumina-accent-fg: #ffffff !important;
+  --lumina-accent-text: #004499 !important;
+  --lumina-accent-soft: #dceafe !important;
+  --lumina-accent-soft-fg: #004499 !important;
+}
+html.dark[data-design="lego"] {
+  --lumina-bg: #181c24 !important;
+  --lumina-surface: #212733 !important;
+  --lumina-surface-elevated: #2b3342 !important;
+}
+html.dark[data-design="lego"]:not([data-palette-override="true"]) {
+  --lumina-accent: #2573d9 !important;
+  --lumina-accent-2: #e31b1d !important;
+  --lumina-accent-fg: #ffffff !important;
+  --lumina-accent-text: #7cb3ff !important;
+  --lumina-accent-soft: #1e3a66 !important;
+  --lumina-accent-soft-fg: #dbeafe !important;
 }
 
 /* 1. BEIDSEITIGER TIEFEN-EFFEKT: Linke UND rechte Seitenleiste liegen optisch tiefer eingebettet! */
@@ -130,12 +174,12 @@ html.dark[data-design="paper"] {
   border-color: var(--mx-divider-color) !important;
 }
 
-/* Einstellungs- & Gedächtnis-Fenster übernehmen exakt denselben Gehäuse-Ton, Rahmen & Schatten */
+/* Einstellungs- & Dialog-Fenster übernehmen ihren Gehäuse-Ton, Rahmen, Radius & Schatten rein variabel */
 [data-mx-modal="window"] {
-  background-color: var(--lumina-surface) !important;
-  border: var(--mx-border-width, 1px) solid var(--mx-card-border) !important;
-  border-radius: var(--mx-radius-modal) !important;
-  box-shadow: var(--mx-card-shadow), 0 24px 60px rgba(0, 0, 0, 0.35) !important;
+  background: var(--mx-modal-bg, var(--lumina-surface)) !important;
+  border: var(--mx-modal-border, var(--mx-border-width, 1px) solid var(--mx-card-border)) !important;
+  border-radius: var(--mx-radius-modal, var(--mx-radius-card, 18px)) !important;
+  box-shadow: var(--mx-modal-shadow) !important;
 }
 
 /* ==========================================================================
@@ -151,19 +195,19 @@ html[data-design="minimal"] .easel-control-rail {
 }
 
 html[data-design="minimal"] [data-mx-panel="right"] div[class*="border"],
-html[data-design="minimal"] [data-mx-panel="right"] button:not(.easel-magic-btn):not([class*="bg-blue-6"]):not([class*="bg-indigo-6"]):not([class*="bg-emerald-6"]),
+html[data-design="minimal"] [data-mx-panel="right"] button:not(.mx-menuitem):not(.easel-magic-btn):not([class*="bg-blue-6"]):not([class*="bg-indigo-6"]):not([class*="bg-emerald-6"]),
 html[data-design="minimal"] [data-mx-modal="window"] div[class*="border"][class*="rounded-"],
-html[data-design="minimal"] [data-mx-modal="window"] button[class*="border"] {
+html[data-design="minimal"] [data-mx-modal="window"] button[class*="border"]:not(.mx-menuitem) {
   background-color: color-mix(in srgb, var(--lumina-accent) 5%, transparent) !important;
   border-color: transparent !important;
   box-shadow: none !important;
 }
 
 html[data-design="minimal"] [data-mx-panel="right"] textarea,
-html[data-design="minimal"] [data-mx-panel="right"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+html[data-design="minimal"] [data-mx-panel="right"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]):not(.mx-input-wrap input):not([data-mx-bare-input="true"]),
 html[data-design="minimal"] [data-mx-panel="right"] select,
 html[data-design="minimal"] [data-mx-modal="window"] textarea,
-html[data-design="minimal"] [data-mx-modal="window"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+html[data-design="minimal"] [data-mx-modal="window"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]):not(.mx-input-wrap input):not([data-mx-bare-input="true"]),
 html[data-design="minimal"] [data-mx-modal="window"] select {
   background-color: color-mix(in srgb, var(--lumina-accent) 7%, var(--lumina-bg)) !important;
   border-color: transparent !important;
@@ -171,8 +215,8 @@ html[data-design="minimal"] [data-mx-modal="window"] select {
 }
 
 html[data-design="minimal"] .easel-magic-btn {
-  background: var(--lumina-accent-soft) !important;
-  color: var(--lumina-accent-soft-fg) !important;
+  background: var(--lumina-accent) !important;
+  color: var(--lumina-accent-fg, #ffffff) !important;
   border-color: transparent !important;
   box-shadow: none !important;
 }
@@ -195,25 +239,66 @@ html:not([data-design="minimal"]) .easel-control-rail .easel-magic-btn {
   font-weight: 700 !important;
 }
 
-/* B) TIEF VERSENKTE EINGABEFELDER ÜBERALL (Links Suchfeld, Rechts Bildwunsch, Werkbank, Chat-Box & Einstellungen!) */
+/* Chat-Eingabebox-Gehäuse erhält den echten Design-Kartenrahmen */
+html:not([data-design="minimal"]) [data-mx-composer="box"] {
+  background: var(--mx-card-bg) !important;
+  color: var(--mx-card-fg) !important;
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border) !important;
+  border-radius: var(--mx-radius-card) !important;
+  box-shadow: var(--mx-card-shadow) !important;
+}
+
+/* Design-Popover-Portal an Design-Kartenrahmen anschließen */
+html:not([data-design="minimal"]) [data-mx-palette-portal="true"] {
+  background: var(--lumina-surface-elevated, var(--mx-card-bg)) !important;
+  color: var(--mx-card-fg) !important;
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border) !important;
+  border-radius: var(--mx-radius-card) !important;
+  box-shadow: var(--mx-card-shadow), 0 20px 50px rgba(0, 0, 0, 0.28) !important;
+}
+
+/* B) TIEF VERSENKTE EINGABEFELDER ÜBERALL (Links Suchfeld, Rechts Bildwunsch, Werkbank, Mittelbühne, Leuchttisch & Einstellungen!) */
 html:not([data-design="minimal"]) [data-mx-panel="left"] [data-hebamme-spot="main-sb-search"],
+html:not([data-design="minimal"]) [data-mx-panel="left"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.mx-input-wrap input):not([data-mx-bare-input="true"]),
 html:not([data-design="minimal"]) [data-mx-panel="right"] textarea,
-html:not([data-design="minimal"]) [data-mx-panel="right"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+html:not([data-design="minimal"]) [data-mx-panel="right"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.mx-input-wrap input):not([data-mx-bare-input="true"]),
 html:not([data-design="minimal"]) [data-mx-panel="right"] select,
-html:not([data-design="minimal"]) [data-mx-composer="box"],
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] textarea:not([data-mx-composer-textarea]),
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.mx-input-wrap input):not([data-mx-bare-input="true"]),
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] select,
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] textarea,
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.mx-input-wrap input):not([data-mx-bare-input="true"]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] select,
 html:not([data-design="minimal"]) [data-mx-modal="window"] textarea,
-html:not([data-design="minimal"]) [data-mx-modal="window"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+html:not([data-design="minimal"]) [data-mx-modal="window"] input:not([type="checkbox"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.mx-input-wrap input):not([data-mx-bare-input="true"]),
 html:not([data-design="minimal"]) [data-mx-modal="window"] select {
   background: var(--mx-input-bg) !important;
+  color: var(--mx-input-fg) !important;
+  caret-color: var(--mx-input-fg) !important;
   border: var(--mx-border-width, 1px) solid var(--mx-input-border) !important;
   border-radius: var(--mx-radius-input) !important;
   box-shadow: var(--mx-input-shadow) !important;
 }
 html:not([data-design="minimal"]) [data-mx-panel="left"] [data-hebamme-spot="main-sb-search"] input,
+html:not([data-design="minimal"]) .mx-input-wrap input,
+html:not([data-design="minimal"]) input[data-mx-bare-input="true"],
 html:not([data-design="minimal"]) [data-mx-composer="box"] textarea {
   background: transparent !important;
-  border: none !important;
+  color: var(--mx-input-fg) !important;
+  border: 0 !important;
   box-shadow: none !important;
+  outline: none !important;
+}
+
+/* Formtreue Kopfleisten-, Composer- & Ordner-Icons übernehmen synchron --mx-radius-icon */
+.mx-cmp-icon,
+.mx-cmp-send,
+.mx-header button[data-mx-hdr-btn="true"] {
+  border-radius: var(--mx-radius-icon, var(--mx-radius-btn, 9999px)) !important;
+}
+input::placeholder, textarea::placeholder {
+  color: var(--mx-input-placeholder) !important;
+  opacity: 1;
 }
 
 /* C) HERAUSSTEHENDE TASTEN & KACHELN LINKS (Jede Chat-Zeile, Ordner-Kopf, Sync & Einstellungen!) */
@@ -222,6 +307,7 @@ html:not([data-design="minimal"]) [data-mx-panel="left"] [data-mx-row="folder"],
 html:not([data-design="minimal"]) [data-mx-panel="left"] [data-hebamme-spot="main-sb-sync"],
 html:not([data-design="minimal"]) [data-mx-panel="left"] [data-hebamme-spot="main-sb-settings"] {
   background: var(--mx-card-bg) !important;
+  color: var(--mx-card-fg);
   border: var(--mx-border-width, 1px) solid var(--mx-card-border) !important;
   border-radius: var(--mx-radius-btn) !important;
   box-shadow: var(--mx-btn-soft-shadow) !important;
@@ -231,35 +317,142 @@ html:not([data-design="minimal"]) [data-mx-panel="left"] [data-hebamme-spot="mai
 /* DER AKTIVE AUSGEWÄHLTE CHAT LINKS leuchtet exakt wie rechts "Großbühne aktiv" / "Foto & Echt" (Marineblau #000080 in Retro 95)! */
 html:not([data-design="minimal"]) [data-mx-panel="left"] [data-mx-row="chat"][class*="lumina-accent-soft"] {
   background: var(--lumina-accent) !important;
-  color: #ffffff !important;
+  color: var(--lumina-accent-fg, #ffffff) !important;
   border-color: var(--lumina-accent) !important;
   box-shadow: var(--mx-card-shadow) !important;
 }
-html:not([data-design="minimal"]) [data-mx-panel="left"] [data-mx-row="chat"][class*="lumina-accent-soft"] *,
-html:not([data-design="minimal"]) [data-mx-panel="left"] [data-mx-row="chat"][class*="lumina-accent-soft"] svg {
-  color: #ffffff !important;
+html:not([data-design="minimal"]) [data-mx-panel="left"] [data-mx-row="chat"][class*="lumina-accent-soft"] :where(span, p, div, a, strong, em, svg) {
+  color: var(--lumina-accent-fg, #ffffff) !important;
+}
+html [data-mx-panel="left"] [data-mx-row="chat"] input,
+html [data-mx-panel="left"] [data-mx-row="folder"] input {
+  background: var(--mx-input-bg, #ffffff) !important;
+  color: var(--mx-input-fg, #111827) !important;
+  caret-color: var(--mx-input-fg, #111827) !important;
 }
 
-/* D) HERAUSSTEHENDE KACHELN & TASTEN RECHTS (Atelier & Werkbank) UND IN DEN EINSTELLUNGEN! */
-html:not([data-design="minimal"]) [data-mx-panel="right"] div[class*="border"][class*="rounded-"],
-html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="border"]:not(.easel-magic-btn):not([class*="bg-blue-6"]):not([class*="bg-indigo-6"]):not([class*="bg-emerald-6"]),
-html:not([data-design="minimal"]) [data-mx-modal="window"] div[class*="border"][class*="rounded-2xl"],
-html:not([data-design="minimal"]) [data-mx-modal="window"] div[class*="border"][class*="rounded-xl"],
-html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="border"]:not([class*="bg-["]) {
+/* D) HERAUSSTEHENDE KACHELN, SEGMENT-TRÄGER & AUFKLAPP-LEISTEN RECHTS (Atelier & Werkbank), MITTELBÜHNE, LEUCHTTISCH & EINSTELLUNGEN! */
+html:not([data-design="minimal"]) [data-mx-panel="right"] div[class*="border"][class*="rounded-"]:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-panel="right"] div[class*="inline-flex"][class*="rounded-"][class*="p-0.5"]:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-panel="right"] div[class*="inline-flex"][class*="rounded-"][class*="p-1"]:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-panel="right"] div[class*="flex"][class*="rounded-xl"][class*="bg-"]:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-panel="right"] div[class*="rounded-2xl"][class*="bg-"]:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] div[class*="inline-flex"][class*="rounded-"][class*="p-0.5"]:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] div[class*="inline-flex"][class*="rounded-"][class*="p-1"]:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] div[class*="flex"][class*="rounded-xl"][class*="bg-"]:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] div[class*="rounded-2xl"][class*="bg-"]:not([data-mx-tint]):not([class*="bg-rose-"]):not([class*="bg-pink-"]):not([class*="bg-amber-"]):not([class*="bg-yellow-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-sky-"]):not([class*="bg-blue-"]):not([class*="bg-violet-"]):not([class*="bg-purple-"]),
+html:not([data-design="minimal"]) [data-mx-modal="window"] div[class*="border"][class*="rounded-2xl"]:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-modal="window"] div[class*="border"][class*="rounded-xl"]:not([data-mx-tint]) {
   background: var(--mx-card-bg) !important;
+  color: var(--mx-card-fg);
   border: var(--mx-border-width, 1px) solid var(--mx-card-border) !important;
+  border-radius: var(--mx-radius-card) !important;
+  box-shadow: var(--mx-card-shadow) !important;
+}
+
+/* Karten, Fenster & Schwebepillen in Mittelbühne (chat-roller) & Großbühne/Leuchttisch (easel-backdrop) */
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] .mx-card:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] .mx-card:not([data-mx-tint]),
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] div[class*="border"][class*="rounded-2xl"]:not([data-mx-tint]):not([data-mx-composer="box"]):not([class*="bg-rose-"]):not([class*="bg-pink-"]):not([class*="bg-amber-"]):not([class*="bg-yellow-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-sky-"]):not([class*="bg-blue-"]):not([class*="bg-violet-"]):not([class*="bg-purple-"]),
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] div[class*="border"][class*="rounded-3xl"]:not([data-mx-tint]):not([data-mx-composer="box"]):not([class*="bg-rose-"]):not([class*="bg-pink-"]):not([class*="bg-amber-"]):not([class*="bg-yellow-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-sky-"]):not([class*="bg-blue-"]):not([class*="bg-violet-"]):not([class*="bg-purple-"]),
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] div[class*="border"][class*="rounded-xl"]:not([data-mx-tint]):not([class*="bg-rose-"]):not([class*="bg-pink-"]):not([class*="bg-amber-"]):not([class*="bg-yellow-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-sky-"]):not([class*="bg-blue-"]):not([class*="bg-violet-"]):not([class*="bg-purple-"]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] div[class*="border"][class*="rounded-3xl"]:not([data-mx-tint]):not([class*="bg-rose-"]):not([class*="bg-pink-"]):not([class*="bg-amber-"]):not([class*="bg-yellow-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-sky-"]):not([class*="bg-blue-"]):not([class*="bg-violet-"]):not([class*="bg-purple-"]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] div[class*="border"][class*="rounded-2xl"]:not([data-mx-tint]):not([class*="bg-rose-"]):not([class*="bg-pink-"]):not([class*="bg-amber-"]):not([class*="bg-yellow-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-sky-"]):not([class*="bg-blue-"]):not([class*="bg-violet-"]):not([class*="bg-purple-"]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] div[class*="border"][class*="rounded-xl"]:not([data-mx-tint]):not([class*="bg-rose-"]):not([class*="bg-pink-"]):not([class*="bg-amber-"]):not([class*="bg-yellow-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-sky-"]):not([class*="bg-blue-"]):not([class*="bg-violet-"]):not([class*="bg-purple-"]) {
+  background: var(--mx-card-bg) !important;
+  color: var(--mx-card-fg);
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border) !important;
+  border-radius: var(--mx-radius-card) !important;
+  box-shadow: var(--mx-card-shadow) !important;
+}
+
+/* Bunte Pinwand-Notizen in Mittel- & Großbühne behalten ihre Notiz-Hintergrundfarbe, übernehmen aber Design-Rahmen & Schatten (Kopfleiste strikt ausgenommen!) */
+html:not([data-design="minimal"]) [class*="bg-rose-500/10"]:not(.mx-header *) {
+  background: var(--mx-tint-rose-bg) !important;
+  border-color: var(--mx-tint-rose-border) !important;
+}
+html:not([data-design="minimal"]) [class*="bg-amber-500/10"] {
+  background: var(--mx-tint-amber-bg) !important;
+  border-color: var(--mx-tint-amber-border) !important;
+}
+html:not([data-design="minimal"]) [class*="bg-emerald-500/10"] {
+  background: var(--mx-tint-emerald-bg) !important;
+  border-color: var(--mx-tint-emerald-border) !important;
+}
+html:not([data-design="minimal"]) [class*="bg-sky-500/10"] {
+  background: var(--mx-tint-sky-bg) !important;
+  border-color: var(--mx-tint-sky-border) !important;
+}
+html:not([data-design="minimal"]) [class*="bg-violet-500/10"] {
+  background: var(--mx-tint-violet-bg) !important;
+  border-color: var(--mx-tint-violet-border) !important;
+}
+
+/* Schwebepille "Chat einblenden" & gerahmte Aktionsbuttons in Mittelbühne */
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="border"][class*="rounded-full"]:not(.mx-menuitem):not(.mx-roller-sphere):not([class*="w-5"]):not([class*="w-6"]):not([class*="w-7"]),
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="border"][class*="rounded-xl"]:not(.mx-menuitem):not(.mx-roller-sphere):not([class*="bg-["]) {
+  background: var(--mx-btn-soft-bg, var(--mx-card-bg)) !important;
+  color: var(--mx-card-fg) !important;
+  border: var(--mx-border-width, 1px) solid var(--mx-btn-soft-border, var(--mx-card-border)) !important;
   border-radius: var(--mx-radius-btn) !important;
   box-shadow: var(--mx-btn-soft-shadow) !important;
 }
 
-/* Aktive Auswahl-Schalter rechts & in den Einstellungen immer satt in Design-Akzentfarbe */
-[data-mx-panel="right"] button[class*="bg-blue-600"],
-[data-mx-panel="right"] button[class*="bg-indigo-600"],
-[data-mx-panel="right"] button[class*="bg-emerald-600"] {
-  background: var(--lumina-accent) !important;
-  border-color: var(--lumina-accent) !important;
-  color: #ffffff !important;
+/* Inaktive Tasten, Auswahl-Pillen & Leuchttisch-Kopfbuttons (flache Selektoren ohne :is()-Backtracking gegen RESULT_CODE_HUNG) */
+html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="border"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="bg-[var(--lumina-"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] button[class*="border"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] button[class*="bg-[var(--lumina-"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] label[class*="rounded-lg"]:not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="border"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="bg-[var(--lumina-surface"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost),
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="border"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="bg-[var(--lumina-surface"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost),
+html:not([data-design="minimal"]) [data-mx-composer="box"] button[class*="border"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]) {
+  background: var(--mx-btn-soft-bg, var(--mx-card-bg)) !important;
+  color: var(--mx-card-fg) !important;
+  border: var(--mx-border-width, 1px) solid var(--mx-btn-soft-border, var(--mx-card-border)) !important;
   border-radius: var(--mx-radius-btn) !important;
+  box-shadow: var(--mx-btn-soft-shadow) !important;
+}
+
+/* Aktive Auswahl-Pillen & Schalter im Atelier & Leuchttisch immer satt in Design-Akzentfarbe mit klarem Kontrast */
+html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="bg-[var(--lumina-accent)]"],
+html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="bg-blue-600"],
+html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="bg-indigo-600"],
+html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="bg-emerald-600"],
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] button[class*="bg-[var(--lumina-accent)]"],
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] button[class*="bg-blue-600"],
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] button[class*="bg-indigo-600"],
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] button[class*="bg-emerald-600"],
+html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="bg-[var(--lumina-accent)]"],
+html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="bg-blue-600"],
+html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="bg-indigo-600"],
+html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="bg-emerald-600"],
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="bg-[var(--lumina-accent)]"],
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="bg-blue-600"],
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="bg-indigo-600"],
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="bg-emerald-600"],
+html:not([data-design="minimal"]) [data-mx-composer="box"] button[class*="bg-[var(--lumina-accent)]"],
+html:not([data-design="minimal"]) [data-mx-composer="box"] button[class*="bg-blue-600"],
+html:not([data-design="minimal"]) [data-mx-composer="box"] button[class*="bg-indigo-600"],
+html:not([data-design="minimal"]) [data-mx-composer="box"] button[class*="bg-emerald-600"] {
+  background: var(--lumina-accent) !important;
+  border: var(--mx-border-width, 1px) solid var(--lumina-accent) !important;
+  color: var(--lumina-accent-fg, #ffffff) !important;
+  border-radius: var(--mx-radius-btn) !important;
+  box-shadow: var(--mx-btn-primary-shadow, var(--mx-btn-soft-shadow)) !important;
+}
+
+/* Sanft akzentuierte Aktionspillen (z. B. "💬 In Chat", "⬇", Atelier-Header-Buttons mit lumina-accent-soft) */
+html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="lumina-accent-soft"],
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] button[class*="lumina-accent-soft"],
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] label[class*="lumina-accent-soft"] {
+  background: var(--lumina-accent-soft) !important;
+  color: var(--lumina-accent-soft-fg, var(--lumina-accent-text)) !important;
+  border: var(--mx-border-width, 1px) solid color-mix(in srgb, var(--lumina-accent) 45%, var(--mx-btn-soft-border, transparent)) !important;
+  border-radius: var(--mx-radius-btn) !important;
+  box-shadow: var(--mx-btn-soft-shadow) !important;
 }
 
 /* Kopfleiste & Chat-Roller */
@@ -272,6 +465,10 @@ html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="border
   backdrop-filter: blur(var(--mx-roller-blur, 20px)) saturate(145%) !important;
   border-top: 1px solid var(--mx-divider-color) !important;
   box-shadow: var(--mx-roller-shadow) !important;
+}
+html:not([data-design="minimal"]) .easel-frosted-chat {
+  border: var(--mx-border-width, 1px) solid var(--mx-card-border) !important;
+  border-radius: var(--mx-radius-card) !important;
 }
 
 /* Themen-Schriftarten */
@@ -290,16 +487,17 @@ html[data-design="winxp"] .font-display {
 .mx-code-stage { background: var(--mx-code-bg); border: var(--mx-border-width, 1px) solid var(--mx-card-border); border-radius: var(--mx-radius-card); }
 .mx-fs-tile, .mx-fs-folder { background: var(--mx-fs-tile-bg); border: var(--mx-border-width, 1px) solid var(--mx-fs-tile-border); border-radius: var(--mx-fs-tile-radius); box-shadow: var(--mx-fs-tile-shadow); }
 
-/* === FIX: AKTIVE AUSWAHL-RAHMEN IMMER SICHTBAR === */
-html [data-mx-modal="window"] button[aria-pressed="true"],
-html [data-mx-modal="window"] button[aria-selected="true"],
-html [data-mx-modal="window"] [class*="border-[var(--lumina-accent)]"],
-html [data-mx-modal="window"] [class*="ring-[var(--lumina-accent)]"],
-html [data-mx-modal="window"] button[style*="--lumina-accent"],
-html [data-mx-modal="window"] div[style*="--lumina-accent"],
-html [data-mx-panel="right"] button[aria-pressed="true"],
-html [data-mx-panel="right"] [class*="border-[var(--lumina-accent)]"] {
+/* === FIX: AKTIVE AUSWAHL-RAHMEN IMMER SICHTBAR (ohne falsche Treffer auf focus-visible:/hover: oder Menüpunkte) === */
+html [data-mx-modal="window"] button[aria-pressed="true"]:not([role="menuitem"]):not([data-mx-menuitem="true"]):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not(.mx-btn),
+html [data-mx-modal="window"] button[aria-selected="true"]:not([role="menuitem"]):not([data-mx-menuitem="true"]):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not(.mx-btn),
+html [data-mx-modal="window"] [class*="border-[var(--lumina-accent)]"]:not([class*="hover:border-[var(--lumina-accent)]"]):not([class*="focus:border-[var(--lumina-accent)]"]):not([class*="focus-visible:border-[var(--lumina-accent)]"]):not([role="menuitem"]):not([data-mx-menuitem="true"]):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost),
+html [data-mx-modal="window"] [class*="ring-[var(--lumina-accent)]"]:not([class*="focus-visible:ring-"]):not([class*="focus:ring-"]):not([class*="hover:ring-"]):not([role="menuitem"]):not([data-mx-menuitem="true"]):not([role="switch"]):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost),
+html [data-mx-modal="window"] button[style*="--lumina-accent"]:not([role="menuitem"]):not([data-mx-menuitem="true"]):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not(.mx-btn),
+html [data-mx-modal="window"] div[style*="--lumina-accent"]:not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost),
+html [data-mx-panel="right"] button[aria-pressed="true"]:not([role="menuitem"]):not([data-mx-menuitem="true"]):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not(.mx-btn),
+html [data-mx-panel="right"] [class*="border-[var(--lumina-accent)]"]:not([class*="hover:border-[var(--lumina-accent)]"]):not([class*="focus:border-[var(--lumina-accent)]"]):not([role="menuitem"]):not([data-mx-menuitem="true"]):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost) {
   border: 2px solid var(--lumina-accent) !important;
   background-color: color-mix(in srgb, var(--lumina-accent) 13%, var(--mx-card-bg, transparent)) !important;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lumina-accent) 24%, transparent) !important;
+  border-radius: var(--mx-radius-btn) !important;
 }

@@ -1,7 +1,9 @@
 /* @matrixel-design: sculpted | capabilities: shell, chatRoller, easel, codeStage, filesystem */
 html[data-design="sculpted"] {
   --mx-radius-card: 16px;
+  --mx-radius-modal: 20px;
   --mx-radius-btn: 14px;
+  --mx-radius-icon: 12px;
   --mx-radius-input: 13px;
   --mx-border-width: 1px;
   --mx-divider-color: color-mix(in srgb, var(--lumina-accent) 18%, rgba(15, 23, 42, 0.10));
@@ -35,6 +37,29 @@ html[data-design="sculpted"] {
   --mx-fs-tile-border: var(--mx-card-border);
   --mx-fs-tile-shadow: var(--mx-card-shadow);
   --mx-fs-window-blur: 20px;
+  /* Dialoge, Kontextmenüs & Kopfleiste (1px-Kontur mit sanftem Innen-Glanzlicht) */
+  --mx-modal-bg: var(--lumina-surface-elevated);
+  --mx-modal-border: 1px solid var(--mx-card-border);
+  --mx-modal-shadow: 0 22px 52px -12px rgba(15, 23, 42, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --mx-menu-bg: var(--lumina-surface-elevated);
+  --mx-menu-border: 1px solid var(--mx-card-border);
+  --mx-menu-radius: 16px;
+  --mx-menu-shadow: 0 16px 38px -8px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --mx-menu-blur: 20px;
+  --mx-menu-pad: 6px;
+  --mx-menu-gap: 2px;
+  --mx-menuitem-bg: transparent;
+  --mx-menuitem-border: 1px solid transparent;
+  --mx-menuitem-radius: 11px;
+  --mx-menuitem-shadow: none;
+  --mx-menuitem-hover-bg: var(--lumina-accent-soft);
+  --mx-menuitem-hover-fg: var(--lumina-accent-soft-fg, var(--lumina-accent-text));
+  --mx-menuitem-hover-border: 1px solid color-mix(in srgb, var(--lumina-accent) 22%, transparent);
+  --mx-menuitem-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --mx-hdr-btn-bg: var(--lumina-surface-elevated);
+  --mx-hdr-btn-border: 1px solid var(--mx-btn-soft-border);
+  --mx-hdr-btn-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --mx-hdr-btn-hover-bg: color-mix(in srgb, var(--lumina-accent) 10%, var(--lumina-surface-elevated));
 }
 
 html.dark[data-design="sculpted"] {
@@ -53,4 +78,16 @@ html.dark[data-design="sculpted"] {
   --mx-btn-soft-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 82%, transparent);
   --mx-roller-shadow: 0 -12px 34px -6px rgba(0, 0, 0, 0.55);
+  --mx-modal-bg: var(--mx-card-bg);
+  --mx-modal-border: 1px solid var(--mx-card-border);
+  --mx-modal-shadow: 0 26px 60px -10px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --mx-menu-bg: color-mix(in srgb, var(--lumina-surface-elevated) 96%, rgba(255, 255, 255, 0.04));
+  --mx-menu-border: 1px solid var(--mx-card-border);
+  --mx-menu-shadow: 0 20px 46px -8px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --mx-menuitem-hover-border: 1px solid color-mix(in srgb, var(--lumina-accent) 30%, transparent);
+  --mx-menuitem-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --mx-hdr-btn-bg: var(--mx-btn-soft-bg);
+  --mx-hdr-btn-border: 1px solid var(--mx-btn-soft-border);
+  --mx-hdr-btn-shadow: 0 2px 5px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --mx-hdr-btn-hover-bg: color-mix(in srgb, var(--lumina-accent) 16%, var(--mx-btn-soft-bg));
 }

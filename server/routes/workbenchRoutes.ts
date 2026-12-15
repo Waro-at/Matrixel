@@ -1180,4 +1180,200 @@ export function registerWorkbenchRoutes(app: Express): void {
     });
   });
 
+  // --- Read-Only Projekt-Inspektor für den Dirigenten im Haupt-Chat ---
+  app.get('/api/workbench/inspect-ping', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ ok: false, error: 'Rejected.' });
+      return;
+    }
+    const wbTarget = resolveWorkbenchTarget(req.query.projectId);
+    res.json({ ok: true, projectId: wbTarget.projectId });
+  });
+
+  app.post('/api/workbench/inspect-search', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ ok: false, error: 'Zugriff verweigert.' });
+      return;
+    }
+    try {
+      const body = (req.body || {}) as {
+        query?: unknown;
+        pathFilter?: unknown;
+        maxResults?: unknown;
+        projectId?: unknown;
+      };
+      const rawQuery = typeof body.query === 'string' ? body.query.trim() : '';
+      if (!rawQuery) {
+        res.status(400).json({ ok: false, error: 'Suchbegriff (query) fehlt.' });
+        return;
+      }
+      const pathFilterLower =
+        typeof body.pathFilter === 'string' ? body.pathFilter.trim().toLowerCase().replace(/^\/+/, '') : '';
+      const limit = Math.max(1, Math.min(150, Number(body.maxResults) || 60));
+      const wbTarget = resolveWorkbenchTarget(body.projectId);
+      const rootDir = wbTarget.projectRoot;
+      const listOnly = rawQuery === '*';
+      const queryLower = rawQuery.toLowerCase();
+
+      const matchingFiles: string[] = [];
+      const hits: Array<{ file: string; line: number; text: string }> = [];
+      let totalScannedFiles = 0;
+
+      const walk = (dir: string) => {
+        if (totalScannedFiles >= WORKBENCH_MAX_SCAN_FILES) return;
+        let entries: fs.Dirent[] = [];
+        try {
+          entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        entries.sort((a, b) => a.name.localeCompare(b.name));
+        for (const entry of entries) {
+          if (totalScannedFiles >= WORKBENCH_MAX_SCAN_FILES) break;
+          if (entry.isSymbolicLink()) continue;
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            if (isWorkbenchIgnoredDirName(entry.name)) continue;
+            walk(full);
+            continue;
+          }
+          if (!entry.isFile() || !isWorkbenchEligibleFileName(entry.name)) continue;
+          const rel = path.relative(rootDir, full).split(path.sep).join('/');
+          if (pathFilterLower && !rel.toLowerCase().includes(pathFilterLower)) continue;
+          let st: fs.Stats;
+          try {
+            st = fs.statSync(full);
+          } catch {
+            continue;
+          }
+          if (st.size > WORKBENCH_MAX_SINGLE_FILE_BYTES) continue;
+          totalScannedFiles += 1;
+
+          if (listOnly) {
+            if (matchingFiles.length < 250) matchingFiles.push(rel);
+            continue;
+          }
+
+          if (rel.toLowerCase().includes(queryLower) && matchingFiles.length < 50) {
+            matchingFiles.push(rel);
+          }
+
+          if (hits.length < limit) {
+            let content = '';
+            try {
+              content = fs.readFileSync(full, 'utf8');
+            } catch {
+              continue;
+            }
+            if (!content.toLowerCase().includes(queryLower)) continue;
+            const lines = content.split(/\r?\n/);
+            for (let i = 0; i < lines.length; i++) {
+              if (lines[i].toLowerCase().includes(queryLower)) {
+                hits.push({
+                  file: rel,
+                  line: i + 1,
+                  text: lines[i].trim().slice(0, 220),
+                });
+                if (hits.length >= limit) break;
+              }
+            }
+          }
+        }
+      };
+
+      walk(rootDir);
+      res.json({
+        ok: true,
+        totalScannedFiles,
+        matchingFiles,
+        hits,
+        truncated: hits.length >= limit,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Projektsuche fehlgeschlagen.',
+      });
+    }
+  });
+
+  app.post('/api/workbench/inspect-read', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginOrLocalKeyRequest(req)) {
+      res.status(403).json({ ok: false, error: 'Zugriff verweigert.' });
+      return;
+    }
+    try {
+      const body = (req.body || {}) as {
+        filePath?: unknown;
+        startLine?: unknown;
+        endLine?: unknown;
+        projectId?: unknown;
+      };
+      const rawRel = typeof body.filePath === 'string' ? body.filePath.trim().replace(/^[./\\]+/, '') : '';
+      if (!rawRel) {
+        res.status(400).json({ ok: false, error: 'Dateipfad (filePath) fehlt.' });
+        return;
+      }
+      const wbTarget = resolveWorkbenchTarget(body.projectId);
+      const rootDir = wbTarget.projectRoot;
+      const absPath = path.resolve(rootDir, rawRel);
+      if (!absPath.startsWith(rootDir + path.sep)) {
+        res.status(403).json({ ok: false, error: 'Pfad außerhalb des Projektordners gesperrt.' });
+        return;
+      }
+      const relClean = path.relative(rootDir, absPath).split(path.sep).join('/');
+      const parts = relClean.split('/');
+      const fileName = parts[parts.length - 1] || '';
+      const dirParts = parts.slice(0, -1);
+      if (
+        dirParts.some((seg) => isWorkbenchIgnoredDirName(seg)) ||
+        !isWorkbenchEligibleFileName(fileName)
+      ) {
+        res.status(403).json({
+          ok: false,
+          error: 'Diese Datei ist geschützt oder kein freigegebener Quellcode.',
+        });
+        return;
+      }
+      if (!fs.existsSync(absPath)) {
+        res.status(404).json({ ok: false, error: `Datei nicht gefunden: ${relClean}` });
+        return;
+      }
+      const st = fs.lstatSync(absPath);
+      if (st.isSymbolicLink() || !st.isFile() || st.size > WORKBENCH_MAX_SINGLE_FILE_BYTES) {
+        res.status(403).json({ ok: false, error: 'Dateityp oder Dateigröße nicht zulässig.' });
+        return;
+      }
+      const rawContent = fs.readFileSync(absPath, 'utf8');
+      const allLines = rawContent.split(/\r?\n/);
+      const totalLines = allLines.length;
+      const sLine = Math.max(1, Math.min(Math.max(1, totalLines), Math.floor(Number(body.startLine) || 1)));
+      const defaultEnd = sLine + 399;
+      const requestedEnd = body.endLine !== undefined ? Math.floor(Number(body.endLine) || defaultEnd) : defaultEnd;
+      const eLine = Math.min(totalLines, Math.max(sLine, Math.min(requestedEnd, sLine + 1499)));
+
+      const numbered: string[] = [];
+      for (let ln = sLine; ln <= eLine; ln++) {
+        numbered.push(`${String(ln).padStart(4, ' ')} | ${allLines[ln - 1] ?? ''}`);
+      }
+
+      res.json({
+        ok: true,
+        filePath: relClean,
+        totalLines,
+        startLine: sLine,
+        endLine: eLine,
+        content: numbered.join('\n'),
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Datei konnte nicht gelesen werden.',
+      });
+    }
+  });
+
 }

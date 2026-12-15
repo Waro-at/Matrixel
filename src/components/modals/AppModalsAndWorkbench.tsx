@@ -226,11 +226,13 @@ export function LazyWorkbenchPane({ activeConvProjectId, activeConversation, act
               onUpdateChatWbSettings={(patch) => updateConversationWbSettings(activeConversation?.id, patch)}
               assistantModelGroups={buildAllAssistantModelGroups({ profiles, settings, cloudHealth, currentValue: (activeConversation?.workbenchSettings ?? draftWorkbenchSettings)?.modelOverride })}
               externalOrder={pendingExternalWbOrder ? { id: pendingExternalWbOrder.id, requirement: pendingExternalWbOrder.requirement } : null}
-              onExternalOrderComplete={(summaryText) => {
+              onExternalOrderComplete={(summaryText, explicitConvId) => {
                 const ord = pendingExternalWbOrder;
                 setPendingExternalWbOrder(null);
-                if (!ord?.reportBack || !ord.conversationId || !summaryText) return;
-                const targetConv = conversationsRef.current.find((c) => c.id === ord.conversationId);
+                if (ord && ord.reportBack === false) return;
+                const targetConvId = ord?.conversationId || explicitConvId || activeConversation?.id;
+                if (!targetConvId || !summaryText) return;
+                const targetConv = conversationsRef.current.find((c) => c.id === targetConvId);
                 if (!targetConv) return;
                 const doneNow = Date.now();
                 const highestIdx = targetConv.messages
@@ -255,6 +257,19 @@ export function LazyWorkbenchPane({ activeConvProjectId, activeConversation, act
                 setConversations((prev) =>
                   prev.map((c) => (c.id === targetConv.id ? { ...c, updatedAt: doneNow, messageCount: Math.max((c.messageCount ?? 0) + 1, updatedMsgs.length), messages: updatedMsgs } : c))
                 );
+                if (isCloudSyncEnabled()) {
+                  void (saveTurnMessageToCloud as any)({ conversationId: targetConv.id, message: completionMsg });
+                }
+                const isProblemReport = summaryText.trimStart().startsWith('⚠️') || summaryText.includes('🛑 Not-Aus');
+                if (isProblemReport && activeConversation?.id === targetConv.id) {
+                  window.setTimeout(() => {
+                    window.dispatchEvent(
+                      new CustomEvent('matrixel:workbench-call-director', {
+                        detail: { orderId: ord.id, conversationId: targetConv.id },
+                      })
+                    );
+                  }, 320);
+                }
               }}
               onClose={() => setWorkbenchPanelOpen(false)}
               autoWrite={workbenchAutoWrite}
@@ -578,6 +593,7 @@ export function AppModalsHost({ activeConversation, activeConversationId, active
 export interface LazyEaselPaneProps {
   isOpen: boolean;
   enabled: boolean;
+  forceColumnMode?: boolean;
   onClose: () => void;
   onOpenLocalSettings: () => void;
   activeHomeRouteUrl?: string | null;
@@ -599,6 +615,7 @@ export function LazyEaselPane(props: LazyEaselPaneProps) {
     <Suspense fallback={null}>
       <LazyEaselPanel
         isOpen={props.isOpen}
+        forceColumnMode={props.forceColumnMode}
         onClose={props.onClose}
         onOpenLocalSettings={props.onOpenLocalSettings}
         activeHomeRouteUrl={props.activeHomeRouteUrl}

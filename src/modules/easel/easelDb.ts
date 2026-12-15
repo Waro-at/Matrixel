@@ -348,14 +348,18 @@ export const ASPECT_RATIO_DIMENSIONS: Record<EaselAspectRatio, { width: number; 
 
 export const EASEL_CLOUD_MODEL_PRESETS: Record<EaselCloudProvider, ReadonlyArray<{ id: string; label: string }>> = {
   gemini: [
-    { id: 'gemini-3.1-flash-lite-image', label: 'Gemini Flash Image (Schnell & Allround)' },
+    { id: 'gemini-3.1-flash-image-preview', label: 'Gemini 3.1 Flash Image (Schnell & Allround)' },
     { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image (Stark bei Referenzen)' },
-    { id: 'gemini-3-pro-image-preview', label: 'Gemini 3 Pro Image (Studio / 4K-Spitze)' },
+    { id: 'imagen-4.0-generate-001', label: 'Google Imagen 4.0 (Fotorealismus & Studio)' },
+    { id: 'imagen-3.0-generate-002', label: 'Google Imagen 3.0' },
   ],
   openrouter: [
+    { id: 'google/gemini-3.1-flash-image-preview', label: 'Gemini 3.1 Flash Image (via OpenRouter)' },
     { id: 'black-forest-labs/flux.2-pro', label: 'FLUX.2 Pro (Fotorealismus & Typografie)' },
     { id: 'black-forest-labs/flux.2-flex', label: 'FLUX.2 Flex (Schnell & Detailstark)' },
-    { id: 'google/gemini-2.5-flash-image-preview', label: 'Gemini Image via OpenRouter' },
+    { id: 'black-forest-labs/flux.2-klein-4b', label: 'FLUX.2 Klein 4B (Ultraschnell & Günstig)' },
+    { id: 'openai/gpt-5-image-mini', label: 'GPT-5 Image Mini (via OpenRouter)' },
+    { id: 'bytedance-seed/seedream-4.5', label: 'Seedream 4.5 (Kreativ & Stilvoll)' },
   ],
   openai: [
     { id: 'gpt-image-1', label: 'OpenAI GPT-Image-1 (Präzise Regie & Text)' },
@@ -374,7 +378,7 @@ export function getDefaultEaselEngineConfig(): EaselEngineConfig {
     ollamaUrlForVramRelease: 'http://localhost:11434',
     routeChatImagesToLocal: false,
     cloudProvider: 'gemini',
-    cloudModel: 'gemini-3.1-flash-lite-image',
+    cloudModel: 'gemini-2.5-flash-image',
     autoEnhancePrompt: true,
     panelWidthPx: 500, uiMode: 'simple', workspaceLayout: 'backdrop', resolutionTier: '1K', stripExifBeforeUpload: true, embedRecipeInPng: true, storyboardSecondsPerSlide: 3.5, storyboardResolution: '1080p', storyboardSubtitles: true,
   };

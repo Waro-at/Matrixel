@@ -9,6 +9,7 @@ import {
   type LocalUserProfile,
 } from '../constants/avatars';
 import { useTranslation } from '../i18n/LanguageContext';
+import { ResizableModalFrame } from './ui/ResizableModalFrame';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -86,13 +87,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
       onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('profile.title')}
     >
-      <div
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-2xl p-5 sm:p-6 space-y-5"
+      <ResizableModalFrame
+        storageKey="profile"
+        defaultWidth={520}
+        minWidth={420}
+        maxWidth={860}
+        ariaLabel={t('profile.title')}
         onClick={(e) => e.stopPropagation()}
+        className="mx-window w-full max-h-[90vh] overflow-y-auto shadow-2xl p-5 sm:p-6 space-y-5"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
@@ -117,7 +120,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Live Preview + Name Input */}
-          <div className="flex items-center gap-4 rounded-2xl bg-[var(--lumina-surface)] border border-black/8 dark:border-white/8 p-3.5">
+          <div className="mx-card flex items-center gap-4 p-3.5">
             <img
               src={avatarInput}
               alt={sanitizeUserName(nameInput)}
@@ -285,7 +288,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
+      </ResizableModalFrame>
     </div>
   );
 };

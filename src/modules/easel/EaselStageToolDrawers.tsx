@@ -52,21 +52,21 @@ export function EaselStageToolDrawers(p: Props) {
 
   if (p.activeTool === 'brush') {
     return (
-      <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-2.5 space-y-2 text-[11px] text-gray-200">
+      <div className="rounded-xl border border-emerald-500/40 bg-emerald-50/90 dark:bg-emerald-950/40 p-2.5 space-y-2 text-[11px] text-gray-800 dark:text-gray-200">
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={() => p.setBrushSubTool('paint')}
-            className={`px-2.5 py-1 rounded-lg font-semibold ${p.brushSubTool === 'paint' ? 'bg-emerald-500 text-white' : 'bg-gray-800 text-gray-300'}`}>
+            className={`px-2.5 py-1 rounded-lg font-semibold ${p.brushSubTool === 'paint' ? 'bg-emerald-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
             🖌️ Stelle markieren
           </button>
           <button type="button" onClick={() => p.setBrushSubTool('erase')}
-            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 ${p.brushSubTool === 'erase' ? 'bg-amber-500 text-white' : 'bg-gray-800 text-gray-300'}`}>
+            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 ${p.brushSubTool === 'erase' ? 'bg-amber-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
             <Eraser className="w-3.5 h-3.5" /> Radierer
           </button>
           <button type="button" onClick={p.onUndoMask} disabled={!p.canUndoMask}
-            className="px-2 py-1 rounded-lg bg-gray-800 text-gray-200 disabled:opacity-40 flex items-center gap-1" title="Strg+Z">
+            className="px-2 py-1 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-40 flex items-center gap-1" title="Strg+Z">
             <Undo2 className="w-3.5 h-3.5" /> Zurück
           </button>
-          <button type="button" onClick={p.onClearMask} className="px-2 py-1 rounded-lg bg-gray-800 text-rose-300 ml-auto">
+          <button type="button" onClick={p.onClearMask} className="px-2 py-1 rounded-lg bg-gray-100 dark:bg-gray-800 text-rose-600 dark:text-rose-300 hover:bg-gray-200 dark:hover:bg-gray-700 ml-auto">
             Markierung leeren
           </button>
         </div>
@@ -75,7 +75,7 @@ export function EaselStageToolDrawers(p: Props) {
           <input type="range" min={8} max={110} value={p.brushSize} onChange={(e) => p.setBrushSize(Number(e.target.value))} className="flex-1 accent-emerald-400" />
           <span className="font-mono w-10 text-right">{p.brushSize}px</span>
         </div>
-        <p className="text-[10px] text-emerald-300/90">
+        <p className="text-[10px] text-emerald-700 dark:text-emerald-300/90">
           Male grün über die gewünschte Stelle im Bild und beschreibe im Wunschfeld, was genau dort erscheinen oder sich ändern soll.
         </p>
       </div>
@@ -84,9 +84,9 @@ export function EaselStageToolDrawers(p: Props) {
 
   if (p.activeTool === 'text') {
     return (
-      <div className="rounded-xl border border-blue-500/40 bg-slate-900/90 p-2.5 space-y-2 text-[11px] text-gray-200">
+      <div className="rounded-xl border border-blue-500/40 bg-white/95 dark:bg-slate-900/90 p-2.5 space-y-2 text-[11px] text-gray-800 dark:text-gray-200">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-blue-300">
+          <span className="font-semibold text-blue-700 dark:text-blue-300">
             🔤 {isPro ? 'Profi-Typografie (Text direkt auf dem Bild mit Maus ziehen!)' : 'Grußkarten- & Bild-Text'}
           </span>
           <div className="flex items-center gap-1">
@@ -104,7 +104,7 @@ export function EaselStageToolDrawers(p: Props) {
               <button type="button" onClick={() => {
                 p.setTextLayers((prev) => prev.filter((l) => l.id !== curLayer.id));
                 p.setSelectedTextId(null);
-              }} className="p-1 rounded bg-gray-800 text-rose-400" title="Text-Ebene entfernen"><Trash2 className="w-3.5 h-3.5" /></button>
+              }} className="p-1 rounded bg-gray-100 dark:bg-gray-800 text-rose-600 dark:text-rose-300 hover:bg-gray-200 dark:hover:bg-gray-700" title="Text-Ebene entfernen"><Trash2 className="w-3.5 h-3.5" /></button>
             )}
           </div>
         </div>
@@ -113,7 +113,7 @@ export function EaselStageToolDrawers(p: Props) {
           <div className="flex flex-wrap gap-1">
             {p.textLayers.map((l, idx) => (
               <button key={l.id} type="button" onClick={() => p.setSelectedTextId(l.id)}
-                className={`px-2 py-0.5 rounded text-[10px] ${curLayer?.id === l.id ? 'bg-blue-500 text-white' : 'bg-gray-800 text-gray-300'}`}>
+                className={`px-2 py-0.5 rounded text-[10px] ${curLayer?.id === l.id ? 'bg-blue-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
                 #{idx + 1} {l.text.slice(0, 14) || 'Leer'}
               </button>
             ))}
@@ -123,7 +123,7 @@ export function EaselStageToolDrawers(p: Props) {
         <div className="flex gap-1.5">
           <textarea rows={isPro ? 2 : 1} value={curLayer?.text || ''} onChange={(e) => patchLayer({ text: e.target.value })}
             placeholder="Text eingeben (z. B. Herzlichen Glückwunsch!)"
-            className="flex-1 rounded-lg bg-gray-950 border border-gray-700 px-2.5 py-1.5 text-xs text-white" />
+            className="flex-1 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 px-2.5 py-1.5 text-xs text-gray-900 dark:text-white" />
           <input type="color" value={curLayer?.color || '#ffffff'} onChange={(e) => patchLayer({ color: e.target.value })}
             title="Textfarbe" className="w-9 h-9 rounded cursor-pointer bg-transparent border-0" />
         </div>
@@ -133,7 +133,7 @@ export function EaselStageToolDrawers(p: Props) {
             <div className="flex gap-1">
               {([['Oben', 14], ['Mitte', 50], ['Unten', 86]] as const).map(([lbl, yp]) => (
                 <button key={lbl} type="button" onClick={() => patchLayer({ yPct: yp, xPct: 50 })}
-                  className={`px-2.5 py-1 rounded-lg ${Math.abs((curLayer?.yPct ?? 86) - yp) < 10 ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-300'}`}>{lbl}</button>
+                  className={`px-2.5 py-1 rounded-lg ${Math.abs((curLayer?.yPct ?? 86) - yp) < 10 ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>{lbl}</button>
               ))}
             </div>
             <button type="button" disabled={p.busyOp || !curLayer?.text.trim()} onClick={p.onApplyDarkroomAndText}
@@ -145,7 +145,7 @@ export function EaselStageToolDrawers(p: Props) {
           <div className="space-y-2 pt-1">
             <div className="grid grid-cols-2 gap-1.5">
               <select value={curLayer?.fontFamily || 'sans'} onChange={(e) => patchLayer({ fontFamily: e.target.value as EaselFontFamily })}
-                className="rounded-lg bg-gray-950 border border-gray-700 px-2 py-1 text-xs">
+                className="rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-900 dark:text-white">
                 <option value="sans">Modern Klar (Sans)</option>
                 <option value="serif">Edel Buchdruck (Serif)</option>
                 <option value="script">Handschrift / Karte</option>
@@ -153,10 +153,10 @@ export function EaselStageToolDrawers(p: Props) {
                 <option value="mono">Technisch (Mono)</option>
               </select>
               <div className="flex gap-1">
-                <button type="button" onClick={() => patchLayer({ bold: !curLayer?.bold })} className={`flex-1 rounded font-bold ${curLayer?.bold ? 'bg-blue-600 text-white' : 'bg-gray-800'}`}>B</button>
-                <button type="button" onClick={() => patchLayer({ italic: !curLayer?.italic })} className={`flex-1 rounded italic ${curLayer?.italic ? 'bg-blue-600 text-white' : 'bg-gray-800'}`}>I</button>
-                <button type="button" onClick={() => patchLayer({ uppercase: !curLayer?.uppercase })} className={`flex-1 rounded ${curLayer?.uppercase ? 'bg-blue-600 text-white' : 'bg-gray-800'}`}>AA</button>
-                <button type="button" onClick={() => patchLayer({ bgBox: !curLayer?.bgBox })} className={`px-2 rounded ${curLayer?.bgBox ? 'bg-blue-600 text-white' : 'bg-gray-800'}`} title="Milchglas-Banner">Box</button>
+                <button type="button" onClick={() => patchLayer({ bold: !curLayer?.bold })} className={`flex-1 rounded font-bold ${curLayer?.bold ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>B</button>
+                <button type="button" onClick={() => patchLayer({ italic: !curLayer?.italic })} className={`flex-1 rounded italic ${curLayer?.italic ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>I</button>
+                <button type="button" onClick={() => patchLayer({ uppercase: !curLayer?.uppercase })} className={`flex-1 rounded ${curLayer?.uppercase ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>AA</button>
+                <button type="button" onClick={() => patchLayer({ bgBox: !curLayer?.bgBox })} className={`px-2 rounded ${curLayer?.bgBox ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`} title="Milchglas-Banner">Box</button>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-x-3 gap-y-1">
@@ -192,10 +192,10 @@ export function EaselStageToolDrawers(p: Props) {
       { key: 'grain', label: 'Filmkorn', min: 0, max: 55, proOnly: true },
     ];
     return (
-      <div className="rounded-xl border border-amber-500/40 bg-slate-900/90 p-2.5 space-y-2 text-[11px] text-gray-200">
+      <div className="rounded-xl border border-amber-500/40 bg-white/95 dark:bg-slate-900/90 p-2.5 space-y-2 text-[11px] text-gray-800 dark:text-gray-200">
         <div className="flex items-center justify-between">
-          <span className="font-semibold text-amber-300">🎚️ {isPro ? 'Lightroom-Dunkelkammer' : 'Licht & Stimmung'}</span>
-          <button type="button" onClick={() => p.setDarkroom(DEFAULT_DARKROOM)} className="text-[10px] text-gray-400 hover:text-white">Zurücksetzen</button>
+          <span className="font-semibold text-amber-700 dark:text-amber-300">🎚️ {isPro ? 'Lightroom-Dunkelkammer' : 'Licht & Stimmung'}</span>
+          <button type="button" onClick={() => p.setDarkroom(DEFAULT_DARKROOM)} className="text-[10px] text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Zurücksetzen</button>
         </div>
         <div className="grid grid-cols-2 gap-x-3 gap-y-1">
           {sliders.filter((s) => isPro || !s.proOnly).map((s) => (
@@ -212,7 +212,7 @@ export function EaselStageToolDrawers(p: Props) {
             <div className="flex items-center gap-1">
               {(['image/png', 'image/jpeg', 'image/webp'] as const).map((fmt) => (
                 <button key={fmt} type="button" onClick={() => p.setExportFormat(fmt)}
-                  className={`px-2 py-0.5 rounded text-[10px] uppercase ${p.exportFormat === fmt ? 'bg-amber-500 text-black font-bold' : 'bg-gray-800 text-gray-300'}`}>
+                  className={`px-2 py-0.5 rounded text-[10px] uppercase ${p.exportFormat === fmt ? 'bg-amber-500 text-black font-bold' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
                   {fmt.replace('image/', '')}
                 </button>
               ))}
@@ -229,9 +229,9 @@ export function EaselStageToolDrawers(p: Props) {
 
   // Transform / Freisteller / Outpainting
   return (
-    <div className="rounded-xl border border-purple-500/40 bg-slate-900/90 p-2.5 space-y-2.5 text-[11px] text-gray-200">
+    <div className="rounded-xl border border-purple-500/40 bg-white/95 dark:bg-slate-900/90 p-2.5 space-y-2.5 text-[11px] text-gray-800 dark:text-gray-200">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-semibold text-purple-300 mr-1">✂️ Freisteller:</span>
+        <span className="font-semibold text-purple-700 dark:text-purple-300 mr-1">✂️ Freisteller:</span>
         <input type="range" min={12} max={75} value={p.bgTolerance} onChange={(e) => p.setBgTolerance(Number(e.target.value))} title="Farb-Toleranz" className="w-20 accent-purple-400" />
         <button type="button" disabled={p.busyOp} onClick={p.onRemoveBg}
           className="px-2.5 py-1 rounded-lg bg-purple-600 text-white font-semibold flex items-center gap-1 disabled:opacity-40">
@@ -239,18 +239,18 @@ export function EaselStageToolDrawers(p: Props) {
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-semibold text-indigo-300 mr-1">↔️ KI-Anbau (Outpaint):</span>
+        <span className="font-semibold text-indigo-700 dark:text-indigo-300 mr-1">↔️ KI-Anbau (Outpaint):</span>
         <button type="button" disabled={p.busyOp} onClick={() => p.onOutpaint('16:9')} className="px-2 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white flex items-center gap-1"><Sparkles className="w-3 h-3" /> Auf 16:9 verbreitern</button>
         <button type="button" disabled={p.busyOp} onClick={() => p.onOutpaint('9:16')} className="px-2 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white">Auf 9:16 erhöhen</button>
         <button type="button" disabled={p.busyOp} onClick={() => p.onOutpaint('zoom140')} className="px-2 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white">1.4× Herauszoomen</button>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-gray-400 mr-1">Geometrie:</span>
-        <button type="button" onClick={() => p.onGeometryOp('rotate90')} className="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 flex items-center gap-1"><RotateCw className="w-3 h-3" /> 90°</button>
-        <button type="button" onClick={() => p.onGeometryOp('flipH')} className="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 flex items-center gap-1"><FlipHorizontal className="w-3 h-3" /> Spiegeln H</button>
-        <button type="button" onClick={() => p.onGeometryOp('flipV')} className="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 flex items-center gap-1"><FlipVertical className="w-3 h-3" /> Spiegeln V</button>
+        <span className="text-gray-600 dark:text-gray-400 mr-1">Geometrie:</span>
+        <button type="button" onClick={() => p.onGeometryOp('rotate90')} className="px-2 py-1 rounded bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 flex items-center gap-1"><RotateCw className="w-3 h-3" /> 90°</button>
+        <button type="button" onClick={() => p.onGeometryOp('flipH')} className="px-2 py-1 rounded bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 flex items-center gap-1"><FlipHorizontal className="w-3 h-3" /> Spiegeln H</button>
+        <button type="button" onClick={() => p.onGeometryOp('flipV')} className="px-2 py-1 rounded bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 flex items-center gap-1"><FlipVertical className="w-3 h-3" /> Spiegeln V</button>
         {(['1:1', '16:9', '9:16', '4:3'] as EaselAspectRatio[]).map((r) => (
-          <button key={r} type="button" onClick={() => p.onGeometryOp({ cropRatio: r })} className="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700">Zuschnitt {r}</button>
+          <button key={r} type="button" onClick={() => p.onGeometryOp({ cropRatio: r })} className="px-2 py-1 rounded bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700">Zuschnitt {r}</button>
         ))}
       </div>
     </div>

@@ -47,6 +47,13 @@ import {
   generateDocumentAttachment,
   isPureImageGenerationModel,
 } from '../utils/documentTool';
+import {
+  PROJECT_INSPECTOR_OPENAI_TOOLS,
+  PROJECT_INSPECTOR_SYSTEM_HINT,
+  executeProjectInspectorTool,
+  isProjectInspectorToolName,
+  probeWorkbenchInspectorAvailable,
+} from '../utils/projectInspectorTool';
 
 export { nativeFetch } from './nativeHttp';
 
@@ -322,6 +329,87 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     requiresPaidKey: true,
     tagline: 'modelTag.openrouter:qwen/qwen3-235b-a22b',
   },
+  {
+    id: 'openrouter:black-forest-labs/flux.2-pro',
+    provider: 'openrouter',
+    providerLabel: 'OpenRouter',
+    modelId: 'black-forest-labs/flux.2-pro',
+    name: 'FLUX.2 Pro (via OpenRouter)',
+    category: 'image',
+    roleLabel: 'modelRole.cloud',
+    contextLabel: 'modelCtx.cloud',
+    speedLabel: 'modelSpeed.balanced',
+    capabilities: ['modelCap.imageTool', 'OpenRouter'],
+    supportsThinking: false,
+    supportsTemperature: false,
+    recommended: true,
+    requiresPaidKey: true,
+    tagline: 'modal.model.customTagline',
+  },
+  {
+    id: 'openrouter:black-forest-labs/flux.2-flex',
+    provider: 'openrouter',
+    providerLabel: 'OpenRouter',
+    modelId: 'black-forest-labs/flux.2-flex',
+    name: 'FLUX.2 Flex (via OpenRouter)',
+    category: 'image',
+    roleLabel: 'modelRole.cloud',
+    contextLabel: 'modelCtx.cloud',
+    speedLabel: 'modelSpeed.balanced',
+    capabilities: ['modelCap.imageTool', 'OpenRouter'],
+    supportsThinking: false,
+    supportsTemperature: false,
+    requiresPaidKey: true,
+    tagline: 'modal.model.customTagline',
+  },
+  {
+    id: 'openrouter:black-forest-labs/flux.2-klein-4b',
+    provider: 'openrouter',
+    providerLabel: 'OpenRouter',
+    modelId: 'black-forest-labs/flux.2-klein-4b',
+    name: 'FLUX.2 Schnell / Klein (via OpenRouter)',
+    category: 'image',
+    roleLabel: 'modelRole.cloud',
+    contextLabel: 'modelCtx.cloud',
+    speedLabel: 'modelSpeed.veryFast',
+    capabilities: ['modelCap.imageTool', 'modelCap.cheap'],
+    supportsThinking: false,
+    supportsTemperature: false,
+    requiresPaidKey: true,
+    tagline: 'modal.model.customTagline',
+  },
+  {
+    id: 'openrouter:google/gemini-2.5-flash-image-preview',
+    provider: 'openrouter',
+    providerLabel: 'OpenRouter',
+    modelId: 'google/gemini-2.5-flash-image-preview',
+    name: 'Gemini 2.5 Flash Image (via OpenRouter)',
+    category: 'image',
+    roleLabel: 'modelRole.cloud',
+    contextLabel: 'modelCtx.cloud',
+    speedLabel: 'modelSpeed.fast',
+    capabilities: ['modelCap.imageTool', 'modelCap.vision'],
+    supportsThinking: false,
+    supportsTemperature: false,
+    requiresPaidKey: true,
+    tagline: 'modal.model.customTagline',
+  },
+  {
+    id: 'openrouter:bytedance-seed/seedream-4.5',
+    provider: 'openrouter',
+    providerLabel: 'OpenRouter',
+    modelId: 'bytedance-seed/seedream-4.5',
+    name: 'Seedream 4.5 (via OpenRouter)',
+    category: 'image',
+    roleLabel: 'modelRole.cloud',
+    contextLabel: 'modelCtx.cloud',
+    speedLabel: 'modelSpeed.fast',
+    capabilities: ['modelCap.imageTool', 'OpenRouter'],
+    supportsThinking: false,
+    supportsTemperature: false,
+    requiresPaidKey: true,
+    tagline: 'modal.model.customTagline',
+  },
 
   // Anthropic Claude
   {
@@ -444,6 +532,22 @@ export const EXTERNAL_CLOUD_MODELS: GeminiCloudModelOption[] = [
     supportsTemperature: false,
     requiresPaidKey: true,
     tagline: 'modelTag.openai:o4-mini',
+  },
+  {
+    id: 'openai:gpt-image-1',
+    provider: 'openai',
+    providerLabel: 'OpenAI',
+    modelId: 'gpt-image-1',
+    name: 'GPT Image 1',
+    category: 'image',
+    roleLabel: 'modelRole.cloud',
+    contextLabel: 'modelCtx.cloud',
+    speedLabel: 'modelSpeed.balanced',
+    capabilities: ['modelCap.imageTool', 'OpenAI'],
+    supportsThinking: false,
+    supportsTemperature: false,
+    requiresPaidKey: true,
+    tagline: 'modal.model.customTagline',
   },
 
   // Mistral AI (EU)
@@ -2201,17 +2305,62 @@ export async function streamChatCompletion(params: {
   } = params;
   let mutableArchivedMessages = archivedMessages ?? [];
   let remoteArchiveFetchedInTurn = false;
-  const messages = applyDocumentRetentionDiet(
+
+  const normalizeWorkbenchHistoryMessages = (msgs: ChatMessage[]): ChatMessage[] => {
+    return msgs.map((m) => {
+      if (
+        m.senderName?.includes('Werkbank') ||
+        m.modelLabel?.includes('Werkbank') ||
+        m.content.trim().startsWith('🛠️ **Werkbank') ||
+        m.content.trim().startsWith('🛠️ Werkbank') ||
+        m.content.trim().startsWith('📥 **Auftrag für deinen PC')
+      ) {
+        const cleanContent = m.content.replace(/:::details[\s\S]*?:::/g, '').trim();
+        return {
+          ...m,
+          role: 'user',
+          senderName: 'System-Werkbank',
+          content: `[SYSTEM-RÜCKMELDUNG DER WERKBANK – NIEMALS VOM ASSISTENTEN SELBST AUSGEBEN]:\n${cleanContent}`,
+        };
+      }
+      return m;
+    });
+  };
+
+  const stripHallucinatedWorkbenchTail = (text: string): string => {
+    const parts = text.split(/(<think>[\s\S]*?<\/think>)/);
+    return parts
+      .map((part) => {
+        if (part.startsWith('<think>')) return part;
+        const lines = part.split('\n');
+        const outLines: string[] = [];
+        for (const line of lines) {
+          if (
+            line.startsWith('[KI Werkbank-Protokoll]:') ||
+            line.startsWith('🛠️ **Werkbank 2.0 Ergebnis') ||
+            line.startsWith('🛠️ Werkbank 2.0 Ergebnis') ||
+            line.startsWith(':::details-open[Technische Details')
+          ) {
+            break;
+          }
+          outLines.push(line);
+        }
+        return outLines.join('\n');
+      })
+      .join('');
+  };
+
+  const messages = normalizeWorkbenchHistoryMessages(applyDocumentRetentionDiet(
     applyImageRetentionDiet(rawInputMessages, imageRetentionCount),
     documentRetentionCount
-  );
+  ));
   const callbacks: StreamCallbacks = {
     ...rawCallbacks,
     onToken: (accumulatedText: string) => {
-      rawCallbacks.onToken(stripLeadingAssistantPrefixes(accumulatedText));
+      rawCallbacks.onToken(stripHallucinatedWorkbenchTail(stripLeadingAssistantPrefixes(accumulatedText)));
     },
     onComplete: (finalText: string, metrics?: MessageMetrics) => {
-      rawCallbacks.onComplete(stripLeadingAssistantPrefixes(finalText), metrics);
+      rawCallbacks.onComplete(stripHallucinatedWorkbenchTail(stripLeadingAssistantPrefixes(finalText)), metrics);
     },
   };
   const resolvedIdentity = resolveModelProviderAndName(profile, model);
@@ -2376,6 +2525,7 @@ export async function streamChatCompletion(params: {
         content: string;
         attachments?: Array<{ mimeType: string; data: string; name: string }>;
         tool_calls?: OpenAiToolCall[];
+        reasoning_details?: unknown[];
         tool_call_id?: string;
         name?: string;
       }> = payloadMessages.map((m) => ({
@@ -2386,12 +2536,16 @@ export async function streamChatCompletion(params: {
 
       const executeRecallToolCalls = async (
         calls: OpenAiToolCall[],
-        assistantDraftText: string
+        assistantDraftText: string,
+        reasoningDetails?: unknown[]
       ) => {
         extMessages.push({
           role: 'assistant',
           content: assistantDraftText || '',
           tool_calls: calls,
+          ...(Array.isArray(reasoningDetails) && reasoningDetails.length > 0
+            ? { reasoning_details: reasoningDetails }
+            : {}),
         });
         for (const tc of calls) {
           let parsedArgs: Record<string, unknown> = {};
@@ -2466,6 +2620,27 @@ export async function streamChatCompletion(params: {
               name: tc.function.name,
               content: `Die Datei "${docAtt.name}" (${docAtt.mimeType}) wurde erfolgreich erstellt und direkt im Chat zum Download bereitgestellt.`,
             });
+          } else if (isProjectInspectorToolName(tc.function.name)) {
+            let inspectorArgs: Record<string, unknown> = {};
+            try {
+              const rawParsed = JSON.parse(tc.function.arguments || '{}');
+              if (rawParsed && typeof rawParsed === 'object') {
+                inspectorArgs = rawParsed as Record<string, unknown>;
+              }
+            } catch {
+              // ignore malformed JSON
+            }
+            const inspectorOut = await executeProjectInspectorTool(
+              tc.function.name,
+              inspectorArgs,
+              callbacks
+            );
+            extMessages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              name: tc.function.name,
+              content: inspectorOut,
+            });
           } else {
             extMessages.push({
               role: 'tool',
@@ -2483,14 +2658,23 @@ export async function streamChatCompletion(params: {
         status === 422 ||
         /\b(tool|tools|function|tool_choice|support)/i.test(msg);
 
-      for (let round = 0; round < 4; round++) {
-        const roundTools =
-          toolsEnabled && round < 3
-            ? [
-                CREATE_DOCUMENT_OPENAI_TOOL,
-                ...(extArchiveAllowed ? [RECALL_CHAT_HISTORY_OPENAI_TOOL] : []),
-              ]
-            : undefined;
+      const inspectorAvailable = toolsEnabled ? await probeWorkbenchInspectorAvailable() : false;
+      const effectiveSystemWithInspector =
+        inspectorAvailable && !effectiveExtSystemPrompt.includes('search_project_code')
+          ? `${effectiveExtSystemPrompt}\n\n${PROJECT_INSPECTOR_SYSTEM_HINT}`
+          : effectiveExtSystemPrompt;
+      const maxToolRounds = inspectorAvailable ? 32 : 8;
+      let forceFinalAnswerOnly = false;
+
+      for (let round = 0; round < maxToolRounds; round++) {
+        const isFinalSynthesisRound = forceFinalAnswerOnly || round >= maxToolRounds - 1;
+        const roundTools = toolsEnabled
+          ? [
+              CREATE_DOCUMENT_OPENAI_TOOL,
+              ...(extArchiveAllowed ? [RECALL_CHAT_HISTORY_OPENAI_TOOL] : []),
+              ...(inspectorAvailable ? PROJECT_INSPECTOR_OPENAI_TOOLS : []),
+            ]
+          : undefined;
 
         if (useNativeDirectExt) {
           try {
@@ -2498,7 +2682,7 @@ export async function streamChatCompletion(params: {
               provider: extProvider,
               model: extModel,
               messages: extMessages,
-              systemInstruction: effectiveExtSystemPrompt,
+              systemInstruction: effectiveSystemWithInspector,
               temperature: profile.temperature,
               thinkingLevel,
               ...(typeof maxOutputTokens === 'number' ? { maxOutputTokens } : {}),
@@ -2509,7 +2693,7 @@ export async function streamChatCompletion(params: {
               signal,
               callbacks,
             });
-            if (nativeRes.toolCalls && nativeRes.toolCalls.length > 0 && round < 3) {
+            if (nativeRes.toolCalls && nativeRes.toolCalls.length > 0 && round < maxToolRounds - 1) {
               await executeRecallToolCalls(nativeRes.toolCalls, nativeRes.assistantText ?? '');
               continue;
             }
@@ -2534,11 +2718,16 @@ export async function streamChatCompletion(params: {
             provider: extProvider,
             model: extModel,
             messages: extMessages,
-            systemInstruction: effectiveExtSystemPrompt,
+            systemInstruction: effectiveSystemWithInspector,
             temperature: profile.temperature,
             thinkingLevel,
             ...(typeof maxOutputTokens === 'number' ? { maxOutputTokens } : {}),
-            ...(roundTools ? { tools: roundTools } : {}),
+            ...(roundTools
+              ? {
+                  tools: roundTools,
+                  ...(isFinalSynthesisRound ? { toolChoice: 'none' } : {}),
+                }
+              : {}),
           }),
           signal,
         });
@@ -2574,6 +2763,7 @@ export async function streamChatCompletion(params: {
         let receivedAnySseEvent = false;
         let receivedDoneEvent = false;
         let roundToolCalls: OpenAiToolCall[] = [];
+        let roundReasoningDetails: unknown[] | undefined;
         let roundAssistantText = '';
         let sseErrorHttpStatus: number | undefined;
         let extAttachmentCount = 0;
@@ -2603,6 +2793,7 @@ export async function streamChatCompletion(params: {
             httpStatus?: number;
             done?: boolean;
             toolCalls?: OpenAiToolCall[];
+            reasoningDetails?: unknown[];
             usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
           };
           try {
@@ -2618,6 +2809,9 @@ export async function streamChatCompletion(params: {
           }
           if (Array.isArray(parsed.toolCalls) && parsed.toolCalls.length > 0) {
             roundToolCalls = parsed.toolCalls;
+          }
+          if (Array.isArray(parsed.reasoningDetails) && parsed.reasoningDetails.length > 0) {
+            roundReasoningDetails = parsed.reasoningDetails;
           }
           if (parsed.step) callbacks.onStep?.(parsed.step);
           if (parsed.status) callbacks.onStatus?.(parsed.status);
@@ -2693,12 +2887,26 @@ export async function streamChatCompletion(params: {
           throw sseErr;
         }
 
-        if (roundToolCalls.length > 0 && round < 3) {
+        if (roundToolCalls.length > 0 && !isFinalSynthesisRound) {
           if (inThoughtBlock) {
             accumulated += '\n</think>\n\n';
             inThoughtBlock = false;
           }
-          await executeRecallToolCalls(roundToolCalls, roundAssistantText);
+          await executeRecallToolCalls(roundToolCalls, roundAssistantText, roundReasoningDetails);
+          continue;
+        }
+
+        if (
+          round > 0 &&
+          !roundAssistantText.trim() &&
+          extAttachmentCount === 0 &&
+          !isFinalSynthesisRound
+        ) {
+          if (inThoughtBlock) {
+            accumulated += '\n</think>\n\n';
+            inThoughtBlock = false;
+          }
+          forceFinalAnswerOnly = true;
           continue;
         }
 
@@ -2711,6 +2919,11 @@ export async function streamChatCompletion(params: {
           callbacks.onToken(accumulated);
         }
         if (!accumulated.trim() && extAttachmentCount === 0) {
+          if (round > 0 && (toolsEnabled || !forceFinalAnswerOnly)) {
+            forceFinalAnswerOnly = true;
+            toolsEnabled = false;
+            continue;
+          }
           if (!receivedAnySseEvent) {
             throw new Error(
               `${providerLabel}: Stream vom Matrixel-Server kam leer an (WLAN/Proxy/Verbindung prüfen).`

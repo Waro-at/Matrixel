@@ -1,4 +1,5 @@
 import { EaselIcon } from './EaselIcon';
+import { ChatImageCardFooter } from './chat/ChatImageCardFooter';
 
 function formatMarkdownForPdfPrint(rawMd: string): string {
   const esc = (s: string) =>
@@ -152,6 +153,7 @@ import {
   RotateCcw,
   Settings,
   Share2,
+  Table,
   Trash2,
   Volume2,
   VolumeX,
@@ -766,7 +768,7 @@ const LiveActivityTimeline: React.FC<{
   const visibleSteps = steps && steps.length > 0 ? steps : [];
 
   return (
-    <div className="rounded-2xl border border-black/8 dark:border-white/10 bg-[var(--lumina-surface)] px-4 py-3 space-y-2.5">
+    <div className="mx-card rounded-2xl border border-black/8 dark:border-white/10 bg-[var(--lumina-surface)] px-4 py-3 space-y-2.5">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <LuminaMark size={16} state={phase} className="shrink-0" />
@@ -2150,10 +2152,11 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           e.stopPropagation();
           void handleDownloadAttachment(att);
         }}
-        className="inline-flex items-center gap-1 rounded-lg border border-black/10 dark:border-white/12 bg-[var(--lumina-surface-elevated)] hover:bg-[var(--lumina-surface-hover)] px-2 py-0.5 text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors shrink-0"
+        className="mx-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-[var(--lumina-surface-hover)] transition-colors cursor-pointer shrink-0"
         title={ct(language, 'confSaveFileBtn')}
       >
-        <span>{ct(language, 'attDownloadBtn')}</span>
+        <Download className="w-3.5 h-3.5 shrink-0 text-[var(--lumina-accent-text)]" />
+        <span>{ct(language, 'attDownloadBtn').replace(/^⬇️\s*/, '')}</span>
       </button>
     );
   };
@@ -2233,7 +2236,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         <div
           key={att.id}
           {...viewOnlyEvents}
-          className={`inline-flex flex-col overflow-hidden rounded-2xl border border-black/10 dark:border-white/10 bg-[var(--lumina-surface)] ${
+          className={`mx-card inline-flex flex-col overflow-hidden rounded-2xl border border-black/10 dark:border-white/10 bg-[var(--lumina-surface)] ${
             isViewOnly ? 'select-none' : ''
           }`}
         >
@@ -2260,73 +2263,64 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 : 'max-h-96 object-contain bg-[#F8F9FA] dark:bg-[#1E1F20]'
             } cursor-zoom-in ${isViewOnly ? 'select-none' : ''}`}
           />
-          {!isViewOnly && (
-            <div className="flex flex-wrap items-center justify-end gap-3 px-2.5 py-1.5 border-t border-black/6 dark:border-white/8 bg-black/[0.02] dark:bg-white/[0.02]">
-              <button
-                type="button"
-                onClick={async (ev) => {
-                  ev.stopPropagation();
-                  try {
-                    let blob: Blob | null = null;
-                    if (imgUrl.startsWith('data:')) {
-                      const comma = imgUrl.indexOf(',');
-                      const bstr = atob(imgUrl.slice(comma + 1));
-                      const u8 = new Uint8Array(bstr.length);
-                      for (let i = 0; i < bstr.length; i++) u8[i] = bstr.charCodeAt(i);
-                      blob = new Blob([u8], { type: att.mimeType || 'image/png' });
-                    } else {
-                      const r = await fetch(imgUrl);
-                      if (r.ok) blob = await r.blob();
-                    }
-                    if (!blob) return;
-                    const file = new File([blob], att.name || 'chat-bild.png', { type: blob.type || 'image/png' });
-                    window.dispatchEvent(
-                      new CustomEvent('matrixel:open-backdrop-stage', {
-                        detail: { stage: 'whiteboard', forceOpen: true },
-                      })
-                    );
-                    window.setTimeout(() => {
-                      window.dispatchEvent(
-                        new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } })
-                      );
-                    }, 90);
-                  } catch {}
-                }}
-                title={t('messageList.sendToWhiteboardTitle')}
-                className="text-[11px] font-semibold text-[var(--lumina-accent-text)] hover:underline inline-flex items-center gap-1"
-              >
-                <Pencil className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('messageList.sendToWhiteboard')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={(ev) => {
-                  ev.stopPropagation();
+          <ChatImageCardFooter
+            fileName={att.name}
+            isViewOnly={isViewOnly}
+            viewOnlyLabel={ct(language, 'attViewOnly')}
+            canDownload={canDownloadAttachment(att)}
+            whiteboardLabel={t('messageList.sendToWhiteboard')}
+            whiteboardTitle={t('messageList.sendToWhiteboardTitle')}
+            easelLabel={t('messageList.sendToEasel')}
+            easelTitle={t('messageList.sendToEaselTitle')}
+            saveLabel={ct(language, 'attDownloadBtn')}
+            saveTitle={ct(language, 'confSaveFileBtn')}
+            onSendToWhiteboard={async (ev) => {
+              ev.stopPropagation();
+              try {
+                let blob: Blob | null = null;
+                if (imgUrl.startsWith('data:')) {
+                  const comma = imgUrl.indexOf(',');
+                  const bstr = atob(imgUrl.slice(comma + 1));
+                  const u8 = new Uint8Array(bstr.length);
+                  for (let i = 0; i < bstr.length; i++) u8[i] = bstr.charCodeAt(i);
+                  blob = new Blob([u8], { type: att.mimeType || 'image/png' });
+                } else {
+                  const r = await fetch(imgUrl);
+                  if (r.ok) blob = await r.blob();
+                }
+                if (!blob) return;
+                const file = new File([blob], att.name || 'chat-bild.png', { type: blob.type || 'image/png' });
+                window.dispatchEvent(
+                  new CustomEvent('matrixel:open-backdrop-stage', {
+                    detail: { stage: 'whiteboard', forceOpen: true },
+                  })
+                );
+                window.setTimeout(() => {
                   window.dispatchEvent(
-                    new CustomEvent('matrixel:send-to-easel', {
-                      detail: {
-                        title: att.name || 'Chat-Bild',
-                        mediaId: att.mediaId,
-                        dataUrl: imgUrl,
-                        mimeType: att.mimeType || 'image/png',
-                      },
-                    })
+                    new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } })
                   );
-                }}
-                title={t('messageList.sendToEaselTitle')}
-                className="text-[11px] font-semibold text-[var(--lumina-accent-text)] hover:underline inline-flex items-center gap-1"
-              >
-                <EaselIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('messageList.sendToEasel')}</span>
-              </button>
-            </div>
-          )}
-          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-t border-black/6 dark:border-white/8 bg-[var(--lumina-surface)]">
-            <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate max-w-[160px]">
-              {att.name}
-            </span>
-            {renderAttachmentRightsControl(att)}
-          </div>
+                }, 90);
+              } catch {}
+            }}
+            onSendToEasel={(ev) => {
+              ev.stopPropagation();
+              window.dispatchEvent(
+                new CustomEvent('matrixel:send-to-easel', {
+                  detail: {
+                    title: att.name || 'Chat-Bild',
+                    mediaId: att.mediaId,
+                    dataUrl: imgUrl,
+                    mimeType: att.mimeType || 'image/png',
+                  },
+                })
+              );
+            }}
+            onSave={(ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              void handleDownloadAttachment(att);
+            }}
+          />
         </div>
       );
     }
@@ -2335,7 +2329,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       const busy = Boolean(fetchingAttIds[att.id]);
       const unavail = Boolean(missingAttUnavailable[att.id]);
       return (
-        <div key={att.id} className="inline-flex flex-col gap-2 rounded-2xl border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] p-3 max-w-xs">
+        <div key={att.id} className="mx-card inline-flex flex-col gap-2 rounded-2xl border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] p-3 max-w-xs">
           <div className="flex items-center gap-2 min-w-0">
             <ImageDown className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
             <div className="min-w-0">
@@ -2373,7 +2367,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         <div
           key={att.id}
           {...viewOnlyEvents}
-          className={`inline-flex flex-col overflow-hidden rounded-2xl border border-black/10 dark:border-white/10 bg-[var(--lumina-surface)] max-w-[320px] ${
+          className={`mx-card inline-flex flex-col overflow-hidden rounded-2xl border border-black/10 dark:border-white/10 bg-[var(--lumina-surface)] max-w-[320px] ${
             isViewOnly ? 'select-none' : ''
           }`}
         >
@@ -2409,7 +2403,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         <div
           key={att.id}
           {...viewOnlyEvents}
-          className={`rounded-2xl bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-3 py-2 space-y-2 min-w-[240px] max-w-[320px] ${
+          className={`mx-card rounded-2xl bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-3 py-2 space-y-2 min-w-[240px] max-w-[320px] ${
             isViewOnly ? 'select-none' : ''
           }`}
         >
@@ -2453,7 +2447,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       <div
         key={att.id}
         {...viewOnlyEvents}
-        className={`inline-flex items-center gap-2.5 rounded-2xl bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-3 py-2 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] ${
+        className={`mx-card inline-flex items-center gap-2.5 rounded-2xl bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-3 py-2 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] ${
           isViewOnly ? 'select-none' : ''
         }`}
       >
@@ -2503,9 +2497,10 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             {onLoadOlderMessages && (
               <button
                 type="button"
+                data-shape="pill"
                 onClick={onLoadOlderMessages}
                 disabled={isLoadingOlderMessages || isCloudQuotaPaused}
-                className="min-h-[40px] inline-flex items-center gap-2 rounded-full border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] hover:bg-[var(--lumina-surface-hover)] px-4 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs disabled:opacity-60 transition-colors"
+                className="mx-btn min-h-[40px] inline-flex items-center gap-2 rounded-full border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] hover:bg-[var(--lumina-surface-hover)] px-4 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs disabled:opacity-60 transition-colors"
               >
                 {isLoadingOlderMessages ? (
                   <>
@@ -2530,9 +2525,11 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             {onLoadAllOlderMessages && !isCloudQuotaPaused && (
               <button
                 type="button"
+                data-shape="pill"
+                data-variant="accent-soft"
                 onClick={onLoadAllOlderMessages}
                 disabled={isLoadingOlderMessages}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full border border-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/50 hover:bg-[var(--lumina-accent-soft)] px-4 py-1.5 text-xs font-semibold text-[var(--lumina-accent-soft-fg)] shadow-xs disabled:opacity-60 transition-colors"
+                className="mx-btn min-h-[40px] inline-flex items-center gap-1.5 rounded-full border border-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/50 hover:bg-[var(--lumina-accent-soft)] px-4 py-1.5 text-xs font-semibold text-[var(--lumina-accent-soft-fg)] shadow-xs disabled:opacity-60 transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{t('messageList.loadAllBtn')}</span>
@@ -2544,10 +2541,11 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1 pb-2">
             <button
               type="button"
+              data-shape="pill"
               onClick={() =>
                 setDomVisibleCount((prev) => Math.min(messages.length, prev + DOM_WINDOW_STEP))
               }
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] hover:bg-[var(--lumina-surface-hover)] px-3.5 py-1 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs transition-colors"
+              className="mx-btn min-h-[36px] inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] hover:bg-[var(--lumina-surface-hover)] px-3.5 py-1 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs transition-colors"
             >
               <ChevronUp className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
               <span>+{Math.min(DOM_WINDOW_STEP, hiddenOlderDomCount)} ({hiddenOlderDomCount})</span>
@@ -2555,8 +2553,9 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             {hiddenOlderDomCount > DOM_WINDOW_STEP && (
               <button
                 type="button"
+                data-shape="pill"
                 onClick={() => setDomVisibleCount(messages.length)}
-                className="min-h-[36px] inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/12 px-3 py-1 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
+                className="mx-btn min-h-[36px] inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/12 px-3 py-1 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
               >
                 <span>⇊ {messages.length}</span>
               </button>
@@ -2977,7 +2976,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                     </div>
                   </div>
                 ) : simpleMode ? (
-                  <div className="inline-flex items-center gap-2.5 rounded-2xl bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-4 py-3 text-sm text-[#5F6368] dark:text-[#9AA0A6]">
+                  <div className="mx-card inline-flex items-center gap-2.5 rounded-2xl bg-[var(--lumina-surface)] border border-black/8 dark:border-white/10 px-4 py-3 text-sm text-[#5F6368] dark:text-[#9AA0A6]">
                     <Loader2 className="w-4 h-4 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
                     <span>{t('messageList.oneMomentPlease')}</span>
                   </div>
@@ -3040,7 +3039,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleCopy(msg)}
-                        className="min-h-[38px] min-w-[38px] inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
+                        style={{ borderRadius: 'var(--mx-radius-btn, 0.75rem)' }}
+                        className="min-h-[38px] min-w-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
                         title={t('messageList.copyAnswerTitle')}
                         aria-label={t('messageList.copyAnswerTitle')}
                       >
@@ -3061,7 +3061,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                           <button
                             type="button"
                             onClick={() => handleExportSingleMessagePdf(msg)}
-                            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
+                            style={{ borderRadius: 'var(--mx-radius-btn, 0.75rem)' }}
+                            className="min-h-[38px] inline-flex items-center gap-1 px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
                             title="Diese Antwort als PDF drucken / speichern (Etappe 2A)"
                           >
                             <Printer className="w-3.5 h-3.5" />
@@ -3070,7 +3071,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                           <button
                             type="button"
                             onClick={() => handleExportSingleMessageMd(msg)}
-                            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
+                            style={{ borderRadius: 'var(--mx-radius-btn, 0.75rem)' }}
+                            className="min-h-[38px] inline-flex items-center gap-1 px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
                             title="Diese Antwort als Markdown (.md) speichern (Etappe 2A)"
                           >
                             <FileText className="w-3.5 h-3.5" />
@@ -3087,16 +3089,18 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                             <button
                               type="button"
                               onClick={() => handleExportTableCsv(tbl, msg.id, tIdx)}
-                              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
+                              style={{ borderRadius: 'var(--mx-radius-btn, 0.75rem)' }}
+                              className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
                               title="Tabelle als CSV für Excel / LibreOffice Calc speichern (Etappe 2B)"
                             >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>{tables.length > 1 ? `📊 CSV #${tIdx + 1}` : '📊 CSV / Excel'}</span>
+                              <Table className="w-3.5 h-3.5" />
+                              <span>{tables.length > 1 ? `CSV #${tIdx + 1}` : 'CSV / Excel'}</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleCopyTableTsv(tbl, msg.id)}
-                              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
+                              style={{ borderRadius: 'var(--mx-radius-btn, 0.75rem)' }}
+                              className="min-h-[38px] inline-flex items-center gap-1 px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
                               title="Tabelle für Excel/Calc in die Zwischenablage kopieren (Etappe 2B)"
                             >
                               <Copy className="w-3.5 h-3.5" />
@@ -3110,7 +3114,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                         <button
                           type="button"
                           onClick={() => onToggleSpeak(msg)}
-                          className="min-h-[38px] min-w-[38px] inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
+                          style={{ borderRadius: 'var(--mx-radius-btn, 0.75rem)' }}
+                          className="min-h-[38px] min-w-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
                           title={
                             loadingSpeechMessageId === msg.id
                               ? t('messageList.preparingSpeechTitle')
@@ -3140,7 +3145,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                         <button
                           type="button"
                           onClick={onRegenerate}
-                          className="min-h-[38px] min-w-[38px] inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
+                          style={{ borderRadius: 'var(--mx-radius-btn, 0.75rem)' }}
+                          className="min-h-[38px] min-w-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
                           title={t('messageList.regenerateMessage')}
                           aria-label={t('messageList.regenerateMessage')}
                         >
@@ -3158,7 +3164,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                           <button
                             type="button"
                             onClick={() => onEscalateThinking(msg.id)}
-                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/50 transition-colors"
+                            style={{ borderRadius: 'var(--mx-radius-btn, 0.75rem)' }}
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/50 transition-colors"
                             title={t('messageList.thinkDeeperTitle')}
                             aria-label={t('messageList.thinkDeeperBtn')}
                           >
@@ -3177,7 +3184,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                             type="button"
                             disabled={isWorkbenchRunning}
                             onClick={() => onExecuteInWorkbench(msg)}
-                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/50 transition-colors disabled:opacity-50"
+                            style={{ borderRadius: 'var(--mx-radius-btn, 0.75rem)' }}
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/50 transition-colors disabled:opacity-50"
                             title={
                               t('chat.runInWorkbenchTitle')
                             }
@@ -3196,7 +3204,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                           const rect = e.currentTarget.getBoundingClientRect();
                           openMessageMenu(msg, rect.left, rect.bottom + 4, 'auto');
                         }}
-                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
+                        style={{ borderRadius: 'var(--mx-radius-btn, 0.75rem)' }}
+                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center px-2 py-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
                         title={t('messageList.moreOptionsTitle')}
                         aria-label={t('messageList.moreOptionsTitle')}
                       >
@@ -3496,7 +3505,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           aria-label={ct(language, 'confSaveFileBtn')}
         >
           <div
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-black/12 dark:border-white/12 bg-[var(--lumina-surface-elevated)] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-2xl p-4 sm:p-5 space-y-3.5"
+            data-mx-modal="window"
+            className="mx-window w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-black/12 dark:border-white/12 bg-[var(--lumina-surface-elevated)] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-2xl p-4 sm:p-5 space-y-3.5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

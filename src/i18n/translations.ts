@@ -19,83 +19,6 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
     "label": "English",
     "englishName": "English",
     "locale": "en-US"
-  },
-  {
-    "code": "fr",
-    "flag": "🇫🇷",
-    "label": "Français",
-    "englishName": "French",
-    "locale": "fr-FR"
-  },
-  {
-    "code": "es",
-    "flag": "🇪🇸",
-    "label": "Español",
-    "englishName": "Spanish",
-    "locale": "es-ES"
-  },
-  {
-    "code": "it",
-    "flag": "🇮🇹",
-    "label": "Italiano",
-    "englishName": "Italian",
-    "locale": "it-IT"
-  },
-  {
-    "code": "nl",
-    "flag": "🇳🇱",
-    "label": "Nederlands",
-    "englishName": "Dutch",
-    "locale": "nl-NL"
-  },
-  {
-    "code": "pl",
-    "flag": "🇵🇱",
-    "label": "Polski",
-    "englishName": "Polish",
-    "locale": "pl-PL"
-  },
-  {
-    "code": "pt",
-    "flag": "🇵🇹",
-    "label": "Português",
-    "englishName": "Portuguese",
-    "locale": "pt-PT"
-  },
-  {
-    "code": "uk",
-    "flag": "🇺🇦",
-    "label": "Українська",
-    "englishName": "Ukrainian",
-    "locale": "uk-UA"
-  },
-  {
-    "code": "ru",
-    "flag": "🇷🇺",
-    "label": "Русский",
-    "englishName": "Russian",
-    "locale": "ru-RU"
-  },
-  {
-    "code": "tr",
-    "flag": "🇹🇷",
-    "label": "Türkçe",
-    "englishName": "Turkish",
-    "locale": "tr-TR"
-  },
-  {
-    "code": "ja",
-    "flag": "🇯🇵",
-    "label": "日本語",
-    "englishName": "Japanese",
-    "locale": "ja-JP"
-  },
-  {
-    "code": "zh",
-    "flag": "🇨🇳",
-    "label": "中文",
-    "englishName": "Chinese",
-    "locale": "zh-CN"
   }
 ];
 
@@ -104,17 +27,29 @@ export function isSupportedLanguageCode(v: unknown): v is LanguageCode {
   return typeof v === 'string' && SUPPORTED_CODE_SET.has(v);
 }
 export function getLanguageOption(code: LanguageCode): LanguageOption {
-  return SUPPORTED_LANGUAGES.find((l) => l.code === code) ?? SUPPORTED_LANGUAGES[0];
+  const normalized: LanguageCode = code === 'de' ? 'de' : 'en';
+  return SUPPORTED_LANGUAGES.find((l) => l.code === normalized) ?? SUPPORTED_LANGUAGES[0];
 }
 export function detectInitialLanguage(): LanguageCode {
   if (typeof window !== 'undefined') {
     try {
-      const s = window.localStorage.getItem(LANGUAGE_STORAGE_KEY)?.trim().toLowerCase();
-      if (isSupportedLanguageCode(s)) return s;
+      const rawStored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY)?.trim().toLowerCase();
+      if (rawStored) {
+        const base = rawStored.split(/[-_]/)[0];
+        if (base === 'de') return 'de';
+        if (base === 'en') return 'en';
+        // Früher gespeicherte nicht mehr aktive Sprachcodes sauber auf 'en' normieren:
+        try {
+          window.localStorage.setItem(LANGUAGE_STORAGE_KEY, 'en');
+        } catch {}
+        return 'en';
+      }
     } catch {}
     try {
       const b = (window.navigator.language || window.navigator.languages?.[0] || '').trim().toLowerCase().split(/[-_]/)[0];
-      if (isSupportedLanguageCode(b)) return b;
+      if (b) {
+        return b === 'de' ? 'de' : 'en';
+      }
     } catch {}
   }
   return 'de';
@@ -127,24 +62,9 @@ export type TranslationKey = keyof typeof de;
 export type TranslationDict = Record<string, string>;
 export type TranslateVars = Record<string, string | number>;
 
-// Start-schlank: Deutsch & Englisch sofort synchron geladen; die 11 weiteren Sprachen laden bei Bedarf (~105 kB pro Sprache) nach!
+// Fokus auf die beiden aktiv gepflegten Sprachen Deutsch & Englisch (de.json & en.json):
 export const TRANSLATIONS: Partial<Record<LanguageCode, TranslationDict>> = { de, en };
 
-const LOCALE_LOADERS: Partial<Record<LanguageCode, () => Promise<{ default: TranslationDict }>>> = {
-  fr: () => import('./locales/fr.json'),
-  es: () => import('./locales/es.json'),
-  it: () => import('./locales/it.json'),
-  nl: () => import('./locales/nl.json'),
-  pl: () => import('./locales/pl.json'),
-  pt: () => import('./locales/pt.json'),
-  uk: () => import('./locales/uk.json'),
-  ru: () => import('./locales/ru.json'),
-  tr: () => import('./locales/tr.json'),
-  ja: () => import('./locales/ja.json'),
-  zh: () => import('./locales/zh.json'),
-};
-
-const inFlightLoads: Partial<Record<LanguageCode, Promise<void>>> = {};
 const localeListeners = new Set<() => void>();
 
 export function subscribeLocaleDictionaryLoaded(listener: () => void): () => void {
@@ -154,31 +74,8 @@ export function subscribeLocaleDictionaryLoaded(listener: () => void): () => voi
   };
 }
 
-export function ensureLanguageLoaded(lang: LanguageCode): Promise<void> {
-  if (TRANSLATIONS[lang]) return Promise.resolve();
-  const existing = inFlightLoads[lang];
-  if (existing) return existing;
-  const loader = LOCALE_LOADERS[lang];
-  if (!loader) return Promise.resolve();
-  const p = loader()
-    .then((mod) => {
-      TRANSLATIONS[lang] = mod.default;
-      delete inFlightLoads[lang];
-      localeListeners.forEach((fn) => fn());
-    })
-    .catch(() => {
-      delete inFlightLoads[lang];
-    });
-  inFlightLoads[lang] = p;
-  return p;
-}
-
-// Falls beim App-Start bereits eine Nicht-DE/EN-Sprache aktiv ist, sofort im Hintergrund vorladen:
-if (typeof window !== 'undefined') {
-  const initial = detectInitialLanguage();
-  if (!TRANSLATIONS[initial]) {
-    void ensureLanguageLoaded(initial);
-  }
+export function ensureLanguageLoaded(_lang: LanguageCode): Promise<void> {
+  return Promise.resolve();
 }
 
 export function translateKey(
@@ -189,10 +86,8 @@ export function translateKey(
   const k = String(key);
   const fb = typeof varsOrFallback === 'string' ? varsOrFallback : undefined;
   const vars = typeof varsOrFallback === 'object' && varsOrFallback !== null ? varsOrFallback : undefined;
-  if (!TRANSLATIONS[lang]) {
-    void ensureLanguageLoaded(lang);
-  }
-  const rawVal = TRANSLATIONS[lang]?.[k] ?? en[k as TranslationKey] ?? de[k as TranslationKey] ?? fb ?? k;
+  const activeDict = lang === 'de' ? de : en;
+  const rawVal = activeDict[k as TranslationKey] ?? en[k as TranslationKey] ?? de[k as TranslationKey] ?? fb ?? k;
   if (!vars) return rawVal;
   return rawVal.replace(/\{(\w+)\}/g, (_m, t: string) =>
     Object.prototype.hasOwnProperty.call(vars, t) ? String(vars[t]) : `{${t}}`

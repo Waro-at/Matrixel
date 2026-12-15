@@ -1,0 +1,210 @@
+/* ==========================================================================
+   MATRIXEL MENÜ-, DIALOG- & KOPFTASTEN-GRAMMATIK (100 % VARIABLENGETRIEBEN)
+   Kein einziges hartcodiertes data-design: Jedes Design-Paket steuert
+   Rahmen, Tiefe, Abstände und Tastenwirkung ausschließlich über eigene
+   --mx-*-Variablen in seiner einen .design.css-Datei!
+   ========================================================================== */
+
+:root {
+  /* Dialog- & Modal-Fenster */
+  --mx-modal-bg: var(--lumina-surface);
+  --mx-modal-border: var(--mx-border-width, 1px) solid var(--mx-card-border, transparent);
+  --mx-modal-shadow: var(--mx-card-shadow, 0 0 0 transparent), 0 20px 48px -12px rgba(15, 23, 42, 0.28);
+
+  /* Kontextmenü-Gehäuse */
+  --mx-menu-bg: var(--mx-card-bg, var(--lumina-surface-elevated));
+  --mx-menu-fg: var(--mx-card-fg, inherit);
+  --mx-menu-muted-fg: color-mix(in srgb, var(--mx-menu-fg, currentColor) 62%, transparent);
+  --mx-menu-border: var(--mx-border-width, 1px) solid var(--mx-card-border, rgba(148, 163, 184, 0.24));
+  --mx-menu-radius: var(--mx-radius-modal, var(--mx-radius-card, 16px));
+  --mx-menu-shadow: 0 16px 38px -8px rgba(15, 23, 42, 0.22), var(--mx-card-shadow, 0 0 0 transparent);
+  --mx-menu-blur: var(--mx-roller-blur, 16px);
+  --mx-menu-pad: 6px;
+  --mx-menu-gap: 2px;
+
+  /* Kontextmenü-Einträge (Zeilen / Tasten) */
+  --mx-menuitem-bg: transparent;
+  --mx-menuitem-fg: var(--mx-menu-fg, inherit);
+  --mx-menuitem-border: 0px solid transparent;
+  --mx-menuitem-radius: var(--mx-radius-btn, 10px);
+  --mx-menuitem-shadow: none;
+  --mx-menuitem-hover-bg: var(--lumina-accent-soft);
+  --mx-menuitem-hover-fg: var(--lumina-accent-soft-fg, var(--lumina-accent-text));
+  --mx-menuitem-hover-border: 0px solid transparent;
+  --mx-menuitem-hover-shadow: var(--mx-menuitem-shadow, none);
+  --mx-menuitem-hover-transform: none;
+
+  /* Kopfleisten-Symbole */
+  --mx-hdr-btn-bg: transparent;
+  --mx-hdr-btn-border: 0px solid transparent;
+  --mx-hdr-btn-shadow: none;
+  --mx-hdr-btn-hover-bg: color-mix(in srgb, var(--lumina-accent) 12%, transparent);
+}
+
+html.dark {
+  --mx-modal-shadow: var(--mx-card-shadow, 0 0 0 transparent), 0 24px 56px -10px rgba(0, 0, 0, 0.58);
+  --mx-menu-shadow: 0 20px 46px -8px rgba(0, 0, 0, 0.56), var(--mx-card-shadow, 0 0 0 transparent);
+}
+
+/* 1. Kontextmenü-Gehäuse */
+.mx-menu {
+  background: var(--mx-menu-bg);
+  color: var(--mx-menu-fg);
+  border: var(--mx-menu-border);
+  border-radius: var(--mx-menu-radius);
+  box-shadow: var(--mx-menu-shadow);
+  backdrop-filter: blur(var(--mx-menu-blur));
+  -webkit-backdrop-filter: blur(var(--mx-menu-blur));
+  padding: var(--mx-menu-pad);
+}
+
+.mx-menu.mx-menu-sheet {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  padding-left: 12px;
+  padding-right: 12px;
+  padding-top: 8px;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+.mx-menu-sheet-grabber {
+  width: 2.5rem;
+  height: 0.25rem;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--mx-menu-fg, currentColor) 24%, transparent);
+  margin: 0 auto 0.625rem auto;
+}
+
+/* 2. Kontextmenü-Kopfbereich & Trennlinien */
+.mx-menu-header {
+  padding: 0.45rem 0.75rem 0.5rem 0.75rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--mx-divider-color, rgba(148, 163, 184, 0.2));
+}
+
+.mx-menu-title {
+  font-size: 0.75rem;
+  line-height: 1.1rem;
+  font-weight: 600;
+  color: var(--mx-menu-fg);
+}
+
+.mx-menu-subtitle {
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  color: var(--mx-menu-muted-fg);
+  margin-top: 0.125rem;
+}
+
+.mx-menu-divider {
+  margin: 0.25rem 0.2rem;
+  border-top: 1px solid var(--mx-divider-color, rgba(148, 163, 184, 0.2));
+}
+
+/* 3. Kontextmenü-Liste & Einträge */
+.mx-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mx-menu-gap);
+  max-height: 65vh;
+  overflow-y: auto;
+}
+
+.mx-menuitem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  padding: 0.35rem 0.75rem;
+  text-align: left;
+  background: var(--mx-menuitem-bg);
+  color: var(--mx-menuitem-fg);
+  border: var(--mx-menuitem-border);
+  border-radius: var(--mx-menuitem-radius);
+  box-shadow: var(--mx-menuitem-shadow);
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 120ms ease;
+}
+
+.mx-menuitem:focus-visible {
+  outline: none;
+}
+
+.mx-menuitem:not(:disabled):hover,
+.mx-menuitem:not(:disabled):focus-visible {
+  background: var(--mx-menuitem-hover-bg);
+  color: var(--mx-menuitem-hover-fg);
+  border: var(--mx-menuitem-hover-border);
+  box-shadow: var(--mx-menuitem-hover-shadow);
+  transform: var(--mx-menuitem-hover-transform);
+}
+
+.mx-menuitem-hint {
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  color: var(--mx-menu-muted-fg);
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.mx-menuitem:not(:disabled):hover .mx-menuitem-hint,
+.mx-menuitem:not(:disabled):focus-visible .mx-menuitem-hint {
+  color: color-mix(in srgb, currentColor 76%, transparent);
+}
+
+/* Destruktive Einträge (z. B. Löschen) */
+.mx-menuitem[data-destructive="true"] {
+  color: #e11d48;
+}
+
+html.dark .mx-menuitem[data-destructive="true"] {
+  color: #fb7185;
+}
+
+.mx-menuitem[data-destructive="true"]:not(:disabled):hover,
+.mx-menuitem[data-destructive="true"]:not(:disabled):focus-visible {
+  background: rgba(244, 63, 94, 0.14);
+  color: #be123c;
+  border: var(--mx-menuitem-hover-border);
+}
+
+html.dark .mx-menuitem[data-destructive="true"]:not(:disabled):hover,
+html.dark .mx-menuitem[data-destructive="true"]:not(:disabled):focus-visible {
+  background: rgba(244, 63, 94, 0.2);
+  color: #fda4af;
+}
+
+/* Deaktivierte Einträge */
+.mx-menuitem:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  color: var(--mx-menu-muted-fg);
+  box-shadow: none;
+  transform: none;
+}
+
+/* 4. Kopfleisten-Tasten */
+.mx-header button[data-mx-hdr-btn="true"] {
+  background: var(--mx-hdr-btn-bg);
+  border: var(--mx-hdr-btn-border);
+  box-shadow: var(--mx-hdr-btn-shadow);
+  border-radius: var(--mx-radius-icon, var(--mx-radius-btn, 9999px));
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 120ms ease;
+}
+
+.mx-header button[data-mx-hdr-btn="true"]:not(:disabled):hover,
+.mx-header button[data-mx-hdr-btn="true"]:not(:disabled):focus-visible {
+  background: var(--mx-hdr-btn-hover-bg);
+}

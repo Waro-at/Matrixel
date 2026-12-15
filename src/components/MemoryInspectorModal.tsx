@@ -56,6 +56,7 @@ import { WorkbenchMemoryTab } from './WorkbenchMemoryTab';
 import { HebammeWindowHelpButton } from '../modules/hebamme/HebammeWindowHelpButton';
 import { exportFileCrossPlatform } from '../utils/exportFile';
 import { useTranslation } from '../i18n/LanguageContext';
+import { ResizableModalFrame } from './ui/ResizableModalFrame';
 import { loadCacheCompressionPrefs, resolveAdaptiveMemorySizing, saveCacheCompressionPrefs, subscribeCacheStateChange, type CacheCompressionPrefs } from '../utils/cacheManager';
 
 interface MemoryInspectorModalProps {
@@ -135,6 +136,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   const { t, language, locale } = useTranslation();
   const fmtBlocks = (n: number) => (n === 1 ? t('memoryInspector.unitBlockOne') : t('memoryInspector.unitBlocksMany', { count: n }));
   const [styleDraft, setStyleDraft] = useState(memory.styleAndFacts);
+  const [userToggledLock, setUserToggledLock] = useState(false);
   useEffect(() => {
     const onSwitchTab = (ev: Event) => {
       const targetTab = (ev as CustomEvent<'conversation' | 'workbench'>).detail;
@@ -330,6 +332,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setStyleDraft(memory.styleAndFacts);
+    setUserToggledLock(false);
   }, [isOpen, memory.styleAndFacts]);
 
   const indexedMessages = useMemo(
@@ -574,10 +577,21 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     window.setTimeout(() => setSavedFlag((curr) => (curr === key ? null : curr)), 1600);
   };
 
+  const handleToggleStyleLock = () => {
+    setUserToggledLock(true);
+    onUpdateMemory({
+      ...memory,
+      styleLocked: !memory.styleLocked,
+      updatedAt: Date.now(),
+    });
+  };
+
   const handleSaveStyle = () => {
+    const nextLocked = userToggledLock ? Boolean(memory.styleLocked) : true;
     onUpdateMemory({
       ...memory,
       styleAndFacts: styleDraft.trim(),
+      styleLocked: nextLocked,
       updatedAt: Date.now(),
     });
     flashSaved('style');
@@ -864,6 +878,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
           projectStenogram: projectStenogramDraft,
         },
         utilityModel,
+        fallbackActiveModel: activeModelLabel,
       });
       setGlobalMemory(updated);
       setCoreEssenceDraft(updated.coreEssence);
@@ -919,15 +934,13 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4">
-      <div
-        role="dialog" data-mx-modal="window"
-        aria-modal="true"
-        aria-label={t('memoryInspector.title')}
-        className={`w-full ${
-          workbenchModuleEnabled && inspectorTab === 'workbench'
-            ? 'sm:max-w-4xl'
-            : 'sm:max-w-3xl'
-        } max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-2xl overflow-hidden transition-[max-width] duration-200`}
+      <ResizableModalFrame
+        storageKey="memory"
+        defaultWidth={workbenchModuleEnabled && inspectorTab === 'workbench' ? 896 : 820}
+        minWidth={560}
+        maxWidth={1240}
+        ariaLabel={t('memoryInspector.title')}
+        className="w-full max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-2xl overflow-hidden"
       >
         {/* Mobile Drag Handle */}
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
@@ -1007,8 +1020,8 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
             <div data-hebamme-spot="mem-workbench" className="rounded-2xl"><WorkbenchMemoryTab isActive={isOpen && inspectorTab === 'workbench'} /></div>
           ) : (
             <div data-hebamme-spot="mem-conv-overview" className="rounded-2xl p-1 -m-1 space-y-5">
-          {/* Ebene 3: Chat-übergreifendes Über-Gedächtnis (ausgeblendet) */}
-          <div className="hidden">
+          {/* Ebene 3: Chat-übergreifendes Über-Gedächtnis */}
+          <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
             <div className="flex items-start justify-between gap-3">
               <button
                 type="button"
@@ -1966,16 +1979,29 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
 
           {/* Style & Facts */}
           <div data-hebamme-spot="mem-style" className="rounded-2xl p-2 -mx-2 space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="mem-style-facts"
                 className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]"
               >
                 {t('modal.mem.styleSectionTitle')}
               </label>
-              <span className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
-                {t('modal.mem.wordCountTarget', { count: wordCount })}
-              </span>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleToggleStyleLock}
+                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                    memory.styleLocked
+                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20'
+                      : 'bg-black/5 dark:bg-white/5 text-[#5F6368] dark:text-[#9AA0A6] border border-transparent hover:bg-black/10 dark:hover:bg-white/10'
+                  }`}
+                >
+                  {memory.styleLocked ? '🔒 Festgeschrieben (Marmor-Schutz)' : '🔓 Automatisch mitschärfen'}
+                </button>
+                <span className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                  {t('modal.mem.wordCountTarget', { count: wordCount })}
+                </span>
+              </div>
             </div>
             <textarea
               id="mem-style-facts"
@@ -2298,7 +2324,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </ResizableModalFrame>
 
       {showDeleteRangeModal && (
         <div

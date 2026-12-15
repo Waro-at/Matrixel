@@ -29,7 +29,13 @@ export function detectTsxSourceForElement(el: HTMLElement | null): InspectedTarg
   let componentName = 'App';
 
   const inTrueEaselScope = Boolean(el.closest('.easel-theme-scope'));
-  if (fullClassAndId.includes('main-hdr') || chain.some((n) => n.tagName === 'HEADER')) {
+  if (el.closest('[data-mx-workspaces-bar="true"]')) {
+    tsxFile = 'src/components/header/HeaderOpenWorkspacesBar.tsx';
+    componentName = 'HeaderOpenWorkspacesBar';
+  } else if (el.closest('[data-mx-desktop-kiosk="true"]') || el.closest('[data-mx-desktop-menu="true"]')) {
+    tsxFile = 'src/modules/desktop/DesktopKioskSurface.tsx';
+    componentName = 'DesktopKioskSurface';
+  } else if (fullClassAndId.includes('main-hdr') || chain.some((n) => n.tagName === 'HEADER')) {
     tsxFile = 'src/components/header/AppTopHeaderBar.tsx';
     componentName = 'AppTopHeaderBar';
   } else if (inTrueEaselScope) {

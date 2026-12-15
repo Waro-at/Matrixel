@@ -70,10 +70,11 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     >
       <div
         role="alertdialog"
+        data-mx-modal="window"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-2xl p-5 space-y-4 pb-safe"
+        className="mx-window w-full sm:max-w-md shadow-2xl p-5 space-y-4 pb-safe"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">

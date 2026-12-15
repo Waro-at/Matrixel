@@ -126,7 +126,7 @@ export function assembleFileWorksheet(
     .filter(Boolean)
     .join('\n');
 
-  if (role === 'primary' && totalLines <= 550 && code.length + 400 <= maxBudgetChars) {
+  if (role === 'primary' && totalLines <= 1200 && code.length + 400 <= maxBudgetChars) {
     return `${headerMeta}\n${formatNumberedRange(lines, 1, totalLines)}`;
   }
 
@@ -297,11 +297,11 @@ export function assembleWorkbenchContext(
     }
   }
 
-  const minScoreThreshold = extraFocusPaths.length > 0 ? 75 : 1;
+  const minScoreThreshold = extraFocusPaths.length > 0 ? 135 : 1;
   const rankedPrimaryPaths = Array.from(scores.entries())
     .filter(([fp, v]) => extraFocusPaths.includes(fp) || v.score >= minScoreThreshold)
     .sort((a, b) => b[1].score - a[1].score)
-    .slice(0, 5)
+    .slice(0, extraFocusPaths.length > 0 ? Math.min(8, extraFocusPaths.length + 2) : 8)
     .map(([fp]) => fp);
 
   const primarySet = new Set(rankedPrimaryPaths);
@@ -347,7 +347,7 @@ export function assembleWorkbenchContext(
   for (const fp of rankedPrimaryPaths) {
     const src = byPath.get(fp);
     if (!src) continue;
-    const perFileBudget = Math.min(34000, Math.max(12000, totalCharBudget - usedChars - 16000));
+    const perFileBudget = Math.min(68000, Math.max(18000, totalCharBudget - usedChars - 14000));
     if (perFileBudget <= 4000) break;
     const ws = assembleFileWorksheet(src, graph.nodes.get(fp), allFocusTerms, 'primary', perFileBudget);
     usedChars += ws.length;
@@ -360,7 +360,7 @@ export function assembleWorkbenchContext(
     });
   }
 
-  for (const nb of neighborCandidates.slice(0, (typeof extraFocusPaths !== 'undefined' && extraFocusPaths.length > 0) ? 1 : 2)) {
+  for (const nb of neighborCandidates.slice(0, 4)) {
     const src = byPath.get(nb.filePath);
     if (!src) continue;
     const rem = totalCharBudget - usedChars;
@@ -370,7 +370,7 @@ export function assembleWorkbenchContext(
       graph.nodes.get(nb.filePath),
       [...nb.focusSymbols, ...quotedLiterals],
       nb.role,
-      Math.min(14000, rem)
+      nb.role === 'caller_neighbor' ? Math.min(14000, rem) : Math.min(24000, rem)
     );
     usedChars += ws.length;
     neighborFiles.push({
@@ -458,7 +458,7 @@ export function executeWorkbenchReadTool(
   }
 
   const start = Math.max(1, options?.startLine ?? 1);
-  const end = Math.min(lines.length, options?.endLine ?? start + 220, start + 360);
+  const end = Math.min(lines.length, options?.endLine ?? start + 420, start + 950);
   return `=== READ ${src.filePath} [Z.${start}–${end} von ${lines.length}] ===\n${formatNumberedRange(lines, start, end)}`;
 }
 

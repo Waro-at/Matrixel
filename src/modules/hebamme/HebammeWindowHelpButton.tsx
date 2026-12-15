@@ -55,12 +55,15 @@ export const HebammeWindowHelpButton: React.FC<{
   return (
     <div ref={wrapRef} data-hebamme-help-ui="1" className="relative">
       <button
+        data-hebamme-help-btn="true"
+        data-mx-hdr-btn={windowId === 'main' ? 'true' : undefined}
+        data-active={isRunning || menuOpen ? 'true' : undefined}
         type="button"
         onClick={() => { if (isRunning) { setMenuOpen(false); dispatchHebammeGuideCommand({ windowId, mode: 'stop' }); } else { setMenuOpen((prev) => !prev); } }}
         title={ui.helpAndTour}
         aria-label={ui.helpAndTour}
         aria-expanded={menuOpen}
-        className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8 transition-colors cursor-pointer select-none ${
+        className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8 transition-colors cursor-pointer select-none ${
           isRunning
             ? 'text-[var(--lumina-accent-text)] font-bold'
             : 'text-[#444746] dark:text-[#C4C7C5] font-semibold'

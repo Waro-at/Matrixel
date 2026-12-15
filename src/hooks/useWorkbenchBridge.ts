@@ -98,12 +98,13 @@ import {
 import { getWorkbenchDbStats,
   loadWorkbenchDb,
   subscribeWorkbenchDbChange,
-  type WorkbenchDbStats, setActiveWorkbenchId, saveWorkbenchDb, createEmptyWorkbenchDb, MATRIXEL_CORE_WORKBENCH_ID, exportAllWorkbenchProjects, importAllWorkbenchProjects } from '../modules/workbench/workbenchDb';
+  type WorkbenchDbStats, setActiveWorkbenchId, saveWorkbenchDb, createEmptyWorkbenchDb, MATRIXEL_CORE_WORKBENCH_ID, exportAllWorkbenchProjects, importAllWorkbenchProjects, enqueueWorkbenchOrder } from '../modules/workbench/workbenchDb';
 import {
   executeWorkbenchTask,
   getWorkbenchAgentSettings,
   extractDistilledRequirement,
 } from '../modules/workbench/workbenchAgent';
+import { isNativeApp } from '../services/secureKeyStore';
 import {
   DEFAULT_USER_AVATAR,
   DEFAULT_USER_NAME,
@@ -148,6 +149,10 @@ export interface UseWorkbenchBridgeParams {
   } | null>>;
   setWorkbenchDbStats: React.Dispatch<React.SetStateAction<WorkbenchDbStats>>;
   setWorkbenchPanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  easelPanelOpen?: boolean;
+  setEaselPanelOpen?: React.Dispatch<React.SetStateAction<boolean>>;
+  desktopSidebarCollapsed?: boolean;
+  setDesktopSidebarCollapsed?: React.Dispatch<React.SetStateAction<boolean>>;
   settingsRef: React.RefObject<AppSettings>;
   t: (key: import('../i18n/LanguageContext').AppTranslationKey, varsOrFallback?: import('../i18n/translations').TranslateVars | string) => string;
   workbenchAbortRef: React.RefObject<AbortController | null>;
@@ -178,6 +183,10 @@ export function useWorkbenchBridge({
   setPendingExternalWbOrder,
   setWorkbenchDbStats,
   setWorkbenchPanelOpen,
+  easelPanelOpen,
+  setEaselPanelOpen,
+  desktopSidebarCollapsed,
+  setDesktopSidebarCollapsed,
   settingsRef,
   t,
   workbenchAbortRef,
@@ -187,6 +196,7 @@ export function useWorkbenchBridge({
     try { return window.localStorage.getItem('matrixel_last_active_chat_id_v1'); } catch { return null; }
   })());
   const restoredLastChatRef = useRef(false);
+  const lastDispatchedOrderRef = useRef<{ sig: string; at: number }>({ sig: '', at: 0 });
   useEffect(() => {
     if (restoredLastChatRef.current || conversations.length === 0) return;
     const savedId = initialSavedChatIdRef.current;
@@ -372,6 +382,23 @@ export function useWorkbenchBridge({
           : MATRIXEL_CORE_WORKBENCH_ID;
       await linkConversationToProject(params.conversationId, targetPid);
     }
+    if (easelPanelOpen) {
+      const MIN_CHAT_STAGE_WIDTH = 420;
+      const APPROX_DUAL_PANELS_WIDTH = 860;
+      const APPROX_LEFT_SIDEBAR_WIDTH = 300;
+      const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1440;
+      if (viewportW >= 1280) {
+        if (
+          !desktopSidebarCollapsed &&
+          setDesktopSidebarCollapsed &&
+          viewportW - APPROX_DUAL_PANELS_WIDTH - APPROX_LEFT_SIDEBAR_WIDTH < MIN_CHAT_STAGE_WIDTH
+        ) {
+          setDesktopSidebarCollapsed(true);
+        }
+      } else if (setEaselPanelOpen) {
+        setEaselPanelOpen(false);
+      }
+    }
     setWorkbenchPanelOpen(true);
 
     const fallbackRaw = params.targetAssistantMessage?.content?.trim() || params.explicitUserInstruction?.trim() || '';
@@ -385,6 +412,64 @@ export function useWorkbenchBridge({
         : (params.explicitUserInstruction || '').trim()) || fallbackRaw;
 
     if (!distilledRequirement) return;
+
+    const orderSig = distilledRequirement.trim().slice(0, 300);
+    const nowTs = Date.now();
+    if (lastDispatchedOrderRef.current.sig === orderSig && nowTs - lastDispatchedOrderRef.current.at < 8000) {
+      return;
+    }
+    lastDispatchedOrderRef.current = { sig: orderSig, at: nowTs };
+
+    if (isNativeApp()) {
+      const match = distilledRequirement.match(/\[ORCHESTER:[^\]]*grund=([^|\]]+)/i);
+      const title = match && match[1] ? match[1].trim() : distilledRequirement.replace(/\n/g, ' ').slice(0, 72);
+      
+      void (async () => {
+        const queued = await enqueueWorkbenchOrder({ title, requirement: distilledRequirement, sourceConversationId: params.conversationId, createdFrom: 'mobile' });
+        if (params.conversationId) {
+          const targetConv = conversationsRef.current.find((c) => c.id === params.conversationId);
+          if (targetConv) {
+            const queuedMsg: ChatMessage = {
+              id: `msg-wb-queued-${Date.now()}`,
+              role: 'assistant',
+              type: 'chat',
+              senderName: 'KI Werkbank-Protokoll',
+              modelLabel: 'Werkbank-Protokoll',
+              createdAt: Date.now(),
+              content: `📥 **Auftrag für deinen PC vorgemerkt:** *${queued.title}*\nSobald du Matrixel am PC öffnest, liegt dieser Auftrag rechts in deiner Werkbank unter **„Vorgemerkte Aufträge“** mit einem Klick ausführbereit!`
+            };
+            const updatedMsgs = [...targetConv.messages, queuedMsg];
+            conversationsRef.current = conversationsRef.current.map((c) =>
+              c.id === targetConv.id ? { ...c, messages: updatedMsgs, messageCount: Math.max((c.messageCount ?? 0) + 1, updatedMsgs.length) } : c
+            );
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === targetConv.id ? { ...c, messages: [...c.messages, queuedMsg], messageCount: Math.max((c.messageCount ?? 0) + 1, c.messages.length + 1) } : c
+              )
+            );
+            if (isCloudSyncEnabled()) {
+              void saveTurnMessageToCloud({
+                uid: cloudUser?.uid || '',
+                conversation: {
+                  id: targetConv.id,
+                  title: targetConv.title,
+                  profileId: targetConv.profileId || activeProfile.id,
+                  modelOverride: targetConv.modelOverride || activeProfile.selectedModel,
+                  temperatureOverride: targetConv.temperatureOverride ?? activeProfile.temperature,
+                  numCtxOverride: targetConv.numCtxOverride ?? activeProfile.numCtx,
+                  thinkingMode: targetConv.thinkingMode,
+                  messageCount: Math.max((targetConv.messageCount ?? 0) + 1, updatedMsgs.length),
+                },
+                isNewConversation: false,
+                message: queuedMsg,
+                isNewMessage: true,
+              });
+            }
+          }
+        }
+      })();
+      return;
+    }
 
     // Direkt sichtbar über das rechte WorkbenchPanel (mit hellem Aktionsverlauf-Kasten!) ausführen:
     setPendingExternalWbOrder({

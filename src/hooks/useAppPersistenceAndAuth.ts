@@ -842,7 +842,11 @@ export function useAppPersistenceAndAuth({
       if (modelPickerRef.current && !modelPickerRef.current.contains(e.target as Node)) {
         setModelPickerOpen(false);
       }
-      if (palettePickerRef.current && !palettePickerRef.current.contains(e.target as Node)) {
+      if (
+        palettePickerRef.current &&
+        !palettePickerRef.current.contains(e.target as Node) &&
+        !(e.target instanceof Element && e.target.closest('[data-mx-palette-portal="true"]'))
+      ) {
         setPalettePickerOpen(false);
       }
     };

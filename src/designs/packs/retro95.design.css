@@ -8,7 +8,9 @@ html[data-design="retro95"] {
   --lumina-accent-2: #1084d0;
   --lumina-accent-text: #000080;
   --mx-radius-card: 0px;
+  --mx-radius-modal: 0px;
   --mx-radius-btn: 0px;
+  --mx-radius-icon: 0px;
   --mx-radius-input: 0px;
   --mx-border-width: 2px;
   --mx-divider-color: #808080;
@@ -40,6 +42,29 @@ html[data-design="retro95"] {
   --mx-fs-tile-border: #404040;
   --mx-fs-tile-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #808080;
   --mx-fs-window-blur: 0px;
+  /* Dialoge, gemeißelte Win95-3D-Fasen, Marineblau-Menüauswahl & Bevel-Kopftasten */
+  --mx-modal-bg: #c0c0c0;
+  --mx-modal-border: 2px solid #dfdfdf;
+  --mx-modal-shadow: inset -2px -2px 0 #404040, inset 2px 2px 0 #ffffff, 6px 6px 0 rgba(0, 0, 0, 0.40);
+  --mx-menu-bg: #c0c0c0;
+  --mx-menu-border: 2px solid #dfdfdf;
+  --mx-menu-radius: 0px;
+  --mx-menu-shadow: inset -2px -2px 0 #404040, inset 2px 2px 0 #ffffff, 4px 4px 0 rgba(0, 0, 0, 0.35);
+  --mx-menu-blur: 0px;
+  --mx-menu-pad: 3px;
+  --mx-menu-gap: 0px;
+  --mx-menuitem-bg: transparent;
+  --mx-menuitem-border: 0px solid transparent;
+  --mx-menuitem-radius: 0px;
+  --mx-menuitem-shadow: none;
+  --mx-menuitem-hover-bg: #000080;
+  --mx-menuitem-hover-fg: #ffffff;
+  --mx-menuitem-hover-border: 0px solid transparent;
+  --mx-menuitem-hover-shadow: none;
+  --mx-hdr-btn-bg: #c0c0c0;
+  --mx-hdr-btn-border: 1px solid #404040;
+  --mx-hdr-btn-shadow: inset 1.5px 1.5px 0 #ffffff, inset -1.5px -1.5px 0 #808080;
+  --mx-hdr-btn-hover-bg: #d4d0c8;
 }
 html.dark[data-design="retro95"] {
   --lumina-bg: #262626;
@@ -55,14 +80,37 @@ html.dark[data-design="retro95"] {
   --mx-btn-soft-bg: #383838;
   --mx-btn-soft-shadow: inset 2px 2px 0 #5a5a5a, inset -2px -2px 0 #141414;
   --mx-roller-bg: #333333;
+  --mx-code-bg: #1e1e1e;
+  --mx-code-gutter-bg: #2c2c2c;
+  --mx-fs-tile-bg: #383838;
+  --mx-fs-tile-border: #141414;
+  --mx-fs-tile-shadow: inset 2px 2px 0 #5a5a5a, inset -2px -2px 0 #141414;
+  --mx-modal-bg: #333333;
+  --mx-modal-border: 2px solid #5a5a5a;
+  --mx-modal-shadow: inset -2px -2px 0 #141414, inset 2px 2px 0 #666666, 6px 6px 0 rgba(0, 0, 0, 0.65);
+  --mx-menu-bg: #333333;
+  --mx-menu-border: 2px solid #5a5a5a;
+  --mx-menu-shadow: inset -2px -2px 0 #141414, inset 2px 2px 0 #666666, 4px 4px 0 rgba(0, 0, 0, 0.60);
+  --mx-menuitem-hover-bg: #000080;
+  --mx-menuitem-hover-fg: #ffffff;
+  --mx-hdr-btn-bg: #383838;
+  --mx-hdr-btn-border: 1px solid #141414;
+  --mx-hdr-btn-shadow: inset 1.5px 1.5px 0 #5a5a5a, inset -1.5px -1.5px 0 #1a1a1a;
+  --mx-hdr-btn-hover-bg: #454545;
 }
 html[data-design="retro95"] .mx-header {
   background: linear-gradient(90deg, #000080 0%, #1084d0 100%) !important;
   color: #ffffff !important;
 }
 html[data-design="retro95"] .mx-header span,
-html[data-design="retro95"] .mx-header button {
+html[data-design="retro95"] .mx-header button:not([data-mx-hdr-btn="true"]) {
   color: #ffffff !important;
+}
+html[data-design="retro95"] .mx-header button[data-mx-hdr-btn="true"] {
+  color: #000000 !important;
+}
+html.dark[data-design="retro95"] .mx-header button[data-mx-hdr-btn="true"] {
+  color: #f0f0f0 !important;
 }
 html[data-design="retro95"] .mx-header [role="menu"],
 html[data-design="retro95"] .mx-header .absolute {

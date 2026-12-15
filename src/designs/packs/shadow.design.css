@@ -1,7 +1,9 @@
 /* @matrixel-design: shadow | capabilities: shell, chatRoller, easel, codeStage, filesystem */
 html[data-design="shadow"] {
   --mx-radius-card: 16px;
+  --mx-radius-modal: 22px;
   --mx-radius-btn: 14px;
+  --mx-radius-icon: 14px;
   --mx-radius-input: 14px;
   --mx-border-width: 1px;
   --mx-divider-color: color-mix(in srgb, var(--lumina-accent) 18%, rgba(15, 23, 42, 0.12));
@@ -33,6 +35,30 @@ html[data-design="shadow"] {
   --mx-fs-tile-border: var(--mx-card-border);
   --mx-fs-tile-shadow: var(--mx-card-shadow);
   --mx-fs-window-blur: 22px;
+  /* Dialoge, schwebende Schatten-Kontextmenüs & Kopfleisten-Tasten */
+  --mx-modal-bg: var(--lumina-surface-elevated);
+  --mx-modal-border: 1px solid var(--mx-card-border);
+  --mx-modal-shadow: 0 28px 64px -10px rgba(15, 23, 42, 0.30), 0 12px 24px -6px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --mx-menu-bg: var(--lumina-surface-elevated);
+  --mx-menu-border: 1px solid var(--mx-card-border);
+  --mx-menu-radius: 20px;
+  --mx-menu-shadow: 0 24px 54px -8px rgba(15, 23, 42, 0.26), 0 8px 18px -4px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  --mx-menu-blur: 22px;
+  --mx-menu-pad: 7px;
+  --mx-menu-gap: 4px;
+  --mx-menuitem-bg: color-mix(in srgb, var(--lumina-surface-elevated) 92%, rgba(255, 255, 255, 0.6));
+  --mx-menuitem-border: 1px solid color-mix(in srgb, var(--lumina-accent) 12%, rgba(15, 23, 42, 0.06));
+  --mx-menuitem-radius: 12px;
+  --mx-menuitem-shadow: 0 2px 6px -1px rgba(15, 23, 42, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --mx-menuitem-hover-bg: var(--lumina-accent-soft);
+  --mx-menuitem-hover-fg: var(--lumina-accent-soft-fg, var(--lumina-accent-text));
+  --mx-menuitem-hover-border: 1px solid color-mix(in srgb, var(--lumina-accent) 28%, transparent);
+  --mx-menuitem-hover-shadow: 0 6px 14px -3px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  --mx-menuitem-hover-transform: translateY(-0.5px);
+  --mx-hdr-btn-bg: var(--mx-btn-soft-bg);
+  --mx-hdr-btn-border: 1px solid var(--mx-btn-soft-border);
+  --mx-hdr-btn-shadow: var(--mx-btn-soft-shadow);
+  --mx-hdr-btn-hover-bg: color-mix(in srgb, var(--lumina-accent) 11%, var(--lumina-surface-elevated));
 }
 
 html.dark[data-design="shadow"] {
@@ -51,6 +77,21 @@ html.dark[data-design="shadow"] {
   --mx-btn-soft-shadow: 0 6px 16px -3px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 84%, transparent);
   --mx-roller-shadow: 0 -18px 44px -4px rgba(0, 0, 0, 0.72);
+  --mx-modal-bg: var(--mx-card-bg);
+  --mx-modal-border: 1px solid var(--mx-card-border);
+  --mx-modal-shadow: 0 32px 72px -8px rgba(0, 0, 0, 0.78), 0 12px 28px -4px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --mx-menu-bg: color-mix(in srgb, var(--lumina-surface-elevated) 96%, rgba(255, 255, 255, 0.05));
+  --mx-menu-border: 1px solid var(--mx-card-border);
+  --mx-menu-shadow: 0 26px 60px -6px rgba(0, 0, 0, 0.75), 0 10px 22px -4px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --mx-menuitem-bg: rgba(255, 255, 255, 0.035);
+  --mx-menuitem-border: 1px solid rgba(255, 255, 255, 0.09);
+  --mx-menuitem-shadow: 0 3px 8px -2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --mx-menuitem-hover-border: 1px solid color-mix(in srgb, var(--lumina-accent) 36%, transparent);
+  --mx-menuitem-hover-shadow: 0 6px 16px -3px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --mx-hdr-btn-bg: var(--mx-btn-soft-bg);
+  --mx-hdr-btn-border: 1px solid var(--mx-btn-soft-border);
+  --mx-hdr-btn-shadow: var(--mx-btn-soft-shadow);
+  --mx-hdr-btn-hover-bg: color-mix(in srgb, var(--lumina-accent) 18%, var(--mx-btn-soft-bg));
 }
 
 html[data-design="shadow"] .mx-header {
@@ -60,15 +101,6 @@ html[data-design="shadow"] .mx-header {
 }
 html.dark[data-design="shadow"] .mx-header {
   box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.62);
-}
-html[data-design="shadow"] .mx-header [data-hebamme-spot="main-hdr-palette"],
-html[data-design="shadow"] .mx-header [data-hebamme-spot="main-hdr-settings"],
-html[data-design="shadow"] .mx-header [data-hebamme-spot="main-hdr-wb"],
-html[data-design="shadow"] .mx-header [data-hebamme-spot="main-hdr-memory"] {
-  background: var(--mx-btn-soft-bg);
-  border: 1px solid var(--mx-btn-soft-border);
-  box-shadow: var(--mx-btn-soft-shadow);
-  border-radius: var(--mx-radius-btn);
 }
 html[data-design="shadow"] .easel-cta-btn {
   box-shadow: var(--mx-btn-primary-shadow) !important;

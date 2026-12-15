@@ -40,6 +40,7 @@ interface Props {
   onClose: () => void;
   lightboxOpen?: boolean;
   onToggleLightbox?: () => void;
+  studioSettingsDrawer?: React.ReactNode;
 }
 
 export function EaselPortfolioHeaderBar(p: Props) {
@@ -175,6 +176,8 @@ export function EaselPortfolioHeaderBar(p: Props) {
           </button>
         </div>
       </div>
+
+      {p.studioSettingsDrawer}
 
       {/* Film-Fortschrittsbalken (erscheint nur während des Exports) */}
       {p.storyboardProgress !== null && (
