@@ -197,7 +197,7 @@ html[data-design="minimal"] .easel-control-rail {
 html[data-design="minimal"] [data-mx-panel="right"] div[class*="border"],
 html[data-design="minimal"] [data-mx-panel="right"] button:not(.mx-menuitem):not(.easel-magic-btn):not([class*="bg-blue-6"]):not([class*="bg-indigo-6"]):not([class*="bg-emerald-6"]),
 html[data-design="minimal"] [data-mx-modal="window"] div[class*="border"][class*="rounded-"],
-html[data-design="minimal"] [data-mx-modal="window"] button[class*="border"]:not(.mx-menuitem) {
+html[data-design="minimal"] [data-mx-modal="window"] button[class*="border"]:not([data-mx-studio-island="true"] *):not(.mx-menuitem) {
   background-color: color-mix(in srgb, var(--lumina-accent) 5%, transparent) !important;
   border-color: transparent !important;
   box-shadow: none !important;
@@ -396,8 +396,8 @@ html:not([data-design="minimal"]) [class*="bg-violet-500/10"] {
 }
 
 /* Schwebepille "Chat einblenden" & gerahmte Aktionsbuttons in Mittelbühne */
-html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="border"][class*="rounded-full"]:not(.mx-menuitem):not(.mx-roller-sphere):not([class*="w-5"]):not([class*="w-6"]):not([class*="w-7"]),
-html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="border"][class*="rounded-xl"]:not(.mx-menuitem):not(.mx-roller-sphere):not([class*="bg-["]) {
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="border"]:not([data-mx-studio-island="true"] *)[class*="rounded-full"]:not(.mx-menuitem):not(.mx-roller-sphere):not([class*="w-5"]):not([class*="w-6"]):not([class*="w-7"]),
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="border"]:not([data-mx-studio-island="true"] *)[class*="rounded-xl"]:not(.mx-menuitem):not(.mx-roller-sphere):not([class*="bg-["]) {
   background: var(--mx-btn-soft-bg, var(--mx-card-bg)) !important;
   color: var(--mx-card-fg) !important;
   border: var(--mx-border-width, 1px) solid var(--mx-btn-soft-border, var(--mx-card-border)) !important;
@@ -406,16 +406,16 @@ html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="b
 }
 
 /* Inaktive Tasten, Auswahl-Pillen & Leuchttisch-Kopfbuttons (flache Selektoren ohne :is()-Backtracking gegen RESULT_CODE_HUNG) */
-html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="border"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="border"]:not([data-mx-studio-island="true"] *):not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
 html:not([data-design="minimal"]) [data-mx-panel="right"] button[class*="bg-[var(--lumina-"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
-html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] button[class*="border"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] button[class*="border"]:not([data-mx-studio-island="true"] *):not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
 html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] button[class*="bg-[var(--lumina-"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
 html:not([data-design="minimal"]) [data-mx-layer="easel-backdrop"] label[class*="rounded-lg"]:not([class*="lumina-accent"]),
-html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="border"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="border"]:not([data-mx-studio-island="true"] *):not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
 html:not([data-design="minimal"]) [data-mx-modal="window"] button[class*="bg-[var(--lumina-surface"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost),
-html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="border"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
+html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="border"]:not([data-mx-studio-island="true"] *):not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]),
 html:not([data-design="minimal"]) [data-mx-layer="chat-roller"] button[class*="bg-[var(--lumina-surface"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost),
-html:not([data-design="minimal"]) [data-mx-composer="box"] button[class*="border"]:not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]) {
+html:not([data-design="minimal"]) [data-mx-composer="box"] button[class*="border"]:not([data-mx-studio-island="true"] *):not(.mx-menuitem):not(.easel-magic-btn):not(.mx-roller-sphere):not(.mx-swatch):not([data-mx-ui="swatch"]):not([data-mx-ghost="true"]):not(.mx-icon-ghost):not([class*="lumina-accent"]) {
   background: var(--mx-btn-soft-bg, var(--mx-card-bg)) !important;
   color: var(--mx-card-fg) !important;
   border: var(--mx-border-width, 1px) solid var(--mx-btn-soft-border, var(--mx-card-border)) !important;

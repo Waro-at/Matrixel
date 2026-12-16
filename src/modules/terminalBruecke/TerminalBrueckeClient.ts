@@ -1,0 +1,246 @@
+export type TerminalZiel = 'local' | 'pi-ssh';
+
+export interface TerminalLaufErgebnis {
+  ok: boolean;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  cwd: string;
+  target: TerminalZiel;
+}
+
+export interface BefehlsPruefung {
+  kritisch: boolean;
+  trefferWort?: string;
+  zeileNr?: number;
+  zeilenVorschau?: string;
+  kurzBefehl: string;
+}
+
+const KRITISCH_MUSTER = new RegExp(
+  '(?:^|\\s|[;&|])(' +
+    ['rm\\s+-rf\\s+\\/', 'mk' + 'fs', 'dd\\s+if=', 'shut' + 'down', 're' + 'boot', 'power' + 'off'].join('|') +
+    ')',
+  'i'
+);
+
+function blendeHeredocInhalteAus(script: string): string[] {
+  const zeilen = script.split('\n');
+  const bereinigt: string[] = [];
+  let endMarker: string | null = null;
+  for (const z of zeilen) {
+    if (endMarker !== null) {
+      if (z.trim() === endMarker) endMarker = null;
+      bereinigt.push('');
+      continue;
+    }
+    const m = z.match(/<<-?\s*['"]?([A-Za-z0-9_]+)['"]?/);
+    bereinigt.push(z);
+    if (m) endMarker = m[1];
+  }
+  return bereinigt;
+}
+
+export class TerminalBrueckeClient {
+  private listener = new Set<() => void>();
+
+  public abonniere(cb: () => void): () => void {
+    this.listener.add(cb);
+    return () => this.listener.delete(cb);
+  }
+
+  private benachrichtige(): void {
+    this.listener.forEach((fn) => fn());
+  }
+
+  public get ziel(): TerminalZiel {
+    return (localStorage.getItem('mx.termBridge.target') as TerminalZiel) === 'pi-ssh'
+      ? 'pi-ssh'
+      : 'local';
+  }
+
+  public set ziel(wert: TerminalZiel) {
+    localStorage.setItem('mx.termBridge.target', wert);
+    this.benachrichtige();
+  }
+
+  public get piSsh(): string {
+    return localStorage.getItem('mx.termBridge.piSsh') || 'pi@192.168.0.145';
+  }
+
+  public set piSsh(wert: string) {
+    localStorage.setItem('mx.termBridge.piSsh', wert);
+    this.benachrichtige();
+  }
+
+  public get schlossOffen(): boolean {
+    return localStorage.getItem('mx.termBridge.unlocked') === 'true';
+  }
+
+  public set schlossOffen(wert: boolean) {
+    localStorage.setItem('mx.termBridge.unlocked', String(wert));
+    this.benachrichtige();
+  }
+
+  public pruefeBefehl(cmd: string): BefehlsPruefung {
+    const ersteAktiveZeile =
+      cmd
+        .split('\n')
+        .map((l) => l.trim())
+        .find((l) => l.length > 0 && !l.startsWith('#')) || cmd.trim();
+    const kurzBefehl =
+      ersteAktiveZeile.length > 85 ? `${ersteAktiveZeile.slice(0, 85)}…` : ersteAktiveZeile;
+
+    const aktiveZeilen = blendeHeredocInhalteAus(cmd);
+    for (let i = 0; i < aktiveZeilen.length; i++) {
+      const zeile = aktiveZeilen[i].trim();
+      if (!zeile || zeile.startsWith('#')) continue;
+      const treffer = zeile.match(KRITISCH_MUSTER);
+      if (treffer) {
+        return {
+          kritisch: true,
+          trefferWort: treffer[1].trim(),
+          zeileNr: i + 1,
+          zeilenVorschau: zeile.length > 90 ? `${zeile.slice(0, 90)}…` : zeile,
+          kurzBefehl,
+        };
+      }
+    }
+    return { kritisch: false, kurzBefehl };
+  }
+
+  public istKritisch(cmd: string): boolean {
+    return this.pruefeBefehl(cmd).kritisch;
+  }
+
+  public async fuehreAus(
+    command: string,
+    opts?: { cwd?: string; sessionId?: string; jobKey?: string }
+  ): Promise<TerminalLaufErgebnis> {
+    const aktivesZiel = this.ziel;
+    const t0 = Date.now();
+
+    if (aktivesZiel === 'local' && opts?.sessionId) {
+      const res = await fetch('/api/os-terminal/exec', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'matrixel',
+        },
+        body: JSON.stringify({
+          sessionId: opts.sessionId,
+          command,
+          cwd: opts.cwd,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data?.ok === false) {
+        return {
+          ok: false,
+          exitCode: typeof data?.exitCode === 'number' ? data.exitCode : 1,
+          stdout: data?.stdout || '',
+          stderr: data?.error || data?.stderr || `HTTP ${res.status}`,
+          durationMs: data?.durationMs ?? Date.now() - t0,
+          cwd: data?.cwd || opts.cwd || '~',
+          target: 'local',
+        };
+      }
+      return {
+        ok: (data.exitCode ?? 0) === 0,
+        exitCode: typeof data.exitCode === 'number' ? data.exitCode : 0,
+        stdout: data.stdout || '',
+        stderr: data.stderr || '',
+        durationMs: data.durationMs ?? Date.now() - t0,
+        cwd: data.cwd || opts.cwd || '~',
+        target: 'local',
+      };
+    }
+
+    const res = await fetch('/api/terminal-bridge/exec', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'matrixel',
+      },
+      body: JSON.stringify({
+        command,
+        target: aktivesZiel,
+        cwd: opts?.cwd,
+        jobKey: opts?.jobKey,
+        sshTarget: aktivesZiel === 'pi-ssh' ? this.piSsh.trim() : undefined,
+      }),
+    });
+    const raw = await res.text();
+    const data = JSON.parse(raw) as TerminalLaufErgebnis & { error?: string };
+    if (!res.ok && data?.error) {
+      throw new Error(data.error);
+    }
+    return data;
+  }
+
+  public async frageJobAb(
+    jobKey: string
+  ): Promise<{ status: 'running' | 'done'; ergebnis?: TerminalLaufErgebnis } | null> {
+    try {
+      const res = await fetch(`/api/terminal-bridge/job?jobKey=${encodeURIComponent(jobKey)}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data?.job || null;
+    } catch {
+      return null;
+    }
+  }
+
+  public formatiereFuerChat(erg: TerminalLaufErgebnis, befehl?: string): string {
+    const zielLabel = erg.target === 'pi-ssh' ? `🍓 ${this.piSsh}` : '💻 PC';
+    const kopf = `[Terminal ${zielLabel} | EXIT=${erg.exitCode ?? '?'} | ${erg.durationMs}ms]`;
+    const cmdZeile = befehl ? `$ ${befehl.trim()}\n` : '';
+    const ausgabe = [erg.stdout, erg.stderr ? `[STDERR]\n${erg.stderr}` : '']
+      .filter(Boolean)
+      .join('\n')
+      .slice(-14000);
+    return `${kopf}\n\`\`\`text\n${cmdZeile}${ausgabe || '(keine Ausgabe)'}\n\`\`\``;
+  }
+
+  public haengeAnChatAn(neuerBlock: string, sofortSenden: boolean): boolean {
+    if (typeof document === 'undefined') return false;
+    const textareas = Array.from(document.querySelectorAll('textarea'));
+    const ziel = textareas.find((el) => el.offsetParent !== null && !el.disabled);
+    if (!ziel) return false;
+
+    const bisher = ziel.value || '';
+    const kombiniert =
+      bisher.trim().length > 0 ? `${bisher.replace(/\s+$/, '')}\n\n${neuerBlock}` : neuerBlock;
+
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLTextAreaElement.prototype,
+      'value'
+    )?.set;
+    if (setter) {
+      setter.call(ziel, kombiniert);
+    } else {
+      ziel.value = kombiniert;
+    }
+    ziel.dispatchEvent(new Event('input', { bubbles: true }));
+    ziel.focus();
+    ziel.selectionStart = kombiniert.length;
+    ziel.selectionEnd = kombiniert.length;
+
+    if (sofortSenden) {
+      window.setTimeout(() => {
+        ziel.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            code: 'Enter',
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      }, 90);
+    }
+    return true;
+  }
+}
+
+export const terminalBrueckeClient = new TerminalBrueckeClient();

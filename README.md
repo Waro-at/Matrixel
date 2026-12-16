@@ -1,6 +1,6 @@
 <div align="center">
   <img src="docs/screenshots/matrixel-logo.png" alt="Matrixel Logo" width="150" />
-  <h1>🦉 Matrixel OS v2.11.23-beta • Workbench & World Edition 🦊</h1>
+  <h1>🦉 Matrixel OS v2.20.0 • Workbench & World Edition 🦊</h1>
   <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-97.0% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
   <p>
     <img src="https://img.shields.io/badge/Version-2.10.1%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.10.1" />
@@ -21,7 +21,7 @@
 
 # 🇬🇧 Full English Documentation
 
-### 🆕 What's New in v2.11.23-beta
+### 🆕 What's New in v2.20.0
 - **🎨 Easel Workbench (`EaselPanel.tsx`) & Vault v2**: Full AI image studio behind the collapsible Chat Blind featuring **Text-to-Image & Img2Img**, **Seed locking**, **30 curated style recipes**, a **3-Role Reference Vault** (*Character / Style / Sketch*), **Magenta-contour target inpainting**, and **Vault v2** (`SHA-256` deduplicated IndexedDB image storage).
 - **✒️ Interactive Sketchpad (`WorkbenchWhiteboardStage.tsx`) & Collapsible Chat Blind**: Quick-access pen icon (`✒️`) in the top header, background-preserving eraser (`destination-out`), tablet **Free Sheet fullscreen mode** with floating mini-pill, 1-click sketch attachment to `ChatComposer`, and a collapsible **Chat Blind** (`↓ Hide chat` / `↑ 💬 Show chat`).
 - **📋 Organic Notes & To-Do Board + Android Alarm Bell (`🔔`)**: Full-stage journal board (`--lumina-*` pastel themes) with 2-tier tasks, pinboard notes, **`🧠 Visible to AI in chat`** switch with live `<board_action>` AI write bridge, and **`🔔` due-date reminders** (quick-pick pills, native Android date/time wheel, harp chime, `+15m`/`+1h` snooze, and 1-click `.ics` Calendar export).
@@ -231,7 +231,7 @@ npm run electron:build:win   # Build Windows Portable .exe
 
 # 🇩🇪 Vollständige Deutsche Dokumentation
 
-### 🆕 Neu in Version v2.11.23-beta
+### 🆕 Neu in Version v2.20.0
 - **🎨 Staffelei-Werkbank (`EaselPanel.tsx`) & Vault v2**: Vollwertiges KI-Bild-Atelier hinter dem versenkbaren Chat-Rollo mit **Text-zu-Bild & Img2Img**, **Seed-Fixierung**, **30 kuratierten Stil-Rezepten**, **3-Rollen-Referenz-Tresor** (*Figur / Stil / Skizze*), gezieltem **Inpainting per Magenta-Kontur-Zielerfassung** sowie **Vault v2** (`SHA-256`-deduplizierte Bild-Datenhaltung).
 - **✒️ Interaktives Skizzenbrett (`WorkbenchWhiteboardStage.tsx`) & Chat-Rollo**: Direkt über den Füller-Knopf (`✒️`) in der Kopfzeile aufrufbar, mit hintergrundschonendem Radierer (`destination-out`), **„Freies Blatt“-Vollbildmodus** für Tablets (inkl. schwebender Mini-Pille), 1-Klick-Übergabe als Bild-Anhang in den Chat und versenkbarem **Chat-Rollo** (`↓ Chat ausblenden` / `↑ 💬 Chat einblenden`).
 - **📋 Organisches Notizen- & To-Do-Board + Android-Termin-Wecker (`🔔`)**: Vollflächige Journal-Bühne (`--lumina-*` Pastell-Farbwelten) mit 2-Etagen-To-Dos, Pinwand-Notizen, **`🧠 Für KI im Chat sichtbar`**-Schalter inkl. bidirektionaler `<board_action>`-Schreib-Brücke sowie **`🔔` Termin-Glocke** (Schnellwahl-Pillen, nativer Android-Kalender-Picker, sanfter Harfen-Weckton, Schlummer-Funktion `+15 Min.` / `+1 Std.` und 1-Klick-Export in den Android-Kalender).
@@ -444,5 +444,5 @@ Für Unternehmen, die Matrixel ohne AGPLv3-Offenlegungspflicht in proprietäre S
 
 ---
 <div align="center">
-  <sub>Mit Herz, Hirn und Architektur-Leidenschaft geschmiedet von <strong>Walter (🦊) & Romana (🦉)</strong> • Matrixel OS v2.11.23-beta Werkbank- & Welt-Edition</sub>
+  <sub>Mit Herz, Hirn und Architektur-Leidenschaft geschmiedet von <strong>Walter (🦊) & Romana (🦉)</strong> • Matrixel OS v2.20.0 Werkbank- & Welt-Edition</sub>
 </div>

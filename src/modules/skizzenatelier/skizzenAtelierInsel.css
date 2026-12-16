@@ -1,0 +1,93 @@
+/* 100 % geschuetzte Studio-Insel fuer das Skizzenatelier in allen Matrixel-Themes (auch Matrix Dark & Retro) */
+#mx-skizzen-atelier-insel [data-insel-flaeche="leiste"] {
+  background: rgba(255, 253, 249, 0.97) !important;
+  color: #0F172A !important;
+  border-color: #CBD5E1 !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-flaeche="karte"],
+#mx-skizzen-atelier-insel [data-insel-flaeche="album-karte"] {
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  border-color: #D6D3D1 !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-flaeche="buch"] {
+  background: #FCF9F2 !important;
+  color: #1E293B !important;
+  border-color: #D6D3D1 !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-flaeche="album"] {
+  background: #FAF8F5 !important;
+  color: #0F172A !important;
+  border-color: #CBD5E1 !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-btn="werkzeug"] {
+  background: #F8FAFC !important;
+  color: #1E293B !important;
+  border: 1px solid #E2E8F0 !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-btn="werkzeug"]:hover {
+  background: #E2E8F0 !important;
+  color: #0F172A !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-btn="werkzeug-aktiv"] {
+  background: #0F172A !important;
+  color: #FFFFFF !important;
+  border: 1px solid #0F172A !important;
+  box-shadow: 0 0 0 2px #F59E0B !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-btn="werkzeug"] svg {
+  color: #1E293B !important;
+  stroke: #1E293B !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-btn="werkzeug-aktiv"] svg {
+  color: #FFFFFF !important;
+  stroke: #FFFFFF !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-btn="modus"] {
+  background: transparent !important;
+  color: #334155 !important;
+  border: 1px solid transparent !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-btn="modus"]:hover {
+  background: #F1F5F9 !important;
+  color: #0F172A !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-btn="modus-aktiv"] {
+  background: #FEF3C7 !important;
+  color: #78350F !important;
+  border: 1px solid #F59E0B !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-flaeche="tooltip"] {
+  background: rgba(15, 23, 42, 0.95) !important;
+  color: #F8FAFC !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-flaeche="modus-schiene"] {
+  background: #E2E8F0 !important;
+  border-color: #CBD5E1 !important;
+  color: #0F172A !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-btn="modus"] {
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  border: 1px solid #CBD5E1 !important;
+}
+
+#mx-skizzen-atelier-insel [data-insel-btn="modus"]:hover {
+  background: #F8FAFC !important;
+  border-color: #94A3B8 !important;
+}

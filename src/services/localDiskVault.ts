@@ -842,3 +842,56 @@ export async function syncRestoredSettingsToVaultV2(options: {
     // IDB evtl. im Private-Mode nicht verfügbar
   }
 }
+
+export async function searchVaultOfflineDetailed(
+  query: string
+): Promise<Record<string, Array<{ msgId: string; msgIndex: number; role: string; snippet: string }>>> {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2) return {};
+  let candidateIds: string[] = [];
+  if (serverVaultV2Available !== false) {
+    try {
+      const res = await fetch('/api/local-vault/v2/search?q=' + encodeURIComponent(q), {
+        method: 'GET',
+        headers: { ...getLocalServerAuthHeaders() },
+      });
+      if (res.ok) {
+        const d = (await res.json()) as {
+          ids?: string[];
+          hitsByChat?: Record<string, Array<{ msgId: string; msgIndex: number; role: string; snippet: string }>>;
+        };
+        if (d.hitsByChat && typeof d.hitsByChat === 'object' && Object.keys(d.hitsByChat).length > 0) {
+          return d.hitsByChat;
+        }
+        if (Array.isArray(d.ids)) candidateIds = d.ids;
+      }
+    } catch {}
+  }
+  if (candidateIds.length === 0) {
+    candidateIds = await searchVaultOfflineChats(q);
+  }
+  const fallbackHits: Record<string, Array<{ msgId: string; msgIndex: number; role: string; snippet: string }>> = {};
+  for (const cid of candidateIds.slice(0, 24)) {
+    try {
+      const conv = await loadSingleChatFromVault(cid);
+      if (!conv || !Array.isArray(conv.messages)) continue;
+      const list: Array<{ msgId: string; msgIndex: number; role: string; snippet: string }> = [];
+      conv.messages.forEach((m, idx) => {
+        const text = typeof m.content === 'string' ? m.content : '';
+        const pos = text.toLowerCase().indexOf(q);
+        if (pos === -1) return;
+        const start = Math.max(0, pos - 42);
+        const end = Math.min(text.length, pos + q.length + 68);
+        const raw = text.slice(start, end).replace(/\s+/g, ' ').trim();
+        list.push({
+          msgId: m.id || `idx-${idx}`,
+          msgIndex: idx,
+          role: m.role || 'user',
+          snippet: (start > 0 ? '…' : '') + raw + (end < text.length ? '…' : ''),
+        });
+      });
+      if (list.length > 0) fallbackHits[cid] = list.slice(0, 25);
+    } catch {}
+  }
+  return fallbackHits;
+}

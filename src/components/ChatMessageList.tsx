@@ -1,3 +1,4 @@
+import { chatSprungBus, type ChatSprungAuftrag } from '../modules/chatNavigation/ChatSprungBus';
 import { EaselIcon } from './EaselIcon';
 import { ChatImageCardFooter } from './chat/ChatImageCardFooter';
 
@@ -996,6 +997,51 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   }, [messages]);
 
   const hiddenOlderDomCount = Math.max(0, messages.length - domVisibleCount);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const [queuedJump, setQueuedJump] = useState<ChatSprungAuftrag | null>(null);
+
+  useEffect(() => {
+    const pending = chatSprungBus.holeOffenenSprung();
+    if (pending) setQueuedJump(pending);
+    return chatSprungBus.abonnieren((auftrag) => {
+      setQueuedJump(auftrag);
+    });
+  }, [messages[0]?.id]);
+
+  useEffect(() => {
+    if (!queuedJump || messages.length === 0) return;
+    let targetIdx = -1;
+    if (queuedJump.messageId) {
+      targetIdx = messages.findIndex((m) => m.id === queuedJump.messageId);
+    }
+    if (targetIdx === -1 && typeof queuedJump.messageIndex === 'number') {
+      targetIdx = Math.max(0, Math.min(messages.length - 1, queuedJump.messageIndex));
+    }
+    if (targetIdx === -1 && queuedJump.highlightQuery) {
+      const ql = queuedJump.highlightQuery.toLowerCase();
+      targetIdx = messages.findIndex((m) => m.content.toLowerCase().includes(ql));
+    }
+    if (targetIdx === -1) return;
+    const neededDomCount = messages.length - targetIdx + 8;
+    if (domVisibleCount < neededDomCount) {
+      setDomVisibleCount(Math.min(messages.length, neededDomCount));
+      return;
+    }
+    const targetMsg = messages[targetIdx];
+    const tmr = window.setTimeout(() => {
+      const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(targetMsg.id) : targetMsg.id;
+      const el = listRootRef.current?.querySelector('[data-mx-msg-id="' + esc + '"]') as HTMLElement | null;
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setHighlightedMsgId(targetMsg.id);
+        window.setTimeout(() => {
+          setHighlightedMsgId((curr) => (curr === targetMsg.id ? null : curr));
+        }, 2800);
+        setQueuedJump(null);
+      }
+    }, 55);
+    return () => window.clearTimeout(tmr);
+  }, [queuedJump, messages, domVisibleCount]);
   const visibleMessages = React.useMemo(
     () => (hiddenOlderDomCount > 0 ? messages.slice(hiddenOlderDomCount) : messages),
     [messages, hiddenOlderDomCount]
@@ -2486,73 +2532,20 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   return (
     <>
       <div ref={listRootRef} className="w-full max-w-3xl mx-auto px-3 sm:pl-1 sm:pr-7 lg:-translate-x-3 py-6 space-y-7">
-        {hasMoreOlderMessages && (onLoadOlderMessages || onLoadAllOlderMessages) && (
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 pb-2">
-            {onLoadOlderMessages && (
-              <button
-                type="button"
-                data-shape="pill"
-                onClick={onLoadOlderMessages}
-                disabled={isLoadingOlderMessages || isCloudQuotaPaused}
-                className="mx-btn min-h-[40px] inline-flex items-center gap-2 rounded-full border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] hover:bg-[var(--lumina-surface-hover)] px-4 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs disabled:opacity-60 transition-colors"
-              >
-                {isLoadingOlderMessages ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--lumina-accent-text)]" />
-                    <span>{t('messageList.loadingOlderBtn')}</span>
-                  </>
-                ) : isCloudQuotaPaused ? (
-                  <span>{t('messageList.archiveLoadPaused')}</span>
-                ) : (
-                  <>
-                    <ChevronUp className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
-                    <span>
-                      {t('messageList.loadOlderBtn')}
-                      {unloadedMessagesHintCount > 0
-                        ? t('messageList.unloadedCloudHint', { count: unloadedMessagesHintCount })
-                        : ''}
-                    </span>
-                  </>
-                )}
-              </button>
-            )}
-            {onLoadAllOlderMessages && !isCloudQuotaPaused && (
-              <button
-                type="button"
-                data-shape="pill"
-                data-variant="accent-soft"
-                onClick={onLoadAllOlderMessages}
-                disabled={isLoadingOlderMessages}
-                className="mx-btn min-h-[40px] inline-flex items-center gap-1.5 rounded-full border border-[var(--lumina-accent)]/30 bg-[var(--lumina-accent-soft)]/50 hover:bg-[var(--lumina-accent-soft)] px-4 py-1.5 text-xs font-semibold text-[var(--lumina-accent-soft-fg)] shadow-xs disabled:opacity-60 transition-colors"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>{t('messageList.loadAllBtn')}</span>
-              </button>
-            )}
-          </div>
-        )}
-        {hiddenOlderDomCount > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 pb-2">
-            <button
-              type="button"
-              data-shape="pill"
-              onClick={() =>
-                setDomVisibleCount((prev) => Math.min(messages.length, prev + DOM_WINDOW_STEP))
-              }
-              className="mx-btn min-h-[36px] inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/12 bg-[var(--lumina-surface)] hover:bg-[var(--lumina-surface-hover)] px-3.5 py-1 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs transition-colors"
-            >
-              <ChevronUp className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
-              <span>+{Math.min(DOM_WINDOW_STEP, hiddenOlderDomCount)} ({hiddenOlderDomCount})</span>
-            </button>
-            {hiddenOlderDomCount > DOM_WINDOW_STEP && (
-              <button
-                type="button"
-                data-shape="pill"
-                onClick={() => setDomVisibleCount(messages.length)}
-                className="mx-btn min-h-[36px] inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/12 px-3 py-1 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
-              >
-                <span>⇊ {messages.length}</span>
-              </button>
+        {(hiddenOlderDomCount > 0 || hasMoreOlderMessages) && (
+          <div
+            role="status"
+            className="flex items-center justify-center gap-2 py-1.5 px-3.5 mx-auto w-fit rounded-full border border-black/8 dark:border-white/10 bg-[var(--lumina-surface)]/75 text-[11px] text-[#5F6368] dark:text-[#9AA0A6] select-none"
+          >
+            {isLoadingOlderMessages ? (
+              <>
+                <Loader2 className="w-3 h-3 animate-spin text-[var(--lumina-accent-text)] shrink-0" />
+                <span>Lade ältere Nachrichten nach…</span>
+              </>
+            ) : (
+              <span>
+                📜 Noch <b className="text-[#1F1F1F] dark:text-[#E3E3E3] tabular-nums">{hiddenOlderDomCount + (unloadedMessagesHintCount > 0 ? unloadedMessagesHintCount : 0)}</b> ältere Nachrichten darüber · beim Hochscrollen werden automatisch +{Math.min(DOM_WINDOW_STEP, Math.max(1, hiddenOlderDomCount || DOM_WINDOW_STEP))} nachgeladen
+              </span>
             )}
           </div>
         )}
@@ -2574,6 +2567,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             return (
               <div
                 key={msg.id}
+                data-mx-msg-id={msg.id}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   openSystemNoticeMenu(msg, index, e.clientX, e.clientY, 'auto');
@@ -2661,6 +2655,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             return (
               <div
                 key={msg.id}
+                data-mx-msg-id={msg.id}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   openMessageMenu(msg, e.clientX, e.clientY, 'auto', e.target);
@@ -2672,7 +2667,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 onPointerMove={longPressHandlers.onPointerMove}
                 onPointerUp={longPressHandlers.onPointerUp}
                 onPointerCancel={longPressHandlers.onPointerCancel}
-                className="group flex justify-end items-start gap-2.5 sm:gap-3"
+                className={"group flex justify-end items-start gap-2.5 sm:gap-3 rounded-3xl transition-all duration-500 " + (highlightedMsgId === msg.id ? "ring-2 ring-amber-400 bg-amber-400/10 p-1.5 -m-1.5" : "")}
               >
                 <button
                   type="button"
@@ -2749,6 +2744,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           return (
             <div
               key={msg.id}
+              data-mx-msg-id={msg.id}
               onContextMenu={(e) => {
                 e.preventDefault();
                 openMessageMenu(msg, e.clientX, e.clientY, 'auto', e.target);
@@ -2763,6 +2759,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
               className={`flex items-start gap-3.5 sm:gap-4 rounded-2xl transition-colors ${
                 isMenuOpenForThis
                   ? 'bg-[var(--lumina-accent-soft)]/25 ring-1 ring-[var(--lumina-accent)]/35 p-2 -m-2'
+                  : highlightedMsgId === msg.id
+                  ? 'ring-2 ring-amber-400 bg-amber-400/10 p-2 -m-2'
                   : ''
               }`}
             >

@@ -576,26 +576,47 @@ export function registerVaultV2Routes(app: Express): void {
     res.setHeader('Cache-Control', 'no-store');
     if (!isSameOriginOrLocalKeyRequest(req)) { res.status(403).json({ error: 'Rejected.' }); return; }
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
-    if (!q) { res.json({ ok: true, matchingIds: [] }); return; }
+    if (!q) { res.json({ ok: true, matchingIds: [], hitsByChat: {} }); return; }
     try {
       const paths = getVaultV2Paths();
       const files = fs.existsSync(paths.chatsDir) ? fs.readdirSync(paths.chatsDir) : [];
       const matchingIds: string[] = [];
+      const hitsByChat: Record<string, Array<{ msgId: string; msgIndex: number; role: string; snippet: string }>> = {};
       for (const f of files) {
         if (!f.endsWith('.json')) continue;
         try {
           const raw = fs.readFileSync(path.join(paths.chatsDir, f), 'utf8');
           if (!raw.toLowerCase().includes(q)) continue;
-          const parsed = JSON.parse(raw) as { id?: string; title?: string; messages?: Array<{ content?: string }> };
+          const parsed = JSON.parse(raw) as { id?: string; title?: string; messages?: Array<{ id?: string; role?: string; content?: string }> };
           if (!parsed?.id) continue;
           const hitTitle = (parsed.title || '').toLowerCase().includes(q);
-          const hitMsg = Array.isArray(parsed.messages) && parsed.messages.some((m) => (m?.content || '').toLowerCase().includes(q));
-          if (hitTitle || hitMsg) matchingIds.push(parsed.id);
+          const msgHits: Array<{ msgId: string; msgIndex: number; role: string; snippet: string }> = [];
+          if (Array.isArray(parsed.messages)) {
+            parsed.messages.forEach((m, idx) => {
+              const text = m?.content || '';
+              const pos = text.toLowerCase().indexOf(q);
+              if (pos !== -1 && msgHits.length < 10) {
+                const s = Math.max(0, pos - 24);
+                const e = Math.min(text.length, pos + q.length + 48);
+                const slice = text.slice(s, e).replace(/\s+/g, ' ').trim();
+                msgHits.push({
+                  msgId: m.id || ('idx-' + idx),
+                  msgIndex: idx,
+                  role: m.role || 'user',
+                  snippet: (s > 0 ? '…' : '') + slice + (e < text.length ? '…' : ''),
+                });
+              }
+            });
+          }
+          if (hitTitle || msgHits.length > 0) {
+            matchingIds.push(parsed.id);
+            if (msgHits.length > 0) hitsByChat[parsed.id] = msgHits;
+          }
         } catch {}
       }
-      res.json({ ok: true, matchingIds });
+      res.json({ ok: true, matchingIds, hitsByChat });
     } catch {
-      res.json({ ok: true, matchingIds: [] });
+      res.json({ ok: true, matchingIds: [], hitsByChat: {} });
     }
   });
 }

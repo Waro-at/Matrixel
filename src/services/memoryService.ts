@@ -1,3 +1,5 @@
+import { baueKiSchreibAnleitungFuerMemoryDb } from '../modules/ueberGedaechtnis/UeberGedaechtnisSchreibBruecke';
+import { ueberGedaechtnisDbClient } from '../modules/ueberGedaechtnis/UeberGedaechtnisDbClient';
 import type {
   ChatMessage,
   ConversationMemory,
@@ -363,11 +365,16 @@ export function buildGlobalMemoryPromptSection(
   const steno = globalMem.projectStenogram.trim();
   const pins = globalMem.pinnedBlocks.filter((p) => p.content.trim().length > 0);
 
-  if (!core && !arch && !steno && pins.length === 0) return '';
+  const dbIndex = ueberGedaechtnisDbClient.holePromptIndexSynchron().trim();
+  if (!core && !arch && !steno && pins.length === 0 && !dbIndex) return '';
 
   const lines: string[] = [
     '=== EBENE 3: CHAT-ÜBERGREIFENDES ÜBER-GEDÄCHTNIS (GLOBALER WISSENS-KERN) ===',
   ];
+  if (dbIndex) {
+    lines.push(dbIndex);
+    lines.push(baueKiSchreibAnleitungFuerMemoryDb());
+  }
 
   if (core) {
     lines.push(`[Übergreifende Essenz & Langzeit-Kern]\n${core}`);

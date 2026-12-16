@@ -360,6 +360,10 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
       return;
     }
     if (item.kind === 'folder') {
+      if (item.id === 'folder-projects') {
+        window.dispatchEvent(new CustomEvent('matrixel:open-sidebar-files', { detail: { relPath: 'Dokumente' } }));
+        return;
+      }
       setActiveNoteEditor({
         ...item,
         content:

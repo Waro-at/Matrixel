@@ -556,6 +556,23 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                         </label>
                       </div>
 
+                      <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] p-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] leading-snug text-[#1F1F1F] dark:text-[#E3E3E3]">
+                          <b>🍓 Eigener Raspberry-Pi / Heim-Sync-Server:</b> Kein Datenlimit, inkl. 14-Tage-Auto-Backup auf eurer SSD (WLAN &amp; Tailscale).
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const guessUrl = typeof window !== 'undefined' && window.location.protocol.startsWith('http') && !window.location.hostname.includes('localhost') ? window.location.origin : 'http://192.168.0.145:3000';
+                            setSupabaseUrlInput(guessUrl);
+                            if (!supabaseKeyInput.trim()) setSupabaseKeyInput('matrixel-home-raspberry-pi-vault-key');
+                          }}
+                          className="shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 text-[11px] font-semibold transition"
+                        >
+                          🍓 Raspberry-Pi Vorlage eintragen
+                        </button>
+                      </div>
+
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"

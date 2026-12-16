@@ -1,3 +1,4 @@
+import { UeberGedaechtnisKartenTab } from '../modules/ueberGedaechtnis/UeberGedaechtnisKartenTab';
 import { modelRegistry } from '../core/models/ModelRegistry';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -52,7 +53,6 @@ import {
   loadWorkbenchDb,
   subscribeWorkbenchDbChange,
 } from '../modules/workbench/workbenchDb';
-import { WorkbenchMemoryTab } from './WorkbenchMemoryTab';
 import { HebammeWindowHelpButton } from '../modules/hebamme/HebammeWindowHelpButton';
 import { exportFileCrossPlatform } from '../utils/exportFile';
 import { useTranslation } from '../i18n/LanguageContext';
@@ -142,7 +142,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     const onSwitchTab = (ev: Event) => {
       const targetTab = (ev as CustomEvent<'conversation' | 'workbench'>).detail;
       if (targetTab === 'conversation' || targetTab === 'workbench') {
-        setInspectorTab(targetTab);
+        setInspectorTab(targetTab === 'workbench' ? 'knowledge-db' : targetTab);
       }
     };
     const onOpenConvBlocks = () => {
@@ -197,7 +197,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   const [workbenchModuleEnabled, setWorkbenchModuleEnabled] = useState<boolean>(
     () => loadEnabledModules().workbench
   );
-  const [inspectorTab, setInspectorTab] = useState<'conversation' | 'workbench'>(
+  const [inspectorTab, setInspectorTab] = useState<'conversation' | 'global' | 'knowledge-db'>(
     'conversation'
   );
   const [workbenchBlockCount, setWorkbenchBlockCount] = useState<number>(0);
@@ -254,7 +254,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     if (initialTab === 'workbench' && workbenchModuleEnabled) {
-      setInspectorTab('workbench');
+      setInspectorTab('knowledge-db');
     } else if (initialTab === 'conversation') {
       setInspectorTab('conversation');
     }
@@ -955,7 +955,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4">
       <ResizableModalFrame
         storageKey="memory"
-        defaultWidth={workbenchModuleEnabled && inspectorTab === 'workbench' ? 896 : 820}
+        defaultWidth={inspectorTab === 'knowledge-db' ? 880 : 820}
         minWidth={560}
         maxWidth={1240}
         ariaLabel={t('memoryInspector.title')}
@@ -977,16 +977,18 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                 {t('memoryInspector.title')}
               </h2>
               <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] truncate">
-                {workbenchModuleEnabled && inspectorTab === 'workbench'
-                  ? t('memoryInspector.ui.isolatedWorkbenchMemoryCode')
-                  : hasActiveConversation
+                {inspectorTab === 'global'
+                  ? t('memoryInspector.ui.level3CrossChat')
+                  : inspectorTab === 'knowledge-db'
+                    ? '🗄️ Server-Tresor Wissens-Datenbank & OOP Werkzeug-Akten'
+                    : hasActiveConversation
                     ? conversationTitle
                     : t('modal.mem.defaultForNextChat')}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
-            <HebammeWindowHelpButton windowId="memory-inspector" currentTab={inspectorTab} />
+            <HebammeWindowHelpButton windowId="memory-inspector" currentTab="conversation" />
             <button
               type="button"
               onClick={onClose}
@@ -998,47 +1000,62 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
           </div>
         </div>
 
-        {/* Prominent Tab Switcher when Workbench Module is active */}
-        {workbenchModuleEnabled && (
-          <div className="px-5 pt-3 pb-2.5 border-b border-black/8 dark:border-white/8 bg-[var(--lumina-surface-elevated)]">
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--lumina-surface)] border border-black/6 dark:border-white/6">
-              <button
-                type="button"
-                onClick={() => setInspectorTab('conversation')}
-                className={`min-h-[40px] flex items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-semibold transition-all ${
-                  inspectorTab === 'conversation'
-                    ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs ring-1 ring-black/6 dark:ring-white/10'
-                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
-                }`}
-              >
-                <span>{t('memoryInspector.ui.conversationMemory')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setInspectorTab('workbench')}
-                className={`min-h-[40px] flex items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-semibold transition-all ${
-                  inspectorTab === 'workbench'
-                    ? 'bg-white dark:bg-[#282A2C] text-[var(--lumina-accent-text)] shadow-xs ring-1 ring-[var(--lumina-accent)]/35'
-                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
-                }`}
-              >
-                <span>{t('memoryInspector.ui.workbenchMemory')}</span>
-                {workbenchBlockCount > 0 && (
-                  <span className="rounded-md bg-[var(--lumina-accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--lumina-accent-text)] tabular-nums">
-                    {workbenchBlockCount}
-                  </span>
-                )}
-              </button>
-            </div>
+        {/* 3-Reiter-Struktur: Gespraech | Ueber-Gedaechtnis | Wissens-DB */}
+        <div className="px-5 pt-3 pb-2.5 border-b border-black/8 dark:border-white/8 bg-[var(--lumina-surface-elevated)]">
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[var(--lumina-surface)] border border-black/6 dark:border-white/6">
+            <button
+              type="button"
+              onClick={() => setInspectorTab('conversation')}
+              className={`min-h-[40px] flex items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-semibold transition-all ${
+                inspectorTab === 'conversation'
+                  ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs ring-1 ring-black/6 dark:ring-white/10'
+                  : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+              }`}
+            >
+              <span>💬 Gespräch</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setGlobalSectionOpen(true);
+                setInspectorTab('global');
+              }}
+              className={`min-h-[40px] flex items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-semibold transition-all ${
+                inspectorTab === 'global'
+                  ? 'bg-white dark:bg-[#282A2C] text-[var(--lumina-accent-text)] shadow-xs ring-1 ring-[var(--lumina-accent)]/35'
+                  : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+              }`}
+            >
+              <span>🌐 Über-Gedächtnis</span>
+              {globalHasActiveContent && (
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setInspectorTab('knowledge-db')}
+              className={`min-h-[40px] flex items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-semibold transition-all ${
+                inspectorTab === 'knowledge-db'
+                  ? 'bg-white dark:bg-[#282A2C] text-[var(--lumina-accent-text)] shadow-xs ring-1 ring-[var(--lumina-accent)]/35'
+                  : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+              }`}
+            >
+              <span>🗄️ Wissens-DB</span>
+            </button>
           </div>
-        )}
+        </div>
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5 pb-safe">
-          {workbenchModuleEnabled && inspectorTab === 'workbench' ? (
-            <div data-hebamme-spot="mem-workbench" className="rounded-2xl"><WorkbenchMemoryTab isActive={isOpen && inspectorTab === 'workbench'} /></div>
-          ) : (
-            <div data-hebamme-spot="mem-conv-overview" className="rounded-2xl p-1 -m-1 space-y-5">
+          {void workbenchModuleEnabled}
+          {void workbenchBlockCount}
+          {void projectStenogramDraft}
+          {void projectStenogramDirty}
+          {void handleSaveGlobalStenogram}
+          {inspectorTab === 'knowledge-db' ? (
+            <UeberGedaechtnisKartenTab isActive={isOpen && inspectorTab === 'knowledge-db'} />
+          ) : inspectorTab === 'global' ? (
+            <div className="rounded-2xl space-y-5">
           {/* Ebene 3: Chat-übergreifendes Über-Gedächtnis */}
           <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
             <div className="flex items-start justify-between gap-3">
@@ -1118,7 +1135,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
               </div>
             </div>
 
-            {globalSectionOpen && (
+            {true && (
               <div className="space-y-4 pt-3 border-t border-black/8 dark:border-white/8">
                 {/* Distill Current Chat Button */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1212,46 +1229,6 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                   onChange={setArchitectureDirectiveDraft}
                   onSave={handleSaveGlobalArchitectureDirective}
                 />
-
-                {/* Project Stenogram */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor="global-project-stenogram"
-                      className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]"
-                    >
-                      {t('memoryInspector.ui.projectStenogramBuildPlan')}
-                    </label>
-                    <span className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
-                      {countWords(projectStenogramDraft)} {t('memoryInspector.ui.words')}
-                    </span>
-                  </div>
-                  <textarea
-                    id="global-project-stenogram"
-                    rows={3}
-                    value={projectStenogramDraft}
-                    onChange={(e) => setProjectStenogramDraft(e.target.value)}
-                    placeholder={t('memoryInspector.ui.compactCodeProjectIndex')}
-                    className="w-full rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 p-3 text-xs sm:text-sm leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
-                  />
-                  <div className="flex items-center justify-end">
-                    <button
-                      type="button"
-                      onClick={handleSaveGlobalStenogram}
-                      disabled={!projectStenogramDirty && savedFlag !== 'global-steno'}
-                      className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-1 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] disabled:opacity-45 transition-colors"
-                    >
-                      {savedFlag === 'global-steno' ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-500" />
-                          <span>{t('common.saved')}</span>
-                        </>
-                      ) : (
-                        <span>{t('common.save')}</span>
-                      )}
-                    </button>
-                  </div>
-                </div>
 
                 {/* Pinned Cross-Chat Blocks */}
                 <div className="space-y-2.5">
@@ -1355,6 +1332,9 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
             )}
           </div>
 
+            </div>
+          ) : (
+            <div data-hebamme-spot="mem-conv-overview" className="rounded-2xl p-1 -m-1 space-y-5">
           {isCompressing && (
             <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--lumina-accent)]/35 bg-[var(--lumina-accent-soft)]/35 px-4 py-2.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]">
               <Loader2 className="w-4 h-4 animate-spin text-[var(--lumina-accent-text)] shrink-0" />

@@ -1,3 +1,4 @@
+import { wendeKiMemoryDbAktionenAn } from '../modules/ueberGedaechtnis/UeberGedaechtnisSchreibBruecke';
 import { loadEnabledModules } from '../modules/moduleRegistry';
 import {
   formatManualAuditTag,
@@ -883,7 +884,8 @@ export function useRunGeneration({
             return;
           }
 
-          const boardActionResult = applyAiBoardActionsFromResponse(rawFinalText);
+          const memDbActionResult = wendeKiMemoryDbAktionenAn(rawFinalText);
+          const boardActionResult = applyAiBoardActionsFromResponse(memDbActionResult.cleanedText);
           const hadBoardTags = boardActionResult.cleanedText !== rawFinalText;
           const textAfterBoardActions =
             hadBoardTags || boardActionResult.appliedCount > 0

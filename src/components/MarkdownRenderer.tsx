@@ -1,3 +1,4 @@
+import { ChatTerminalBrueckeBlock } from '../modules/terminalBruecke/ChatTerminalBrueckeBlock';
 import { copyTextReliable } from '../utils/clipboardBridge';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -128,13 +129,13 @@ function extractDisplayAndBoardActions(rawText: string): {
   closedActionCount: number;
   hasOpenBoardActionTail: boolean;
 } {
-  if (!rawText || !/<board_action/i.test(rawText)) {
+  if (!rawText || (!/<board_action/i.test(rawText) && !/<memory_db_action/i.test(rawText))) {
     return { cleanContent: rawText, closedActionCount: 0, hasOpenBoardActionTail: false };
   }
 
   let closedActionCount = 0;
   let working = rawText.replace(
-    /^\s*<board_action>\s*(\{[^\n]*?\})\s*<\/board_action>\s*$/gim,
+    /^\s*<(?:board_action|memory_db_action)>\s*(\{[^\n]*?\})\s*<\/(?:board_action|memory_db_action)>\s*$/gim,
     () => {
       closedActionCount += 1;
       return '';
@@ -142,10 +143,10 @@ function extractDisplayAndBoardActions(rawText: string): {
   );
 
   let hasOpenBoardActionTail = false;
-  const openIdx = working.search(/(?:^|\n)\s*<board_action\b[^\n`]*$/i);
+  const openIdx = working.search(/(?:^|\n)\s*<(?:board_action|memory_db_action)\b[^\n`]*$/i);
   if (openIdx >= 0) {
     const tail = working.slice(openIdx);
-    if (!/<\/board_action>/i.test(tail)) {
+    if (!/<\/(?:board_action|memory_db_action)>/i.test(tail)) {
       hasOpenBoardActionTail = true;
       working = working.slice(0, openIdx);
     }
@@ -444,6 +445,7 @@ const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, co
       <pre className="overflow-x-auto p-4 text-[13px] leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] font-mono">
         <code>{code}</code>
       </pre>
+      <ChatTerminalBrueckeBlock language={language} code={code} />
     </div>
   );
 };

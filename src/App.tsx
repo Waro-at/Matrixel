@@ -1,3 +1,6 @@
+import { skizzenRollerBruecke, type SkizzenRollerStartAuftrag } from './modules/skizzenatelier/SkizzenRollerBruecke';
+import { SKIZZEN_GESPRÄCHE_ORDNER } from './modules/skizzenatelier/SkizzenModelle';
+import { compressImageFileForAi } from './utils/imageCompressor';
 import { MxGlobalTooltip } from './core/ui/MxGlobalTooltip';
 import { modelRegistry } from './core/models/ModelRegistry';
 import { UiInspectorOverlay } from './components/UiInspectorOverlay';
@@ -228,6 +231,7 @@ import {
 } from './services/memoryService';
 import { Sidebar } from './components/Sidebar';
 import { ChatMessageList } from './components/ChatMessageList';
+import { ChatPerlenZeitleiste } from './modules/chatNavigation/ChatPerlenZeitleiste';
 import {
   ChatComposer,
   type ComposerThinkingSelection,
@@ -1910,6 +1914,8 @@ export default function App() {
     t,
   });
 
+
+
   const {
     updateConversationWbSettings,
     resolveChatWorkbenchProfile,
@@ -1974,6 +1980,154 @@ export default function App() {
     return true;
   });
   const [chatSheetCollapsed, setChatSheetCollapsed] = useState(false);
+
+  // Schreibtisch-Kachel -> Datei-Seitenleiste garantiert aufklappen (Mobil & Desktop)
+  useEffect(() => {
+    const onOpenFilesEnsureSidebar = () => {
+      setMobileMenuOpen(true);
+      setDesktopSidebarCollapsed(false);
+    };
+    window.addEventListener('matrixel:open-sidebar-files', onOpenFilesEnsureSidebar);
+    return () => window.removeEventListener('matrixel:open-sidebar-files', onOpenFilesEnsureSidebar);
+  }, []);
+
+  // Skizzenatelier <-> Roller-Chat Bruecke (Variante B: 🌿 Skizzen-Gespraeche)
+  const pendingSkizzenRollerRef = useRef<{
+    auftrag: SkizzenRollerStartAuftrag;
+    readyToSend: boolean;
+  } | null>(null);
+  const activeSkizzenWatchRef = useRef<{ pageId: string; convId: string } | null>(null);
+
+  const wendeSkizzenKiModellAn = (rawKey: string) => {
+      const mKey = (rawKey || '').trim();
+      if (!mKey || mKey === 'auto') return;
+      if (
+        mKey.startsWith('ollama::') ||
+        mKey.startsWith('lmstudio::') ||
+        mKey.startsWith('openai-compatible::')
+      ) {
+        const [prov, ...rest] = mKey.split('::');
+        const modelId = rest.join('::');
+        const targetProf = profiles.find((p) =>
+          prov === 'ollama' ? p.provider === 'ollama' : p.provider === 'openai-compatible'
+        );
+        if (targetProf && modelId) {
+          applyActiveChatConfigChange({ profileId: targetProf.id, model: modelId });
+        }
+      } else {
+        const cloudProf = profiles.find((p) => p.provider === 'gemini');
+        if (cloudProf) {
+          applyActiveChatConfigChange({ profileId: cloudProf.id, model: mKey });
+        }
+      }
+  };
+
+  useEffect(() => {
+    const unsubStart = skizzenRollerBruecke.abonniereStart((auftrag) => {
+      setChatSheetCollapsed(false);
+      const existing = auftrag.linkedConversationId
+        ? conversationsRef.current.find((c) => c.id === auftrag.linkedConversationId)
+        : null;
+
+      if (existing) {
+        setActiveConversationId(existing.id);
+        pendingSkizzenRollerRef.current = { auftrag, readyToSend: true };
+      } else {
+        handleNewChat(SKIZZEN_GESPRÄCHE_ORDNER);
+        pendingSkizzenRollerRef.current = { auftrag, readyToSend: true };
+      }
+    });
+
+    const unsubOpen = skizzenRollerBruecke.abonniereOeffnen((convId) => {
+      if (conversationsRef.current.some((c) => c.id === convId)) {
+        setChatSheetCollapsed(false);
+        setActiveConversationId(convId);
+      }
+    });
+
+    const unsubPull = skizzenRollerBruecke.abonnierePull(({ pageId, conversationId }) => {
+      const conv = conversationsRef.current.find((c) => c.id === conversationId);
+      if (!conv) return;
+      const lastAi = [...conv.messages].reverse().find((m) => m.role === 'assistant' && m.content.trim());
+      if (lastAi) {
+        skizzenRollerBruecke.meldeAntwortAnBlatt({
+          pageId,
+          conversationId,
+          latestAssistantText: lastAi.content.trim(),
+          autoApplyIfEmpty: false,
+        });
+      }
+    });
+
+    return () => {
+      unsubStart();
+      unsubOpen();
+      unsubPull();
+    };
+  }, [handleNewChat, setActiveConversationId]);
+
+  useEffect(() => {
+    const pending = pendingSkizzenRollerRef.current;
+    if (!pending || !pending.readyToSend || isGenerating) return;
+    const expectedExisting = pending.auftrag.linkedConversationId;
+    if (
+      expectedExisting &&
+      conversationsRef.current.some((c) => c.id === expectedExisting) &&
+      activeConversationId !== expectedExisting
+    ) {
+      return;
+    }
+    pending.readyToSend = false;
+    const auftrag = pending.auftrag;
+    pendingSkizzenRollerRef.current = null;
+
+    wendeSkizzenKiModellAn(auftrag.selectedModelKey);
+
+    void (async () => {
+      try {
+        const compressed = await compressImageFileForAi(auftrag.sketchFile);
+        const dataUrl: string = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result || ''));
+          r.onerror = () => reject(new Error('Lesefehler'));
+          r.readAsDataURL(compressed.file);
+        });
+        const comma = dataUrl.indexOf(',');
+        const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+        const att = {
+          id: 'sk-' + Date.now(),
+          name: compressed.file.name,
+          mimeType: compressed.file.type || 'image/png',
+          data: base64,
+          url: dataUrl,
+        };
+        activeSkizzenWatchRef.current = {
+          pageId: auftrag.pageId,
+          convId: activeConversationId || '',
+        };
+        await handleSend(auftrag.prompt, [att as any]);
+      } catch {}
+    })();
+  }, [activeConversationId, draftCategory, isGenerating, handleSend, profiles, applyActiveChatConfigChange]);
+
+  useEffect(() => {
+    if (isGenerating || !activeSkizzenWatchRef.current) return;
+    const watch = activeSkizzenWatchRef.current;
+    const conv =
+      (watch.convId && conversations.find((c) => c.id === watch.convId)) ||
+      activeConversation;
+    if (!conv || conv.messages.length === 0) return;
+    const lastAi = [...conv.messages].reverse().find((m) => m.role === 'assistant' && m.content.trim());
+    if (!lastAi) return;
+    activeSkizzenWatchRef.current = null;
+    skizzenRollerBruecke.meldeAntwortAnBlatt({
+      pageId: watch.pageId,
+      conversationId: conv.id,
+      latestAssistantText: lastAi.content.trim(),
+      autoApplyIfEmpty: true,
+    });
+  }, [isGenerating, conversations, activeConversation]);
+
   const [chatSheetHeightPct, setChatSheetHeightPct] = useState(64);
   const prevChatSheetCollapsedRef = useRef(chatSheetCollapsed);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
@@ -3087,6 +3241,16 @@ export default function App() {
             </div>
           ) : (
             <>
+              <ChatPerlenZeitleiste
+                conversationId={activeConversation.id}
+                messages={activeConversation.messages}
+                hasMoreOlderMessages={Boolean(
+                  cloudUser &&
+                    activeConversation &&
+                    hasUnloadedCloudHistory(activeConversation)
+                )}
+                onLoadAllOlderMessages={handleLoadAllOlderMessages}
+              />
               <ChatMessageList
                 messages={activeConversation.messages}
                 isGenerating={isGenerating}

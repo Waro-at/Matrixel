@@ -18,6 +18,9 @@ import { registerLocalAndSystemRoutes } from './server/routes/localAndSystemRout
 import { registerTerminalRoutes } from './server/routes/terminalRoutes.ts';
 import { registerWorkspaceFolderRoutes } from './server/routes/workspaceFolderRoutes.ts';
 import { registerFileManagerRoutes } from './server/routes/fileManagerRoutes.ts';
+import { registriereHeimSyncUndSkizzenRouten } from './server/routes/heimSyncRouten.ts';
+import { registriereUeberGedaechtnisRouten } from './server/routes/ueberGedaechtnisRouten.ts';
+import { registriereTerminalBrueckeRouten } from './server/routes/terminalBrueckeRouten.ts';
 
 async function createServer() {
   const app = express();
@@ -72,6 +75,9 @@ async function createServer() {
   registerTerminalRoutes(app);
   registerWorkspaceFolderRoutes(app);
   registerFileManagerRoutes(app);
+  registriereHeimSyncUndSkizzenRouten(app);
+  registriereUeberGedaechtnisRouten(app);
+  registriereTerminalBrueckeRouten(app);
 
   const httpServer = http.createServer(app);
 

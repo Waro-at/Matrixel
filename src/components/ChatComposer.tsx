@@ -1,3 +1,4 @@
+import { EingabeSprungLeiste } from './composer/EingabeSprungLeiste';
 import { MAX_ATTACHMENTS } from "../services/chatSyncUtils";
 import { extractLocalPdfText } from '../utils/pdfTextExtractor';
 import { isManualHelpActive, setManualHelpActive, subscribeManualHelpMode } from '../utils/systemManualMemory';
@@ -1190,6 +1191,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       }
     };
     window.addEventListener('matrixel:composer-insert-text', onInsertText);
+    // Skizzen-Roller-AutoSend Unterstuetzung
     window.addEventListener('matrixel:composer-attach-file', onExternalAttach);
     return () => window.removeEventListener('matrixel:composer-attach-file', onExternalAttach);
   }, []);
@@ -2111,6 +2113,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     activeProfile.provider === 'gemini' &&
     (activeCloudMeta?.provider ?? 'gemini') === 'gemini';
 
+  useEffect(() => {
+    (window as { __mxIsAiGenerating?: boolean }).__mxIsAiGenerating = Boolean(isGenerating);
+    window.dispatchEvent(new Event('mx-ai-generating-change'));
+  }, [isGenerating]);
+
   const handleSubmit = () => {
     if (isGenerating) {
       onStop();
@@ -2639,22 +2646,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             aria-label={t('composer.inputAria')}
             className="w-full resize-none bg-transparent text-[15px] leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368] dark:placeholder:text-[#9AA0A6] focus:outline-none max-h-[180px] no-scrollbar"
           />
-          {input.length > 0 && (
-            <button
-              type="button"
-              data-mx-clear-prompt="true"
-              onClick={() => {
-                setInput('');
-                saveDraftText(conversationId, '');
-                textareaRef.current?.focus();
-              }}
-              className="shrink-0 mt-0.5 w-7 h-7 rounded-full flex items-center justify-center text-gray-400 hover:text-rose-500 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-              title="Eingabefeld leeren"
-              aria-label="Eingabefeld leeren"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+          <EingabeSprungLeiste
+            input={input}
+            textareaRef={textareaRef}
+            onClear={() => {
+              setInput('');
+              saveDraftText(conversationId, '');
+              textareaRef.current?.focus();
+            }}
+          />
         </div>
 
         <div className="relative flex items-center justify-between gap-1.5 px-2.5 pb-2.5 pt-0.5 flex-nowrap">

@@ -1,5 +1,7 @@
+import { SeitenleisteSuchtreffer } from '../modules/chatNavigation/SeitenleisteSuchtreffer';
+import { chatSprungBus, type TresorNachrichtenTreffer } from '../modules/chatNavigation/ChatSprungBus';
 import { SidebarFileManagerPane } from "../modules/fileManager/SidebarFileManagerPane";
-import { searchVaultOfflineChats } from '../services/localDiskVault';
+import { searchVaultOfflineChats, searchVaultOfflineDetailed } from '../services/localDiskVault';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
@@ -234,11 +236,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [sidebarViewMode, setSidebarViewMode] = useState<'chats' | 'files'>('chats');
   const [fileManagerJumpDir, setFileManagerJumpDir] = useState<string>('');
+  const [fileJumpSeq, setFileJumpSeq] = useState<number>(0);
 
   useEffect(() => {
     const onOpenFiles = (ev: Event) => {
       const rel = (ev as CustomEvent<{ relPath?: string }>).detail?.relPath ?? '';
       setFileManagerJumpDir(rel);
+      setFileJumpSeq((n) => n + 1);
       setSidebarViewMode('files');
       if (isDesktopCollapsed) {
         onToggleDesktopCollapse();
@@ -248,6 +252,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => window.removeEventListener('matrixel:open-sidebar-files', onOpenFiles);
   }, [isDesktopCollapsed, onToggleDesktopCollapse]);
   const [vaultSearchHits, setVaultSearchHits] = useState<Set<string>>(() => new Set());
+  const [vaultDetailedHits, setVaultDetailedHits] = useState<Record<string, TresorNachrichtenTreffer[]>>({});
   React.useEffect(() => {
     const q = searchQuery.trim();
     if (q.length < 2) {
@@ -256,8 +261,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
     let cancelled = false;
     const tmr = window.setTimeout(() => {
-      void searchVaultOfflineChats(q).then((ids) => {
-        if (!cancelled) setVaultSearchHits(new Set(ids));
+      void Promise.all([searchVaultOfflineChats(q), searchVaultOfflineDetailed(q)]).then(([ids, detail]) => {
+        if (!cancelled) {
+          setVaultSearchHits(new Set(ids));
+          setVaultDetailedHits(detail);
+        }
       });
     }, 180);
     return () => {
@@ -736,10 +744,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const isEditing = editingId === conv.id;
     const isMenuOpenForThis = contextMenu?.convId === conv.id;
     const snippet = groupedData.snippetById.get(conv.id);
+    const activeQuery = searchQuery.trim();
+    const messageHits: TresorNachrichtenTreffer[] = activeQuery.length >= 2
+      ? (() => {
+          const localHits: TresorNachrichtenTreffer[] = [];
+          const ql = activeQuery.toLowerCase();
+          conv.messages.forEach((m, idx) => {
+            const pos = m.content.toLowerCase().indexOf(ql);
+            if (pos !== -1 && localHits.length < 10) {
+              const s = Math.max(0, pos - 22);
+              const e = Math.min(m.content.length, pos + ql.length + 46);
+              const slice = m.content.slice(s, e).replace(/\s+/g, ' ').trim();
+              localHits.push({
+                msgId: m.id,
+                msgIndex: idx,
+                role: m.role,
+                snippet: (s > 0 ? '…' : '') + slice + (e < m.content.length ? '…' : ''),
+              });
+            }
+          });
+          return localHits.length > 0 ? localHits : (vaultDetailedHits[conv.id] || []);
+        })()
+      : [];
 
     return (
+      <React.Fragment key={conv.id}>
       <div data-mx-row="chat"
-        key={conv.id}
         draggable={!isEditing && !simpleMode}
         onDragStart={(e) => {
           if (isEditing) return;
@@ -887,6 +917,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </>
         )}
       </div>
+      {activeQuery.length >= 2 && messageHits.length > 0 && (
+        <SeitenleisteSuchtreffer
+          hits={messageHits}
+          query={activeQuery}
+          onJumpToHit={(hit) => {
+            onSelectConversation(conv.id);
+            onCloseMobile();
+            window.setTimeout(() => {
+              chatSprungBus.springeZuNachricht({
+                conversationId: conv.id,
+                messageId: hit.msgId,
+                messageIndex: hit.msgIndex,
+                highlightQuery: activeQuery,
+              });
+            }, 60);
+          }}
+        />
+      )}
+      </React.Fragment>
     );
   };
 
@@ -993,7 +1042,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {sidebarViewMode === 'files' ? (
         <SidebarFileManagerPane
-          initialRelPath={fileManagerJumpDir}
+          key={`fm-${fileJumpSeq}`} initialRelPath={fileManagerJumpDir}
           onOpenWorkspaceSettings={() => {
             onOpenSettings('data');
             onCloseMobile();

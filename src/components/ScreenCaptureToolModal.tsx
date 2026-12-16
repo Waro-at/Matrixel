@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { saveBlobToMatrixelHome, saveImageBlobOnAndroidNative } from '../utils/exportFile';
+import { MatrixelMedia, saveBlobToMatrixelHome, saveImageBlobOnAndroidNative } from '../utils/exportFile';
 
 interface SelectionRect {
   x: number;
@@ -310,7 +310,7 @@ async function grabTrueHardwareFramebuffer(clientX: number, clientY: number): Pr
   // 1. Android APK Bridge (echter WebView-Framebuffer für Romana & alle Android-Nutzer)
   try {
     const winAny = window as any;
-    const bridge = winAny?.MatrixelMedia || winAny?.Capacitor?.Plugins?.MatrixelMedia;
+    const bridge = (MatrixelMedia as unknown as { captureWebView?: () => Promise<{ dataUrl?: string }> }) || winAny?.MatrixelMedia || winAny?.Capacitor?.Plugins?.MatrixelMedia;
     if (bridge && typeof bridge.captureWebView === 'function') {
       const res = await bridge.captureWebView();
       if (res && typeof res.dataUrl === 'string' && res.dataUrl.startsWith('data:image/')) {
