@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { osBenutzerEngine } from '../os/OsBenutzerEngine.ts';
 import {
   loadServerWorkspaceState,
   type FolderAiAccess,
@@ -29,7 +30,7 @@ interface TrashManifestItem {
 const CONFIG_DIR = path.join(os.homedir(), '.config', 'matrixel');
 const LOCKS_FILE = path.join(CONFIG_DIR, 'file-locks.json');
 const TRASH_MANIFEST_FILE = path.join(CONFIG_DIR, 'trash-manifest.json');
-const CORE_ROOM_NAMES = new Set(['Dokumente', 'Atelier', 'Privat', 'Papierkorb']);
+const CORE_ROOM_NAMES = new Set(['Dokumente', 'Atelier', 'Privat', 'Papierkorb', 'Gemeinsam', 'Apps']);
 
 const ROOM_NAME_TO_ID: Record<string, RoomId> = {
   Dokumente: 'dokumente',
@@ -70,13 +71,7 @@ export class MatrixelFileGuard {
   }
 
   public getHomeRoot(): string {
-    const st = loadServerWorkspaceState();
-    const root = path.resolve(st.resolvedHomePath);
-    fs.mkdirSync(root, { recursive: true });
-    for (const roomName of CORE_ROOM_NAMES) {
-      fs.mkdirSync(path.join(root, roomName), { recursive: true });
-    }
-    return root;
+    return osBenutzerEngine.holeAktivenHeimatPfad();
   }
 
   public resolveInsideHome(relPath: string = ''): { root: string; absPath: string; cleanRel: string } {

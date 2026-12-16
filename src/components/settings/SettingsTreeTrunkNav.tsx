@@ -1,13 +1,17 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Blocks,
   Cpu,
   FolderHeart,
+  Globe,
+  HardDriveDownload,
+  KeyRound,
   Palette,
-  ShieldCheck,
   Users,
+  UsersRound,
   Volume2,
 } from 'lucide-react';
+import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
 import {
   defaultSettingsRegistry,
   type SettingsBranchId,
@@ -23,18 +27,24 @@ export interface SettingsTreeTrunkNavProps {
   onSelectBranch: (branch: SettingsBranchId) => void;
 }
 
-function getBranchIcon(id: SettingsBranchId) {
+export function getSettingsBranchIcon(id: SettingsBranchId) {
   switch (id) {
+    case 'account':
+      return <KeyRound className="w-4 h-4 shrink-0" />;
     case 'appearance':
       return <Palette className="w-4 h-4 shrink-0" />;
     case 'voice':
       return <Volume2 className="w-4 h-4 shrink-0" />;
+    case 'users':
+      return <UsersRound className="w-4 h-4 shrink-0" />;
+    case 'network':
+      return <Globe className="w-4 h-4 shrink-0" />;
     case 'intelligence':
       return <Cpu className="w-4 h-4 shrink-0" />;
-    case 'security':
-      return <ShieldCheck className="w-4 h-4 shrink-0" />;
     case 'storage':
       return <FolderHeart className="w-4 h-4 shrink-0" />;
+    case 'system':
+      return <HardDriveDownload className="w-4 h-4 shrink-0" />;
     case 'modules':
       return <Blocks className="w-4 h-4 shrink-0" />;
     case 'conference':
@@ -50,7 +60,15 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
   branchSummaries,
   onSelectBranch,
 }) => {
-  const trunkBranches = defaultSettingsRegistry.getBranches('trunk');
+  const [, setTick] = useState(0);
+  useEffect(() => defaultOsBenutzerDomain.subscribe(() => setTick((t) => t + 1)), []);
+  const activeOsUser = defaultOsBenutzerDomain.gibAktivenBenutzer();
+  const isRestrictedRole = activeOsUser.rolle === 'kind' || activeOsUser.rolle === 'gast';
+
+  const personalBranches = defaultSettingsRegistry.getBranches('personal');
+  const machineBranches = defaultSettingsRegistry
+    .getBranches('machine')
+    .filter((b) => (!isRestrictedRole ? true : b.id === 'users'));
   const programBranches = defaultSettingsRegistry
     .getBranches('programs')
     .filter((b) => (b.id === 'conference' ? conferenceEnabled : true));
@@ -65,13 +83,12 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
           key={node.id}
           type="button"
           onClick={() => onSelectBranch(node.id)}
-          className={`group relative w-full flex items-center gap-3 pl-9 pr-4 py-3.5 rounded-[24px] text-left transition-all duration-250 ${
+          className={`group relative w-full flex items-center gap-3 pl-9 pr-3.5 py-3 rounded-[22px] text-left transition-all duration-200 ${
             active
-              ? 'bg-white/85 dark:bg-white/[0.11] shadow-[0_10px_28px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.18)] text-[#1F1F1F] dark:text-white'
+              ? 'bg-white/85 dark:bg-white/[0.11] shadow-[0_10px_28px_rgba(15,23,42,0.08)] text-[#1F1F1F] dark:text-white'
               : 'hover:bg-white/45 dark:hover:bg-white/[0.05] text-[#475569] dark:text-[#CBD5E1]'
           }`}
         >
-          {/* Organische geschwungene Ast-Kurve aus dem Stamm */}
           <svg
             viewBox="0 0 36 44"
             className="absolute left-1.5 top-1/2 -translate-y-1/2 w-8 h-10 pointer-events-none overflow-visible"
@@ -100,7 +117,7 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
                 : 'bg-black/[0.04] dark:bg-white/[0.06] text-[#64748B] dark:text-[#94A3B8]'
             }`}
           >
-            {getBranchIcon(node.id)}
+            {getSettingsBranchIcon(node.id)}
           </span>
 
           <div className="min-w-0 flex-1">
@@ -120,7 +137,6 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
       );
     }
 
-    // ⚡ MASCHINENRAUM: Der Baum ist eine leuchtende Platine (45°-Leiterbahnen)
     return (
       <button
         key={node.id}
@@ -132,7 +148,6 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
             : 'border border-transparent hover:border-white/12 hover:bg-white/[0.04] text-[#94A3B8]'
         }`}
       >
-        {/* 45°-Platinen-Leiterbahn + Lötauge */}
         <svg
           viewBox="0 0 38 40"
           className="absolute left-1.5 top-1/2 -translate-y-1/2 w-8 h-9 pointer-events-none overflow-visible"
@@ -154,12 +169,8 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
           />
         </svg>
 
-        <span
-          className={
-            active ? 'text-[var(--lumina-accent)]' : 'text-[#64748B] group-hover:text-[#CBD5E1]'
-          }
-        >
-          {getBranchIcon(node.id)}
+        <span className={active ? 'text-[var(--lumina-accent)]' : 'text-[#64748B] group-hover:text-[#CBD5E1]'}>
+          {getSettingsBranchIcon(node.id)}
         </span>
 
         <div className="min-w-0 flex-1">
@@ -175,15 +186,14 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
 
   return (
     <nav
-      aria-label="Einstellungs-Stamm"
-      className={`w-full lg:w-[300px] xl:w-[335px] shrink-0 p-4 sm:p-6 overflow-y-auto ${
+      aria-label="Matrixel-OS Stamm"
+      className={`w-full lg:w-[305px] xl:w-[340px] shrink-0 p-4 sm:p-5 overflow-y-auto ${
         isLivingRoom
           ? 'border-b lg:border-b-0 lg:border-r border-white/55 dark:border-white/10'
           : 'border-b lg:border-b-0 lg:border-r border-[var(--lumina-accent)]/25 bg-black/28'
       }`}
     >
-      {/* Durchgehende Stamm-Ader (Organisch) bzw. Haupt-Bus-Leiterbahn (Platine) */}
-      <div className="relative space-y-1.5">
+      <div className="relative space-y-1">
         <div
           aria-hidden="true"
           className={`pointer-events-none absolute left-[13px] top-3 bottom-3 ${
@@ -193,16 +203,19 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
           }`}
         />
 
-        <div className="pl-7 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
-          {isLivingRoom ? '🌿 Der Stamm' : '⚡ SYSTEM BUS // TRUNK'}
+        <div className="pl-7 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+          {isLivingRoom ? `👤 Ich & Meine Welt (${activeOsUser.emoji} ${activeOsUser.name})` : '👤 0x01–03 // MY ACCOUNT'}
         </div>
+        {personalBranches.map(renderBranchButton)}
 
-        {trunkBranches.map(renderBranchButton)}
-
-        <div className="pl-7 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
-          {isLivingRoom ? '🧩 Wachsende Äste (Programme)' : '🧩 EXTENSIONS // MODULES'}
+        <div className="pl-7 pt-3.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+          {isLivingRoom ? '🏠 Haus, Netz & Maschine' : '⚡ 0x04–08 // HOUSE & LINUX OS'}
         </div>
+        {machineBranches.map(renderBranchButton)}
 
+        <div className="pl-7 pt-3.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+          {isLivingRoom ? '🧩 Wachsende Äste (Werkzeuge)' : '🧩 MOD // TOOLS & .MXAPP'}
+        </div>
         {programBranches.map(renderBranchButton)}
       </div>
     </nav>

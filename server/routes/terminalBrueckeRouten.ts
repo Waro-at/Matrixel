@@ -33,6 +33,16 @@ export function registriereTerminalBrueckeRouten(app: Express): void {
     res.json({ ok: true, job: terminalBrueckeDienst.leseJob(jobKey) });
   });
 
+  app.post('/api/terminal-bridge/abort', (req: Request, res: Response) => {
+    if (!isSameOriginOrLocalKeyRequest(req) || !istLokalesOderHeimnetz(req)) {
+      res.status(403).json({ ok: false });
+      return;
+    }
+    const jobKey = String((req.body || {})?.jobKey || '');
+    const gestoppt = terminalBrueckeDienst.brichJobAb(jobKey);
+    res.json({ ok: gestoppt });
+  });
+
   app.post('/api/terminal-bridge/exec', async (req: Request, res: Response) => {
     if (!isSameOriginOrLocalKeyRequest(req) || !istLokalesOderHeimnetz(req)) {
       res.status(403).json({

@@ -52,6 +52,7 @@ import { HeaderModelBadgeButton } from './HeaderModelBadgeButton';
 import { HeaderModelPickerPopover } from './HeaderModelPickerPopover';
 import { HeaderDesignPalettePopover } from './HeaderDesignPalettePopover';
 import { MxHeaderClock } from './MxHeaderClock';
+import { OsHeaderUserPill } from './OsHeaderUserPill';
 import { HeaderCollapseEdgeBtn, HeaderRestoreFloatingBtn } from './HeaderCollapseToggle';
 import { HeaderOpenWorkspacesBar, type MatrixelCenterStageId } from './HeaderOpenWorkspacesBar';
 import { HebammeWindowHelpButton } from '../../modules/hebamme/HebammeWindowHelpButton';
@@ -872,6 +873,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 <Lock className="w-5 h-5" />
               </button>
             )}
+
+            <OsHeaderUserPill onOpenUsersSettings={() => openSettings('data')} />
 
             {(() => {
               const displayUserName =

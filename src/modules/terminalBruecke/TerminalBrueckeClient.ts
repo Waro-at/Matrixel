@@ -66,7 +66,7 @@ export class TerminalBrueckeClient {
   }
 
   public get piSsh(): string {
-    return localStorage.getItem('mx.termBridge.piSsh') || 'pi@192.168.0.145';
+    return localStorage.getItem('mx.termBridge.piSsh') || 'matrixel@192.168.0.145';
   }
 
   public set piSsh(wert: string) {
@@ -183,9 +183,28 @@ export class TerminalBrueckeClient {
     return data;
   }
 
+  public async brichJobAb(jobKey: string): Promise<boolean> {
+    try {
+      const res = await fetch('/api/terminal-bridge/abort', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'matrixel' },
+        body: JSON.stringify({ jobKey }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   public async frageJobAb(
     jobKey: string
-  ): Promise<{ status: 'running' | 'done'; ergebnis?: TerminalLaufErgebnis } | null> {
+  ): Promise<{
+    status: 'running' | 'done';
+    startedAt?: number;
+    liveStdout?: string;
+    liveStderr?: string;
+    ergebnis?: TerminalLaufErgebnis;
+  } | null> {
     try {
       const res = await fetch(`/api/terminal-bridge/job?jobKey=${encodeURIComponent(jobKey)}`);
       if (!res.ok) return null;

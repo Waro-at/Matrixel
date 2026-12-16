@@ -246,6 +246,8 @@ export function registerHealthP2PAndAuthGuard(app: Express): void {
   app.use('/api', async (req: Request, res: Response, next) => {
     if (
       req.path === '/health' ||
+      req.path === '/home-sync/status' ||
+      req.path.startsWith('/os/') ||
       req.path === '/providers/status' ||
       req.path === '/config' ||
       req.path === '/p2p-signal' ||

@@ -1,20 +1,25 @@
-import { SettingsAiRoleAssignmentsCard } from './SettingsAiRoleAssignmentsCard';
 import React from 'react';
-import { Cpu, Shield, Terminal, Wifi, Wrench } from 'lucide-react';
+import { Cpu, DownloadCloud, Shield, Sparkles, Terminal, Wifi, Wrench } from 'lucide-react';
+import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
 import { defaultWorkspaceFolderDomain } from '../../core/settings/WorkspaceFolderDomain';
+import { BenutzerUndRaeumeStage } from './BenutzerUndRaeumeStage';
+import { EaselLocalServerCard } from './EaselLocalServerCard';
+import { MeinKontoUndSchluesselStage } from './MeinKontoUndSchluesselStage';
+import { SettingsAiRoleAssignmentsCard } from './SettingsAiRoleAssignmentsCard';
 import { SettingsAppearanceAndVoiceStage } from './SettingsAppearanceAndVoiceStage';
-import { SettingsWorkspaceFolderCard } from './SettingsWorkspaceFolderCard';
-import { SettingsEnginesOverviewHeader, SettingsLocalSetupGuideCard } from './SettingsEnginesOverviewHeader';
 import { SettingsCloudEnginesSection } from './SettingsCloudEnginesSection';
-import { SettingsLocalEnginesSection } from './SettingsLocalEnginesSection';
-import { SettingsModulesAndLanguageCard } from './SettingsModulesAndLanguageCard';
-import { SettingsCloudSyncSection } from './SettingsCloudSyncSection';
-import { SettingsDataVaultSection } from './SettingsDataVaultSection';
 import { SettingsConferenceTab } from './SettingsConferenceTab';
+import { SettingsEnginesOverviewHeader } from './SettingsEnginesOverviewHeader';
+import { SettingsLocalEnginesSection } from './SettingsLocalEnginesSection';
+import { SettingsLocalSetupGuideCard } from './SettingsEnginesOverviewHeader';
+import { SettingsModulesAndLanguageCard } from './SettingsModulesAndLanguageCard';
+import { SettingsWorkspaceFolderCard } from './SettingsWorkspaceFolderCard';
+import { SystemUndSicherungStage } from './SystemUndSicherungStage';
 import type {
   SettingsModalProps,
   useSettingsModalController,
 } from './useSettingsModalController';
+import { VerbindungenNetzwerkStage } from './VerbindungenNetzwerkStage';
 
 export interface SettingsBranchStageProps {
   props: SettingsModalProps;
@@ -30,37 +35,37 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
   renderAppLockSection,
 }) => {
   const wsConfig = defaultWorkspaceFolderDomain.load();
+  const activeOsUser = defaultOsBenutzerDomain.gibAktivenBenutzer();
   const activeModuleCount = Object.values(ctrl.enabledModules).filter(Boolean).length;
 
   const livingCardShell =
-    'rounded-[28px] bg-white/65 dark:bg-white/[0.045] backdrop-blur-xl border border-white/70 dark:border-white/10 shadow-[0_12px_36px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.82)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.1)] p-6 sm:p-7 space-y-4';
+    'rounded-[28px] bg-white/65 dark:bg-white/[0.045] backdrop-blur-xl border border-white/70 dark:border-white/10 shadow-[0_12px_36px_rgba(15,23,42,0.06)] p-6 sm:p-7 space-y-4';
 
   return (
     <div
       ref={ctrl.bodyScrollRef}
-      className="flex-1 overflow-y-auto p-5 sm:p-7 xl:p-9 space-y-6 pb-safe"
+      className="flex-1 overflow-y-auto p-4 sm:p-7 xl:p-8 space-y-6 pb-safe"
     >
-      {/* ⚡ Live Hacker-Cockpit Telemetrie-Deck (nur im Maschinenraum sichtbar) */}
+      {/* ⚡ Live Hacker-Cockpit Telemetrie-Deck (im Maschinenraum sichtbar) */}
       {!ctrl.isLivingRoom && (
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 font-mono">
           <div className="rounded-xl border border-[var(--lumina-accent)]/35 bg-black/35 px-3.5 py-2.5">
             <div className="flex items-center gap-1.5 text-[10px] text-[var(--lumina-accent)]">
               <Cpu className="w-3.5 h-3.5" />
-              <span>CORE // ACTIVE ENGINE</span>
+              <span>USER // ACTIVE CORE</span>
             </div>
             <div className="text-xs font-semibold text-white truncate mt-1">
-              {ctrl.activeProfile.name} ({ctrl.activeProfile.provider.toUpperCase()})
+              {activeOsUser.emoji} {activeOsUser.name} · {ctrl.activeProfile.name}
             </div>
           </div>
 
           <div className="rounded-xl border border-emerald-500/35 bg-black/35 px-3.5 py-2.5">
             <div className="flex items-center gap-1.5 text-[10px] text-emerald-400">
               <Terminal className="w-3.5 h-3.5" />
-              <span>ROOT // HOME MOUNT</span>
+              <span>ROOT // LINUX CHMOD 700</span>
             </div>
             <div className="text-xs font-semibold text-white truncate mt-1">
-              {wsConfig.homePath}
-              {wsConfig.extraMounts.length > 0 ? ` (+${wsConfig.extraMounts.length})` : ''}
+              {activeOsUser.linuxPfad || wsConfig.homePath}
             </div>
           </div>
 
@@ -79,16 +84,30 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
           <div className="rounded-xl border border-cyan-500/35 bg-black/35 px-3.5 py-2.5">
             <div className="flex items-center gap-1.5 text-[10px] text-cyan-400">
               <Wifi className="w-3.5 h-3.5" />
-              <span>MESH // MODULES & PEERS</span>
+              <span>ROOM // MODULES & PEERS</span>
             </div>
             <div className="text-xs font-semibold text-white truncate mt-1">
-              {activeModuleCount} Äste aktiv · {ctrl.p2pStatus.connectedPeers.length} Peers
+              {defaultOsBenutzerDomain.gibEffektivenSyncRaum()} · {activeModuleCount} Äste
             </div>
           </div>
         </div>
       )}
 
-      {/* AST 1 & AST 2: Aussehen & Atmosphäre / Sprache & Klang */}
+      {/* 0x01: Mein Konto, 2-Schlüssel-E2EE/P2P & PIN */}
+      {ctrl.activeBranch === 'account' && (
+        <MeinKontoUndSchluesselStage
+          isLivingRoom={ctrl.isLivingRoom}
+          isOpen={props.isOpen}
+          settings={props.settings}
+          syncProvider={props.syncProvider}
+          userProfile={props.userProfile}
+          onUpdateUserProfile={props.onUpdateUserProfile}
+          onJumpToUsers={() => ctrl.setActiveBranch('users')}
+          renderAppLockSection={renderAppLockSection}
+        />
+      )}
+
+      {/* 0x02 & 0x03: Aussehen & Atmosphäre / Stimme, Sprache & KI-Charakter */}
       {(ctrl.activeBranch === 'appearance' || ctrl.activeBranch === 'voice') && (
         <SettingsAppearanceAndVoiceStage
           branch={ctrl.activeBranch}
@@ -107,57 +126,135 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
         />
       )}
 
-      {/* AST 3: Meine KIs */}
+      {/* 0x04: Benutzer & Linux-Räume (chmod 700) */}
+      {ctrl.activeBranch === 'users' && (
+        <BenutzerUndRaeumeStage
+          isLivingRoom={ctrl.isLivingRoom}
+          userProfile={props.userProfile}
+          onUpdateUserProfile={props.onUpdateUserProfile}
+          onManualSync={props.onManualSync}
+        />
+      )}
+
+      {/* 0x05: Verbindungen & Netzwerk (SSoT) + Voll-Übertragung */}
+      {ctrl.activeBranch === 'network' && (
+        <div className="space-y-5">
+          <VerbindungenNetzwerkStage
+            isLivingRoom={ctrl.isLivingRoom}
+            cloudUser={props.cloudUser}
+            cloudSyncStatus={props.cloudSyncStatus}
+            cloudSyncError={props.cloudSyncError}
+            firebaseAvailable={props.firebaseAvailable ?? false}
+            onChangeSyncProvider={props.onChangeSyncProvider}
+            onManualSync={props.onManualSync}
+            onSignInGoogle={props.onSignInGoogle}
+            onSignOutGoogle={props.onSignOutGoogle}
+            onApplyOllamaUrl={(ollamaUrl) => {
+              const localProf = props.profiles.find((p) => p.provider !== 'gemini');
+              if (localProf) {
+                props.onUpdateProfile({ ...localProf, baseUrl: ollamaUrl });
+              }
+            }}
+          />
+
+          {props.onTransferAllChatsToCloud && (
+            <div className={ctrl.isLivingRoom ? livingCardShell : 'rounded-2xl bg-black/35 border border-white/12 p-5 space-y-3'}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-bold text-[#1F1F1F] dark:text-white flex items-center gap-2">
+                    <DownloadCloud className="w-4 h-4 text-[var(--lumina-accent)]" />
+                    <span>Alle lokalen Gespräche in den aktiven Sync-Tresor schieben</span>
+                  </div>
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                    Überträgt alle {props.totalChatsCount ?? 0} Chats verschlüsselt auf deinen
+                    Raspberry-Heim-Server bzw. aktiven Sync-Raum.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={props.onTransferAllChatsToCloud}
+                  className="rounded-xl bg-[var(--lumina-accent)] text-white px-4 py-2 text-xs font-semibold"
+                >
+                  Jetzt komplett synchronisieren
+                </button>
+              </div>
+              {props.cloudTransferProgress?.active && (
+                <div className="text-xs font-mono text-[var(--lumina-accent)]">
+                  Übertrage {props.cloudTransferProgress.current}/{props.cloudTransferProgress.total}:{' '}
+                  {props.cloudTransferProgress.title}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 0x06: KI-Motoren, Rollen & Bild-Atelier-Server */}
       {ctrl.activeBranch === 'intelligence' &&
         (ctrl.isLivingRoom ? (
-          <div className={livingCardShell}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-base font-semibold text-[#1F1F1F] dark:text-[#F1F5F9]">
-                  🧠 Wo soll deine KI denken?
+          <div className="space-y-5">
+            <div className={livingCardShell}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-base font-semibold text-[#1F1F1F] dark:text-[#F1F5F9]">
+                    🧠 Wo soll deine KI denken?
+                  </div>
+                  <p className="text-xs sm:text-sm text-[#5F6368] dark:text-[#94A3B8] mt-0.5">
+                    Wähle mit einem Tipp zwischen lokaler Hardware (100 % daheim) oder Cloud-KIs.
+                  </p>
                 </div>
-                <p className="text-xs sm:text-sm text-[#5F6368] dark:text-[#94A3B8] mt-0.5">
-                  Wähle mit einem Tipp zwischen lokaler Hardware (100 % daheim) oder verbundenen
-                  Cloud-KIs.
-                </p>
+                <button
+                  type="button"
+                  onClick={() => ctrl.handleSwitchDepth(false)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--lumina-accent)]/40 bg-[var(--lumina-accent-soft)]/35 px-3.5 py-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-white"
+                >
+                  <Wrench className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
+                  <span>Schlüssel, Rollen & Modelle im Cockpit</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => ctrl.handleSwitchDepth(false)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--lumina-accent)]/40 bg-[var(--lumina-accent-soft)]/35 px-3.5 py-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-white hover:opacity-90"
-              >
-                <Wrench className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
-                <span>Schlüssel & Modelle im Cockpit</span>
-              </button>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                {props.profiles.map((prof) => {
+                  const active = prof.id === props.settings.activeProfileId;
+                  const isLocal = prof.provider !== 'gemini';
+                  return (
+                    <button
+                      key={prof.id}
+                      type="button"
+                      onClick={() => ctrl.trackedUpdateSettings({ activeProfileId: prof.id })}
+                      className={`rounded-3xl border p-5 text-left transition-all ${
+                        active
+                          ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)]/45 shadow-sm'
+                          : 'border-black/10 dark:border-white/10 hover:bg-black/4 dark:hover:bg-white/5'
+                      }`}
+                    >
+                      <div className="text-sm sm:text-base font-semibold text-[#1F1F1F] dark:text-white">
+                        {isLocal ? '🏠 ' : '☁️ '}
+                        {prof.name}
+                      </div>
+                      <div className="text-xs text-[#5F6368] dark:text-[#94A3B8] mt-1">
+                        {isLocal
+                          ? 'Privat auf deiner eigenen Grafikkarte / Haus-Ollama'
+                          : 'Schnelle Cloud-Modelle (Gemini & OpenRouter)'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-              {props.profiles.map((prof) => {
-                const active = prof.id === props.settings.activeProfileId;
-                const isLocal = prof.provider !== 'gemini';
-                return (
-                  <button
-                    key={prof.id}
-                    type="button"
-                    onClick={() => ctrl.trackedUpdateSettings({ activeProfileId: prof.id })}
-                    className={`rounded-3xl border p-5 text-left transition-all ${
-                      active
-                        ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)]/45 shadow-sm'
-                        : 'border-black/10 dark:border-white/10 hover:bg-black/4 dark:hover:bg-white/5'
-                    }`}
-                  >
-                    <div className="text-sm sm:text-base font-semibold text-[#1F1F1F] dark:text-white">
-                      {isLocal ? '🏠 ' : '☁️ '}
-                      {prof.name}
-                    </div>
-                    <div className="text-xs text-[#5F6368] dark:text-[#94A3B8] mt-1">
-                      {isLocal
-                        ? 'Läuft privat auf deiner eigenen Grafikkarte (Ollama / Lokal)'
-                        : 'Schnelle Cloud-Modelle (Gemini & OpenRouter)'}
-                    </div>
-                  </button>
-                );
-              })}
+            <div className={livingCardShell}>
+              <SettingsAiRoleAssignmentsCard
+                settings={props.settings}
+                onUpdateSettings={ctrl.trackedUpdateSettings}
+                profiles={props.profiles}
+                cloudHealth={props.cloudHealth}
+                visionTarget={props.visionTarget}
+                onUpdateVisionTarget={props.onUpdateVisionTarget}
+                enabledModules={ctrl.enabledModules}
+                activeProfile={ctrl.activeProfile}
+                renderModelDefaultsEditor={renderModelDefaultsEditor}
+              />
             </div>
           </div>
         ) : (
@@ -234,85 +331,71 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
               activeProfile={ctrl.activeProfile}
               renderModelDefaultsEditor={renderModelDefaultsEditor}
             />
+            <EaselLocalServerCard />
             <SettingsLocalSetupGuideCard
               hebammeActiveSpot={ctrl.hebammeActiveSpot}
               copiedCmd={ctrl.copiedCmd}
-              onCopyCommand={(cmd) => void ctrl.copyCommand(cmd)}
+              onCopyCommand={(cmd: string) => void ctrl.copyCommand(cmd)}
             />
           </div>
         ))}
 
-      {/* AST 4: Schutz & KI-Schloss */}
-      {ctrl.activeBranch === 'security' && (
-        <div className="space-y-6">
-          <SettingsWorkspaceFolderCard isLivingRoom={ctrl.isLivingRoom} mode="policy" />
-          <div className={ctrl.isLivingRoom ? livingCardShell : ''}>{renderAppLockSection()}</div>
-        </div>
-      )}
-
-      {/* AST 5: Heimat-Ordner & Geräte */}
+      {/* 0x07: Speicher, Mounts & 🔒 KI-Schloss */}
       {ctrl.activeBranch === 'storage' && (
-        <div data-hebamme-spot="set-data-overview" className="space-y-6">
-          <SettingsWorkspaceFolderCard isLivingRoom={ctrl.isLivingRoom} mode="folder" onCloseSettings={props.onClose} />
-
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
-            <SettingsCloudSyncSection
-              cloudSyncAvailable={props.cloudSyncAvailable ?? true}
-              cloudSyncEnabled={props.cloudSyncEnabled}
-              cloudSyncError={props.cloudSyncError}
-              cloudSyncStatus={props.cloudSyncStatus}
-              cloudTransferProgress={props.cloudTransferProgress ?? null}
-              cloudUser={props.cloudUser}
-              firebaseAvailable={props.firebaseAvailable ?? false}
-              firebaseUserEmail={props.firebaseUserEmail ?? null}
-              isOpen={props.isOpen}
-              onChangeSyncProvider={props.onChangeSyncProvider}
-              onManualSync={props.onManualSync}
-              onSignInGoogle={props.onSignInGoogle}
-              onSignOutGoogle={props.onSignOutGoogle}
-              onToggleCloudSyncEnabled={props.onToggleCloudSyncEnabled}
-              onToggleQuotaGuard={props.onToggleQuotaGuard}
-              onTransferAllChatsToCloud={props.onTransferAllChatsToCloud}
-              onUpdateSettings={ctrl.trackedUpdateSettings}
-              pendingVerificationUser={props.pendingVerificationUser ?? null}
-              quotaGuardEnabled={props.quotaGuardEnabled}
-              setActiveTab={ctrl.setActiveTab}
-              settings={props.settings}
-              supabaseConfigured={props.supabaseConfigured ?? false}
-              supabaseConnectedLabel={props.supabaseConnectedLabel ?? null}
-              syncProvider={props.syncProvider}
-              totalChatsCount={props.totalChatsCount ?? 0}
-            />
-
-            <SettingsDataVaultSection
-              cloudUser={props.cloudUser}
-              onExportAllChats={props.onExportAllChats}
-              onImportChats={props.onImportChats}
-              onRefreshCloudHealth={props.onRefreshCloudHealth}
-              onUpdateSettings={ctrl.trackedUpdateSettings}
-              renderAppLockSection={() => null}
-              setConfirmClear={ctrl.setConfirmClear}
-              settings={props.settings}
-              totalChatsCount={props.totalChatsCount ?? 0}
-            />
-          </div>
+        <div className="space-y-6">
+          <SettingsWorkspaceFolderCard
+            isLivingRoom={ctrl.isLivingRoom}
+            mode="folder"
+            onCloseSettings={props.onClose}
+          />
+          <SettingsWorkspaceFolderCard isLivingRoom={ctrl.isLivingRoom} mode="policy" />
         </div>
       )}
 
-      {/* WACHSENDER AST 6: Programme & Äste */}
-      {ctrl.activeBranch === 'modules' && (
-        <div className={ctrl.isLivingRoom ? livingCardShell : 'space-y-5'}>
-          <SettingsModulesAndLanguageCard
-            enabledModules={ctrl.enabledModules}
-            isOpen={props.isOpen}
-            onUpdateSettings={ctrl.trackedUpdateSettings}
-            setEnabledModules={ctrl.setEnabledModules}
+      {/* 0x08: Sicherung, Hardware & System */}
+      {ctrl.activeBranch === 'system' && (
+        <div data-hebamme-spot="set-data-overview">
+          <SystemUndSicherungStage
+            isLivingRoom={ctrl.isLivingRoom}
+            cloudUser={props.cloudUser}
             settings={props.settings}
+            totalChatsCount={props.totalChatsCount ?? 0}
+            onExportAllChats={props.onExportAllChats}
+            onImportChats={props.onImportChats}
+            onRefreshCloudHealth={props.onRefreshCloudHealth}
+            onUpdateSettings={ctrl.trackedUpdateSettings}
+            setConfirmClear={ctrl.setConfirmClear}
           />
         </div>
       )}
 
-      {/* WACHSENDER AST 7: Konferenzraum */}
+      {/* MOD: Werkzeuge & Eigene .mxapp-Programme */}
+      {ctrl.activeBranch === 'modules' && (
+        <div className="space-y-5">
+          <div className={ctrl.isLivingRoom ? livingCardShell : 'space-y-5'}>
+            <SettingsModulesAndLanguageCard
+              enabledModules={ctrl.enabledModules}
+              isOpen={props.isOpen}
+              onUpdateSettings={ctrl.trackedUpdateSettings}
+              setEnabledModules={ctrl.setEnabledModules}
+              settings={props.settings}
+            />
+          </div>
+          <div className={livingCardShell}>
+            <div className="flex items-center gap-2 text-sm font-bold text-[#1F1F1F] dark:text-white">
+              <Sparkles className="w-4 h-4 text-[var(--lumina-accent)]" />
+              <span>Eigene Benutzer-Programme (.mxapp-Kapseln)</span>
+            </div>
+            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+              Eigene Apps, die du mit der KI baust, landen künftig isoliert in deinem Benutzer-Raum{' '}
+              <code className="font-mono">{activeOsUser.linuxPfad || '~/Matrixel-Heimat/users'}/Apps/</code>{' '}
+              und bleiben bei jedem Matrixel-OS-Update zu 100 % unangetastet erhalten.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* NET: Konferenzraum & P2P-Direktfunk */}
       {ctrl.activeBranch === 'conference' && (
         <SettingsConferenceTab
           isOpen={props.isOpen}

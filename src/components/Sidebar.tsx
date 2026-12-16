@@ -1653,18 +1653,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onSignInGoogle();
+                  onOpenSettings('data');
                   onCloseMobile();
                 }}
                 className="w-full min-h-[44px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/6 dark:hover:bg-white/6 transition-colors"
               >
                 <CloudOff className="w-4 h-4 shrink-0 text-[#5F6368] dark:text-[#9AA0A6]" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium truncate">{t('sidebar.enableDeviceSync')}</div>
+                  <div className="text-xs font-medium truncate">🌐 Verbindungen & Heim-Server</div>
                   <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate">
-                    {isNativeApp()
-                      ? t('sidebar.signInEmailPwd')
-                      : t('sidebar.signInEmailOrGoogle')}
+                    🍓 Matrixel-Server, Tailscale oder Cloud wählen
                   </div>
                 </div>
               </button>

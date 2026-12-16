@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -29,14 +29,19 @@ export interface TerminalJobEintrag {
   jobKey: string;
   status: 'running' | 'done';
   updatedAt: number;
+  startedAt?: number;
+  liveStdout?: string;
+  liveStderr?: string;
   ergebnis?: TerminalAusfuehrungsErgebnis;
 }
 
-const MAX_BYTES = 180 * 1024;
+const MAX_BYTES = 220 * 1024;
+const LIVE_PREVIEW_CHARS = 24_000;
 const JOB_CACHE_PFAD = '/tmp/mx-term-jobs.json';
 
 export class TerminalBrueckeDienst {
   private jobs = new Map<string, TerminalJobEintrag>();
+  private aktiveProzesse = new Map<string, { proc: ChildProcess; abgebrochen: boolean }>();
 
   constructor() {
     this.ladeJobsVonPlatte();
@@ -47,7 +52,9 @@ export class TerminalBrueckeDienst {
       if (!fs.existsSync(JOB_CACHE_PFAD)) return;
       const liste = JSON.parse(fs.readFileSync(JOB_CACHE_PFAD, 'utf8')) as TerminalJobEintrag[];
       for (const j of liste) {
-        if (j?.jobKey) this.jobs.set(j.jobKey, j);
+        if (j?.jobKey && j.status === 'done') {
+          this.jobs.set(j.jobKey, j);
+        }
       }
     } catch {}
   }
@@ -55,6 +62,7 @@ export class TerminalBrueckeDienst {
   private speichereJobsAufPlatte(): void {
     try {
       const letzte = Array.from(this.jobs.values())
+        .filter((j) => j.status === 'done')
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, 40);
       fs.writeFileSync(JOB_CACHE_PFAD, JSON.stringify(letzte));
@@ -64,6 +72,31 @@ export class TerminalBrueckeDienst {
   public leseJob(jobKey: string): TerminalJobEintrag | null {
     if (!jobKey) return null;
     return this.jobs.get(jobKey) || null;
+  }
+
+  public brichJobAb(jobKey: string): boolean {
+    if (!jobKey) return false;
+    const aktiv = this.aktiveProzesse.get(jobKey);
+    if (!aktiv) return false;
+    aktiv.abgebrochen = true;
+    const pid = aktiv.proc.pid;
+    try {
+      if (pid && process.platform !== 'win32') {
+        process.kill(-pid, 'SIGTERM');
+        setTimeout(() => {
+          try {
+            process.kill(-pid, 'SIGKILL');
+          } catch {}
+        }, 400);
+      } else {
+        aktiv.proc.kill('SIGKILL');
+      }
+    } catch {
+      try {
+        aktiv.proc.kill('SIGKILL');
+      } catch {}
+    }
+    return true;
   }
 
   public bewerteRisiko(cmd: string): RisikoStufe {
@@ -94,16 +127,25 @@ export class TerminalBrueckeDienst {
         ? path.resolve(anfrage.cwd)
         : process.cwd();
 
+    const t0 = Date.now();
     if (jobKey) {
-      this.jobs.set(jobKey, { jobKey, status: 'running', updatedAt: Date.now() });
-      this.speichereJobsAufPlatte();
+      this.jobs.set(jobKey, {
+        jobKey,
+        status: 'running',
+        startedAt: t0,
+        updatedAt: t0,
+        liveStdout: '',
+        liveStderr: '',
+      });
     }
 
     const merkeFertig = (erg: TerminalAusfuehrungsErgebnis): TerminalAusfuehrungsErgebnis => {
       if (jobKey) {
+        this.aktiveProzesse.delete(jobKey);
         this.jobs.set(jobKey, {
           jobKey,
           status: 'done',
+          startedAt: t0,
           updatedAt: Date.now(),
           ergebnis: erg,
         });
@@ -125,11 +167,13 @@ export class TerminalBrueckeDienst {
       });
     }
 
-    const timeoutMs = Math.max(3000, Math.min(240_000, Number(anfrage.timeoutMs) || 90_000));
-    const t0 = Date.now();
+    // Bis zu 10 Minuten für große Installationen/Backups (jederzeit per Stopp-Knopf abbrechbar!)
+    const timeoutMs = Math.max(3000, Math.min(600_000, Number(anfrage.timeoutMs) || 300_000));
 
     return new Promise((resolve) => {
-      let proc;
+      let proc: ChildProcess;
+      const useDetachedGroup = process.platform !== 'win32';
+
       if (target === 'pi-ssh') {
         const sshHost = (anfrage.sshTarget || '').trim();
         if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+(?::\d+)?$/.test(sshHost)) {
@@ -140,7 +184,7 @@ export class TerminalBrueckeDienst {
               risiko,
               exitCode: 1,
               stdout: '',
-              stderr: 'Ungültiges SSH-Ziel. Erwartet z.B. pi@192.168.0.145',
+              stderr: 'Ungültiges SSH-Ziel. Erwartet z.B. matrixel@192.168.0.145',
               durationMs: 0,
               cwd: sshHost || 'pi-ssh',
             })
@@ -160,39 +204,64 @@ export class TerminalBrueckeDienst {
         sshArgs.push(hostPart, 'bash -s');
         proc = spawn('ssh', sshArgs, {
           cwd: arbeitsOrdner,
+          detached: useDetachedGroup,
           env: { ...process.env, TERM: 'dumb', FORCE_COLOR: '0' },
         });
-        proc.stdin.write(command + '\n');
-        proc.stdin.end();
+        proc.stdin?.write(command + '\n');
+        proc.stdin?.end();
       } else {
         const shellBin = fs.existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh';
         proc = spawn(shellBin, ['-c', command], {
           cwd: arbeitsOrdner,
+          detached: useDetachedGroup,
           env: { ...process.env, TERM: 'dumb', FORCE_COLOR: '0' },
         });
+      }
+
+      if (jobKey) {
+        this.aktiveProzesse.set(jobKey, { proc, abgebrochen: false });
       }
 
       let stdout = '';
       let stderr = '';
       let timedOut = false;
 
+      const aktualisiereLivePuffer = () => {
+        if (!jobKey) return;
+        const eintrag = this.jobs.get(jobKey);
+        if (!eintrag || eintrag.status !== 'running') return;
+        eintrag.updatedAt = Date.now();
+        eintrag.liveStdout = stdout.slice(-LIVE_PREVIEW_CHARS);
+        eintrag.liveStderr = stderr.slice(-LIVE_PREVIEW_CHARS);
+      };
+
       const timer = setTimeout(() => {
         timedOut = true;
-        try {
-          proc.kill('SIGTERM');
-        } catch {}
+        if (jobKey) {
+          this.brichJobAb(jobKey);
+        } else {
+          try {
+            proc.kill('SIGKILL');
+          } catch {}
+        }
       }, timeoutMs);
 
-      proc.stdout.on('data', (chunk: Buffer) => {
+      proc.stdout?.on('data', (chunk: Buffer) => {
         if (Buffer.byteLength(stdout, 'utf8') < MAX_BYTES) {
           stdout += chunk.toString('utf8');
+        } else {
+          stdout = stdout.slice(-MAX_BYTES / 2) + chunk.toString('utf8');
         }
+        aktualisiereLivePuffer();
       });
 
-      proc.stderr.on('data', (chunk: Buffer) => {
+      proc.stderr?.on('data', (chunk: Buffer) => {
         if (Buffer.byteLength(stderr, 'utf8') < MAX_BYTES) {
           stderr += chunk.toString('utf8');
+        } else {
+          stderr = stderr.slice(-MAX_BYTES / 2) + chunk.toString('utf8');
         }
+        aktualisiereLivePuffer();
       });
 
       proc.on('error', (err) => {
@@ -213,10 +282,15 @@ export class TerminalBrueckeDienst {
 
       proc.on('close', (code) => {
         clearTimeout(timer);
-        const extra = timedOut ? `\n[Zeitüberschreitung nach ${Math.round(timeoutMs / 1000)}s]` : '';
+        const warAbgebrochen = jobKey ? Boolean(this.aktiveProzesse.get(jobKey)?.abgebrochen) : false;
+        const extra = timedOut
+          ? `\n[Zeitüberschreitung nach ${Math.round(timeoutMs / 1000)}s]`
+          : warAbgebrochen
+            ? '\n[⏹️ Vom Benutzer gestoppt]'
+            : '';
         resolve(
           merkeFertig({
-            ok: code === 0 && !timedOut,
+            ok: code === 0 && !timedOut && !warAbgebrochen,
             target,
             risiko,
             exitCode: code,

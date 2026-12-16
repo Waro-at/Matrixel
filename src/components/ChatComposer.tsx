@@ -1070,10 +1070,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     if (lastConvIdRef.current !== conversationId) {
       lastConvIdRef.current = conversationId;
       setInput(loadDraftText(conversationId));
+      return;
     }
-  }, [conversationId]);
-
-  useEffect(() => {
     saveDraftText(conversationId, input);
     const el = textareaRef.current;
     if (!el) return;
@@ -1083,6 +1081,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   useEffect(() => {
     if (!quoteInsert || !quoteInsert.text.trim()) return;
+    const w = window as unknown as { __mxConsumedQuoteIds?: Set<number> };
+    if (!w.__mxConsumedQuoteIds) w.__mxConsumedQuoteIds = new Set<number>();
+    if (w.__mxConsumedQuoteIds.has(quoteInsert.id)) return;
+    w.__mxConsumedQuoteIds.add(quoteInsert.id);
+
     const rawSnippet = quoteInsert.text.trim().slice(0, 600);
     const quoted = rawSnippet
       .split('\n')
@@ -2130,6 +2133,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     if (!trimmed && attachments.length === 0) return;
     const useImageMode = imageMode && isGeminiDirectModel;
     saveDraftText(conversationId, '');
+    saveDraftText(null, '');
     setInput('');
     setAttachments([]);
     setImageMode(false);
@@ -2144,6 +2148,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const trimmed = input.trim();
     if (!trimmed && attachments.length === 0) return;
     saveDraftText(conversationId, '');
+    saveDraftText(null, '');
     setInput('');
     setAttachments([]);
     setImageMode(false);
@@ -2157,6 +2162,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     if (isNoAiMode || isGenerating || isWorkbenchRunning || !onSendToWorkbench) return;
     const trimmed = input.trim();
     saveDraftText(conversationId, '');
+    saveDraftText(null, '');
     setInput('');
     setAttachments([]);
     setImageMode(false);
@@ -2656,6 +2662,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             onClear={() => {
               setInput('');
               saveDraftText(conversationId, '');
+    saveDraftText(null, '');
               textareaRef.current?.focus();
             }}
           />

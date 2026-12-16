@@ -21,6 +21,7 @@ import { registerFileManagerRoutes } from './server/routes/fileManagerRoutes.ts'
 import { registriereHeimSyncUndSkizzenRouten } from './server/routes/heimSyncRouten.ts';
 import { registriereUeberGedaechtnisRouten } from './server/routes/ueberGedaechtnisRouten.ts';
 import { registriereTerminalBrueckeRouten } from './server/routes/terminalBrueckeRouten.ts';
+import { registriereOsSystemUndBenutzerRouten } from './server/routes/osSystemUndBenutzerRouten.ts';
 
 async function createServer() {
   const app = express();
@@ -64,6 +65,7 @@ async function createServer() {
     }
   });
 
+  registriereOsSystemUndBenutzerRouten(app);
   registerHealthP2PAndAuthGuard(app);
   registerVaultAndConfigRoutes(app);
   registerWorkbenchRoutes(app);

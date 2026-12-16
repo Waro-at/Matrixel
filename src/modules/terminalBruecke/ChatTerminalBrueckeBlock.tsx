@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Loader2, Lock, Play, Send, Terminal, Unlock } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Loader2, Lock, Play, Send, Square, Terminal, Unlock } from 'lucide-react';
 import {
   terminalBrueckeClient,
   type TerminalLaufErgebnis,
@@ -16,6 +16,7 @@ interface BlockZustand {
   zeigeBestaetigung: boolean;
   laeuft: boolean;
   startMs: number | null;
+  liveText: string;
   ergebnis: TerminalLaufErgebnis | null;
   fehler: string | null;
 }
@@ -47,10 +48,24 @@ function leseZustand(key: string): BlockZustand {
     const raw = sessionStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw) as TerminalLaufErgebnis;
-      return { zeigeBestaetigung: false, laeuft: false, startMs: null, ergebnis: parsed, fehler: null };
+      return {
+        zeigeBestaetigung: false,
+        laeuft: false,
+        startMs: null,
+        liveText: '',
+        ergebnis: parsed,
+        fehler: null,
+      };
     }
   } catch {}
-  return { zeigeBestaetigung: false, laeuft: false, startMs: null, ergebnis: null, fehler: null };
+  return {
+    zeigeBestaetigung: false,
+    laeuft: false,
+    startMs: null,
+    liveText: '',
+    ergebnis: null,
+    fehler: null,
+  };
 }
 
 function schreibeZustand(key: string, patch: Partial<BlockZustand>): void {
@@ -76,6 +91,7 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
   const [kiSchreibt, setKiSchreibt] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean(window.__mxIsAiGenerating)
   );
+  const livePreRef = useRef<HTMLPreElement | null>(null);
 
   useEffect(() => {
     const rerender = () => setTick((n) => n + 1);
@@ -90,40 +106,64 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
     };
   }, []);
 
-  // Holt laufende oder während eines Vite-Reloads fertiggestellte Jobs automatisch vom Server ab
+  const zustand = leseZustand(blockKey);
+  const { zeigeBestaetigung, laeuft, startMs, liveText, ergebnis, fehler } = zustand;
+
+  // Live-Ausgabe-Polling alle 400ms während der Befehl läuft (+ Job-Recovery nach Reload)
   useEffect(() => {
     if (!istAusfuehrbareShellSprache(language)) return;
     let aktiv = true;
     let timer: number | undefined;
 
-    const pruefeServerJob = async () => {
+    const holeLiveStatus = async () => {
       const lokal = leseZustand(blockKey);
       if (lokal.ergebnis && !lokal.laeuft) return;
       const job = await terminalBrueckeClient.frageJobAb(blockKey);
-      if (!aktiv || !job) return;
+      if (!aktiv || !job) {
+        if (lokal.laeuft) {
+          timer = window.setTimeout(() => void holeLiveStatus(), 450);
+        }
+        return;
+      }
       if (job.status === 'running') {
+        const kombiniert = [
+          job.liveStdout || '',
+          job.liveStderr ? `[STDERR]\n${job.liveStderr}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
         schreibeZustand(blockKey, {
           laeuft: true,
-          startMs: lokal.startMs ?? Date.now(),
+          startMs: lokal.startMs ?? job.startedAt ?? Date.now(),
+          liveText: kombiniert,
           fehler: null,
         });
-        timer = window.setTimeout(() => void pruefeServerJob(), 650);
+        timer = window.setTimeout(() => void holeLiveStatus(), 400);
       } else if (job.status === 'done' && job.ergebnis) {
-        schreibeZustand(blockKey, { laeuft: false, startMs: null, ergebnis: job.ergebnis, fehler: null });
+        schreibeZustand(blockKey, {
+          laeuft: false,
+          startMs: null,
+          ergebnis: job.ergebnis,
+          fehler: null,
+        });
       }
     };
 
-    void pruefeServerJob();
+    void holeLiveStatus();
     return () => {
       aktiv = false;
       if (timer) window.clearTimeout(timer);
     };
-  }, [blockKey, language]);
+  }, [blockKey, language, laeuft]);
 
-  const zustand = leseZustand(blockKey);
-  const { zeigeBestaetigung, laeuft, startMs, ergebnis, fehler } = zustand;
+  // Automatisches Mitscrollen ans untere Ende der Live-Ausgabe
+  useEffect(() => {
+    if (laeuft && livePreRef.current) {
+      livePreRef.current.scrollTop = livePreRef.current.scrollHeight;
+    }
+  }, [laeuft, liveText]);
 
-  // Live-Stoppuhr (aktualisiert alle 200ms solange der Befehl arbeitet)
+  // Live-Stoppuhr (alle 200ms)
   useEffect(() => {
     if (!laeuft) return;
     const iv = window.setInterval(() => setTick((n) => n + 1), 200);
@@ -143,6 +183,8 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
       zeigeBestaetigung: false,
       laeuft: true,
       startMs: Date.now(),
+      liveText: '',
+      ergebnis: null,
       fehler: null,
     });
     try {
@@ -162,7 +204,8 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
       schreibeZustand(blockKey, {
         laeuft: false,
         startMs: null,
-        fehler: err instanceof Error ? err.message : 'Verbindung kurz unterbrochen (bitte 1s warten)',
+        fehler:
+          err instanceof Error ? err.message : 'Verbindung kurz unterbrochen (bitte 1s warten)',
       });
     }
   };
@@ -224,8 +267,8 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
               onChange={(e) => {
                 terminalBrueckeClient.piSsh = e.target.value;
               }}
-              placeholder="pi@192.168.0.145"
-              className="rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-[#161718] px-2 py-0.5 font-mono text-[11px] w-36 text-[#1F1F1F] dark:text-[#E3E3E3]"
+              placeholder="matrixel@192.168.0.145"
+              className="rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-[#161718] px-2 py-0.5 font-mono text-[11px] w-40 text-[#1F1F1F] dark:text-[#E3E3E3]"
             />
           )}
         </div>
@@ -246,6 +289,18 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
             <span>{schlossOffen ? '🔓 1-Klick' : '🔒 Schloss'}</span>
           </button>
 
+          {laeuft && (
+            <button
+              type="button"
+              onClick={() => void terminalBrueckeClient.brichJobAb(blockKey)}
+              title="Laufenden Befehl sofort sauber stoppen"
+              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 px-2.5 py-1 font-semibold text-white shadow-xs transition-colors"
+            >
+              <Square className="w-3 h-3 fill-current" />
+              <span>Stopp</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={laeuft || kiSchreibt}
@@ -254,13 +309,13 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
               kiSchreibt
                 ? 'Wartet, bis die KI ihre Antwort fertiggeschrieben hat'
                 : laeuft
-                  ? 'Befehl arbeitet gerade – bitte warten'
+                  ? 'Befehl arbeitet gerade – Live-Ausgabe unten!'
                   : 'Befehl jetzt ausführen'
             }
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed px-2.5 py-1 font-semibold text-white shadow-xs transition-colors"
           >
             {laeuft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-            <span>{kiSchreibt ? '⏳ KI schreibt…' : laeuft ? `Arbeitet (${laufSekunden}s)…` : 'Ausführen'}</span>
+            <span>{kiSchreibt ? '⏳ KI schreibt…' : laeuft ? `Live (${laufSekunden}s)…` : 'Ausführen'}</span>
           </button>
         </div>
       </div>
@@ -303,35 +358,42 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
       )}
 
       {laeuft && (
-        <div className="rounded-xl border border-amber-500/50 bg-[#14171A] text-amber-200 p-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-mono text-[11px]">
-            <Loader2 className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
-            <span>
-              ⏳ Befehl arbeitet noch auf {ziel === 'pi-ssh' ? `🍓 ${piSsh}` : '💻 PC'}…{' '}
-              <strong className="text-white">{laufSekunden} s</strong> — Senden gesperrt, bis fertig!
-            </span>
+        <div className="rounded-xl border border-amber-500/50 bg-[#111315] text-[#E3E3E3] p-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-1.5">
+            <div className="flex items-center gap-2 font-mono text-[11px] text-amber-300">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400 shrink-0" />
+              <span>
+                📺 LIVE auf {ziel === 'pi-ssh' ? `🍓 ${piSsh}` : '💻 PC'} ·{' '}
+                <strong className="text-white">{laufSekunden} s</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const hinweis = [
+                  `[⏳ Terminal läuft seit ${laufSekunden}s auf ${ziel === 'pi-ssh' ? `🍓 ${piSsh}` : '💻 PC'}]`,
+                  '```text',
+                  liveText.slice(-3000) || '(wartet auf erste Ausgabezeile…)',
+                  '```',
+                ].join('\n');
+                const ok = terminalBrueckeClient.haengeAnChatAn(hinweis, false);
+                if (ok) {
+                  setAngehaengtHinweis(true);
+                  window.setTimeout(() => setAngehaengtHinweis(false), 1600);
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 px-2 py-0.5 text-[11px] font-semibold text-amber-200 transition-colors"
+            >
+              <AlertTriangle className="w-3 h-3" />
+              <span>{angehaengtHinweis ? '✅ Im Chat-Feld!' : 'Live-Stand ins Chat-Feld'}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              const hinweis = [
-                `[⏳ Terminal arbeitet noch / hängt seit ${laufSekunden}s auf ${ziel === 'pi-ssh' ? `🍓 ${piSsh}` : '💻 PC'}]`,
-                '```bash',
-                code.trim(),
-                '```',
-              ].join('\n');
-              const ok = terminalBrueckeClient.haengeAnChatAn(hinweis, false);
-              if (ok) {
-                setAngehaengtHinweis(true);
-                window.setTimeout(() => setAngehaengtHinweis(false), 1600);
-              }
-            }}
-            title="Nur falls der Befehl wirklich feststeckt: Legt Status ins Chat-Eingabefeld (ohne sofort zu senden)"
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 py-1 text-[11px] font-semibold text-amber-200 transition-colors"
+          <pre
+            ref={livePreRef}
+            className="max-h-56 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-emerald-200/95"
           >
-            <AlertTriangle className="w-3 h-3" />
-            <span>{angehaengtHinweis ? '✅ Im Chat-Feld!' : '⚠️ Hängt? Status ins Chat-Feld'}</span>
-          </button>
+            {liveText || '⏳ Befehl gestartet – warte auf erste Ausgabezeile…'}
+          </pre>
         </div>
       )}
 

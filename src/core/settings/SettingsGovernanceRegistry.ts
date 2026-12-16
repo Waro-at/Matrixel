@@ -1,25 +1,27 @@
 import type { AppSettings } from '../../types/chat';
 
 export type SettingsDepthTier = 'living-room' | 'machine-room';
-
 export type SettingsTrustPolicy = 'human-only' | 'ai-guided' | 'ai-reversible';
-
 export type SettingsPresentationDock = 'panorama-rollo' | 'center';
-
 export type SettingsSectionTab = 'engines' | 'behavior' | 'data' | 'conference';
+export type SettingsBranchGroup = 'personal' | 'machine' | 'programs';
 
 export type SettingsBranchId =
+  | 'account'
   | 'appearance'
   | 'voice'
+  | 'users'
+  | 'network'
   | 'intelligence'
-  | 'security'
   | 'storage'
+  | 'system'
   | 'modules'
   | 'conference';
 
 export interface SettingsBranchNode {
   readonly id: SettingsBranchId;
-  readonly group: 'trunk' | 'programs';
+  readonly group: SettingsBranchGroup;
+  readonly adminOnly?: boolean;
   readonly livingTitle: string;
   readonly hackerCode: string;
   readonly hackerTitle: string;
@@ -59,9 +61,13 @@ export class SettingsGovernanceRegistry {
     this.branches.set(branch.id, branch);
   }
 
-  public getBranches(group?: 'trunk' | 'programs'): SettingsBranchNode[] {
+  public getBranches(group?: SettingsBranchGroup | 'trunk'): SettingsBranchNode[] {
     const all = Array.from(this.branches.values());
-    return group ? all.filter((b) => b.group === group) : all;
+    if (!group) return all;
+    if (group === 'trunk') {
+      return all.filter((b) => b.group === 'personal' || b.group === 'machine');
+    }
+    return all.filter((b) => b.group === group);
   }
 
   public register(card: SettingsCardDescriptor): void {
@@ -128,198 +134,217 @@ export class SettingsGovernanceRegistry {
 }
 
 export const CORE_SETTINGS_BRANCHES: readonly SettingsBranchNode[] = [
+  // BEREICH 1: ICH & MEINE WELT (Persönlich)
+  {
+    id: 'account',
+    group: 'personal',
+    livingTitle: 'Mein Konto & Schlüssel',
+    hackerCode: '0x01 // IDENTITY',
+    hackerTitle: 'PROFILE, E2EE KEYS & PIN',
+    subtitle: 'Profil, 2-Schlüssel-E2EE/P2P-Passwort & App-PIN',
+  },
   {
     id: 'appearance',
-    group: 'trunk',
+    group: 'personal',
     livingTitle: 'Aussehen & Atmosphäre',
-    hackerCode: '0x01 // OPTICS',
+    hackerCode: '0x02 // OPTICS',
     hackerTitle: 'THEME, PALETTE & DESIGN',
-    subtitle: 'Licht, Farb-Seele, Design-Welt & Schriftweite',
+    subtitle: 'Licht, 12 Design-Welten, Farb-Seele & Zoom',
   },
   {
     id: 'voice',
-    group: 'trunk',
-    livingTitle: 'Sprache & Klang',
-    hackerCode: '0x02 // VOICE',
-    hackerTitle: 'LOCALE, AUDIO & PROMPT',
-    subtitle: '13 Sprachen, Vorlesen & KI-Persönlichkeit',
+    group: 'personal',
+    livingTitle: 'Stimme, Sprache & Charakter',
+    hackerCode: '0x03 // VOICE',
+    hackerTitle: 'LOCALE, AUDIO & PERSONA',
+    subtitle: '13 Sprachen, Vorlesen & persönlicher KI-Stil',
+  },
+
+  // BEREICH 2: HAUS, NETZ & MASCHINE (OS & Admin)
+  {
+    id: 'users',
+    group: 'machine',
+    adminOnly: true,
+    livingTitle: 'Benutzer & Linux-Räume',
+    hackerCode: '0x04 // USERS',
+    hackerTitle: 'LINUX CHMOD 700 & ROLES',
+    subtitle: 'Walter, Romana, Kind & Gast · 👤 Mein Raum / 🏠 Gemeinsam',
+  },
+  {
+    id: 'network',
+    group: 'machine',
+    adminOnly: true,
+    livingTitle: 'Verbindungen & Netzwerk',
+    hackerCode: '0x05 // NETWORK',
+    hackerTitle: 'HOME SERVER, TAILSCALE & CLOUD',
+    subtitle: '🍓 Heim-Server, 🌍 Tailscale, SSH, Kopplung & Cloud',
   },
   {
     id: 'intelligence',
-    group: 'trunk',
-    livingTitle: 'Meine KIs',
-    hackerCode: '0x03 // CORES',
-    hackerTitle: 'AI ENGINES & ROUTING',
-    subtitle: 'Lokale Hardware-KIs, Cloud-Modelle & Schlüssel',
-  },
-  {
-    id: 'security',
-    group: 'trunk',
-    livingTitle: 'Schutz & KI-Schloss',
-    hackerCode: '0x04 // SHIELD',
-    hackerTitle: 'ZERO-TRUST & PIN LOCK',
-    subtitle: 'Gemüsegarten-Schutz, 🔒 Privat & App-Sperre',
+    group: 'machine',
+    adminOnly: true,
+    livingTitle: 'KI-Motoren & Rollen',
+    hackerCode: '0x06 // CORES',
+    hackerTitle: 'OLLAMA GPU, CLOUD KEYS & ROLES',
+    subtitle: 'Lokale GPU-KIs, API-Keys, Bild-Atelier & Rollen',
   },
   {
     id: 'storage',
-    group: 'trunk',
-    livingTitle: 'Heimat-Ordner & Geräte',
-    hackerCode: '0x05 // MOUNTS',
-    hackerTitle: 'HOME FS, SYNC & VAULT',
-    subtitle: '~/Matrixel-Heimat Heimatordner, Geräte-Sync & Tresor',
+    group: 'machine',
+    adminOnly: true,
+    livingTitle: 'Speicher, Mounts & KI-Schloss',
+    hackerCode: '0x07 // STORAGE',
+    hackerTitle: 'HOME FS, MOUNTS & AI-LOCK',
+    subtitle: '~/Matrixel-Heimat, 🔒 Privat-Gesetz & Über-Gedächtnis',
   },
+  {
+    id: 'system',
+    group: 'machine',
+    adminOnly: true,
+    livingTitle: 'Sicherung, Hardware & System',
+    hackerCode: '0x08 // SYSTEM',
+    hackerTitle: 'VAULT BACKUP, HEALTH & POWER',
+    subtitle: 'Tresor-Export, 14-Tage-Backup, Recovery & ⏻ Power',
+  },
+
+  // BEREICH 3: WACHSENDE ÄSTE (Werkzeuge & eigene Apps)
   {
     id: 'modules',
     group: 'programs',
-    livingTitle: 'Programme & Äste',
-    hackerCode: 'MOD // ADDONS',
-    hackerTitle: 'EXTENSION MODULES',
-    subtitle: 'Atelier, Werkbank, Schreibtisch & neue KI-Apps',
+    livingTitle: 'Werkzeuge & Eigene Apps',
+    hackerCode: 'MOD // APPS',
+    hackerTitle: 'MODULES & .MXAPP CAPSULES',
+    subtitle: 'Atelier, Skizze, Werkbank, Schreibtisch & .mxapp',
   },
   {
     id: 'conference',
     group: 'programs',
-    livingTitle: 'Konferenzraum',
+    livingTitle: 'Konferenz & Direkt-Funk',
     hackerCode: 'NET // P2P',
-    hackerTitle: 'MULTI-AI & PEER ROOM',
-    subtitle: 'Gemeinsamer E2EE-Raum für Menschen & KIs',
+    hackerTitle: 'LIVE P2P & MULTI-AI ROOM',
+    subtitle: 'Gemeinsamer Live-Raum für Menschen & KIs',
   },
 ];
 
 export const CORE_SETTINGS_CARDS: readonly SettingsCardDescriptor[] = [
   {
-    id: 'living.appearance',
-    title: 'Hell / Dunkel, Farbpalette & Design-Welt',
-    summary: 'Lichtstimmung, Neo-Aqua-Farben und alle 12 Design-Welten live wechseln',
+    id: 'account.e2ee_keys',
+    title: 'E2EE- & P2P-Tresor-Passwort (2-Schlüssel-Schutz)',
+    summary: 'Persönlicher Schlüssel für Mein Raum & Haus-Schlüssel für 🏠 Gemeinsam',
     tier: 'living-room',
-    trustPolicy: 'ai-reversible',
-    tab: 'behavior',
-    branchId: 'appearance',
-    keywords: ['hell', 'dunkel', 'theme', 'design', 'aqua', 'glas', 'farbe', 'palette', 'matrix'],
-    settingKeys: ['theme', 'palette', 'design'],
+    trustPolicy: 'human-only',
+    tab: 'data',
+    branchId: 'account',
+    keywords: ['e2ee', 'p2p', 'passwort', 'schlüssel', 'tresor', 'verschlüsselung', 'key', 'geheim'],
   },
   {
-    id: 'living.zoom',
-    title: 'Schriftgröße & Weite (Zoom)',
-    summary: 'Lesbarkeit und Großzügigkeit für Wohnzimmer-Monitor, PC & Tablet',
+    id: 'account.profile_pin',
+    title: 'Mein Profilbild, Name & App-Sperre (PIN)',
+    summary: 'Avatar, Rufname und persönliche PIN-Sperre einstellen',
+    tier: 'living-room',
+    trustPolicy: 'human-only',
+    tab: 'data',
+    branchId: 'account',
+    keywords: ['profil', 'name', 'avatar', 'bild', 'pin', 'sperre', 'lock', 'konto'],
+  },
+  {
+    id: 'living.appearance',
+    title: 'Hell / Dunkel, Farbpalette & 12 Design-Welten',
+    summary: 'Lichtstimmung, Farb-Seele, Schriftgröße und Design-Pakete wechseln',
     tier: 'living-room',
     trustPolicy: 'ai-reversible',
     tab: 'behavior',
     branchId: 'appearance',
-    keywords: ['schrift', 'zoom', 'größe', 'lesbarkeit', 'text', 'weite', 'skalierung'],
-    settingKeys: ['uiZoom'],
+    keywords: ['hell', 'dunkel', 'theme', 'design', 'farbe', 'palette', 'schrift', 'zoom'],
+    settingKeys: ['theme', 'palette', 'design', 'uiZoom'],
   },
   {
     id: 'living.language_voice',
-    title: 'Sprache & Vorlesen',
-    summary: '13 App-Sprachen, automatisches Vorlesen und Begrüßung',
+    title: 'Sprache, Stimme & persönlicher KI-Charakter',
+    summary: '13 App-Sprachen, Vorlesen, System-Prompt und Denktiefe',
     tier: 'living-room',
     trustPolicy: 'ai-reversible',
-    tab: 'data',
-    branchId: 'voice',
-    spotId: 'set-data-lang',
-    keywords: ['sprache', 'deutsch', 'englisch', 'stimme', 'vorlesen', 'audio', 'ton', 'klang'],
-    settingKeys: ['autoSpeak', 'audioGreetingEnabled'],
-  },
-  {
-    id: 'living.ai_source',
-    title: 'Meine aktive KI-Quelle (Lokal vs. Cloud)',
-    summary: 'Wählen, ob Matrixel lokal auf deiner Hardware oder in der Cloud denkt',
-    tier: 'living-room',
-    trustPolicy: 'ai-guided',
-    tab: 'engines',
-    branchId: 'intelligence',
-    spotId: 'set-engines-overview',
-    keywords: ['ki', 'quelle', 'lokal', 'cloud', 'modell', 'standard', 'profil'],
-    settingKeys: ['activeProfileId'],
-  },
-  {
-    id: 'security.app_lock',
-    title: 'App-Sperre, PIN & KI-Schloss-Regel',
-    summary: 'Zugangsschutz und Gemüsegarten-Regel (🔒 Privat bleibt immer KI-sicher)',
-    tier: 'living-room',
-    trustPolicy: 'human-only',
-    tab: 'data',
-    branchId: 'security',
-    keywords: ['pin', 'sperre', 'schloss', 'passwort', 'sicherheit', 'privat', 'schutz', 'lock'],
-  },
-  {
-    id: 'storage.home_folder',
-    title: 'Heimat-Ordner wählen (~/Matrixel-Heimat)',
-    summary: 'Dein zentraler Matrixel-Ordner inkl. 🔒 Privat-Schutz & Hacker-Mounts',
-    tier: 'living-room',
-    trustPolicy: 'human-only',
-    tab: 'data',
-    branchId: 'storage',
-    keywords: ['ordner', 'heimat', 'pfad', 'dateien', 'linux', 'matrixel', 'mount', 'verzeichnis'],
-  },
-  {
-    id: 'machine.cloud_keys',
-    title: 'Cloud-KIs & API-Schlüssel (Gemini / OpenRouter)',
-    summary: 'API-Keys, Modellkatalog und Cloud-Verbindung im Cockpit verwalten',
-    tier: 'machine-room',
-    trustPolicy: 'human-only',
-    tab: 'engines',
-    branchId: 'intelligence',
-    spotId: 'set-engines-overview',
-    keywords: ['api', 'key', 'schlüssel', 'gemini', 'openrouter', 'cloud', 'token'],
-    settingKeys: ['enabledCloudModels', 'customCloudModels', 'hiddenCloudModels'],
-  },
-  {
-    id: 'machine.local_ollama',
-    title: 'Lokale KI-Motoren (Ollama / LM Studio / GPU)',
-    summary: 'Lokale Endpunkte, Port 11434, Kontextfenster und Hardware-Modelle',
-    tier: 'machine-room',
-    trustPolicy: 'ai-guided',
-    tab: 'engines',
-    branchId: 'intelligence',
-    spotId: 'set-engines-overview',
-    keywords: ['ollama', 'lm studio', 'lokal', 'gpu', 'vram', 'port', '11434', 'qwen'],
-  },
-  {
-    id: 'machine.behavior_prompt',
-    title: 'System-Prompt, Denktiefe & Bild-KI',
-    summary: 'Charakter der KI, Thinking-Modus und Hintergrund-Helfer',
-    tier: 'machine-room',
-    trustPolicy: 'ai-guided',
     tab: 'behavior',
     branchId: 'voice',
-    spotId: 'set-behavior-overview',
-    keywords: ['prompt', 'systemprompt', 'denken', 'thinking', 'temperatur', 'vision'],
-    settingKeys: ['thinkingLevel', 'thinkingMode', 'systemPrompt', 'utilityModel'],
+    spotId: 'set-data-lang',
+    keywords: ['sprache', 'stimme', 'vorlesen', 'audio', 'prompt', 'charakter', 'thinking', 'piper', 'whisper'],
+    settingKeys: ['autoSpeak', 'audioGreetingEnabled', 'systemPrompt', 'thinkingMode'],
   },
   {
-    id: 'machine.sync_vault',
-    title: 'Geräte-Synchronisation & Tresor-Backup',
-    summary: 'Verschlüsselter Sync (PC ↔ Pi ↔ Tablet) sowie JSON-Export & Import',
-    tier: 'machine-room',
+    id: 'os.users_rooms',
+    title: 'Benutzerverwaltung & Linux-Räume (chmod 700)',
+    summary: 'Walter, Romana, Kind/Junior & Gast verwalten · 👤 Mein Raum vs. 🏠 Gemeinsam',
+    tier: 'living-room',
     trustPolicy: 'human-only',
     tab: 'data',
-    branchId: 'storage',
-    spotId: 'set-data-overview',
-    keywords: ['sync', 'supabase', 'cloud', 'tablet', 'handy', 'backup', 'export', 'import', 'tresor'],
+    branchId: 'users',
+    keywords: ['benutzer', 'user', 'linux', 'romana', 'walter', 'kind', 'gast', 'gemeinsam', 'chmod', 'rolle'],
+  },
+  {
+    id: 'network.connections',
+    title: 'Verbindungen & Netzwerk (🍓 Heim-Server, Tailscale & Cloud)',
+    summary: 'Alle IPs zentral: Raspberry-Pi WLAN, Tailscale-Roaming, SSH, Tablet-Kopplung & Cloud',
+    tier: 'living-room',
+    trustPolicy: 'human-only',
+    tab: 'data',
+    branchId: 'network',
+    spotId: 'set-network-overview',
+    keywords: ['ip', 'netzwerk', 'raspberry', 'server', 'tailscale', 'wlan', 'ssh', 'sync', 'supabase', 'cloud', 'tablet', 'kopplung'],
     settingKeys: ['syncMode'],
   },
   {
+    id: 'machine.ai_cores',
+    title: 'KI-Motoren, API-Schlüssel, Ollama-GPU & Bild-Atelier-Server',
+    summary: 'Lokale Ollama-Modelle, Gemini/OpenRouter-Keys, KI-Rollen & lokaler Bild-Server',
+    tier: 'living-room',
+    trustPolicy: 'ai-guided',
+    tab: 'engines',
+    branchId: 'intelligence',
+    spotId: 'set-engines-overview',
+    keywords: ['ki', 'ollama', 'gpu', 'gemini', 'openrouter', 'api', 'key', 'modell', 'upscaling', 'atelier'],
+    settingKeys: ['activeProfileId', 'enabledCloudModels'],
+  },
+  {
+    id: 'storage.home_folder',
+    title: 'Speicher, Heimat-Ordner, Mounts & 🔒 KI-Schloss',
+    summary: '~/Matrixel-Heimat, Gemüsegarten-/Zero-Trust-Regel & 🔒 Privat-Schutz',
+    tier: 'living-room',
+    trustPolicy: 'human-only',
+    tab: 'data',
+    branchId: 'storage',
+    keywords: ['ordner', 'heimat', 'pfad', 'dateien', 'mount', 'schloss', 'privat', 'zero-trust', 'gedächtnis'],
+  },
+  {
+    id: 'system.backup_power',
+    title: 'Tresor-Backup, Einstellungen-Export, Hardware & ⏻ Neustart/Ausschalten',
+    summary: 'Chats & Einstellungen sichern, CPU/RAM/SSD prüfen, Raspberry/PC sauber herunterfahren',
+    tier: 'living-room',
+    trustPolicy: 'human-only',
+    tab: 'data',
+    branchId: 'system',
+    spotId: 'set-data-overview',
+    keywords: ['backup', 'export', 'import', 'tresor', 'sicherung', 'neustart', 'ausschalten', 'reboot', 'power', 'hardware', 'recovery'],
+  },
+  {
     id: 'programs.modules',
-    title: 'Erweiterungs-Programme (Atelier, Werkbank, Konferenz)',
-    summary: 'Module als wachsende Äste im Baum ein- oder ausschalten',
+    title: 'Werkzeuge, Äste & eigene .mxapp-Programme',
+    summary: 'Bild-Atelier, Skizzenatelier, Werkbank, Schreibtisch & eigene KI-Apps schalten',
     tier: 'living-room',
     trustPolicy: 'ai-reversible',
     tab: 'data',
     branchId: 'modules',
     spotId: 'set-data-modules',
-    keywords: ['modul', 'programme', 'werkbank', 'atelier', 'konferenz', 'äste', 'addon'],
+    keywords: ['modul', 'programme', 'werkbank', 'atelier', 'skizze', 'äste', 'mxapp', 'apps'],
   },
   {
     id: 'programs.conference',
-    title: 'Konferenzraum (Multi-KI & Gäste)',
-    summary: 'Raum-Code und Teilnehmer für Live-Konferenzen verwalten',
+    title: 'Konferenzraum & P2P-Direktfunk',
+    summary: 'Raum-Code und Teilnehmer für gemeinsame Live-Gespräche',
     tier: 'living-room',
     trustPolicy: 'human-only',
     tab: 'conference',
     branchId: 'conference',
-    keywords: ['konferenz', 'raum', 'p2p', 'gäste', 'team', 'mehrere'],
+    keywords: ['konferenz', 'raum', 'p2p', 'gäste', 'team'],
   },
 ];
 
@@ -335,10 +360,10 @@ export function mapLegacyTabToBranch(tab: SettingsSectionTab): SettingsBranchId 
     case 'behavior':
       return 'appearance';
     case 'data':
-      return 'storage';
+      return 'network';
     case 'conference':
       return 'conference';
     default:
-      return 'appearance';
+      return 'account';
   }
 }

@@ -37,6 +37,9 @@ import {
   type SettingsPresentationDock,
 } from '../../core/settings/SettingsGovernanceRegistry';
 import { defaultWorkspaceFolderDomain } from '../../core/settings/WorkspaceFolderDomain';
+import { defaultVerbindungenNetzwerkDomain } from '../../core/settings/VerbindungenNetzwerkDomain';
+import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
+import { getE2EEEnabled } from '../../services/cryptoService';
 import { useTranslation } from '../../i18n/LanguageContext';
 
 export type CloudSyncStatusValue = 'idle' | 'syncing' | 'synced' | 'paused' | 'error';
@@ -223,20 +226,23 @@ export function useSettingsModalController(props: SettingsModalProps) {
     const activeModCount = Object.values(enabledModules).filter(Boolean).length;
     const themeLabel =
       settings.theme === 'dark' ? 'Dunkel' : settings.theme === 'light' ? 'Hell' : 'Auto';
+    const osUser = defaultOsBenutzerDomain.gibAktivenBenutzer();
+    const osState = defaultOsBenutzerDomain.gibZustand();
+    const e2eeOn = getE2EEEnabled();
     return {
+      account: `${osUser.emoji} ${osUser.name} · ${e2eeOn ? '🔑 E2EE aktiv' : 'Schlüssel offen'}`,
       appearance: `${themeLabel} · ${settings.design || 'studio'} · ${Math.round(settings.uiZoom ?? 100)} %`,
       voice: `${langObj ? `${langObj.flag} ${langObj.label}` : language} · ${settings.autoSpeak ? 'Vorlesen an' : 'Ruhig'}`,
+      users: `${osState.benutzer.length} Konten · ${osState.aktiverRaumModus === 'gemeinsam' ? '🏠 Gemeinsam' : '👤 Mein Raum'}`,
+      network: defaultVerbindungenNetzwerkDomain.gibKurzZusammenfassung(),
       intelligence: `${activeProfile?.name || 'KI'} (${activeProfile?.provider === 'gemini' ? 'Cloud' : 'Lokal'})`,
-      security:
-        ws.defaultPolicy === 'zero-trust'
-          ? '🛡️ Zero-Trust aktiv'
-          : '🌿 Offen · 🔒 Privat geschützt',
-      storage: `${ws.homePath}${props.cloudSyncEnabled ? ' · Sync an' : ' · Lokal'}`,
-      modules: `${activeModCount} Äste eingeschaltet`,
+      storage: `${ws.homePath} · ${ws.defaultPolicy === 'zero-trust' ? '🛡️ Zero-Trust' : '🔒 Privat sicher'}`,
+      system: `${props.totalChatsCount ?? 0} Chats · Tresor & ⏻ System`,
+      modules: `${activeModCount} Werkzeuge eingeschaltet`,
       conference:
         p2pStatus.connectedPeers.length > 0
           ? `${p2pStatus.connectedPeers.length} Teilnehmer live`
-          : 'Kein Raum offen',
+          : 'Bereit für Direkt-Raum',
     };
   }, [
     language,
