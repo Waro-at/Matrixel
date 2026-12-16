@@ -22,12 +22,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
   const { t } = useTranslation();
   const ctrl = useSettingsModalController(props);
   const [isMobileViewport, setIsMobileViewport] = React.useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+    typeof window !== 'undefined'
+      ? window.innerWidth < 768 || window.innerHeight <= 540
+      : false
   );
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(max-width: 767px)');
+    const mq = window.matchMedia('(max-width: 767px), (max-height: 540px)');
     const sync = () => setIsMobileViewport(mq.matches);
     sync();
     mq.addEventListener('change', sync);
@@ -72,7 +74,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
   // Echtes Design-Glas: erbt exakt den Unterton des aktiven Designs (Matrix, Aqua, Studio, Cosmos) – null Braunstich!
   const surfaceSoulClass = ctrl.isLivingRoom
     ? 'bg-[color-mix(in_srgb,var(--lumina-surface,#ffffff)_85%,transparent)] backdrop-blur-3xl border border-black/10 dark:border-white/15 shadow-[0_30px_90px_rgba(0,0,0,0.34),inset_0_1px_1px_rgba(255,255,255,0.22)]'
-    : 'dark bg-[color-mix(in_srgb,var(--lumina-surface,#080c12)_92%,#000000)] text-[#E2E8F0] backdrop-blur-2xl border border-[var(--lumina-accent)]/45 shadow-[0_34px_100px_rgba(0,0,0,0.84)]';
+    : 'bg-[color-mix(in_srgb,var(--lumina-surface,#ffffff)_92%,transparent)] text-[var(--mx-card-fg,#1F1F1F)] dark:text-[#E2E8F0] backdrop-blur-3xl border border-[var(--lumina-accent)]/45 shadow-[0_30px_90px_rgba(0,0,0,0.38)]';
 
   const innerDeck = (
     <div className="relative flex flex-col flex-1 min-h-0 overflow-hidden">
@@ -134,7 +136,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
           className={`relative px-6 py-2 flex items-center justify-between select-none cursor-ns-resize touch-none ${
             ctrl.isLivingRoom
               ? 'border-t border-black/8 dark:border-white/10 bg-white/35 dark:bg-white/[0.025]'
-              : 'border-t border-[var(--lumina-accent)]/30 bg-black/45'
+              : 'border-t border-[var(--lumina-accent)]/30 bg-white/45 dark:bg-black/40'
           }`}
         >
           <span className="text-[11px] font-mono text-[#64748B] dark:text-[#94A3B8]">

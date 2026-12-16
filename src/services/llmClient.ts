@@ -856,15 +856,24 @@ export const WOL_ENABLED_STORAGE_KEY = 'matrixel_wol_enabled';
 export const WOL_URL_VPN_STORAGE_KEY = 'matrixel_wol_url_vpn';
 export const WOL_URL_LAN_STORAGE_KEY = 'matrixel_wol_url_lan';
 export const WOL_MAC_STORAGE_KEY = 'matrixel_wol_mac';
+export const WOL_DEVICES_STORAGE_KEY = 'matrixel_wol_devices_v1';
 
-export const DEFAULT_WOL_URL_VPN = 'http://100.64.0.2:8080/wake';
-export const DEFAULT_WOL_MAC = 'AA:BB:CC:DD:EE:FF';
+export const DEFAULT_WOL_URL_LAN = 'http://192.168.0.145:3000/api/wake-pc';
+export const DEFAULT_WOL_URL_VPN = 'http://100.122.208.56:3000/api/wake-pc';
+export const DEFAULT_WOL_MAC = '30:C5:99:CF:5F:DB';
+
+export interface WolTargetDevice {
+  id: string;
+  name: string;
+  mac: string;
+}
 
 export interface WolConfig {
   enabled: boolean;
   urlVpn: string;
   urlLan: string;
   mac: string;
+  devices?: WolTargetDevice[];
 }
 
 const wolConfigListeners = new Set<() => void>();
@@ -891,8 +900,9 @@ export function loadWolConfig(): WolConfig {
     return {
       enabled: false,
       urlVpn: DEFAULT_WOL_URL_VPN,
-      urlLan: '',
+      urlLan: DEFAULT_WOL_URL_LAN,
       mac: DEFAULT_WOL_MAC,
+      devices: [],
     };
   }
   try {
@@ -900,29 +910,54 @@ export function loadWolConfig(): WolConfig {
     const rawVpn = window.localStorage.getItem(WOL_URL_VPN_STORAGE_KEY);
     const rawLan = window.localStorage.getItem(WOL_URL_LAN_STORAGE_KEY);
     const rawMac = window.localStorage.getItem(WOL_MAC_STORAGE_KEY);
+    const rawDevices = window.localStorage.getItem(WOL_DEVICES_STORAGE_KEY);
+    const fallbackMac = rawMac !== null ? rawMac : DEFAULT_WOL_MAC;
+    let devices: WolTargetDevice[] = [];
+    if (rawDevices) {
+      const parsed = JSON.parse(rawDevices);
+      if (Array.isArray(parsed)) {
+        devices = parsed.filter(
+          (d): d is WolTargetDevice =>
+            Boolean(d && typeof d.id === 'string' && typeof d.name === 'string' && typeof d.mac === 'string')
+        );
+      }
+    }
+    if (devices.length === 0 && fallbackMac && fallbackMac !== 'AA:BB:CC:DD:EE:FF') {
+      devices = [{ id: 'pc-1', name: 'Heim-PC', mac: fallbackMac }];
+    }
     return {
       enabled: rawEnabled === 'true',
       urlVpn: rawVpn !== null ? rawVpn : DEFAULT_WOL_URL_VPN,
-      urlLan: rawLan ?? '',
-      mac: rawMac !== null ? rawMac : DEFAULT_WOL_MAC,
+      urlLan: rawLan !== null && rawLan !== '' ? rawLan : DEFAULT_WOL_URL_LAN,
+      mac: devices[0]?.mac || fallbackMac,
+      devices,
     };
   } catch {
     return {
       enabled: false,
       urlVpn: DEFAULT_WOL_URL_VPN,
-      urlLan: '',
+      urlLan: DEFAULT_WOL_URL_LAN,
       mac: DEFAULT_WOL_MAC,
+      devices: [],
     };
   }
 }
 
 export function saveWolConfig(patch: Partial<WolConfig>): WolConfig {
   const current = loadWolConfig();
+  const nextDevices = patch.devices !== undefined ? patch.devices : current.devices || [];
+  const primaryMac =
+    patch.mac !== undefined
+      ? patch.mac
+      : nextDevices[0]?.mac !== undefined
+      ? nextDevices[0].mac
+      : current.mac;
   const next: WolConfig = {
     enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : current.enabled,
     urlVpn: patch.urlVpn !== undefined ? patch.urlVpn : current.urlVpn,
     urlLan: patch.urlLan !== undefined ? patch.urlLan : current.urlLan,
-    mac: patch.mac !== undefined ? patch.mac : current.mac,
+    mac: primaryMac,
+    devices: nextDevices,
   };
   if (typeof window !== 'undefined') {
     try {
@@ -930,6 +965,7 @@ export function saveWolConfig(patch: Partial<WolConfig>): WolConfig {
       window.localStorage.setItem(WOL_URL_VPN_STORAGE_KEY, next.urlVpn);
       window.localStorage.setItem(WOL_URL_LAN_STORAGE_KEY, next.urlLan);
       window.localStorage.setItem(WOL_MAC_STORAGE_KEY, next.mac);
+      window.localStorage.setItem(WOL_DEVICES_STORAGE_KEY, JSON.stringify(nextDevices));
     } catch {
       // Ignore storage errors
     }
@@ -938,18 +974,33 @@ export function saveWolConfig(patch: Partial<WolConfig>): WolConfig {
   return next;
 }
 
-export async function triggerWakePc(override?: Partial<WolConfig>): Promise<{
+export async function triggerWakePc(
+  override?: Partial<WolConfig> & { targetMacs?: string[] }
+): Promise<{
   ok: boolean;
   viaServer: boolean;
   viaDirect: boolean;
   detail: string;
 }> {
+  if (override?.targetMacs && override.targetMacs.length > 1) {
+    const results = await Promise.all(
+      override.targetMacs.map((m) => triggerWakePc({ ...override, mac: m, targetMacs: undefined }))
+    );
+    const anyOk = results.some((r) => r.ok);
+    return {
+      ok: anyOk,
+      viaServer: results.some((r) => r.viaServer),
+      viaDirect: results.some((r) => r.viaDirect),
+      detail: results.map((r) => r.detail).join(' | '),
+    };
+  }
   const base = loadWolConfig();
+  const singleTargetMac = override?.targetMacs?.[0] ?? override?.mac ?? base.devices?.[0]?.mac ?? base.mac;
   const cfg: WolConfig = {
     enabled: override?.enabled ?? base.enabled,
     urlVpn: (override?.urlVpn ?? base.urlVpn).trim(),
     urlLan: (override?.urlLan ?? base.urlLan).trim(),
-    mac: (override?.mac ?? base.mac).trim(),
+    mac: (singleTargetMac || '').trim(),
   };
 
   const wakeUrls = Array.from(
@@ -980,7 +1031,18 @@ export async function triggerWakePc(override?: Partial<WolConfig>): Promise<{
         return res.status >= 200 && res.status < 400;
       }
 
-      // Browser / Mobile WebView direct call with mode: 'no-cors' fallback (avoids CORS preflight blocks)
+      try {
+        const corsPost = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cfg.mac ? { mac: cfg.mac } : {}),
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (corsPost.ok) return true;
+      } catch {
+        // Fallback auf no-cors für fremde Wake-Webhooks
+      }
       await fetch(url, {
         method: 'GET',
         mode: 'no-cors',

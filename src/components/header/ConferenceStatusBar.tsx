@@ -187,14 +187,14 @@ export function ConferenceStatusBar({ activeConversation, enabledModules, handle
                       openSettings('conference');
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 font-semibold text-left hover:underline shrink-0"
+                  className="inline-flex items-center gap-1.5 font-semibold text-left hover:underline min-w-0 max-w-full"
                   title={
                     isOtherChatBound
                       ? ct(language, 'barPrivateSwitchTooltip')
                       : ct(language, 'barSettingsTooltip')
                   }
                 >
-                  <span>
+                  <span className="break-words leading-snug">
                     {hasConnectedPeers
                       ? `🟢 Konferenz (${teilnehmerAnzahl}):`
                       : isDisconnectedState

@@ -144,8 +144,8 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
         onClick={() => onSelectBranch(node.id)}
         className={`group relative w-full flex items-center gap-3 pl-10 pr-3.5 py-2.5 rounded-xl text-left font-mono transition-all ${
           active
-            ? 'bg-[var(--lumina-accent)]/18 border border-[var(--lumina-accent)]/60 shadow-[0_0_22px_rgba(56,189,248,0.16)] text-white'
-            : 'border border-transparent hover:border-white/12 hover:bg-white/[0.04] text-[#94A3B8]'
+            ? 'bg-[var(--lumina-accent)]/16 border border-[var(--lumina-accent)]/60 shadow-xs text-[#1F1F1F] dark:text-white'
+            : 'border border-transparent hover:border-black/10 dark:hover:border-white/12 hover:bg-black/[0.04] dark:hover:bg-white/[0.04] text-[#475569] dark:text-[#94A3B8]'
         }`}
       >
         <svg
@@ -165,7 +165,7 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
             r={active ? 3.4 : 2.3}
             stroke={active ? 'var(--lumina-accent)' : '#64748B'}
             strokeWidth="1.6"
-            fill={active ? 'var(--lumina-accent)' : '#070B12'}
+            fill={active ? 'var(--lumina-accent)' : 'var(--lumina-surface, #94A3B8)'}
           />
         </svg>
 
@@ -177,8 +177,8 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
           <div className="text-[10px] tracking-wider text-[var(--lumina-accent)] opacity-85">
             {node.hackerCode}
           </div>
-          <div className="text-xs font-semibold text-[#F1F5F9] truncate">{node.livingTitle}</div>
-          <div className="text-[10px] text-[#94A3B8] truncate">{summary}</div>
+          <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#F1F5F9] truncate">{node.livingTitle}</div>
+          <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">{summary}</div>
         </div>
       </button>
     );
@@ -190,7 +190,7 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
       className={`w-full lg:w-[305px] xl:w-[340px] shrink-0 p-4 sm:p-5 overflow-y-auto ${
         isLivingRoom
           ? 'border-b lg:border-b-0 lg:border-r border-white/55 dark:border-white/10'
-          : 'border-b lg:border-b-0 lg:border-r border-[var(--lumina-accent)]/25 bg-black/28'
+          : 'border-b lg:border-b-0 lg:border-r border-[var(--lumina-accent)]/25 bg-white/35 dark:bg-black/25'
       }`}
     >
       <div className="relative space-y-1">

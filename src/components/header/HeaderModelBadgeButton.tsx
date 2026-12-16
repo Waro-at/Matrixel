@@ -74,6 +74,7 @@ export const HeaderModelBadgeButton: React.FC<HeaderModelBadgeButtonProps> = ({
   return (
     <MxPillButton
       isHeaderButton
+      className="max-w-[180px] sm:max-w-[240px] md:max-w-none"
       hebammeSpot="main-hdr-model"
       active={modelPickerOpen}
       danger={isNoAiMode}

@@ -123,7 +123,7 @@ export const SettingsWorkspaceFolderCard: React.FC<SettingsWorkspaceFolderCardPr
 
   const cardShell = isLivingRoom
     ? 'rounded-[26px] bg-white/60 dark:bg-white/[0.04] backdrop-blur-xl border border-black/10 dark:border-white/10 p-5 sm:p-6 space-y-5'
-    : 'rounded-2xl bg-black/35 border border-[var(--lumina-accent)]/30 p-5 sm:p-6 space-y-5';
+    : 'rounded-2xl bg-white/75 dark:bg-black/35 backdrop-blur-xl border border-[var(--lumina-accent)]/30 shadow-xs p-5 sm:p-6 space-y-5';
 
   if (mode === 'policy') {
     return (
@@ -448,7 +448,7 @@ export const SettingsWorkspaceFolderCard: React.FC<SettingsWorkspaceFolderCardPr
                 }
               }}
               placeholder="Zusätzlichen Pfad einhängen (z. B. ~/Projekte oder /mnt/nas)…"
-              className="flex-1 min-h-[38px] rounded-xl border border-white/15 bg-black/40 px-3.5 text-xs font-mono text-[#F1F5F9] outline-none focus:border-[var(--lumina-accent)]"
+              className="flex-1 min-h-[38px] rounded-xl border border-black/12 dark:border-white/15 bg-white/85 dark:bg-black/40 px-3.5 text-xs font-mono text-[#1F1F1F] dark:text-[#F1F5F9] outline-none focus:border-[var(--lumina-accent)]"
             />
             <button
               type="button"
@@ -471,9 +471,9 @@ export const SettingsWorkspaceFolderCard: React.FC<SettingsWorkspaceFolderCardPr
                 return (
                   <div
                     key={mnt.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 px-3.5 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-black/35 px-3.5 py-2"
                   >
-                    <span className="text-xs font-mono font-semibold text-[#F1F5F9] truncate">
+                    <span className="text-xs font-mono font-semibold text-[#1F1F1F] dark:text-[#F1F5F9] truncate">
                       {mnt.path}
                     </span>
                     <div className="flex items-center gap-2">

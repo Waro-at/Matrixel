@@ -1,3 +1,4 @@
+import { HeaderWolMenuButton } from './HeaderWolMenuButton';
 import { OllamaVramStatusBadge } from '../OllamaVramStatusBadge';
 import React from 'react';
 import { EaselIcon } from '../EaselIcon';
@@ -231,10 +232,15 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
     scheduleUpdate();
     window.addEventListener('resize', scheduleUpdate);
     let ro: ResizeObserver | null = null;
+    let mo: MutationObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => scheduleUpdate());
       ro.observe(el);
       if (el.firstElementChild) ro.observe(el.firstElementChild);
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      mo = new MutationObserver(() => scheduleUpdate());
+      mo.observe(el, { childList: true, subtree: true });
     }
     const t = window.setTimeout(scheduleUpdate, 180);
     return () => {
@@ -242,6 +248,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
       window.clearTimeout(t);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       ro?.disconnect();
+      mo?.disconnect();
     };
   }, [isHeaderCollapsed, updateHeaderScrollFade, simpleMode, isNoAiMode, desktopSidebarCollapsed]);
 
@@ -308,9 +315,28 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               </button>
             )}
 
+
+
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 min-w-0">
+          <div
+            ref={headerScrollRef}
+            onScroll={updateHeaderScrollFade}
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => {
+              e.stopPropagation();
+              updateHeaderScrollFade();
+            }}
+            className={`flex-1 min-w-0 py-0.5 overflow-x-auto overscroll-x-contain no-scrollbar ${headerEdgeFadeClass}`}
+            style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.currentTarget.scrollLeft += e.deltaY;
+              }
+              updateHeaderScrollFade();
+            }}
+          >
+            <div className="flex items-center gap-1 sm:gap-1.5 min-w-full w-max px-1">
             {/* Quick Model & Engine Switcher (fest außerhalb des Icon-Scrollers -> 0 Überlappung & Popover frei!) */}
             {simpleMode ? (
               <div className="min-h-[42px] flex items-center gap-2.5 px-2 min-w-0">
@@ -351,57 +377,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 t={t}
               />
 
-              {modelPickerOpen && (
-                <HeaderModelPickerPopover anchorRef={modelPickerRef}
-                  activeConversation={activeConversation}
-                  activeProfile={activeProfile}
-                  activeThinkingMode={activeThinkingMode}
-                  baseDefaultProfile={baseDefaultProfile}
-                  chatParamSnapshot={chatParamSnapshot}
-                  chatParamsHighlightTimerRef={chatParamsHighlightTimerRef}
-                  chatParamsHighlighted={chatParamsHighlighted}
-                  chatParamsSectionRef={chatParamsSectionRef}
-                  cloudCategoryFilter={cloudCategoryFilter}
-                  cloudHealth={cloudHealth}
-                  defaultAi={defaultAi}
-                  defaultAiToast={defaultAiToast}
-                  fetchingGeminiLive={fetchingGeminiLive}
-                  formatCtxShortLocalized={formatCtxShortLocalized}
-                  formatProfileDisplayName={formatProfileDisplayName}
-                  geminiConfigured={geminiConfigured}
-                  geminiLiveError={geminiLiveError}
-                  handleActivateLiveOrManualGeminiModel={handleActivateLiveOrManualGeminiModel}
-                  handleChangeChatNumCtx={handleChangeChatNumCtx}
-                  handleChangeChatTemperature={handleChangeChatTemperature}
-                  handleChangeThinkingMode={handleChangeThinkingMode}
-                  handleClearDefaultAi={handleClearDefaultAi}
-                  handleLoadLiveGeminiModels={handleLoadLiveGeminiModels}
-                  handleResetChatParamsToDefault={handleResetChatParamsToDefault}
-                  handleSaveCurrentAsModelDefault={handleSaveCurrentAsModelDefault}
-                  handleSelectEngineProfile={handleSelectEngineProfile}
-                  handleSelectModel={handleSelectModel}
-                  handleSelectNoAiMode={handleSelectNoAiMode}
-                  handleSetDefaultAi={handleSetDefaultAi}
-                  isNoAiMode={isNoAiMode}
-                  language={language}
-                  liveGeminiModels={liveGeminiModels}
-                  localRouteVersion={localRouteVersion}
-                  locale={locale}
-                  manualGeminiId={manualGeminiId}
-                  openSettings={openSettings}
-                  profiles={profiles}
-                  savedDefaultToast={savedDefaultToast}
-                  setChatParamsHighlighted={setChatParamsHighlighted}
-                  setCloudCategoryFilter={setCloudCategoryFilter}
-                  setLiveGeminiModels={setLiveGeminiModels}
-                  setManualGeminiId={setManualGeminiId}
-                  setModelPickerOpen={setModelPickerOpen}
-                  setShowManualGeminiInput={setShowManualGeminiInput}
-                  settings={settings}
-                  showManualGeminiInput={showManualGeminiInput}
-                  t={t}
-                />
-              )}
+              
             </div>
             )}
             {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) - fest bei der Modell-Wahl */}
@@ -472,21 +448,6 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   </button>
                 );
               })()}
-          </div>
-
-          <div
-            ref={headerScrollRef}
-            onScroll={updateHeaderScrollFade}
-            className={`flex-1 min-w-0 py-0.5 overflow-x-auto no-scrollbar ${headerEdgeFadeClass}`}
-            style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
-            onWheel={(e) => {
-              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                e.currentTarget.scrollLeft += e.deltaY;
-              }
-              updateHeaderScrollFade();
-            }}
-          >
-            <div className="flex items-center gap-1 sm:gap-1.5 min-w-full w-max px-1">
               {onSelectCenterStage && onCloseWorkspaceStage && (
                 <div className="flex items-center mx-1 sm:mx-2 shrink-0">
                   <HeaderOpenWorkspacesBar
@@ -503,41 +464,12 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               <div className="h-5 w-px bg-black/10 dark:bg-white/12 shrink-0 sm:hidden mx-0.5" aria-hidden="true" />
               <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 sm:ml-auto pr-2">
             {(wolConfig.enabled || hebammeActiveSpot === 'main-hdr-wol') && (
-              <button
-                data-hebamme-spot="main-hdr-wol"
-                data-mx-hdr-btn="true"
-                data-active={wolButtonState === 'awake' || wolButtonState === 'waking' ? 'true' : undefined}
-                type="button"
-                onClick={() => void handleWakeHomePc()}
-                disabled={wolButtonState === 'waking'}
-                className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1 rounded-full transition-colors shrink-0 ${
-                  wolButtonState === 'awake'
-                    ? 'px-2.5 text-emerald-600 dark:text-emerald-400 bg-emerald-500/12 hover:bg-emerald-500/18'
-                    : wolButtonState === 'waking'
-                    ? 'px-2.5 text-[var(--lumina-accent-text)] bg-[var(--lumina-accent-soft)]/50 cursor-wait'
-                    : 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
-                }`}
-                title={wolButtonState === 'waking' ? t('app.wolWakingTitle') : wolButtonState === 'awake' ? t('app.wolAwakeTitle') : t('app.wolIdleTitle')}
-                aria-label={t('app.wolAriaLabel')}
-              >
-                {wolButtonState === 'idle' && <WakePcIcon className="w-5 h-5 shrink-0" />}
-                {wolButtonState === 'waking' && (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
-                    <span className="hidden sm:inline text-[11px] font-semibold">
-                      {t('app.wolWakingShort')}
-                    </span>
-                  </>
-                )}
-                {wolButtonState === 'awake' && (
-                  <>
-                    <Check className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline text-[11px] font-semibold">
-                      {t('app.wolAwakeShort')}
-                    </span>
-                  </>
-                )}
-              </button>
+              <HeaderWolMenuButton
+                wolConfig={wolConfig}
+                wolButtonState={wolButtonState}
+                onWake={(targetMacs) => void handleWakeHomePc(targetMacs)}
+                t={t}
+              />
             )}
             {(enabledModules.conference || hebammeActiveSpot === 'main-hdr-conf') && (() => {
               const rememberedRoom =
@@ -918,6 +850,57 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             title="Oberes Menü ausblenden"
           />
         </header>
+        {modelPickerOpen && (
+                <HeaderModelPickerPopover anchorRef={modelPickerRef}
+                  activeConversation={activeConversation}
+                  activeProfile={activeProfile}
+                  activeThinkingMode={activeThinkingMode}
+                  baseDefaultProfile={baseDefaultProfile}
+                  chatParamSnapshot={chatParamSnapshot}
+                  chatParamsHighlightTimerRef={chatParamsHighlightTimerRef}
+                  chatParamsHighlighted={chatParamsHighlighted}
+                  chatParamsSectionRef={chatParamsSectionRef}
+                  cloudCategoryFilter={cloudCategoryFilter}
+                  cloudHealth={cloudHealth}
+                  defaultAi={defaultAi}
+                  defaultAiToast={defaultAiToast}
+                  fetchingGeminiLive={fetchingGeminiLive}
+                  formatCtxShortLocalized={formatCtxShortLocalized}
+                  formatProfileDisplayName={formatProfileDisplayName}
+                  geminiConfigured={geminiConfigured}
+                  geminiLiveError={geminiLiveError}
+                  handleActivateLiveOrManualGeminiModel={handleActivateLiveOrManualGeminiModel}
+                  handleChangeChatNumCtx={handleChangeChatNumCtx}
+                  handleChangeChatTemperature={handleChangeChatTemperature}
+                  handleChangeThinkingMode={handleChangeThinkingMode}
+                  handleClearDefaultAi={handleClearDefaultAi}
+                  handleLoadLiveGeminiModels={handleLoadLiveGeminiModels}
+                  handleResetChatParamsToDefault={handleResetChatParamsToDefault}
+                  handleSaveCurrentAsModelDefault={handleSaveCurrentAsModelDefault}
+                  handleSelectEngineProfile={handleSelectEngineProfile}
+                  handleSelectModel={handleSelectModel}
+                  handleSelectNoAiMode={handleSelectNoAiMode}
+                  handleSetDefaultAi={handleSetDefaultAi}
+                  isNoAiMode={isNoAiMode}
+                  language={language}
+                  liveGeminiModels={liveGeminiModels}
+                  localRouteVersion={localRouteVersion}
+                  locale={locale}
+                  manualGeminiId={manualGeminiId}
+                  openSettings={openSettings}
+                  profiles={profiles}
+                  savedDefaultToast={savedDefaultToast}
+                  setChatParamsHighlighted={setChatParamsHighlighted}
+                  setCloudCategoryFilter={setCloudCategoryFilter}
+                  setLiveGeminiModels={setLiveGeminiModels}
+                  setManualGeminiId={setManualGeminiId}
+                  setModelPickerOpen={setModelPickerOpen}
+                  setShowManualGeminiInput={setShowManualGeminiInput}
+                  settings={settings}
+                  showManualGeminiInput={showManualGeminiInput}
+                  t={t}
+                />
+              )}
     </>
   );
 }

@@ -1,7 +1,7 @@
 {
   "name": "matrixel",
   "private": false,
-  "version": "2.20.2",
+  "version": "2.20.7",
   "license": "MIT",
   "type": "module",
   "scripts": {

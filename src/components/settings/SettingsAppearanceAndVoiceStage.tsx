@@ -52,7 +52,7 @@ export const SettingsAppearanceAndVoiceStage: React.FC<SettingsAppearanceAndVoic
 
   const cardShell = isLivingRoom
     ? 'rounded-[28px] bg-white/65 dark:bg-white/[0.045] backdrop-blur-xl border border-white/70 dark:border-white/10 shadow-[0_12px_36px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.82)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.1)] p-6 sm:p-7 space-y-4'
-    : 'rounded-2xl bg-black/35 border border-[var(--lumina-accent)]/25 p-5 sm:p-6 space-y-4';
+    : 'rounded-2xl bg-white/75 dark:bg-black/35 backdrop-blur-xl border border-[var(--lumina-accent)]/30 shadow-xs p-5 sm:p-6 space-y-4';
 
   if (branch === 'appearance') {
     return (

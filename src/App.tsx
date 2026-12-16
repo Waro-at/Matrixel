@@ -782,7 +782,7 @@ export default function App() {
     };
   }, []);
 
-  const handleWakeHomePc = async () => {
+  const handleWakeHomePc = async (targetMacs?: string[]) => {
     if (wolButtonState === 'waking') return;
     if (wolPollIntervalRef.current !== null) {
       window.clearInterval(wolPollIntervalRef.current);
@@ -794,7 +794,7 @@ export default function App() {
     }
 
     setWolButtonState('waking');
-    void triggerWakePc(wolConfig);
+    void triggerWakePc(targetMacs && targetMacs.length > 0 ? { ...wolConfig, targetMacs } : wolConfig);
 
     const startedAt = Date.now();
     const MAX_WAIT_MS = 60_000;

@@ -69,6 +69,86 @@ function istLokaleOderTailscaleUrl(url: string): boolean {
  */
 export class VerbindungenNetzwerkDomain {
   private readonly listeners = new Set<() => void>();
+  private wachhundAktiv = false;
+  private letzteFallbackPruefungMs = 0;
+  private aktiveAufgeloesteUrl = '';
+
+  public gibAktiveAufgeloesteUrl(): string {
+    return this.aktiveAufgeloesteUrl;
+  }
+
+  public starteAutoFallbackWachhund(): void {
+    if (this.wachhundAktiv || typeof window === 'undefined') return;
+    this.wachhundAktiv = true;
+    const pruefeBeiWechsel = () => {
+      const jetzt = Date.now();
+      if (jetzt - this.letzteFallbackPruefungMs < 8000) return;
+      const z = this.ladeZustand();
+      if ((z.aktiverModus === 'heim-server' || z.aktiverModus === 'tailscale') && z.tailscaleUrl && z.autoRoamingTailscale !== false) {
+        void this.waehleBesteHeimOderUnterwegsRoute(z);
+      }
+    };
+    window.addEventListener('online', pruefeBeiWechsel);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') pruefeBeiWechsel();
+    });
+    window.setTimeout(pruefeBeiWechsel, 1200);
+  }
+
+  public async waehleBesteHeimOderUnterwegsRoute(
+    zInput?: MatrixelNetzwerkZustand
+  ): Promise<{ aktiveUrl: string; kanal: 'heim' | 'unterwegs' | 'keiner'; latenzMs: number }> {
+    this.letzteFallbackPruefungMs = Date.now();
+    const z = zInput ?? this.ladeZustand();
+    const schluessel =
+      z.heimServerSchluessel && z.heimServerSchluessel.length > 10
+        ? z.heimServerSchluessel
+        : DEFAULT_HEIM_KEY;
+    const heim = sanitizeSupabaseUrl(z.heimServerUrl);
+    const unterwegs = sanitizeSupabaseUrl(z.tailscaleUrl);
+
+    const schnellPing = async (url: string, timeoutMs: number): Promise<number | null> => {
+      if (!url || typeof window === 'undefined') return null;
+      const start = performance.now();
+      const ctrl = new AbortController();
+      const t = window.setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(`${url}/api/health`, { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+        if (res.ok) return Math.max(1, Math.round(performance.now() - start));
+        return null;
+      } catch {
+        return null;
+      } finally {
+        window.clearTimeout(t);
+      }
+    };
+
+    const heimLatenz = await schnellPing(heim, 1300);
+    if (heimLatenz !== null) {
+      if (this.aktiveAufgeloesteUrl !== heim) {
+        this.aktiveAufgeloesteUrl = heim;
+        saveSupabaseCredentials(heim, schluessel);
+        if (typeof window !== 'undefined') window.localStorage.setItem('mx.memdb.syncUrl', heim);
+        this.benachrichtigeListener();
+      }
+      return { aktiveUrl: heim, kanal: 'heim', latenzMs: heimLatenz };
+    }
+
+    if (unterwegs && unterwegs !== heim) {
+      const unterwegsLatenz = await schnellPing(unterwegs, 3500);
+      if (unterwegsLatenz !== null) {
+        if (this.aktiveAufgeloesteUrl !== unterwegs) {
+          this.aktiveAufgeloesteUrl = unterwegs;
+          saveSupabaseCredentials(unterwegs, schluessel);
+          if (typeof window !== 'undefined') window.localStorage.setItem('mx.memdb.syncUrl', unterwegs);
+          this.benachrichtigeListener();
+        }
+        return { aktiveUrl: unterwegs, kanal: 'unterwegs', latenzMs: unterwegsLatenz };
+      }
+    }
+
+    return { aktiveUrl: heim || unterwegs, kanal: 'keiner', latenzMs: 0 };
+  }
 
   public ladeZustand(): MatrixelNetzwerkZustand {
     const standard: MatrixelNetzwerkZustand = {
@@ -77,8 +157,8 @@ export class VerbindungenNetzwerkDomain {
       heimRaumName: 'waro-heimat',
       heimBenutzerName: '',
       heimServerSchluessel: DEFAULT_HEIM_KEY,
-      tailscaleUrl: '',
-      autoRoamingTailscale: false,
+      tailscaleUrl: 'http://100.122.208.56:3000',
+      autoRoamingTailscale: true,
       supabaseCloudUrl: '',
       supabaseCloudAnonKey: '',
       supabaseCloudRaum: '',
@@ -186,12 +266,17 @@ export class VerbindungenNetzwerkDomain {
           ? z.heimServerSchluessel
           : DEFAULT_HEIM_KEY;
       const raum = z.heimRaumName.length >= 4 ? z.heimRaumName : 'waro-heimat';
-      saveSupabaseCredentials(z.heimServerUrl, schluessel);
+      const primaerUrl = z.heimServerUrl || z.tailscaleUrl;
+      saveSupabaseCredentials(primaerUrl, schluessel);
       setSupabaseRoomId(raum);
       setCloudSyncEnabled(true);
       setzeProvider('supabase');
       if (typeof window !== 'undefined') {
-        window.localStorage.setItem('mx.memdb.syncUrl', z.heimServerUrl);
+        window.localStorage.setItem('mx.memdb.syncUrl', primaerUrl);
+      }
+      this.starteAutoFallbackWachhund();
+      if (z.tailscaleUrl && z.autoRoamingTailscale !== false) {
+        void this.waehleBesteHeimOderUnterwegsRoute(z);
       }
       return;
     }
@@ -389,3 +474,5 @@ export class VerbindungenNetzwerkDomain {
 }
 
 export const defaultVerbindungenNetzwerkDomain = new VerbindungenNetzwerkDomain();
+
+if (typeof window !== 'undefined') { defaultVerbindungenNetzwerkDomain.starteAutoFallbackWachhund(); }

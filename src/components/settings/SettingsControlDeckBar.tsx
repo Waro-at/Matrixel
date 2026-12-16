@@ -86,7 +86,7 @@ export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
       className={`px-5 sm:px-7 py-3.5 space-y-2.5 ${
         isLivingRoom
           ? 'border-b border-black/8 dark:border-white/10 bg-white/35 dark:bg-white/[0.025]'
-          : 'border-b border-[var(--lumina-accent)]/30 bg-black/40'
+          : 'border-b border-[var(--lumina-accent)]/30 bg-white/45 dark:bg-black/35'
       }`}
     >
       <div className="flex flex-wrap items-center gap-3">
@@ -97,7 +97,7 @@ export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
           className={`inline-flex rounded-full p-1 border ${
             isLivingRoom
               ? 'bg-white/70 dark:bg-black/35 border-black/8 dark:border-white/12 shadow-xs'
-              : 'bg-black/45 border-[var(--lumina-accent)]/40'
+              : 'bg-white/75 dark:bg-black/40 border-[var(--lumina-accent)]/40 shadow-xs'
           }`}
         >
           <button
@@ -106,7 +106,7 @@ export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
             className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
               isLivingRoom
                 ? 'bg-[var(--lumina-accent)] text-white shadow-xs'
-                : 'text-[#94A3B8] hover:text-white'
+                : 'text-[#5F6368] dark:text-[#94A3B8] hover:text-[#1F1F1F] dark:hover:text-white'
             }`}
           >
             <span>🌿 Wohnzimmer</span>
@@ -136,7 +136,7 @@ export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
             className={`w-full rounded-full pl-9 pr-8 py-1.5 text-xs outline-none transition-colors ${
               isLivingRoom
                 ? 'bg-white/75 dark:bg-black/30 border border-black/10 dark:border-white/12 text-[#1F1F1F] dark:text-white focus:border-[var(--lumina-accent)]'
-                : 'bg-black/45 border border-white/15 font-mono text-white focus:border-[var(--lumina-accent)]'
+                : 'bg-white/80 dark:bg-black/40 border border-[var(--lumina-accent)]/35 font-mono text-[#1F1F1F] dark:text-white focus:border-[var(--lumina-accent)]'
             }`}
           />
           {query && (

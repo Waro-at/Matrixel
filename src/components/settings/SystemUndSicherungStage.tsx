@@ -81,7 +81,7 @@ export const SystemUndSicherungStage: React.FC<SystemUndSicherungStageProps> = (
 
   const cardShell = isLivingRoom
     ? 'rounded-[28px] bg-white/65 dark:bg-white/[0.045] backdrop-blur-xl border border-white/70 dark:border-white/10 shadow-[0_12px_36px_rgba(15,23,42,0.06)] p-6 space-y-4'
-    : 'rounded-2xl bg-black/35 border border-[var(--lumina-accent)]/30 p-5 space-y-4';
+    : 'rounded-2xl bg-white/75 dark:bg-black/35 backdrop-blur-xl border border-[var(--lumina-accent)]/30 shadow-xs p-5 space-y-4';
 
   return (
     <div className="space-y-6">

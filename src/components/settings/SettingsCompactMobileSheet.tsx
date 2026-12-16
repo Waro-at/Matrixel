@@ -77,7 +77,7 @@ export const SettingsCompactMobileSheet: React.FC<SettingsCompactMobileSheetProp
       role="dialog"
       aria-modal="true"
       aria-label={t('settings.title')}
-      className="w-full h-[93vh] max-h-[93vh] flex flex-col rounded-t-3xl bg-[color-mix(in_srgb,var(--lumina-surface,#ffffff)_95%,transparent)] backdrop-blur-2xl border-t border-x border-black/10 dark:border-white/15 shadow-2xl overflow-hidden"
+      className="w-full h-[95dvh] max-h-[95dvh] flex flex-col rounded-t-3xl bg-[color-mix(in_srgb,var(--lumina-surface,#ffffff)_96%,transparent)] backdrop-blur-2xl border-t border-x border-black/10 dark:border-white/15 shadow-2xl overflow-hidden"
     >
       <div className="pt-2 pb-1 flex justify-center shrink-0">
         <div className="w-10 h-1.5 rounded-full bg-black/15 dark:bg-white/25" />
@@ -107,8 +107,17 @@ export const SettingsCompactMobileSheet: React.FC<SettingsCompactMobileSheetProp
         />
       </div>
 
+      {/* Durchgehender Scroll-Container für Hoch- UND niedriges Querformat! */}
+      <div
+        ref={ctrl.bodyScrollRef}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain"
+        style={{
+          WebkitOverflowScrolling: 'touch',
+          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 5rem)',
+        }}
+      >
       {/* Wohnzimmer/Maschinenraum + Lotsen-Suche + Aufklappbarer 10-Äste-Stamm */}
-      <div className="px-3.5 py-2.5 border-b border-black/8 dark:border-white/10 space-y-2 bg-black/[0.02] dark:bg-white/[0.02] shrink-0">
+      <div className="px-3.5 py-2.5 border-b border-black/8 dark:border-white/10 space-y-2 bg-black/[0.02] dark:bg-white/[0.02]">
         <div className="flex items-center gap-2">
           <div className="inline-flex flex-1 rounded-xl p-0.5 bg-black/[0.05] dark:bg-white/[0.07] border border-black/6 dark:border-white/10">
             <button
@@ -261,13 +270,16 @@ export const SettingsCompactMobileSheet: React.FC<SettingsCompactMobileSheetProp
         )}
       </div>
 
-      {/* Exakt dieselbe OS-Bühne wie auf PC & Raspberry Pi! */}
-      <SettingsBranchStage
-        props={props}
-        ctrl={ctrl}
-        renderModelDefaultsEditor={renderModelDefaultsEditor}
-        renderAppLockSection={renderAppLockSection}
-      />
+      {/* Exakt dieselbe OS-Bühne wie auf PC & Raspberry Pi (eingebettet im gemeinsamen Mobil-Scroller)! */}
+      <div className="[&>div]:!overflow-visible [&>div]:!pb-4">
+        <SettingsBranchStage
+          props={props}
+          ctrl={ctrl}
+          renderModelDefaultsEditor={renderModelDefaultsEditor}
+          renderAppLockSection={renderAppLockSection}
+        />
+      </div>
+      </div>
     </div>
   );
 };

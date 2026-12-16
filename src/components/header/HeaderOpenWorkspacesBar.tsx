@@ -61,7 +61,9 @@ export const HeaderOpenWorkspacesBar: React.FC<HeaderOpenWorkspacesBarProps> = (
         className={`${pillBase} ${activeCenterStage === 'desktop' ? pillActive : pillInactive}`}
       >
         <Monitor className="w-3.5 h-3.5 shrink-0" />
-        <span className="hidden md:inline">{isEn ? 'Desktop' : 'Schreibtisch'}</span>
+        <span className={activeCenterStage !== 'desktop' ? 'inline text-[11px]' : 'hidden md:inline'}>
+          {isEn ? 'Desktop' : 'Schreibtisch'}
+        </span>
       </button>
 
       {/* Studio Stage Pill */}

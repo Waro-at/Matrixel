@@ -770,6 +770,40 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [manualHelpOn, setManualHelpOn] = useState<boolean>(() => isManualHelpActive());
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const composerToolbarScrollRef = useRef<HTMLDivElement | null>(null);
+  const [cmpFadeState, setCmpFadeState] = useState<'none' | 'left' | 'right' | 'both'>('none');
+  const updateComposerToolbarFade = React.useCallback(() => {
+    const el = composerToolbarScrollRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 3) {
+      setCmpFadeState('none');
+      return;
+    }
+    const left = el.scrollLeft > 3;
+    const right = el.scrollLeft < maxScroll - 3;
+    setCmpFadeState(left && right ? 'both' : left ? 'left' : right ? 'right' : 'none');
+  }, []);
+
+  useEffect(() => {
+    const el = composerToolbarScrollRef.current;
+    if (!el) return;
+    updateComposerToolbarFade();
+    const onResize = () => updateComposerToolbarFade();
+    window.addEventListener('resize', onResize);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(onResize);
+      ro.observe(el);
+      if (el.firstElementChild) ro.observe(el.firstElementChild);
+    }
+    const timer = window.setTimeout(onResize, 160);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.clearTimeout(timer);
+      ro?.disconnect();
+    };
+  }, [updateComposerToolbarFade, simpleMode, activeModel]);
   useEffect(() => subscribeManualHelpMode(setManualHelpOn), []);
   const { language, locale, t } = useTranslation();
   const offWord = t('composer.archiveOffBtn').split(/[:：]/).pop()?.trim() || 'AUS';
@@ -2670,11 +2704,31 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
         <div className="relative flex items-center justify-between gap-1.5 px-2.5 pb-2.5 pt-0.5 flex-nowrap">
           <div
-            className={`flex-1 min-w-0 py-0.5 ${attachMenuOpen || emojiPickerOpen ? 'overflow-visible' : 'overflow-x-auto no-scrollbar swipe-fade-edges'}`}
+            ref={composerToolbarScrollRef}
+            onScroll={updateComposerToolbarFade}
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => {
+              e.stopPropagation();
+              updateComposerToolbarFade();
+            }}
+            className={`flex-1 min-w-0 py-0.5 ${
+              attachMenuOpen || emojiPickerOpen
+                ? 'overflow-visible'
+                : `overflow-x-auto overscroll-x-contain no-scrollbar ${
+                    cmpFadeState === 'both'
+                      ? 'swipe-fade-both'
+                      : cmpFadeState === 'left'
+                      ? 'swipe-fade-left'
+                      : cmpFadeState === 'right'
+                      ? 'swipe-fade-right'
+                      : ''
+                  }`
+            }`}
             style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
             onWheel={(e) => {
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
                 e.currentTarget.scrollLeft += e.deltaY;
+                updateComposerToolbarFade();
               }
             }}
           >

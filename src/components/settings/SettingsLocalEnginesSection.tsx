@@ -88,7 +88,8 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
     setWolTestBusy(true);
     setWolTestFeedback(null);
     try {
-      const res = await triggerWakePc(wolConfig);
+      const allMacs = (wolConfig.devices || []).map((d) => d.mac).filter(Boolean);
+      const res = await triggerWakePc(allMacs.length > 0 ? { ...wolConfig, targetMacs: allMacs } : wolConfig);
       setWolTestFeedback({
         ok: res.ok,
         message: res.ok
@@ -765,21 +766,104 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                           />
                         </div>
 
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="wol-mac-address"
-                            className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]"
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateWolConfig({
+                                urlLan: 'http://192.168.0.145:3000/api/wake-pc',
+                                urlVpn: 'http://100.122.208.56:3000/api/wake-pc',
+                                mac: '30:C5:99:CF:5F:DB',
+                                devices: [
+                                  { id: 'walter-pc', name: 'Walters PC (Tempel)', mac: '30:C5:99:CF:5F:DB' },
+                                  { id: 'romana-pc', name: 'Romanas Linux-PC', mac: '9C:6B:00:C1:4C:76' },
+                                ],
+                              })
+                            }
+                            className="rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
                           >
-                            {t('settings.ui.targetPcMacAddress')}
-                          </label>
-                          <input
-                            id="wol-mac-address"
-                            type="text"
-                            value={wolConfig.mac}
-                            onChange={(e) => handleUpdateWolConfig({ mac: e.target.value })}
-                            placeholder={DEFAULT_WOL_MAC}
-                            className="w-full min-h-[40px] rounded-xl bg-white/85 dark:bg-black/35 border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
-                          />
+                            🍓⚡ 1-TB-Raspberry-Pi + Walters & Romanas PC eintragen
+                          </button>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                              🖥️ Aufweckbare PCs im Heimnetz (über Raspberry Pi weckbar)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const cur = wolConfig.devices && wolConfig.devices.length > 0
+                                  ? wolConfig.devices
+                                  : [{ id: 'pc-1', name: 'Heim-PC', mac: wolConfig.mac || '' }];
+                                handleUpdateWolConfig({
+                                  devices: [
+                                    ...cur,
+                                    { id: `pc-${Date.now()}`, name: `PC ${cur.length + 1}`, mac: '' },
+                                  ],
+                                });
+                              }}
+                              className="rounded-lg border border-black/15 dark:border-white/15 px-2.5 py-1 text-[11px] font-semibold hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                            >
+                              + Weiterer PC
+                            </button>
+                          </div>
+
+                          {(wolConfig.devices && wolConfig.devices.length > 0
+                            ? wolConfig.devices
+                            : [{ id: 'pc-1', name: 'Heim-PC', mac: wolConfig.mac }]
+                          ).map((dev, idx, arr) => (
+                            <div key={dev.id} className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
+                              <input
+                                type="text"
+                                value={dev.name}
+                                onChange={(e) => {
+                                  const next = arr.map((item, i) =>
+                                    i === idx ? { ...item, name: e.target.value } : item
+                                  );
+                                  handleUpdateWolConfig({ devices: next, mac: next[0]?.mac || wolConfig.mac });
+                                }}
+                                placeholder="Name (z. B. Romanas PC)"
+                                className="sm:col-span-5 min-h-[38px] rounded-xl bg-white/85 dark:bg-black/35 border border-black/12 dark:border-white/12 px-2.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]"
+                              />
+                              <input
+                                type="text"
+                                value={dev.mac}
+                                onChange={(e) => {
+                                  const next = arr.map((item, i) =>
+                                    i === idx ? { ...item, mac: e.target.value } : item
+                                  );
+                                  handleUpdateWolConfig({ devices: next, mac: next[0]?.mac || wolConfig.mac });
+                                }}
+                                placeholder="AA:BB:CC:DD:EE:FF"
+                                className="sm:col-span-5 min-h-[38px] rounded-xl bg-white/85 dark:bg-black/35 border border-black/12 dark:border-white/12 px-2.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3]"
+                              />
+                              <div className="sm:col-span-2 flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  title={`${dev.name || 'PC'} jetzt wecken`}
+                                  onClick={() => void triggerWakePc({ ...wolConfig, targetMacs: [dev.mac] })}
+                                  className="min-h-[36px] px-2.5 rounded-xl bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] text-xs font-bold hover:brightness-95 cursor-pointer"
+                                >
+                                  ⚡
+                                </button>
+                                {arr.length > 1 && (
+                                  <button
+                                    type="button"
+                                    title="Gerät entfernen"
+                                    onClick={() => {
+                                      const next = arr.filter((_, i) => i !== idx);
+                                      handleUpdateWolConfig({ devices: next, mac: next[0]?.mac || '' });
+                                    }}
+                                    className="min-h-[36px] px-2 rounded-xl text-rose-500 hover:bg-rose-500/10 text-xs font-bold cursor-pointer"
+                                  >
+                                    ✕
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">

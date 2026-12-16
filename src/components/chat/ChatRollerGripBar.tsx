@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import React from 'react';
 
 export interface ChatRollerRestorePillProps {
@@ -13,12 +14,20 @@ export const ChatRollerRestorePill: React.FC<ChatRollerRestorePillProps> = ({
 }) => {
   const [hovered, setHovered] = React.useState(false);
 
+  const isNative = Capacitor.isNativePlatform();
   return (
-    <div className="absolute bottom-1.5 left-0 right-0 z-30 flex items-center justify-center pointer-events-none">
+    <div
+      style={
+        isNative
+          ? { bottom: 'calc(max(env(safe-area-inset-bottom, 0px), 48px) + 10px)' }
+          : undefined
+      }
+      className="absolute bottom-3 sm:bottom-2 left-0 right-0 z-30 flex items-center justify-center pointer-events-none"
+    >
       <div
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        className="pointer-events-auto flex flex-col items-center justify-end px-4 pt-2 pb-1"
+        className="pointer-events-auto flex flex-col items-center justify-end px-5 pt-2.5 pb-1.5"
       >
         {hovered ? (
           <button
@@ -40,12 +49,12 @@ export const ChatRollerRestorePill: React.FC<ChatRollerRestorePillProps> = ({
             onFocus={() => setHovered(true)}
             title={title}
             aria-label={title}
-            className="group flex flex-col items-center gap-0.5 cursor-pointer py-0.5 px-3 focus:outline-none"
+            className="group flex flex-col items-center gap-1 cursor-pointer py-2 px-5 rounded-full bg-black/10 dark:bg-black/25 backdrop-blur-md border border-[var(--lumina-accent)]/35 shadow-sm focus:outline-none active:scale-95 transition-transform"
           >
             <span className="text-[10px] leading-none font-bold text-[var(--lumina-accent)]/75 select-none">
               ⌃
             </span>
-            <span className="h-1.5 w-20 rounded-full bg-[var(--lumina-accent)]/60 shadow-[0_0_10px_var(--lumina-accent)] transition-all" />
+            <span className="h-2 w-24 rounded-full bg-[var(--lumina-accent)]/85 shadow-[0_0_12px_var(--lumina-accent)] transition-all" />
           </button>
         )}
       </div>

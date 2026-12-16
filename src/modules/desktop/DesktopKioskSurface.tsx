@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { Capacitor } from '@capacitor/core';
 import { DesktopHomeFoldersStrip } from "../fileManager/DesktopHomeFoldersStrip";
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -270,10 +272,13 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
   const openContextMenuAt = (clientX: number, clientY: number) => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-    const menuW = 300;
-    const menuH = 420;
+    const isNative = Capacitor.isNativePlatform();
+    const topSafe = isNative ? 74 : 64;
+    const bottomSafe = isNative ? 98 : 24;
+    const menuW = Math.min(300, vw - 24);
+    const menuH = Math.min(505, Math.max(300, vh - topSafe - bottomSafe));
     const x = Math.max(12, Math.min(clientX, vw - menuW - 12));
-    const y = Math.max(64, Math.min(clientY, vh - menuH - 12));
+    const y = Math.max(topSafe, Math.min(clientY, vh - menuH - bottomSafe));
     setCtxMenu({ x, y });
   };
 
@@ -441,11 +446,19 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
         }}
       />
 
-      {/* Top-Left Desktop Kiosk Grid */}
-      <div className="relative z-10 p-4 sm:p-6 flex flex-col h-full justify-between pointer-events-none">
+      {/* Scrollbarer Schreibtisch-Flächenbereich (Icons können beliebig wachsen!) */}
+      <div
+        style={{
+          WebkitOverflowScrolling: 'touch',
+          paddingBottom: Capacitor.isNativePlatform()
+            ? 'calc(max(env(safe-area-inset-bottom, 0px), 48px) + 84px)'
+            : '84px',
+        }}
+        className="relative z-10 h-full overflow-y-auto overscroll-y-contain p-4 sm:p-6"
+      >
         <div
           style={{ gridTemplateColumns: compactGrid ? 'repeat(auto-fill, 92px)' : 'repeat(auto-fill, 108px)' }}
-          className="grid gap-3 justify-start content-start pointer-events-auto"
+          className="grid gap-3 justify-start content-start"
         >
           <DesktopHomeFoldersStrip />
           {kioskItems.map((item) => {
@@ -507,14 +520,23 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
           })}
         </div>
 
-        {/* Subtle Bottom-Right Desktop Menu Pill (ideal for Touch / Tablet + Discoverability) */}
-        <div className="flex items-center justify-end gap-2 pointer-events-auto pb-1">
+      </div>
+
+      {/* Fest verankerte Schreibtisch-Pille rechts unten (unabhängig von Icon-Anzahl & Konferenz-Leiste!) */}
+      <div
+        style={{
+          bottom: Capacitor.isNativePlatform()
+            ? 'calc(max(env(safe-area-inset-bottom, 0px), 48px) + 10px)'
+            : '14px',
+        }}
+        className="absolute right-3.5 sm:right-5 z-20 flex items-center justify-end gap-2 pointer-events-auto"
+      >
           <button
             type="button"
             data-shape="pill"
             onClick={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
-              openContextMenuAt(rect.left - 220, rect.top - 360);
+              openContextMenuAt(rect.right - 296, rect.top - 515);
             }}
             title={
               isEn
@@ -526,15 +548,22 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
             <ImageIcon className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
             <span>{isEn ? 'Desktop' : 'Schreibtisch'}</span>
           </button>
-        </div>
       </div>
 
-      {/* Right-Click / Touch Context Menu */}
-      {ctxMenu && (
+      {/* Right-Click / Touch Context Menu (Portal z-[130] -> above orange roller pill & Android nav) */}
+      {ctxMenu &&
+        typeof document !== 'undefined' &&
+        createPortal(
         <div
           data-mx-desktop-menu="true"
-          style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          className="mx-menu fixed z-[90] w-[296px] space-y-1.5 text-xs"
+          style={{
+            left: ctxMenu.x,
+            top: ctxMenu.y,
+            maxHeight: Capacitor.isNativePlatform()
+              ? 'calc(100dvh - 172px)'
+              : 'calc(100dvh - 92px)',
+          }}
+          className="mx-menu fixed z-[130] w-[296px] max-w-[calc(100vw-24px)] overflow-y-auto space-y-1.5 text-xs shadow-2xl"
         >
           <div className="mx-menu-header flex items-center justify-between">
             <span className="font-semibold text-[11px] uppercase tracking-wider text-[var(--lumina-accent-text)] flex items-center gap-1.5">
@@ -735,7 +764,8 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
               </button>
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Studio Artwork Wallpaper Picker Modal */}

@@ -115,7 +115,7 @@ export const VerbindungenNetzwerkStage: React.FC<VerbindungenNetzwerkStageProps>
 
   const kartenStil = isLivingRoom
     ? 'rounded-[28px] bg-white/70 dark:bg-white/[0.05] backdrop-blur-xl border border-white/75 dark:border-white/10 shadow-[0_12px_36px_rgba(15,23,42,0.06)] p-5 sm:p-6 space-y-4'
-    : 'rounded-2xl bg-black/35 border border-[var(--lumina-accent)]/30 p-5 space-y-4 font-mono';
+    : 'rounded-2xl bg-white/75 dark:bg-black/35 backdrop-blur-xl border border-[var(--lumina-accent)]/30 shadow-xs p-5 space-y-4 font-mono';
 
   const inputStil =
     'w-full rounded-xl px-3.5 py-2.5 text-sm bg-white/90 dark:bg-black/40 border border-black/12 dark:border-white/15 text-[#1F1F1F] dark:text-white outline-none focus:border-[var(--lumina-accent)]';
@@ -140,7 +140,26 @@ export const VerbindungenNetzwerkStage: React.FC<VerbindungenNetzwerkStageProps>
       onChangeSyncProvider
     );
     setZustand(neu);
-    if (zielUrl) {
+    if (neu.aktiverModus === 'heim-server' && neu.tailscaleUrl) {
+      setPrueftGerade(true);
+      const best = await defaultVerbindungenNetzwerkDomain.waehleBesteHeimOderUnterwegsRoute(neu);
+      setPrueftGerade(false);
+      if (best.kanal === 'heim') {
+        setPruefStatus({
+          ok: true,
+          latenzMs: best.latenzMs,
+          nachricht: `🏠 Heim-WLAN aktiv (${best.aktiveUrl} · ${best.latenzMs} ms) + 🌍 Unterwegs-Fallback bereit`,
+        });
+      } else if (best.kanal === 'unterwegs') {
+        setPruefStatus({
+          ok: true,
+          latenzMs: best.latenzMs,
+          nachricht: `🌍 Unterwegs-Fallback via Tailscale aktiv (${best.aktiveUrl} · ${best.latenzMs} ms)`,
+        });
+      } else if (zielUrl) {
+        await testeEndpunkt(zielUrl);
+      }
+    } else if (zielUrl) {
       await testeEndpunkt(zielUrl);
     }
     onManualSync?.();
@@ -274,26 +293,43 @@ export const VerbindungenNetzwerkStage: React.FC<VerbindungenNetzwerkStageProps>
                 setZustand((prev) => ({
                   ...prev,
                   heimServerUrl: 'http://192.168.0.145:3000',
+                  tailscaleUrl: 'http://100.122.208.56:3000',
+                  autoRoamingTailscale: true,
                   raspberrySshZiel: 'matrixel@192.168.0.145',
                   heimRaumName: prev.heimRaumName || 'waro-heimat',
                 }))
               }
               className="rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20"
             >
-              🍓 Raspberry-Standard (192.168.0.145) setzen
+              🍓+🌍 1-TB-Pi Heim & Unterwegs-Fallback setzen
             </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <label className="space-y-1.5 block">
               <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
-                Matrixel-Server Adresse (IP & Port)
+                🏠 1. Heim-Adresse (Primär / schnelles Heim-WLAN)
               </span>
               <input
                 type="url"
                 value={zustand.heimServerUrl}
                 onChange={(e) => setZustand({ ...zustand, heimServerUrl: e.target.value })}
                 placeholder="http://192.168.0.145:3000"
+                className={inputStil}
+              />
+            </label>
+
+            <label className="space-y-1.5 block">
+              <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
+                🌍 2. Unterwegs-Adresse (Automatischer Fallback / Tailscale)
+              </span>
+              <input
+                type="url"
+                value={zustand.tailscaleUrl}
+                onChange={(e) =>
+                  setZustand({ ...zustand, tailscaleUrl: e.target.value, autoRoamingTailscale: true })
+                }
+                placeholder="http://100.122.208.56:3000"
                 className={inputStil}
               />
             </label>
