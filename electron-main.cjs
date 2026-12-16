@@ -23,7 +23,7 @@ if (
   child.on('exit', (code) => process.exit(code ?? 0));
 } else {
 
-// 1. .env nativ einlesen (Linux & Windows kompatibel!)
+// 1. .env nativ einlesen (Linux & AppImage kompatibel!)
 const homeDir = os.homedir();
 const exeDir = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
 const envPaths = [

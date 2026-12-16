@@ -3,14 +3,13 @@
   <h1>🦉 Matrixel OS v2.20.0 • Workbench & World Edition 🦊</h1>
   <p><strong>Sovereign Multi-Provider AI Workspace · Two-Chamber Code Workbench (-98.3% Tokens) · Twin Long-Term Memory (-97.0% Tokens) · Mobile Home-GPU Client (1.5s VPN Failover & Wake-on-LAN) · E2EE Multi-Human Multi-AI Conference Room & P2P Donkey Tunnel</strong></p>
   <p>
-    <img src="https://img.shields.io/badge/Version-2.10.1%20Workbench--Edition-10b981?style=for-the-badge" alt="Version 2.10.1" />
-    <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-0ea5e9?style=for-the-badge" alt="Platforms" />
+    <img src="https://img.shields.io/badge/Version-2.20.0%20Matrixel--OS-10b981?style=for-the-badge" alt="Version 2.20.0" />
+    <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Raspberry%20Pi%20%7C%20Android%20%7C%20Web-0ea5e9?style=for-the-badge" alt="Platforms" />
     <img src="https://img.shields.io/badge/Token--Savings--97.0%25%20Chat%20%7C%20--98.3%25%20Code-f59e0b?style=for-the-badge" alt="Token Savings" />
     <img src="https://img.shields.io/badge/License-GNU%20AGPLv3-8b5cf6?style=for-the-badge" alt="License AGPLv3" />
   </p>
   <p>
     <a href="https://github.com/Waro-at/Matrixel/releases/latest/download/Matrixel-Linux-x86_64.AppImage"><img src="https://img.shields.io/badge/%F0%9F%90%A7%20Download%20Linux-.AppImage-FCC624?style=for-the-badge" alt="Download Linux AppImage" /></a>
-    <a href="https://github.com/Waro-at/Matrixel/releases/latest/download/Matrixel-Windows-x64.exe"><img src="https://img.shields.io/badge/%F0%9F%AA%9F%20Download%20Windows-.exe%20Portable-0078D6?style=for-the-badge" alt="Download Windows EXE" /></a>
     <a href="https://github.com/Waro-at/Matrixel/releases/latest/download/Matrixel-Android.apk"><img src="https://img.shields.io/badge/%F0%9F%93%B1%20Download%20Android-.apk%20Mobile-3DDC84?style=for-the-badge" alt="Download Android APK" /></a>
   </p>
   <h3><a href="#english-version">🇬🇧 Full English Documentation</a> &nbsp;|&nbsp; <a href="#deutsche-version">🇩🇪 Vollständige Deutsche Dokumentation</a></h3>
@@ -121,7 +120,7 @@ Matrixel serves non-technical users and hardcore developers from a single codeba
 ## 🦙 4. The 5-Stage Expansion Model: Mobile Home-GPU Client, 1.5s Auto-Failover & Wake-on-LAN
 
 Matrixel grows organically with your hardware setup:
-1. **Stage 1 — Desktop Powerhouse (Linux / Windows):** Run cloud AIs and local models (**Ollama / LM Studio**) side by side on your PC.
+1. **Stage 1 — Desktop Powerhouse (Linux PC & Raspberry Pi):** Run cloud AIs and local models (**Ollama / LM Studio**) side by side on your PC.
 2. **Stage 2 — Standalone Native Mobile App (Android `.apk`):** API keys are stored inside the hardware-backed **Android Keystore (`SecureStorage`)** with native CORS-free HTTP transport.
 3. **Stage 3 — Home Wi-Fi GPU Coupling:** Your phone and tablet use your desktop's graphics card (e.g., Radeon RX 9070 XT / RTX) over local Wi-Fi at zero API cost.
 4. **Stage 4 — Worldwide VPN Access with `1.5s Dual-IP Auto-Failover`:** Store both your local LAN IP (`192.168.x.x`) and your VPN IP (**Tailscale, NetBird, WireGuard, ZeroTier**). If home Wi-Fi does not respond within `1.5 seconds`, Matrixel switches to the encrypted VPN route automatically.
@@ -214,7 +213,7 @@ Built directly into the top header (`📋`), the Notes & To-Do Board and `ChatCo
 git clone https://github.com/Waro-at/Matrixel.git
 cd Matrixel
 npm install
-./start.sh                   # Launch Matrixel on Linux / macOS (Windows: start.bat)
+./start.sh                   # Launch Matrixel on Linux & Raspberry Pi
 
 # Optional: Interactive CLI Provider Setup
 node setup-anbieter.mjs
@@ -222,7 +221,6 @@ node setup-anbieter.mjs
 # Compile native packages:
 npm run build                # Build Web frontend
 npm run electron:build       # Build Linux .AppImage
-npm run electron:build:win   # Build Windows Portable .exe
 ```
 
 ---
@@ -331,7 +329,7 @@ Matrixel holt Technik-Einsteiger, Familien, Senioren und Power-User unter einem 
 ## 🦙 4. Das 5-Stufen-Ausbaumodell: Mobiler Heim-GPU-Client, 1,5s Auto-Failover & Wake-on-LAN
 
 Matrixel wächst schrittweise mit deinen Ansprüchen mit:
-1. **Stufe 1 — PC-Zentrale (Linux / Windows):** Cloud-KIs und lokale Modelle (**Ollama / LM Studio**) parallel auf dem Desktop nutzen.
+1. **Stufe 1 — PC-Zentrale (Linux PC & Raspberry Pi):** Cloud-KIs und lokale Modelle (**Ollama / LM Studio**) parallel auf dem Desktop nutzen.
 2. **Stufe 2 — Autarke Native Handy- & Tablet-App (Android `.apk`):** API-Keys liegen hardwareverschlüsselt im **Android Keystore (`SecureStorage`)** mit direktem, CORS-freiem nativen HTTP-Transport.
 3. **Stufe 3 — Handy + PC im Heimnetz (WLAN):** Smartphone und Tablet nutzen die eigene Grafikkarte des PCs (z. B. Radeon RX 9070 XT / RTX) im heimischen WLAN bei 0,00 € API-Kosten.
 4. **Stufe 4 — Weltweiter Fernzugriff mit `1,5s Zwei-IP-Auto-Failover`:** Trage sowohl deine lokale Heimnetz-IP (`192.168.x.x`) als auch deine VPN-IP (**Tailscale, NetBird, WireGuard, ZeroTier**) ein. Antwortet das heimische WLAN nicht innerhalb von `1,5 Sekunden`, schaltet Matrixel vollautomatisch und unbemerkt auf den verschlüsselten VPN-Tunnel um!
@@ -424,7 +422,7 @@ Direkt über die Kopfleiste (`📋`) und das Eingabefeld (`ChatComposer`) erreic
 git clone https://github.com/Waro-at/Matrixel.git
 cd Matrixel
 npm install
-./start.sh                   # Startet Matrixel unter Linux / macOS (Windows: start.bat)
+./start.sh                   # Startet Matrixel unter Linux & Raspberry Pi
 
 # Optional: Interaktiver Einrichtungs-Assistent im Terminal
 node setup-anbieter.mjs
@@ -432,7 +430,6 @@ node setup-anbieter.mjs
 # Native Pakete kompilieren:
 npm run build                # Web-Frontend bauen
 npm run electron:build       # Linux .AppImage schmieden
-npm run electron:build:win   # Windows Portable .exe schmieden
 ```
 
 ---

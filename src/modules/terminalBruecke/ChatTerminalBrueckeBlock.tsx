@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Play, Send, Terminal, Unlock } from 'lucide-react';
+import { AlertTriangle, Loader2, Lock, Play, Send, Terminal, Unlock } from 'lucide-react';
 import {
   terminalBrueckeClient,
   type TerminalLaufErgebnis,
@@ -15,6 +15,7 @@ export function istAusfuehrbareShellSprache(lang?: string): boolean {
 interface BlockZustand {
   zeigeBestaetigung: boolean;
   laeuft: boolean;
+  startMs: number | null;
   ergebnis: TerminalLaufErgebnis | null;
   fehler: string | null;
 }
@@ -46,10 +47,10 @@ function leseZustand(key: string): BlockZustand {
     const raw = sessionStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw) as TerminalLaufErgebnis;
-      return { zeigeBestaetigung: false, laeuft: false, ergebnis: parsed, fehler: null };
+      return { zeigeBestaetigung: false, laeuft: false, startMs: null, ergebnis: parsed, fehler: null };
     }
   } catch {}
-  return { zeigeBestaetigung: false, laeuft: false, ergebnis: null, fehler: null };
+  return { zeigeBestaetigung: false, laeuft: false, startMs: null, ergebnis: null, fehler: null };
 }
 
 function schreibeZustand(key: string, patch: Partial<BlockZustand>): void {
@@ -101,10 +102,14 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
       const job = await terminalBrueckeClient.frageJobAb(blockKey);
       if (!aktiv || !job) return;
       if (job.status === 'running') {
-        schreibeZustand(blockKey, { laeuft: true, fehler: null });
+        schreibeZustand(blockKey, {
+          laeuft: true,
+          startMs: lokal.startMs ?? Date.now(),
+          fehler: null,
+        });
         timer = window.setTimeout(() => void pruefeServerJob(), 650);
       } else if (job.status === 'done' && job.ergebnis) {
-        schreibeZustand(blockKey, { laeuft: false, ergebnis: job.ergebnis, fehler: null });
+        schreibeZustand(blockKey, { laeuft: false, startMs: null, ergebnis: job.ergebnis, fehler: null });
       }
     };
 
@@ -115,27 +120,48 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
     };
   }, [blockKey, language]);
 
+  const zustand = leseZustand(blockKey);
+  const { zeigeBestaetigung, laeuft, startMs, ergebnis, fehler } = zustand;
+
+  // Live-Stoppuhr (aktualisiert alle 200ms solange der Befehl arbeitet)
+  useEffect(() => {
+    if (!laeuft) return;
+    const iv = window.setInterval(() => setTick((n) => n + 1), 200);
+    return () => window.clearInterval(iv);
+  }, [laeuft]);
+
   if (!istAusfuehrbareShellSprache(language)) return null;
 
-  const { zeigeBestaetigung, laeuft, ergebnis, fehler } = leseZustand(blockKey);
   const ziel = terminalBrueckeClient.ziel;
   const piSsh = terminalBrueckeClient.piSsh;
   const schlossOffen = terminalBrueckeClient.schlossOffen;
   const diagnose = terminalBrueckeClient.pruefeBefehl(code);
+  const laufSekunden = startMs ? Math.max(0.1, (Date.now() - startMs) / 1000).toFixed(1) : '0.1';
 
   const starteAusfuehrung = async () => {
-    schreibeZustand(blockKey, { zeigeBestaetigung: false, laeuft: true, fehler: null });
+    schreibeZustand(blockKey, {
+      zeigeBestaetigung: false,
+      laeuft: true,
+      startMs: Date.now(),
+      fehler: null,
+    });
     try {
       const erg = await terminalBrueckeClient.fuehreAus(code, { jobKey: blockKey });
-      schreibeZustand(blockKey, { laeuft: false, ergebnis: erg });
+      schreibeZustand(blockKey, { laeuft: false, startMs: null, ergebnis: erg });
     } catch (err) {
       const nachPruefung = await terminalBrueckeClient.frageJobAb(blockKey);
       if (nachPruefung?.status === 'done' && nachPruefung.ergebnis) {
-        schreibeZustand(blockKey, { laeuft: false, ergebnis: nachPruefung.ergebnis, fehler: null });
+        schreibeZustand(blockKey, {
+          laeuft: false,
+          startMs: null,
+          ergebnis: nachPruefung.ergebnis,
+          fehler: null,
+        });
         return;
       }
       schreibeZustand(blockKey, {
         laeuft: false,
+        startMs: null,
         fehler: err instanceof Error ? err.message : 'Verbindung kurz unterbrochen (bitte 1s warten)',
       });
     }
@@ -164,10 +190,11 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
           </span>
           <button
             type="button"
+            disabled={laeuft}
             onClick={() => {
               terminalBrueckeClient.ziel = 'local';
             }}
-            className={`rounded-lg px-2 py-1 font-medium transition-colors ${
+            className={`rounded-lg px-2 py-1 font-medium transition-colors disabled:opacity-50 ${
               ziel === 'local'
                 ? 'bg-[var(--lumina-accent)] text-white'
                 : 'bg-black/5 dark:bg-white/8 text-[#444746] dark:text-[#C4C7C5]'
@@ -177,10 +204,11 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
           </button>
           <button
             type="button"
+            disabled={laeuft}
             onClick={() => {
               terminalBrueckeClient.ziel = 'pi-ssh';
             }}
-            className={`rounded-lg px-2 py-1 font-medium transition-colors ${
+            className={`rounded-lg px-2 py-1 font-medium transition-colors disabled:opacity-50 ${
               ziel === 'pi-ssh'
                 ? 'bg-rose-600 text-white'
                 : 'bg-black/5 dark:bg-white/8 text-[#444746] dark:text-[#C4C7C5]'
@@ -191,6 +219,7 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
           {ziel === 'pi-ssh' && (
             <input
               type="text"
+              disabled={laeuft}
               value={piSsh}
               onChange={(e) => {
                 terminalBrueckeClient.piSsh = e.target.value;
@@ -224,12 +253,14 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
             title={
               kiSchreibt
                 ? 'Wartet, bis die KI ihre Antwort fertiggeschrieben hat'
-                : 'Befehl jetzt ausführen'
+                : laeuft
+                  ? 'Befehl arbeitet gerade – bitte warten'
+                  : 'Befehl jetzt ausführen'
             }
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed px-2.5 py-1 font-semibold text-white shadow-xs transition-colors"
           >
-            <Play className="w-3.5 h-3.5" />
-            <span>{kiSchreibt ? '⏳ KI schreibt…' : laeuft ? 'Läuft…' : 'Ausführen'}</span>
+            {laeuft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+            <span>{kiSchreibt ? '⏳ KI schreibt…' : laeuft ? `Arbeitet (${laufSekunden}s)…` : 'Ausführen'}</span>
           </button>
         </div>
       </div>
@@ -271,13 +302,46 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
         </div>
       )}
 
-      {fehler && (
+      {laeuft && (
+        <div className="rounded-xl border border-amber-500/50 bg-[#14171A] text-amber-200 p-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-mono text-[11px]">
+            <Loader2 className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
+            <span>
+              ⏳ Befehl arbeitet noch auf {ziel === 'pi-ssh' ? `🍓 ${piSsh}` : '💻 PC'}…{' '}
+              <strong className="text-white">{laufSekunden} s</strong> — Senden gesperrt, bis fertig!
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const hinweis = [
+                `[⏳ Terminal arbeitet noch / hängt seit ${laufSekunden}s auf ${ziel === 'pi-ssh' ? `🍓 ${piSsh}` : '💻 PC'}]`,
+                '```bash',
+                code.trim(),
+                '```',
+              ].join('\n');
+              const ok = terminalBrueckeClient.haengeAnChatAn(hinweis, false);
+              if (ok) {
+                setAngehaengtHinweis(true);
+                window.setTimeout(() => setAngehaengtHinweis(false), 1600);
+              }
+            }}
+            title="Nur falls der Befehl wirklich feststeckt: Legt Status ins Chat-Eingabefeld (ohne sofort zu senden)"
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 py-1 text-[11px] font-semibold text-amber-200 transition-colors"
+          >
+            <AlertTriangle className="w-3 h-3" />
+            <span>{angehaengtHinweis ? '✅ Im Chat-Feld!' : '⚠️ Hängt? Status ins Chat-Feld'}</span>
+          </button>
+        </div>
+      )}
+
+      {fehler && !laeuft && (
         <div className="rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-red-600 dark:text-red-300">
           ⚠️ {fehler}
         </div>
       )}
 
-      {ergebnis && (
+      {!laeuft && ergebnis && (
         <div className="rounded-xl border border-black/12 dark:border-white/12 bg-[#111315] text-[#E3E3E3] p-2.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-1.5">
             <span className="font-mono text-[11px]">
