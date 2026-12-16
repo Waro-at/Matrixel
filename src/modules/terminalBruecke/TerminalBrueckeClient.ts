@@ -84,13 +84,17 @@ export class TerminalBrueckeClient {
   }
 
   public pruefeBefehl(cmd: string): BefehlsPruefung {
-    const ersteAktiveZeile =
-      cmd
-        .split('\n')
-        .map((l) => l.trim())
-        .find((l) => l.length > 0 && !l.startsWith('#')) || cmd.trim();
+    const echteZeilen = blendeHeredocInhalteAus(cmd)
+      .map((l) => l.trim())
+      .filter(
+        (l) =>
+          l.length > 0 &&
+          !l.startsWith('#') &&
+          !/^([{}()]|set\s+-[euo]+)/.test(l)
+      );
+    const vorschauRoh = echteZeilen.slice(0, 2).join('  ;  ') || cmd.trim();
     const kurzBefehl =
-      ersteAktiveZeile.length > 85 ? `${ersteAktiveZeile.slice(0, 85)}…` : ersteAktiveZeile;
+      vorschauRoh.length > 110 ? `${vorschauRoh.slice(0, 110)}…` : vorschauRoh;
 
     const aktiveZeilen = blendeHeredocInhalteAus(cmd);
     for (let i = 0; i < aktiveZeilen.length; i++) {
@@ -205,8 +209,14 @@ export class TerminalBrueckeClient {
 
   public haengeAnChatAn(neuerBlock: string, sofortSenden: boolean): boolean {
     if (typeof document === 'undefined') return false;
+    const chatFeld = document.querySelector<HTMLTextAreaElement>(
+      'textarea[data-mx-chat-composer="true"]'
+    );
     const textareas = Array.from(document.querySelectorAll('textarea'));
-    const ziel = textareas.find((el) => el.offsetParent !== null && !el.disabled);
+    const ziel =
+      chatFeld && !chatFeld.disabled
+        ? chatFeld
+        : textareas.find((el) => el.offsetParent !== null && !el.disabled);
     if (!ziel) return false;
 
     const bisher = ziel.value || '';

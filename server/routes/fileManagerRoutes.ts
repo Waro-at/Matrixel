@@ -71,6 +71,31 @@ export function registerFileManagerRoutes(app: Express): void {
     }
   });
 
+  app.post('/api/files/rename', (req: Request, res: Response) => {
+    if (!guardReq(req, res)) return;
+    try {
+      const relPath = typeof req.body?.relPath === 'string' ? req.body.relPath : '';
+      const parentDir = typeof req.body?.currentDir === 'string' ? req.body.currentDir : '';
+      const cleanNewName = sanitizeFileName(String(req.body?.newName || ''));
+      if (!relPath || !cleanNewName) throw new Error('Bitte einen gültigen neuen Namen eingeben.');
+      const { absPath: oldAbs, cleanRel } = defaultMatrixelFileGuard.resolveInsideHome(relPath);
+      if (['Dokumente', 'Atelier', 'Privat', 'Papierkorb'].includes(cleanRel)) {
+        throw new Error('Haupt-Ordner der Matrixel-Heimat können nicht umbenannt werden.');
+      }
+      if (!fs.existsSync(oldAbs)) throw new Error('Eintrag wurde nicht gefunden.');
+      const dirPart = cleanRel.includes('/') ? cleanRel.slice(0, cleanRel.lastIndexOf('/')) : '';
+      const nextRel = dirPart ? `${dirPart}/${cleanNewName}` : cleanNewName;
+      const { absPath: newAbs } = defaultMatrixelFileGuard.resolveInsideHome(nextRel);
+      if (oldAbs !== newAbs && fs.existsSync(newAbs)) {
+        throw new Error('Ein Eintrag mit diesem Namen existiert bereits.');
+      }
+      fs.renameSync(oldAbs, newAbs);
+      res.json(defaultMatrixelFileGuard.listDirectory(parentDir));
+    } catch (err: unknown) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   app.post('/api/files/mkdir', (req: Request, res: Response) => {
     if (!guardReq(req, res)) return;
     try {

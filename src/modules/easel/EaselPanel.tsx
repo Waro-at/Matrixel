@@ -1,3 +1,4 @@
+import { RomanasAtelierPlakette } from './RomanasAtelierPlakette';
 import { saveBlobToMatrixelHome } from "../../utils/exportFile";
 import {
   analyzeImageUniversal,
@@ -973,6 +974,8 @@ export function EaselPanel(props: EaselPanelProps) {
           } catch { setErrorMsg('JSON-Stilpaket ungültig.'); }
         }}
       />
+
+      <RomanasAtelierPlakette />
     </div>
   );
 

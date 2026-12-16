@@ -1,3 +1,4 @@
+import { SettingsAiRoleAssignmentsCard } from './SettingsAiRoleAssignmentsCard';
 import React from 'react';
 import {
   SettingsCloudEnginesSection,
@@ -84,6 +85,17 @@ export const SettingsMachineRoomTabsBody: React.FC<SettingsMachineRoomTabsBodyPr
             <SettingsLocalEnginesSection {...controller.localEnginesProps} />
           )}
 
+          <SettingsAiRoleAssignmentsCard
+            settings={controller.settings}
+            onUpdateSettings={controller.onUpdateSettings}
+            profiles={controller.profiles}
+            cloudHealth={controller.cloudHealth}
+            visionTarget={controller.visionTarget}
+            onUpdateVisionTarget={controller.onUpdateVisionTarget}
+            enabledModules={controller.enabledModules}
+            activeProfile={activeProfile}
+            renderModelDefaultsEditor={controller.renderModelDefaultsEditor}
+          />
           <SettingsLocalSetupGuideCard
             hebammeActiveSpot={controller.hebammeActiveSpot}
             copiedCmd={controller.copiedCmd}

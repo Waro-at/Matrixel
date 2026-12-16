@@ -1,3 +1,4 @@
+import { SettingsAiRoleAssignmentsCard } from './SettingsAiRoleAssignmentsCard';
 import React from 'react';
 import { Cpu, Shield, Terminal, Wifi, Wrench } from 'lucide-react';
 import { defaultWorkspaceFolderDomain } from '../../core/settings/WorkspaceFolderDomain';
@@ -222,6 +223,17 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
                 testStatus={ctrl.testStatus}
               />
             )}
+            <SettingsAiRoleAssignmentsCard
+              settings={props.settings}
+              onUpdateSettings={ctrl.trackedUpdateSettings}
+              profiles={props.profiles}
+              cloudHealth={props.cloudHealth}
+              visionTarget={props.visionTarget}
+              onUpdateVisionTarget={props.onUpdateVisionTarget}
+              enabledModules={ctrl.enabledModules}
+              activeProfile={ctrl.activeProfile}
+              renderModelDefaultsEditor={renderModelDefaultsEditor}
+            />
             <SettingsLocalSetupGuideCard
               hebammeActiveSpot={ctrl.hebammeActiveSpot}
               copiedCmd={ctrl.copiedCmd}

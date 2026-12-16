@@ -71,6 +71,7 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
 }) => {
   const blockKey = baueKey(language, code);
   const [, setTick] = useState(0);
+  const [angehaengtHinweis, setAngehaengtHinweis] = useState(false);
   const [kiSchreibt, setKiSchreibt] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean(window.__mxIsAiGenerating)
   );
@@ -286,15 +287,19 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() =>
-                  terminalBrueckeClient.haengeAnChatAn(
+                onClick={() => {
+                  const ok = terminalBrueckeClient.haengeAnChatAn(
                     terminalBrueckeClient.formatiereFuerChat(ergebnis),
                     false
-                  )
-                }
-                className="rounded-lg bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[11px] font-medium"
+                  );
+                  if (ok) {
+                    setAngehaengtHinweis(true);
+                    window.setTimeout(() => setAngehaengtHinweis(false), 1400);
+                  }
+                }}
+                className="rounded-lg bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[11px] font-medium transition-colors"
               >
-                📥 An Chat anhängen
+                {angehaengtHinweis ? '✅ Im Chat-Feld!' : '📥 An Chat anhängen'}
               </button>
               <button
                 type="button"

@@ -370,6 +370,38 @@ export class TabletHomeVaultAdapter {
     return this.list(cleanParent);
   }
 
+  public async renameItem(
+    relPath: string,
+    newName: string,
+    currentDir: string
+  ): Promise<DirectoryListingResponse> {
+    const clean = normPath(relPath);
+    const cleanName = newName.trim().replace(/[\\/:*?"<>|\0]/g, '-').replace(/^\.+/, '');
+    if (!clean || !cleanName) {
+      return this.list(currentDir, { error: 'Bitte einen gültigen Namen eingeben.' });
+    }
+    if (DEFAULT_DIRS.includes(clean)) {
+      return this.list(currentDir, { error: 'Haupt-Zimmer können nicht umbenannt werden.' });
+    }
+    const all = await readAllEntries();
+    const target = all.find((e) => e.relPath === clean);
+    if (!target) return this.list(currentDir, { error: 'Eintrag nicht gefunden.' });
+    const nextRel = target.parentDir ? `${target.parentDir}/${cleanName}` : cleanName;
+    if (nextRel !== clean && all.some((e) => e.relPath === nextRel)) {
+      return this.list(currentDir, { error: 'Name existiert bereits.' });
+    }
+    if (nextRel === clean) return this.list(currentDir);
+    const children = all.filter((e) => e.relPath.startsWith(`${clean}/`));
+    await deleteByPrefix(clean);
+    await putEntry({ ...target, relPath: nextRel, name: cleanName, mtimeMs: Date.now() });
+    for (const ch of children) {
+      const subRel = `${nextRel}${ch.relPath.slice(clean.length)}`;
+      const subParent = subRel.includes('/') ? subRel.slice(0, subRel.lastIndexOf('/')) : '';
+      await putEntry({ ...ch, relPath: subRel, parentDir: subParent });
+    }
+    return this.list(currentDir);
+  }
+
   public async moveToTrash(relPath: string, currentDir: string): Promise<DirectoryListingResponse> {
     const clean = normPath(relPath);
     if (DEFAULT_DIRS.includes(clean)) {

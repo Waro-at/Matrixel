@@ -122,6 +122,26 @@ export class MatrixelFileManagerClient {
     return data;
   }
 
+  public async renameItem(
+    relPath: string,
+    newName: string,
+    currentDir: string
+  ): Promise<DirectoryListingResponse> {
+    if (isNativeAndroidApp()) {
+      const r = await defaultTabletHomeVaultAdapter.renameItem(relPath, newName, currentDir);
+      this.notifyChanged();
+      return r;
+    }
+    const res = await fetch('/api/files/rename', {
+      method: 'POST',
+      headers: HEADERS,
+      body: JSON.stringify({ relPath, newName, currentDir }),
+    });
+    const data = (await res.json()) as DirectoryListingResponse;
+    this.notifyChanged();
+    return data;
+  }
+
   public async moveToTrash(relPath: string, currentDir: string): Promise<DirectoryListingResponse> {
     if (isNativeAndroidApp()) { const r = await defaultTabletHomeVaultAdapter.moveToTrash(relPath, currentDir); this.notifyChanged(); return r; }
     const res = await fetch('/api/files/trash', {

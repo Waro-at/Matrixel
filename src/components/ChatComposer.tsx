@@ -1193,7 +1193,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     window.addEventListener('matrixel:composer-insert-text', onInsertText);
     // Skizzen-Roller-AutoSend Unterstuetzung
     window.addEventListener('matrixel:composer-attach-file', onExternalAttach);
-    return () => window.removeEventListener('matrixel:composer-attach-file', onExternalAttach);
+    return () => {
+      window.removeEventListener('matrixel:composer-insert-text', onInsertText);
+      window.removeEventListener('matrixel:composer-attach-file', onExternalAttach);
+    };
   }, []);
 
   const attachLocalFilePaths = async (paths: string[]): Promise<void> => {
@@ -2618,6 +2621,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         <div className="relative px-4 pt-3 pb-1.5 flex items-start gap-1.5" onContextMenu={handleComposerContextMenu}>
           <textarea
             ref={textareaRef}
+            data-mx-chat-composer="true"
             rows={1}
             lang={language}
             spellCheck={true}

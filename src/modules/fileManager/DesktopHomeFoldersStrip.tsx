@@ -4,10 +4,12 @@ import {
   defaultFileManagerClient,
   type MatrixelFileItem,
 } from './fileManagerClient';
+import { DateiKontextMenue } from './DateiKontextMenue';
 
 export const DesktopHomeFoldersStrip: React.FC = () => {
   const [folders, setFolders] = useState<readonly MatrixelFileItem[]>([]);
   const [trashCount, setTrashCount] = useState(0);
+  const [ctxMenu, setCtxMenu] = useState<{ item: MatrixelFileItem; x: number; y: number } | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -49,6 +51,11 @@ export const DesktopHomeFoldersStrip: React.FC = () => {
         return (
           <div
             key={`real-home-${folder.relPath}`}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setCtxMenu({ item: folder, x: e.clientX, y: e.clientY });
+            }}
             onClick={() => {
               window.dispatchEvent(
                 new CustomEvent('matrixel:open-sidebar-files', {
@@ -99,6 +106,34 @@ export const DesktopHomeFoldersStrip: React.FC = () => {
           </div>
         );
       })}
+      {ctxMenu && (
+        <DateiKontextMenue
+          item={ctxMenu.item}
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          homePathLabel="~/Matrixel-Heimat"
+          isTrashDir={false}
+          isRootCore={['Dokumente', 'Atelier', 'Privat', 'Papierkorb'].includes(ctxMenu.item.name)}
+          onClose={() => setCtxMenu(null)}
+          onOpen={(it) => {
+            window.dispatchEvent(
+              new CustomEvent('matrixel:open-sidebar-files', { detail: { relPath: it.relPath } })
+            );
+          }}
+          onToggleLock={async (it) => {
+            await defaultFileManagerClient.toggleLock(it.relPath, '');
+            void reload();
+          }}
+          onRename={async (it, newName) => {
+            await defaultFileManagerClient.renameItem(it.relPath, newName, '');
+            void reload();
+          }}
+          onTrashOrRestore={async (it) => {
+            await defaultFileManagerClient.moveToTrash(it.relPath, '');
+            void reload();
+          }}
+        />
+      )}
     </>
   );
 };
