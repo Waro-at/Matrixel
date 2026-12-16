@@ -1,10 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 
 export const MxHeaderClock: React.FC = () => {
+  const isAndroidNative =
+    (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') ||
+    (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent));
+
   const [now, setNow] = useState<Date>(() => new Date());
   const [showDateInline, setShowDateInline] = useState<boolean>(false);
 
   useEffect(() => {
+    if (isAndroidNative) return;
     const update = () => setNow(new Date());
     const msToNextSecond = 1000 - (Date.now() % 1000);
     let intervalId: number | null = null;
@@ -17,7 +23,9 @@ export const MxHeaderClock: React.FC = () => {
       window.clearTimeout(timeoutId);
       if (intervalId !== null) window.clearInterval(intervalId);
     };
-  }, []);
+  }, [isAndroidNative]);
+
+  if (isAndroidNative) return null;
 
   const hh = String(now.getHours()).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');

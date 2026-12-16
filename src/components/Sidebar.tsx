@@ -977,7 +977,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const sidebarContent = (
     <div data-mx-panel="left" className="mx-sidebar flex h-full flex-col bg-[var(--lumina-surface)] border-r border-black/8 dark:border-white/8 select-none">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 pt-3 pb-2 shrink-0">
+      <div style={(typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent)) ? { paddingTop: "max(2rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))" } : undefined} className="flex items-center justify-between px-3 pt-3 pb-2 shrink-0">
         <div className="flex items-center gap-2.5 px-2">
           <img
             src={MATRIXEL_LOGO_PATH}
