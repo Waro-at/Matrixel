@@ -6,6 +6,17 @@ const registryPath = path.join(__dirname, '..', 'src', 'designs', 'designRegistr
 
 const REQUIRED_CAPABILITIES = ['shell', 'chatRoller', 'easel', 'codeStage', 'filesystem'];
 const REQUIRED_TOKENS = [
+  '--mx-font-sans',
+  '--mx-font-mono',
+  '--mx-selection-bg',
+  '--mx-selection-fg',
+  '--mx-tooltip-bg',
+  '--mx-tooltip-fg',
+  '--mx-tooltip-border',
+  '--mx-tooltip-radius',
+  '--mx-tooltip-shadow',
+  '--mx-divider',
+  '--mx-scrollbar-thumb',
   '--mx-radius-card',
   '--mx-radius-btn',
   '--mx-radius-icon',
@@ -14,6 +25,9 @@ const REQUIRED_TOKENS = [
   '--mx-btn-primary-bg',
   '--mx-roller-bg',
   '--mx-code-bg',
+  '--mx-code-fg',
+  '--mx-code-header-bg',
+  '--mx-code-border',
   '--mx-fs-tile-bg',
   '--mx-menu-bg',
   '--mx-menu-border',

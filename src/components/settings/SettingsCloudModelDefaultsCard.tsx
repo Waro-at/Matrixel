@@ -51,7 +51,7 @@ export const SettingsCloudModelDefaultsCard: React.FC<SettingsCloudModelDefaults
                         <div
                           ref={modelDefaultsEditorRef}
                           data-hebamme-spot="set-cloud-defaults"
-                          className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3"
+                          className="rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-black/28 p-3.5 space-y-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="min-w-0 flex items-center gap-2">

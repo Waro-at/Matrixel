@@ -71,6 +71,80 @@ export const PROJECT_INSPECTOR_OPENAI_TOOLS: Array<Record<string, unknown>> = [
   },
 ];
 
+export const PROJECT_INSPECTOR_STORAGE_KEY = 'matrixel_project_inspector_enabled';
+
+export function isProjectInspectorEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.localStorage.getItem(PROJECT_INSPECTOR_STORAGE_KEY);
+    if (raw === null) return false;
+    return raw === 'true' || raw === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setProjectInspectorEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PROJECT_INSPECTOR_STORAGE_KEY, enabled ? 'true' : 'false');
+    window.dispatchEvent(
+      new CustomEvent('matrixel:project-inspector-changed', { detail: { enabled } })
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export const PROJECT_INSPECTOR_GEMINI_DECLARATIONS: Array<Record<string, unknown>> = [
+  {
+    name: 'search_project_code',
+    description:
+      'Durchsucht den lokalen Matrixel-Quellcode (schreibgeschützt) nach Stichworten, Funktionsnamen, CSS-Klassen oder Dateipfaden. Übergib query="*" um eine Dateiliste zu erhalten.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: {
+          type: 'STRING',
+          description: 'Suchbegriff im Code oder Dateinamen (oder "*" für Dateiliste).',
+        },
+        pathFilter: {
+          type: 'STRING',
+          description: 'Optionaler Pfad-Filter, z. B. "src/modules/workbench".',
+        },
+        maxResults: {
+          type: 'INTEGER',
+          description: 'Maximale Anzahl der Code-Treffer (Standard: 40, Maximum: 80).',
+        },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'read_project_file',
+    description:
+      'Liest echte Zeilen einer Datei im lokalen Matrixel-Projektordner (schreibgeschützt, mit Zeilennummern). Übergib filePath="__REPO_MAP__.md" für die Projekt-Landkarte.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        filePath: {
+          type: 'STRING',
+          description: 'Relativer Dateipfad im Projekt, z. B. "src/modules/workbench/v2/wbOrchestrator.ts".',
+        },
+        startLine: {
+          type: 'INTEGER',
+          description: 'Startzeile ab 1 (Standard: 1).',
+        },
+        endLine: {
+          type: 'INTEGER',
+          description: 'Endzeile (maximal 1500 Zeilen pro Aufruf, Standard: startLine + 399).',
+        },
+      },
+      required: ['filePath'],
+    },
+  },
+];
+
 export function isProjectInspectorToolName(name: string): boolean {
   return name === 'search_project_code' || name === 'read_project_file';
 }

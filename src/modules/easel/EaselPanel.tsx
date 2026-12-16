@@ -1,3 +1,4 @@
+import { saveBlobToMatrixelHome } from "../../utils/exportFile";
 import {
   analyzeImageUniversal,
   enhancePromptUniversal,
@@ -114,7 +115,7 @@ export function EaselPanel(props: EaselPanelProps) {
     return () => mq.removeEventListener('change', sync);
   }, []);
   const uiMode: EaselUiExperienceMode = 'pro';
-  const layout: EaselWorkspaceLayout = isCompactViewport ? 'split' : (cfg.workspaceLayout || 'backdrop');
+  const layout: EaselWorkspaceLayout = isCompactViewport || props.forceColumnMode ? 'split' : 'backdrop';
 
   const patchCfg = (p: Partial<EaselEngineConfig>) => {
     const next = saveEaselEngineConfig(p);
@@ -159,9 +160,7 @@ export function EaselPanel(props: EaselPanelProps) {
     return () => window.removeEventListener('matrixel:easel-layout', onExternalLayout);
   }, [cfg.workspaceLayout]);
 
-  useEffect(() => {
-    window.dispatchEvent(new CustomEvent('matrixel:easel-layout', { detail: props.isOpen ? layout : 'closed' }));
-  }, [props.isOpen, layout]);
+
 
   const persistDb = async (next: EaselDatabase) => {
     dbRef.current = next;
@@ -440,6 +439,12 @@ export function EaselPanel(props: EaselPanelProps) {
         setTimeout(() => setInfoBanner(null), 3500);
         return;
       }
+      const homeSaved = await saveBlobToMatrixelHome(blob, filename, "Atelier");
+      if (homeSaved.ok) {
+        setInfoBanner(`✅ Gespeichert in ~/Matrixel-Heimat/${homeSaved.relPath}`);
+        setTimeout(() => setInfoBanner(null), 3500);
+        return;
+      }
       const u = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = u;
@@ -491,7 +496,12 @@ export function EaselPanel(props: EaselPanelProps) {
                   type="button"
                   data-active={active ? 'true' : undefined}
                   onClick={() => {
-                    const first = EASEL_CLOUD_MODEL_PRESETS[prov as EaselCloudProvider]?.[0]?.id || '';
+                    const memKey = 'matrixel.easel.lastModel.' + prov;
+                    const remembered = (typeof window !== 'undefined' && window.localStorage.getItem(memKey)) || '';
+                    const first = remembered || EASEL_CLOUD_MODEL_PRESETS[prov as EaselCloudProvider]?.[0]?.id || '';
+                    if (cfg.cloudProvider && cfg.cloudModel && typeof window !== 'undefined') {
+                      window.localStorage.setItem('matrixel.easel.lastModel.' + cfg.cloudProvider, cfg.cloudModel);
+                    }
                     patchCfg({ cloudProvider: prov as EaselCloudProvider, cloudModel: first });
                   }}
                   className="mx-choice py-1.5 px-2 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors"
@@ -506,7 +516,12 @@ export function EaselPanel(props: EaselPanelProps) {
           <EaselCloudModelPicker
             provider={cfg.cloudProvider}
             value={cfg.cloudModel}
-            onChange={(modelId) => patchCfg({ cloudModel: modelId })}
+            onChange={(modelId) => {
+              if (typeof window !== 'undefined') {
+                window.localStorage.setItem('matrixel.easel.lastModel.' + cfg.cloudProvider, modelId);
+              }
+              patchCfg({ cloudModel: modelId });
+            }}
           />
         </div>
       ) : (
@@ -758,16 +773,30 @@ export function EaselPanel(props: EaselPanelProps) {
           </div>
         </div>
 
-        <textarea
-          rows={3}
-          value={wish}
-          onChange={(e) => setWish(e.target.value)}
-          placeholder="Beschreibe auf Deutsch, was du sehen oder am aktuellen Bild verändern möchtest…"
-          className="mx-input w-full rounded-xl bg-[var(--mx-input-bg)] border border-[var(--mx-input-border)] px-3 py-2 text-xs text-[var(--mx-input-fg)] focus:ring-2 focus:ring-[var(--lumina-accent)] outline-none"
-        />
+        <div className="relative">
+          <textarea
+            rows={3}
+            value={wish}
+            onChange={(e) => setWish(e.target.value)}
+            placeholder="Beschreibe auf Deutsch, was du sehen oder am aktuellen Bild verändern möchtest…"
+            style={{ backgroundColor: 'var(--mx-input-bg, var(--mx-card-bg))', color: 'var(--mx-input-fg, var(--mx-card-fg))' }}
+            className="mx-input w-full rounded-xl border border-[var(--mx-input-border)] pl-3 pr-8 py-2 text-xs outline-none"
+          />
+          {wish.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setWish('')}
+              title="Prompt schnell leeren"
+              aria-label="Prompt schnell leeren"
+              className="absolute top-2 right-2 w-6 h-6 rounded-lg flex items-center justify-center opacity-60 hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/10 transition-opacity"
+            >
+              ✕
+            </button>
+          )}
+        </div>
 
         {currentVersion && (
-          <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none">
+          <label className="flex items-center gap-2 text-xs opacity-85 cursor-pointer select-none">
             <input type="checkbox" checked={continueCurrent} onChange={(e) => setContinueCurrent(e.target.checked)} className="rounded accent-[var(--lumina-accent)]" />
             <span>🔄 Am sichtbaren Bild weiterarbeiten (statt komplett neu zu beginnen)</span>
           </label>

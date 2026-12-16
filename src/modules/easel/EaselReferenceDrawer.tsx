@@ -1,3 +1,4 @@
+import { MxSelect } from '../../core/ui/MxSelect';
 import React, { useEffect, useState } from 'react';
 import { Plus, Upload, UserCheck } from 'lucide-react';
 import type { EaselReferenceCard } from './easelTypes';
@@ -82,16 +83,16 @@ export function EaselReferenceDrawer({ cards, selectedIds, onToggleSelect, onAdd
                 placeholder="Name (z. B. Finja / Aquarell-Look)"
                 className="mx-input rounded-lg px-2 py-1"
               />
-              <select
+              <MxSelect
                 value={roleKind}
-                onChange={(e) => setRoleKind(e.target.value as EaselReferenceCard['roleKind'])}
-                className="mx-input rounded-lg px-2 py-1"
-              >
-                <option value="character">👤 Figur / Gesicht behalten</option>
-                <option value="object">📦 Objekt behalten</option>
-                <option value="style">🎨 Stil & Farben übertragen</option>
-                <option value="structure">📐 Aufbau / Skizze folgen</option>
-              </select>
+                onChange={(v) => setRoleKind(v as EaselReferenceCard['roleKind'])}
+                options={[
+                  { value: 'character', label: '👤 Figur / Gesicht behalten' },
+                  { value: 'object', label: '📦 Objekt behalten' },
+                  { value: 'style', label: '🎨 Stil & Farben übertragen' },
+                  { value: 'structure', label: '📐 Aufbau / Skizze folgen' },
+                ]}
+              />
             </div>
             <input
               type="text"

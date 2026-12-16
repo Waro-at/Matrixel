@@ -1195,14 +1195,14 @@ export async function fetchOlderConversationMessages(
   const watermark = getConversationSyncWatermark(uid, safeConvId, 'firebase');
 
   let cursorTs: Timestamp | null = null;
-  if (watermark?.oldestLoadedCreatedAt) {
-    cursorTs = toFirestoreTimestamp(watermark.oldestLoadedCreatedAt);
-  } else if (
+  if (
     typeof fallbackBeforeMs === 'number' &&
     Number.isFinite(fallbackBeforeMs) &&
     fallbackBeforeMs > 0
   ) {
     cursorTs = Timestamp.fromMillis(fallbackBeforeMs);
+  } else if (watermark?.oldestLoadedCreatedAt) {
+    cursorTs = toFirestoreTimestamp(watermark.oldestLoadedCreatedAt);
   }
 
   if (!cursorTs) {
@@ -1287,7 +1287,7 @@ export async function fetchAllRemainingOlderMessages(
     accumulated.push(...res.messages);
     const oldestCreatedAt = res.messages[0]?.createdAt;
     if (typeof oldestCreatedAt === 'number' && oldestCreatedAt > 0) {
-      currentFallbackMs = oldestCreatedAt;
+      currentFallbackMs = Math.max(1, oldestCreatedAt - 1);
     }
     if (!res.hasMoreOlder) break;
   }

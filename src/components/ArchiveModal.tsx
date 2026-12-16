@@ -16,6 +16,7 @@ import type { Conversation } from '../types/chat';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useTranslation } from '../i18n/LanguageContext';
 import { ResizableModalFrame } from './ui/ResizableModalFrame';
+import { MxSelect } from '../core/ui/MxSelect';
 
 interface ArchiveModalProps {
   isOpen: boolean;
@@ -256,34 +257,32 @@ export const ArchiveModal: React.FC<ArchiveModalProps> = ({
 
             <div className="flex flex-wrap items-center gap-2">
               {availableModels.length > 1 && (
-                <select
+                <MxSelect
                   value={selectedModel}
-                  onChange={(e) => setSelectedModel(e.target.value)}
-                  aria-label={t('arch.allModels')}
-                  className="min-h-[38px] rounded-xl bg-[var(--lumina-bg)] border border-black/10 dark:border-white/10 px-2.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
-                >
-                  <option value="all">{t('arch.allModels')}</option>
-                  {availableModels.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => setSelectedModel(next)}
+                  options={[
+                    { value: 'all', label: t('arch.allModels') },
+                    ...availableModels.map((m) => ({ value: m, label: m })),
+                  ]}
+                  compact
+                  width={220}
+                  align="right"
+                />
               )}
 
-              <div className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--lumina-bg)] border border-black/10 dark:border-white/10 px-2.5 min-h-[38px]">
-                <ArrowUpDown className="w-3.5 h-3.5 text-[#5F6368] dark:text-[#9AA0A6] shrink-0" />
-                <select
-                  value={sortOrder}
-                  onChange={(e) => setSortOrder(e.target.value as ArchiveSortOrder)}
-                  aria-label={t('arch.sortArchived')}
-                  className="bg-transparent text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none py-1"
-                >
-                  <option value="archivedDesc">{t('arch.sortArchived')}</option>
-                  <option value="updatedDesc">{t('arch.sortUpdated')}</option>
-                  <option value="messagesDesc">{t('arch.sortMessages')}</option>
-                </select>
-              </div>
+              <MxSelect
+                value={sortOrder}
+                onChange={(next) => setSortOrder(next as ArchiveSortOrder)}
+                leadingIcon={<ArrowUpDown className="w-3.5 h-3.5 opacity-70" />}
+                options={[
+                  { value: 'archivedDesc', label: t('arch.sortArchived') },
+                  { value: 'updatedDesc', label: t('arch.sortUpdated') },
+                  { value: 'messagesDesc', label: t('arch.sortMessages') },
+                ]}
+                compact
+                width={210}
+                align="right"
+              />
             </div>
           </div>
 

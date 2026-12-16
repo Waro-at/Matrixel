@@ -1,4 +1,5 @@
 import React from 'react';
+import { Image as ImageIcon } from 'lucide-react';
 import type { ImageCompressionMode } from '../../utils/imageCompressor';
 
 interface ComposerImageCompressionBarProps {
@@ -9,22 +10,26 @@ interface ComposerImageCompressionBarProps {
 
 const COMPRESSION_OPTIONS: Array<{
   id: ImageCompressionMode;
-  label: string;
+  shortLabel: string;
+  fullLabel: string;
   tip: string;
 }> = [
   {
     id: 'ai-optimal',
-    label: '⚡ KI-Optimal (1600px)',
+    shortLabel: '⚡ Optimal',
+    fullLabel: '⚡ KI-Optimal (1600px)',
     tip: '90% kleinere Datei bei 100% Text-Lesbarkeit für KI',
   },
   {
     id: 'ultra-save',
-    label: '🪶 Spar (1024px)',
+    shortLabel: '🪶 Spar',
+    fullLabel: '🪶 Spar (1024px)',
     tip: 'Maximale Ersparnis für schnelle Übersichten',
   },
   {
     id: 'original',
-    label: '💎 Original',
+    shortLabel: '💎 Original',
+    fullLabel: '💎 Original',
     tip: 'Unkomprimierte Originaldatei für nächsten Anhang',
   },
 ];
@@ -35,16 +40,25 @@ export const ComposerImageCompressionBar: React.FC<ComposerImageCompressionBarPr
   onSelectMode,
 }) => {
   return (
-    <div className="mx-segment flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 mx-3 mt-2.5 text-[11px]">
-      <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="font-bold text-[var(--mx-card-fg)]">🖼️ Bild-Komprimierer:</span>
+    <div
+      className="flex items-center justify-between gap-2 px-2.5 py-1.5 mx-2.5 sm:mx-3 mt-2 rounded-xl border text-[11px]"
+      style={{
+        backgroundColor: 'var(--mx-surface-bg, var(--mx-card-bg))',
+        color: 'var(--mx-card-fg)',
+        borderColor: 'var(--mx-card-border)',
+      }}
+    >
+      <div className="flex items-center gap-1.5 min-w-0 shrink">
+        <ImageIcon className="w-3.5 h-3.5 shrink-0 text-[var(--lumina-accent-text)]" />
+        <span className="font-semibold truncate hidden sm:inline">Bildgröße:</span>
         {lastImgStats && (
-          <span className="px-2 py-0.5 rounded-full bg-emerald-500/18 text-emerald-800 dark:text-emerald-200 font-bold text-[10px]">
+          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold text-[10px] truncate">
             ✓ {lastImgStats}
           </span>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-1">
+
+      <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-black/5 dark:bg-white/6 shrink-0">
         {COMPRESSION_OPTIONS.map((m) => {
           const active = imgCompMode === m.id;
           return (
@@ -53,11 +67,15 @@ export const ComposerImageCompressionBar: React.FC<ComposerImageCompressionBarPr
               type="button"
               title={m.tip}
               aria-pressed={active}
-              data-active={active ? 'true' : undefined}
               onClick={() => onSelectMode(m.id)}
-              className="mx-btn px-2 py-0.5 text-[10.5px] font-bold transition-all cursor-pointer"
+              className={`px-2 py-1 rounded-md text-[10.5px] font-semibold transition-colors cursor-pointer text-center ${
+                active
+                  ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] shadow-xs'
+                  : 'opacity-75 hover:opacity-100'
+              }`}
             >
-              {m.label}
+              <span className="sm:hidden">{m.shortLabel}</span>
+              <span className="hidden sm:inline">{m.fullLabel}</span>
             </button>
           );
         })}

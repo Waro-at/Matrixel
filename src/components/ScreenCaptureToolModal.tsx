@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { saveImageBlobOnAndroidNative } from '../utils/exportFile';
+import { saveBlobToMatrixelHome, saveImageBlobOnAndroidNative } from '../utils/exportFile';
 
 interface SelectionRect {
   x: number;
@@ -15,6 +15,8 @@ async function saveCapturedImageBlob(blob: Blob, fileName: string): Promise<void
     const savedNatively = await saveImageBlobOnAndroidNative(blob, fileName);
     if (savedNatively) return;
   } catch {}
+  const homeSaved = await saveBlobToMatrixelHome(blob, fileName, 'Screenshots');
+  if (homeSaved.ok) return;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

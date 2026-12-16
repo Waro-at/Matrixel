@@ -26,8 +26,22 @@ html[data-design="sculpted"] {
   --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 80%, transparent);
   --mx-roller-blur: 22px;
   --mx-roller-shadow: 0 -10px 30px -6px rgba(15, 23, 42, 0.14);
+  --mx-font-sans: Inter, system-ui, -apple-system, sans-serif;
+  --mx-font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent) 28%, #e0e7ff);
+  --mx-selection-fg: #0f172a;
+  --mx-tooltip-bg: var(--lumina-surface-elevated);
+  --mx-tooltip-fg: #0f172a;
+  --mx-tooltip-border: var(--mx-card-border);
+  --mx-tooltip-radius: 10px;
+  --mx-tooltip-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --mx-divider: color-mix(in srgb, var(--lumina-accent) 18%, rgba(15, 23, 42, 0.10));
+  --mx-scrollbar-thumb: rgba(100, 116, 139, 0.30);
   /* Code-Editor-Bühne */
-  --mx-code-bg: var(--lumina-surface-elevated);
+  --mx-code-bg: #f8fafc;
+  --mx-code-fg: #0f172a;
+  --mx-code-header-bg: #eef2f6;
+  --mx-code-border: var(--mx-card-border);
   --mx-code-gutter-bg: color-mix(in srgb, var(--lumina-surface) 70%, transparent);
   --mx-code-tab-radius: 11px;
   /* Visuelles Dateisystem */
@@ -64,6 +78,18 @@ html[data-design="sculpted"] {
 
 html.dark[data-design="sculpted"] {
   --mx-divider-color: color-mix(in srgb, var(--lumina-accent) 22%, rgba(255, 255, 255, 0.10));
+  --mx-divider: color-mix(in srgb, var(--lumina-accent) 22%, rgba(255, 255, 255, 0.10));
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent) 44%, #1e293b);
+  --mx-selection-fg: #f8fafc;
+  --mx-tooltip-bg: #1e293b;
+  --mx-tooltip-fg: #f8fafc;
+  --mx-tooltip-border: rgba(255, 255, 255, 0.14);
+  --mx-tooltip-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.62);
+  --mx-scrollbar-thumb: rgba(148, 163, 184, 0.28);
+  --mx-code-bg: #0b1120;
+  --mx-code-fg: #e2e8f0;
+  --mx-code-header-bg: #111827;
+  --mx-code-border: rgba(255, 255, 255, 0.12);
   --mx-panel-shadow-left: 10px 0 28px -8px rgba(0, 0, 0, 0.55);
   --mx-panel-shadow-right: -10px 0 28px -8px rgba(0, 0, 0, 0.55);
   --mx-card-bg: color-mix(in srgb, var(--lumina-surface-elevated) 92%, rgba(255, 255, 255, 0.04));

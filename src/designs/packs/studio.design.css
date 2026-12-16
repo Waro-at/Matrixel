@@ -36,7 +36,21 @@ html[data-design="studio"] {
   --mx-panel-shadow-left: 6px 0 24px -8px rgba(15, 23, 42, 0.10);
   --mx-panel-shadow-right: -6px 0 24px -8px rgba(15, 23, 42, 0.10);
 
+  --mx-font-sans: Inter, system-ui, -apple-system, sans-serif;
+  --mx-font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent) 26%, #e0e7ff);
+  --mx-selection-fg: #0f172a;
+  --mx-tooltip-bg: rgba(15, 23, 42, 0.94);
+  --mx-tooltip-fg: #f8fafc;
+  --mx-tooltip-border: rgba(148, 163, 184, 0.28);
+  --mx-tooltip-radius: 10px;
+  --mx-tooltip-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.24);
+  --mx-divider: rgba(148, 163, 184, 0.24);
+  --mx-scrollbar-thumb: rgba(100, 116, 139, 0.30);
   --mx-code-bg: #f8fafc;
+  --mx-code-fg: #0f172a;
+  --mx-code-header-bg: #eef2f6;
+  --mx-code-border: rgba(148, 163, 184, 0.26);
   --mx-fs-tile-bg: rgba(255, 255, 255, 0.90);
   --mx-fs-tile-border: rgba(148, 163, 184, 0.26);
   --mx-fs-tile-radius: 14px;
@@ -82,7 +96,18 @@ html.dark[data-design="studio"] {
   --mx-input-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.30);
 
   --mx-divider-color: rgba(148, 163, 184, 0.16);
-  --mx-code-bg: #0f172a;
+  --mx-divider: rgba(148, 163, 184, 0.16);
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent) 44%, #1e3a8a);
+  --mx-selection-fg: #f8fafc;
+  --mx-tooltip-bg: rgba(15, 23, 42, 0.96);
+  --mx-tooltip-fg: #f8fafc;
+  --mx-tooltip-border: rgba(148, 163, 184, 0.24);
+  --mx-tooltip-shadow: 0 12px 30px -6px rgba(0, 0, 0, 0.62);
+  --mx-scrollbar-thumb: rgba(148, 163, 184, 0.28);
+  --mx-code-bg: #0b1120;
+  --mx-code-fg: #e2e8f0;
+  --mx-code-header-bg: #111827;
+  --mx-code-border: rgba(148, 163, 184, 0.20);
   --mx-fs-tile-bg: rgba(30, 41, 59, 0.82);
   --mx-fs-tile-border: rgba(148, 163, 184, 0.18);
 

@@ -40,8 +40,23 @@ html[data-design="cosmos"] {
   --mx-roller-blur: 28px;
   --mx-roller-shadow: 0 -12px 38px -6px rgba(14, 116, 144, 0.14);
 
+  --mx-font-sans: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+  --mx-font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  --mx-selection-bg: rgba(14, 165, 233, 0.28);
+  --mx-selection-fg: #0c2340;
+  --mx-tooltip-bg: rgba(250, 252, 255, 0.94);
+  --mx-tooltip-fg: #0f1b33;
+  --mx-tooltip-border: rgba(56, 189, 248, 0.42);
+  --mx-tooltip-radius: 9999px;
+  --mx-tooltip-shadow: 0 12px 30px -6px rgba(14, 116, 144, 0.20), 0 4px 12px -2px rgba(245, 196, 105, 0.16);
+  --mx-divider: rgba(14, 165, 233, 0.18);
+  --mx-scrollbar-thumb: rgba(14, 165, 233, 0.30);
+
   /* Code-Editor & Dateisystem */
-  --mx-code-bg: rgba(255, 255, 255, 0.76);
+  --mx-code-bg: #f1f6fd;
+  --mx-code-fg: #0f1b33;
+  --mx-code-header-bg: #e3ecf8;
+  --mx-code-border: rgba(56, 189, 248, 0.30);
   --mx-code-gutter-bg: rgba(231, 238, 249, 0.55);
   --mx-code-tab-radius: 9999px;
   --mx-fs-grid-gap: 18px;
@@ -117,7 +132,19 @@ html.dark[data-design="cosmos"] {
 
   --mx-roller-bg: rgba(7, 11, 25, 0.74);
 
-  --mx-code-bg: rgba(8, 13, 30, 0.74);
+  --mx-divider: rgba(56, 189, 248, 0.18);
+  --mx-selection-bg: rgba(45, 212, 191, 0.34);
+  --mx-selection-fg: #f8fbff;
+  --mx-tooltip-bg: rgba(11, 18, 40, 0.94);
+  --mx-tooltip-fg: #eaf2ff;
+  --mx-tooltip-border: rgba(245, 196, 105, 0.38);
+  --mx-tooltip-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.76), 0 0 18px -6px rgba(45, 212, 191, 0.22);
+  --mx-scrollbar-thumb: rgba(56, 189, 248, 0.30);
+
+  --mx-code-bg: #060a18;
+  --mx-code-fg: #e2f1ff;
+  --mx-code-header-bg: #0c142c;
+  --mx-code-border: rgba(56, 189, 248, 0.24);
   --mx-code-gutter-bg: rgba(5, 9, 22, 0.48);
   --mx-fs-tile-bg: rgba(16, 26, 54, 0.66);
   --mx-fs-tile-border: rgba(56, 189, 248, 0.24);

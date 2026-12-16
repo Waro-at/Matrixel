@@ -502,6 +502,7 @@ export function useWorkbenchBridge({
           return activeProfile as EngineProfile;
         })(),
         model: activeProfile.selectedModel,
+        availableProfiles: profiles,
         thinkingLevel,
         autoWrite: workbenchAutoWrite,
         signal: controller.signal,

@@ -1,3 +1,4 @@
+import { MxSelect } from '../../core/ui/MxSelect';
 import React from 'react';
 import { Eraser, FlipHorizontal, FlipVertical, Plus, RotateCw, Scissors, Sparkles, Trash2, Undo2 } from 'lucide-react';
 import type { EaselAspectRatio, EaselDarkroomState, EaselFontFamily, EaselTextLayer, EaselUiExperienceMode } from './easelTypes';
@@ -144,14 +145,17 @@ export function EaselStageToolDrawers(p: Props) {
         ) : (
           <div className="space-y-2 pt-1">
             <div className="grid grid-cols-2 gap-1.5">
-              <select value={curLayer?.fontFamily || 'sans'} onChange={(e) => patchLayer({ fontFamily: e.target.value as EaselFontFamily })}
-                className="rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-900 dark:text-white">
-                <option value="sans">Modern Klar (Sans)</option>
-                <option value="serif">Edel Buchdruck (Serif)</option>
-                <option value="script">Handschrift / Karte</option>
-                <option value="impact">Kino-Plakat (Impact)</option>
-                <option value="mono">Technisch (Mono)</option>
-              </select>
+              <MxSelect
+                value={curLayer?.fontFamily || 'sans'}
+                onChange={(v) => patchLayer({ fontFamily: v as EaselFontFamily })}
+                options={[
+                  { value: 'sans', label: 'Modern Klar (Sans)' },
+                  { value: 'serif', label: 'Edel Buchdruck (Serif)' },
+                  { value: 'script', label: 'Handschrift / Karte' },
+                  { value: 'impact', label: 'Kino-Plakat (Impact)' },
+                  { value: 'mono', label: 'Technisch (Mono)' },
+                ]}
+              />
               <div className="flex gap-1">
                 <button type="button" onClick={() => patchLayer({ bold: !curLayer?.bold })} className={`flex-1 rounded font-bold ${curLayer?.bold ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>B</button>
                 <button type="button" onClick={() => patchLayer({ italic: !curLayer?.italic })} className={`flex-1 rounded italic ${curLayer?.italic ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>I</button>

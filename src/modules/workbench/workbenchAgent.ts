@@ -1547,6 +1547,8 @@ export async function executeWorkbenchTask(params: {
   sourceConversationTitle?: string;
   profile: EngineProfile;
   model: string;
+  availableProfiles?: EngineProfile[];
+  validModelSpecs?: string[];
   thinkingLevel: ThinkingDepth;
   autoWrite: boolean;
   signal: AbortSignal;
@@ -2685,11 +2687,40 @@ export interface WorkbenchTierModels {
 
 const WB_TIER_MODELS_KEY = 'matrixel_workbench_tier_models_v1';
 
+const WB_CONTEXT_BUDGET_KEY = 'matrixel_workbench_char_budget_v1';
+export const WB_DEFAULT_CHAR_BUDGET = 56_000;
+
+export function getWorkbenchContextBudget(): number {
+  if (typeof window === 'undefined') return WB_DEFAULT_CHAR_BUDGET;
+  try {
+    const val = Number(window.localStorage.getItem(WB_CONTEXT_BUDGET_KEY));
+    if (Number.isFinite(val) && val >= 20_000 && val <= 180_000) {
+      return Math.round(val);
+    }
+  } catch {
+    // ignore
+  }
+  return WB_DEFAULT_CHAR_BUDGET;
+}
+
+export function setWorkbenchContextBudget(chars: number): number {
+  const clamped = Math.max(20_000, Math.min(180_000, Math.round(Number(chars) || WB_DEFAULT_CHAR_BUDGET)));
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(WB_CONTEXT_BUDGET_KEY, String(clamped));
+      window.dispatchEvent(new CustomEvent(WB_TIER_EVENT, { detail: { charBudget: clamped } }));
+    } catch {
+      // ignore
+    }
+  }
+  return clamped;
+}
+
 export function getWorkbenchTierModels(): WorkbenchTierModels {
   const defaults: WorkbenchTierModels = {
-    local: 'qwen2.5-coder:14b',
-    flash: 'gemini-3.1-flash-lite',
-    flagship: 'gemini-4-carbon',
+    local: '',
+    flash: '',
+    flagship: '',
   };
   if (typeof window === 'undefined') return defaults;
   try {
@@ -2697,9 +2728,9 @@ export function getWorkbenchTierModels(): WorkbenchTierModels {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     return {
-      local: typeof parsed.local === 'string' && parsed.local ? parsed.local : defaults.local,
-      flash: typeof parsed.flash === 'string' && parsed.flash ? parsed.flash : defaults.flash,
-      flagship: typeof parsed.flagship === 'string' && parsed.flagship ? parsed.flagship : defaults.flagship,
+      local: typeof parsed?.local === 'string' ? parsed.local.trim() : '',
+      flash: typeof parsed?.flash === 'string' ? parsed.flash.trim() : '',
+      flagship: typeof parsed?.flagship === 'string' ? parsed.flagship.trim() : '',
     };
   } catch {
     return defaults;
@@ -2718,4 +2749,29 @@ export function setWorkbenchTierModels(next: Partial<WorkbenchTierModels>): Work
     }
   }
   return updated;
+}
+
+export function purgeDeletedModelFromWorkbench(qualifiedOrRawId: string, rawModelId?: string): void {
+  const targets = new Set([qualifiedOrRawId, rawModelId].map((x) => (x || '').trim().toLowerCase()).filter(Boolean));
+  if (targets.size === 0) return;
+  const hit = (val?: string): boolean => {
+    const c = (val || '').trim().toLowerCase();
+    if (!c) return false;
+    if (targets.has(c)) return true;
+    const noProf = c.includes('::') ? c.split('::').slice(1).join('::').trim() : c;
+    if (targets.has(noProf)) return true;
+    const noProv = noProf.includes(':') ? noProf.split(':').slice(1).join(':').trim() : noProf;
+    return targets.has(noProv);
+  };
+  const tiers = getWorkbenchTierModels();
+  const tp: Partial<WorkbenchTierModels> = {};
+  if (hit(tiers.local)) tp.local = '';
+  if (hit(tiers.flash)) tp.flash = '';
+  if (hit(tiers.flagship)) tp.flagship = '';
+  if (Object.keys(tp).length > 0) setWorkbenchTierModels(tp);
+  const cfg = getWorkbenchAgentSettings();
+  const cp: Partial<WorkbenchAgentSettings> = {};
+  if (hit(cfg.modelOverride)) cp.modelOverride = '';
+  if (hit(cfg.maintenanceModel)) cp.maintenanceModel = 'auto';
+  if (Object.keys(cp).length > 0) saveWorkbenchAgentSettings(cp);
 }

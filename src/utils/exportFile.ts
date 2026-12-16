@@ -1,3 +1,4 @@
+import { defaultTabletHomeVaultAdapter, isNativeAndroidApp } from '../modules/fileManager/tabletHomeVaultAdapter';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { getFirebaseAuthHeaders } from '../firebase';
 
@@ -106,11 +107,92 @@ async function tryServerExportFallback(
  * On Android/mobile, opens the native Share/Save sheet via navigator.share({ files }) first,
  * falling back cleanly to the server export endpoint (/api/local-vault/export-file) + Blob download.
  */
+
+export type MatrixelHomeSaveRoom = "Dokumente" | "Atelier" | "Screenshots";
+
+function showMatrixelHomeSavedToast(relPath: string): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  window.dispatchEvent(new CustomEvent("matrixel:files-changed"));
+  try {
+    const existing = document.getElementById("mx-home-save-toast");
+    if (existing) existing.remove();
+    const el = document.createElement("div");
+    el.id = "mx-home-save-toast";
+    el.textContent = `💾 Gespeichert in ~/Matrixel-Heimat/${relPath}`;
+    el.style.cssText =
+      "position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:9999;padding:8px 16px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(15,23,42,0.9);color:#f8fafc;border:1px solid rgba(56,189,248,0.45);backdrop-filter:blur(12px);box-shadow:0 10px 30px rgba(0,0,0,0.35);pointer-events:none;";
+    document.body.appendChild(el);
+    window.setTimeout(() => el.remove(), 2800);
+  } catch {
+    // ignore DOM toast errors
+  }
+}
+
+export async function saveTextToMatrixelHome(
+  content: string,
+  filename: string,
+  room: MatrixelHomeSaveRoom = "Dokumente"
+): Promise<{ ok: boolean; relPath?: string }> {
+  if (isAndroidOrNativeMobile()) return { ok: false };
+  try {
+    const res = await fetch("/api/files/save-to-room", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "Matrixel" },
+      body: JSON.stringify({ room, fileName: filename, content }),
+    });
+    if (!res.ok) return { ok: false };
+    const data = (await res.json()) as { ok?: boolean; relPath?: string };
+    if (data?.ok && data.relPath) {
+      showMatrixelHomeSavedToast(data.relPath);
+      return { ok: true, relPath: data.relPath };
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function saveBlobToMatrixelHome(
+  blob: Blob,
+  filename: string,
+  room: MatrixelHomeSaveRoom = "Dokumente"
+): Promise<{ ok: boolean; relPath?: string }> {
+  if (isAndroidOrNativeMobile()) return { ok: false };
+  try {
+    const dataUrl = await blobToDataUrl(blob);
+    const comma = dataUrl.indexOf(",");
+    const dataBase64 = comma >= 0 ? dataUrl.slice(comma + 1) : "";
+    if (!dataBase64) return { ok: false };
+    const res = await fetch("/api/files/save-to-room", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "Matrixel" },
+      body: JSON.stringify({ room, fileName: filename, dataBase64 }),
+    });
+    if (!res.ok) return { ok: false };
+    const data = (await res.json()) as { ok?: boolean; relPath?: string };
+    if (data?.ok && data.relPath) {
+      showMatrixelHomeSavedToast(data.relPath);
+      return { ok: true, relPath: data.relPath };
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function exportFileCrossPlatform(
   filename: string,
   content: string,
-  mimeType = 'application/json'
+  mimeType = 'application/json',
+  targetRoom: MatrixelHomeSaveRoom = 'Dokumente'
 ): Promise<CrossPlatformExportResult> {
+  // 0a. Auf Android-Tablet (>= 768px) zusätzlich automatisch ins passende Matrixel-Heimat-Zimmer spiegeln
+  try {
+    if (isNativeAndroidApp() && typeof window !== 'undefined' && window.innerWidth >= 768) {
+      await defaultTabletHomeVaultAdapter.saveBinaryOrTextToRoom(targetRoom, filename, { content, mimeType });
+    }
+  } catch {}
+
   // 0. Native Android (Capacitor): 1-tap direct save to Downloads/Matrixel without Share Sheet
   try {
     if (Capacitor.isNativePlatform()) {
@@ -187,7 +269,13 @@ export async function exportFileCrossPlatform(
     }
   }
 
-  // 3. Desktop / Web standard Blob download
+  // 3. Matrixel-OS Heimatordner (direkt nach ~/Matrixel-Heimat/<Zimmer>)
+  const homeSaved = await saveTextToMatrixelHome(content, filename, targetRoom);
+  if (homeSaved.ok) {
+    return { ok: true, method: 'server-bridge', savedOnDisk: true };
+  }
+
+  // 4. Web fallback Blob download
   triggerClassicBlobDownload(filename, content, mimeType);
   return { ok: true, method: 'blob' };
 }
@@ -204,6 +292,14 @@ export async function saveImageBlobOnAndroidNative(
   try {
     if (!Capacitor.isNativePlatform()) return false;
     const dataUrl = await blobToDataUrl(blob);
+    try {
+      if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+        const comma = dataUrl.indexOf(',');
+        const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+        const room = safeFilename.toLowerCase().includes('screen') || safeFilename.toLowerCase().includes('blatt') ? 'Screenshots' : 'Atelier';
+        if (b64) await defaultTabletHomeVaultAdapter.saveBinaryOrTextToRoom(room, safeFilename, { dataBase64: b64, mimeType: blob.type || 'image/png' });
+      }
+    } catch {}
     const result = await MatrixelMedia.saveImage({
       source: dataUrl,
       filename: safeFilename,
@@ -285,6 +381,8 @@ export async function saveImageCrossPlatform(
     const res = await fetch(source);
     if (!res.ok) throw new Error(`HTTP_${res.status}`);
     const blob = await res.blob();
+    const homeSaved = await saveBlobToMatrixelHome(blob, safeFilename, 'Atelier');
+    if (homeSaved.ok) return true;
     triggerClassicBlobDownload(safeFilename, blob, blob.type || 'image/png');
     return true;
   } catch {

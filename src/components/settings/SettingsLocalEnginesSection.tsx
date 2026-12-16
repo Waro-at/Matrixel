@@ -209,7 +209,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
   };
 
   return (
-                <div data-hebamme-spot="set-local-presets" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
+                <div data-hebamme-spot="set-local-presets" className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] p-4 space-y-4">
                   {/* Quick Presets */}
                   <div className="space-y-1.5">
                     <span className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
@@ -229,7 +229,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                               transport: preset.transport,
                             })
                           }
-                          className="min-h-[36px] rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] px-3 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] transition-colors"
+                          className="min-h-[36px] rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-black/28 px-3 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] transition-colors"
                         >
                           {t(preset.labelKey)}
                         </button>
@@ -277,7 +277,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                             ? 'http://192.168.1.100:11434'
                             : 'http://localhost:1234/v1'
                         }
-                        className="w-full min-h-[44px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-3 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                        className="w-full min-h-[44px] rounded-xl bg-white/80 dark:bg-black/28 border border-black/12 dark:border-white/12 px-3 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                     </div>
 
@@ -304,14 +304,14 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                             ? `http://100.64.0.1:11434 (${t('modal.common.optional')})`
                             : `http://100.64.0.1:1234/v1 (${t('modal.common.optional')})`
                         }
-                        className="w-full min-h-[44px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-3 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                        className="w-full min-h-[44px] rounded-xl bg-white/80 dark:bg-black/28 border border-black/12 dark:border-white/12 px-3 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                       <p className="text-[11px] leading-relaxed text-[#5F6368] dark:text-[#9AA0A6]">
                         {t('settings.engines.localFallbackHint')}
                       </p>
 
                       {/* Ausklappbarer Multi-VPN / Open-Source-Tipp */}
-                      <details className="rounded-xl border border-black/8 dark:border-white/10 bg-white/70 dark:bg-[#1E1F20]/70 px-3 py-2">
+                      <details className="rounded-xl border border-black/8 dark:border-white/10 bg-white/65 dark:bg-black/25 px-3 py-2">
                         <summary className="cursor-pointer text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] select-none flex items-center gap-1.5">
                           <Globe className="w-3.5 h-3.5 text-[var(--lumina-accent-text)] shrink-0" />
                           <span>
@@ -447,7 +447,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                           })
                         }
                         placeholder={t('settings.engines.localBearerPlaceholder')}
-                        className="w-full min-h-[44px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-3 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                        className="w-full min-h-[44px] rounded-xl bg-white/80 dark:bg-black/28 border border-black/12 dark:border-white/12 px-3 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                     </div>
                   )}
@@ -521,10 +521,10 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                               key={m.id}
                               className={`min-h-[48px] flex items-center justify-between gap-1 rounded-xl border transition-colors ${
                                 isChosen
-                                  ? 'border-[var(--lumina-accent)] bg-white dark:bg-[#282A2C]'
+                                  ? 'border-[var(--lumina-accent)] bg-white dark:bg-white/[0.11]'
                                   : isEditingThis
-                                  ? 'border-[var(--lumina-accent)]/60 bg-white/90 dark:bg-[#242628]'
-                                  : 'border-black/8 dark:border-white/8 bg-white/60 dark:bg-[#1E1F20]/60 hover:bg-white dark:hover:bg-[#282A2C]'
+                                  ? 'border-[var(--lumina-accent)]/60 bg-white/90 dark:bg-white/[0.08]'
+                                  : 'border-black/8 dark:border-white/8 bg-white/60 dark:bg-black/25 hover:bg-white dark:hover:bg-white/[0.10]'
                               }`}
                             >
                               <button
@@ -650,7 +650,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                           setEditingModelId(null);
                         }}
                         placeholder={t('settings.engines.localModelPlaceholder')}
-                        className="flex-1 min-w-0 min-h-[44px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-3 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                        className="flex-1 min-w-0 min-h-[44px] rounded-xl bg-white/80 dark:bg-black/28 border border-black/12 dark:border-white/12 px-3 text-sm font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                       {(() => {
                         const isStdActiveLocal = isSameDefaultAi(
@@ -672,7 +672,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                             className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors shrink-0 disabled:opacity-40 ${
                               isStdActiveLocal
                                 ? 'border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300'
-                                : 'border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)]'
+                                : 'border-black/12 dark:border-white/12 bg-white/80 dark:bg-black/28 text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)]'
                             }`}
                             title={t('modal.set.saveLocalModelDefaultTitle')}
                           >
@@ -730,7 +730,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                     </div>
 
                     {wolConfig.enabled && (
-                      <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white/75 dark:bg-[#1E1F20]/75 p-3 space-y-3">
+                      <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-black/25 p-3 space-y-3">
                         <div className="space-y-1">
                           <label
                             htmlFor="wol-url-vpn"
@@ -744,7 +744,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                             value={wolConfig.urlVpn}
                             onChange={(e) => handleUpdateWolConfig({ urlVpn: e.target.value })}
                             placeholder={DEFAULT_WOL_URL_VPN}
-                            className="w-full min-h-[40px] rounded-xl bg-white dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                            className="w-full min-h-[40px] rounded-xl bg-white/85 dark:bg-black/35 border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                           />
                         </div>
 
@@ -761,7 +761,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                             value={wolConfig.urlLan}
                             onChange={(e) => handleUpdateWolConfig({ urlLan: e.target.value })}
                             placeholder="http://192.168.0.10:8080/wake"
-                            className="w-full min-h-[40px] rounded-xl bg-white dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                            className="w-full min-h-[40px] rounded-xl bg-white/85 dark:bg-black/35 border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                           />
                         </div>
 
@@ -778,7 +778,7 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                             value={wolConfig.mac}
                             onChange={(e) => handleUpdateWolConfig({ mac: e.target.value })}
                             placeholder={DEFAULT_WOL_MAC}
-                            className="w-full min-h-[40px] rounded-xl bg-white dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                            className="w-full min-h-[40px] rounded-xl bg-white/85 dark:bg-black/35 border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                           />
                         </div>
 

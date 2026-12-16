@@ -1,3 +1,4 @@
+import { MxSelect } from '../core/ui/MxSelect';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
@@ -1213,24 +1214,17 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 </button>
 
                 {categories.length > 1 && (
-                  <select
+                  <MxSelect
                     value=""
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        handleMoveNoteToOtherCategory(note.id, e.target.value);
-                      }
+                    placeholder="⇄ In Liste verschieben…"
+                    onChange={(targetCatId) => {
+                      if (targetCatId) handleMoveNoteToOtherCategory(note.id, targetCatId);
                     }}
-                    className="rounded-full bg-[var(--lumina-bg)]/85 px-2.5 py-1 text-xs text-[var(--lumina-text)] focus:outline-none"
-                  >
-                    <option value="">↪ In Liste…</option>
-                    {categories
-                      .filter((c) => c.id !== activeCategory?.id)
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.icon} {c.name}
-                        </option>
-                      ))}
-                  </select>
+                    options={categories
+                      .filter((c) => c.id !== activeCategory.id)
+                      .map((c) => ({ value: c.id, label: `${c.icon} ${c.name}` }))}
+                    width={240}
+                  />
                 )}
               </div>
 
@@ -1401,18 +1395,17 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 onSubmit={handleCreateList}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--lumina-surface)] shadow-sm shrink-0"
               >
-                <select
+                <MxSelect
                   value={newListIcon}
-                  onChange={(e) => setNewListIcon(e.target.value)}
-                  className="px-2 py-1 rounded-full bg-[var(--lumina-bg)] text-sm focus:outline-none"
-                  aria-label="Symbol wählen"
-                >
-                  {LIST_ICON_CHOICES.map((ic) => (
-                    <option key={ic} value={ic}>
-                      {ic}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => setNewListIcon(next)}
+                  options={LIST_ICON_CHOICES.map((ic) => ({
+                    value: ic,
+                    label: ic,
+                  }))}
+                  compact
+                  width={120}
+                  searchableThreshold={99}
+                />
                 <input
                   type="text"
                   value={newListName}
@@ -1564,17 +1557,17 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                 onSubmit={handleCommitRenameList}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--lumina-surface)] shadow-sm"
               >
-                <select
+                <MxSelect
                   value={renameListIcon}
-                  onChange={(e) => setRenameListIcon(e.target.value)}
-                  className="px-1.5 py-0.5 rounded-full bg-[var(--lumina-bg)] text-sm"
-                >
-                  {LIST_ICON_CHOICES.map((ic) => (
-                    <option key={ic} value={ic}>
-                      {ic}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => setRenameListIcon(next)}
+                  options={LIST_ICON_CHOICES.map((ic) => ({
+                    value: ic,
+                    label: ic,
+                  }))}
+                  compact
+                  width={120}
+                  searchableThreshold={99}
+                />
                 <input
                   type="text"
                   value={renameListText}
@@ -2419,24 +2412,17 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                                   {categories.length > 1 ? (
                                     <div className="inline-flex items-center gap-1.5 text-xs">
                                       <ArrowRightLeft className="w-3.5 h-3.5 text-[var(--lumina-text-muted)]" />
-                                      <select
+                                      <MxSelect
                                         value=""
-                                        onChange={(e) => {
-                                          if (e.target.value) {
-                                            handleMoveTodoToOtherCategory(todo.id, e.target.value);
-                                          }
+                                        placeholder="In andere Liste verschieben…"
+                                        onChange={(targetCatId) => {
+                                          if (targetCatId) handleMoveTodoToOtherCategory(todo.id, targetCatId);
                                         }}
-                                        className="rounded-full bg-[var(--lumina-bg)] px-2.5 py-1 text-xs text-[var(--lumina-text)] border border-[var(--lumina-border)]/50 focus:outline-none"
-                                      >
-                                        <option value="">In andere Liste verschieben…</option>
-                                        {categories
+                                        options={categories
                                           .filter((c) => c.id !== activeCategory.id)
-                                          .map((c) => (
-                                            <option key={c.id} value={c.id}>
-                                              {c.icon} {c.name}
-                                            </option>
-                                          ))}
-                                      </select>
+                                          .map((c) => ({ value: c.id, label: `${c.icon} ${c.name}` }))}
+                                        width={240}
+                                      />
                                     </div>
                                   ) : (
                                     <span />
@@ -2578,17 +2564,19 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 ml-auto">
-                    <select
+                    <MxSelect
                       value={noteSortMode}
-                      onChange={(e) => handleSetNoteSortMode(e.target.value as NoteSortMode)}
-                      className="mx-input px-2.5 py-1 text-xs cursor-pointer focus:outline-none"
-                      title="Sortierung der Notizen wählen"
-                    >
-                      <option value="manual">✋ Eigene Ordnung</option>
-                      <option value="recent">🕒 Zuletzt geändert</option>
-                      <option value="color">🎨 Nach Farbe</option>
-                      <option value="alpha">🔤 A–Z</option>
-                    </select>
+                      onChange={(next) => handleSetNoteSortMode(next as NoteSortMode)}
+                      options={[
+                        { value: 'manual', label: '✋ Eigene Ordnung' },
+                        { value: 'recent', label: '🕒 Zuletzt geändert' },
+                        { value: 'color', label: '🎨 Nach Farbe' },
+                        { value: 'alpha', label: '🔤 A–Z' },
+                      ]}
+                      compact
+                      width={200}
+                      align="right"
+                    />
 
                     <div className="mx-segment p-0.5 inline-flex items-center gap-0.5">
                       <button

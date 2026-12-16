@@ -9,6 +9,8 @@ import { isSameDefaultAi, type DefaultAiConfig } from '../../constants/defaultAi
 import { getAllProviderKeyStatuses, isNativeApp, removeApiKey, setApiKey } from '../../services/secureKeyStore';
 import { testNativeCloudApiKey } from '../../services/nativeCloudClient';
 import { SettingsCloudModelDefaultsCard } from './SettingsCloudModelDefaultsCard';
+import { purgeDeletedModelFromWorkbench } from '../../modules/workbench/workbenchAgent';
+import { clearEaselCloudModelIfMatches } from '../../modules/easel/easelDb';
 
 export interface SettingsCloudEnginesSectionProps {
   activeProfile: EngineProfile;
@@ -115,7 +117,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
     message: string;
   } | null>(null);
   const enabledCloudKeyList =
-    Array.isArray(settings.enabledCloudModels) && settings.enabledCloudModels.length > 0
+    Array.isArray(settings.enabledCloudModels)
       ? settings.enabledCloudModels
       : DEFAULT_ENABLED_CLOUD_MODELS;
   const enabledCloudKeySet = new Set(
@@ -486,44 +488,41 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
   };
 
   const handleRemoveCloudModel = (qualifiedKey: string) => {
-    const normalized = parseCloudModelKey(qualifiedKey).qualifiedKey;
-    const nextCustom = (settings.customCloudModels ?? []).filter(
-      (c) => toCloudModelKey(c.provider, c.modelId) !== normalized
-    );
-    const prevHiddenSet = new Set(
-      (settings.hiddenCloudModels ?? []).map((k) => parseCloudModelKey(k).qualifiedKey)
-    );
-    const isCurated = ALL_CURATED_CLOUD_MODELS.some((m) => m.id === normalized);
-    if (isCurated) {
+    const parsedDeleted = parseCloudModelKey(qualifiedKey);
+    const normalized = parsedDeleted.qualifiedKey;
+    const rawDeletedId = parsedDeleted.modelId;
+    const nextCustom = (settings.customCloudModels ?? []).filter((c) => toCloudModelKey(c.provider, c.modelId) !== normalized);
+    const prevHiddenSet = new Set((settings.hiddenCloudModels ?? []).map((k) => parseCloudModelKey(k).qualifiedKey));
+    if (ALL_CURATED_CLOUD_MODELS.some((m) => parseCloudModelKey(m.id).qualifiedKey === normalized)) {
       prevHiddenSet.add(normalized);
     }
-    const nextHidden = Array.from(prevHiddenSet);
-    const filteredEnabled = enabledCloudKeyList.filter(
-      (k) => parseCloudModelKey(k).qualifiedKey !== normalized
-    );
-    const fallbackPool = [
-      ...ALL_CURATED_CLOUD_MODELS.map((m) => m.id),
-      ...nextCustom.map((c) => toCloudModelKey(c.provider, c.modelId)),
-    ].filter((id) => !prevHiddenSet.has(parseCloudModelKey(id).qualifiedKey));
-    const nextEnabled =
-      filteredEnabled.length > 0
-        ? filteredEnabled
-        : fallbackPool.length > 0
-        ? [fallbackPool[0]]
-        : [DEFAULT_ENABLED_CLOUD_MODELS[0]];
-
+    const nextEnabled = enabledCloudKeyList.filter((k) => parseCloudModelKey(k).qualifiedKey !== normalized);
     onUpdateSettings({
       customCloudModels: nextCustom,
-      hiddenCloudModels: nextHidden,
+      hiddenCloudModels: Array.from(prevHiddenSet),
       enabledCloudModels: nextEnabled,
     });
-    if (parseCloudModelKey(activeProfile.selectedModel).qualifiedKey === normalized && nextEnabled[0]) {
+    const nextDefs: NonNullable<EngineProfile['modelDefaults']> = {};
+    let hadDef = false;
+    for (const [k, v] of Object.entries(activeProfile.modelDefaults ?? {})) {
+      if (parseCloudModelKey(k).qualifiedKey === normalized || k === rawDeletedId) hadDef = true;
+      else nextDefs[k] = v;
+    }
+    const activeNorm = activeProfile.selectedModel.trim() ? parseCloudModelKey(activeProfile.selectedModel).qualifiedKey : '';
+    const resetSel = activeNorm === normalized || activeProfile.selectedModel.trim() === rawDeletedId || nextEnabled.length === 0;
+    if (resetSel || hadDef) {
       onUpdateProfile({
         ...activeProfile,
-        selectedModel: nextEnabled[0],
+        selectedModel: resetSel ? (nextEnabled[0] ?? '') : activeProfile.selectedModel,
+        modelDefaults: nextDefs,
       });
     }
-    if (editingModelId && parseCloudModelKey(editingModelId).qualifiedKey === normalized) {
+    if (defaultAi && (isSameDefaultAi(defaultAi, activeProfile.id, normalized) || isSameDefaultAi(defaultAi, activeProfile.id, rawDeletedId) || parseCloudModelKey(defaultAi.model).qualifiedKey === normalized)) {
+      onClearDefaultAi();
+    }
+    purgeDeletedModelFromWorkbench(normalized, rawDeletedId);
+    clearEaselCloudModelIfMatches(rawDeletedId, parsedDeleted.provider);
+    if (nextEnabled.length === 0 || (editingModelId && parseCloudModelKey(editingModelId).qualifiedKey === normalized)) {
       setEditingModelId(null);
     }
   };
@@ -610,7 +609,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                 const envLineSample = `${activeProviderMeta.envVar}="${t('modal.set.envPlaceholderValue')}"`;
 
                 return (
-    <div data-hebamme="api-keys" data-hebamme-spot="set-cloud-apikey" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
+    <div data-hebamme="api-keys" data-hebamme-spot="set-cloud-apikey" className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] p-4 space-y-4">
                     {/* Beginner Guide + Purpose */}
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0 space-y-0.5">
@@ -627,7 +626,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                     </div>
 
                     {/* Beginner Info Banner */}
-                    <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#444746] dark:text-[#C4C7C5]">
+                    <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#444746] dark:text-[#C4C7C5]">
                       <span className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                         {t('settings.engines.beginnerTitle')}
                       </span>{' '}
@@ -654,8 +653,8 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                             }}
                             className={`min-h-[54px] flex flex-col items-start justify-between rounded-xl border px-2.5 py-2 text-left transition-colors ${
                               isSelected
-                                ? 'border-[var(--lumina-accent)] bg-white dark:bg-[#282A2C]'
-                                : 'border-black/10 dark:border-white/10 bg-white/60 dark:bg-[#1E1F20]/70 hover:bg-white dark:hover:bg-[#242628]'
+                                ? 'border-[var(--lumina-accent)] bg-white dark:bg-white/[0.11]'
+                                : 'border-black/10 dark:border-white/10 bg-white/60 dark:bg-black/25 hover:bg-white dark:hover:bg-white/[0.08]'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1 w-full">
@@ -685,7 +684,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                     </div>
 
                     {/* Active Provider Info & Setup Hint */}
-                    <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3.5 space-y-2.5">
+                    <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 p-3.5 space-y-2.5">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex items-center gap-2">
@@ -767,7 +766,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                         );
                         const showInputArea = !keyIsActive || expandServerKeyBox || nativePlatform;
                         return (
-                          <div className="rounded-xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-3 space-y-2.5">
+                          <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] p-3 space-y-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                                 <KeyRound className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
@@ -827,7 +826,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                                       }
                                       autoComplete="off"
                                       spellCheck={false}
-                                      className="w-full min-h-[40px] rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] pl-3 pr-20 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                                      className="w-full min-h-[40px] rounded-lg border border-black/12 dark:border-white/12 bg-white/80 dark:bg-black/28 pl-3 pr-20 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                                     />
                                     <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
                                       <button
@@ -875,7 +874,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                                       (!nativeKeyInput.trim() && !keyIsActive)
                                     }
                                     onClick={() => void handleTestNativeKey(activeProviderMeta.id)}
-                                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/8 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-black/12 dark:border-white/12 bg-white/80 dark:bg-black/28 px-3 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/8 disabled:opacity-40 disabled:pointer-events-none transition-colors"
                                   >
                                     <RefreshCw
                                       className={'w-3.5 h-3.5 ' + (nativeKeyBusy === 'test' ? 'animate-spin' : '')}
@@ -936,7 +935,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                             onClick={() => setCloudCategoryFilter(tab.id)}
                             className={`min-h-[34px] rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap truncate transition-colors ${
                               cloudCategoryFilter === tab.id
-                                ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
+                                ? 'bg-white dark:bg-white/[0.11] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
                                 : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
                             }`}
                           >
@@ -971,10 +970,10 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                             key={qualifiedKey}
                             className={`rounded-xl border transition-colors flex flex-col justify-between ${
                               isChosen
-                                ? 'border-[var(--lumina-accent)] bg-white dark:bg-[#282A2C]'
+                                ? 'border-[var(--lumina-accent)] bg-white dark:bg-white/[0.11]'
                                 : isEditingThis
-                                ? 'border-[var(--lumina-accent)]/60 bg-white/95 dark:bg-[#242628]'
-                                : 'border-black/10 dark:border-white/10 bg-white/75 dark:bg-[#1E1F20] hover:bg-white dark:hover:bg-[#282A2C]'
+                                ? 'border-[var(--lumina-accent)]/60 bg-white/90 dark:bg-white/[0.08]'
+                                : 'border-black/10 dark:border-white/10 bg-white/70 dark:bg-black/25 hover:bg-white dark:hover:bg-white/[0.10]'
                             }`}
                           >
                             <button
@@ -1153,13 +1152,13 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                               ? t('settings.engines.addModelPlaceholderOpenai')
                               : t('settings.engines.addModelPlaceholderMistral')
                           }
-                          className="flex-1 min-h-[38px] rounded-xl bg-white dark:bg-[#1E1F20] border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                          className="flex-1 min-h-[38px] rounded-xl bg-white/80 dark:bg-black/28 border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                         />
                         <button
                           type="button"
                           disabled={!customCloudInput.trim()}
                           onClick={() => handleAddCustomCloudModel(activeProviderMeta.id)}
-                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] disabled:opacity-40 transition-colors shrink-0"
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-black/12 dark:border-white/12 bg-white/80 dark:bg-black/28 px-3 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] disabled:opacity-40 transition-colors shrink-0"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>{t('common.add')}</span>
@@ -1167,7 +1166,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                       </div>
 
                       {liveModelsForProvider.length > 0 && (
-                        <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3 space-y-2">
+                        <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-black/28 p-3 space-y-2">
                           <div className="space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
                               <span>
@@ -1181,7 +1180,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                                 value={liveModelFilter}
                                 onChange={(e) => setLiveModelFilter(e.target.value)}
                                 placeholder="🔍 Modell suchen (z. B. flash, lite, hydrogen, qwen)…"
-                                className="min-w-[210px] flex-1 sm:flex-initial rounded-lg border border-black/12 dark:border-white/15 bg-[#F8F9FA] dark:bg-[#131314] px-2.5 py-1 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]"
+                                className="min-w-[210px] flex-1 sm:flex-initial rounded-lg border border-black/12 dark:border-white/15 bg-white/60 dark:bg-white/[0.04] px-2.5 py-1 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]"
                               />
                             </div>
                             <div className="flex flex-wrap gap-1.5">
@@ -1333,7 +1332,8 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                       )}
                     </div>
 
-                    <SettingsCloudModelDefaultsCard
+                    {Boolean(targetEditModelId && targetCloudMeta) && (
+<SettingsCloudModelDefaultsCard
               baselineCloudThinking={baselineCloudThinking}
               currentModelId={currentModelId}
               draftDefaults={draftDefaults}
@@ -1351,6 +1351,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
               settings={settings}
               targetCloudMeta={targetCloudMeta}
             />
+)}
                   </div>
                 );
 };

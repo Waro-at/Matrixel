@@ -293,6 +293,7 @@ export async function collectSettingsBackupPayload(): Promise<SettingsBackupPayl
     }
     const hasLocalMemContent = Boolean(
       globalMemory.coreEssence?.trim() ||
+      globalMemory.architectureDirective?.trim() ||
       globalMemory.projectStenogram?.trim() ||
       (globalMemory.pinnedBlocks && globalMemory.pinnedBlocks.length > 0)
     );

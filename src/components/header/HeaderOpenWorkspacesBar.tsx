@@ -78,7 +78,7 @@ export const HeaderOpenWorkspacesBar: React.FC<HeaderOpenWorkspacesBarProps> = (
             className="inline-flex items-center gap-1.5 outline-none"
           >
             <EaselIcon className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">{isEn ? 'Stage' : 'Bühne'}</span>
+            <span className="hidden sm:inline">{isEn ? 'Studio' : 'Atelier'}</span>
           </button>
           <button
             type="button"

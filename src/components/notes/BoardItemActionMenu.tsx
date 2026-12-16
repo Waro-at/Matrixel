@@ -1,5 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useRef, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
@@ -17,87 +16,7 @@ import {
 import type { NoteCardColor } from '../../services/notesTodoStorage';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { NoteColorSwatchPicker } from './noteColorGrammar';
-
-function usePortalMenuPosition(open: boolean, close: () => void) {
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const [coords, setCoords] = useState<{ top: number; left: number }>({ top: -9999, left: -9999 });
-
-  const updatePosition = useCallback(() => {
-    const btn = triggerRef.current;
-    const menu = menuRef.current;
-    if (!btn || !menu) return;
-    const rect = btn.getBoundingClientRect();
-    const menuRect = menu.getBoundingClientRect();
-    const menuWidth = menuRect.width || 224;
-    const menuHeight = menuRect.height || 240;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const margin = 8;
-
-    let left = rect.right - menuWidth;
-    if (left < margin) left = margin;
-    if (left + menuWidth > vw - margin) left = Math.max(margin, vw - menuWidth - margin);
-
-    const spaceBelow = vh - rect.bottom;
-    let top = rect.bottom + 6;
-    if (spaceBelow < menuHeight + 12 && rect.top > menuHeight + 12) {
-      top = rect.top - menuHeight - 6;
-    } else if (top + menuHeight > vh - margin) {
-      top = Math.max(margin, vh - menuHeight - margin);
-    }
-
-    setCoords({ top, left });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    updatePosition();
-    const raf = window.requestAnimationFrame(updatePosition);
-    return () => window.cancelAnimationFrame(raf);
-  }, [open, updatePosition]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (
-        target &&
-        !menuRef.current?.contains(target) &&
-        !triggerRef.current?.contains(target)
-      ) {
-        close();
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        close();
-      }
-    };
-    const handleScrollOrResize = (e: Event) => {
-      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
-        return;
-      }
-      close();
-    };
-
-    document.addEventListener('mousedown', handlePointerDown, true);
-    document.addEventListener('touchstart', handlePointerDown, true);
-    window.addEventListener('keydown', handleKeyDown, true);
-    window.addEventListener('scroll', handleScrollOrResize, true);
-    window.addEventListener('resize', handleScrollOrResize);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown, true);
-      document.removeEventListener('touchstart', handlePointerDown, true);
-      window.removeEventListener('keydown', handleKeyDown, true);
-      window.removeEventListener('scroll', handleScrollOrResize, true);
-      window.removeEventListener('resize', handleScrollOrResize);
-    };
-  }, [open, close]);
-
-  return { triggerRef, menuRef, coords };
-}
+import { MxMenuPopover, type MxMenuItem } from '../../core/ui/MxMenuPopover';
 
 export interface TodoActionMenuProps {
   hasDue: boolean;
@@ -121,8 +40,53 @@ export const TodoActionMenu: React.FC<TodoActionMenuProps> = ({
 }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  const { triggerRef, menuRef, coords } = usePortalMenuPosition(open, close);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const items: MxMenuItem[] = [
+    {
+      id: 'edit',
+      label: t('boardMenu.edit'),
+      icon: <Pencil className="w-3.5 h-3.5" />,
+      onSelect: onEdit,
+    },
+    {
+      id: 'reminder',
+      label: t('boardMenu.reminder'),
+      icon: <Bell className="w-3.5 h-3.5" />,
+      accent: hasDue,
+      onSelect: onToggleDuePicker,
+    },
+    ...(hasDescription
+      ? [
+          {
+            id: 'details',
+            label: t('boardMenu.toggleDetails'),
+            icon: <FileText className="w-3.5 h-3.5" />,
+            onSelect: onToggleExpand,
+          },
+        ]
+      : []),
+    {
+      id: 'up',
+      label: t('boardMenu.moveUp'),
+      icon: <ChevronUp className="w-3.5 h-3.5" />,
+      onSelect: () => onMove(-1),
+    },
+    {
+      id: 'down',
+      label: t('boardMenu.moveDown'),
+      icon: <ChevronDown className="w-3.5 h-3.5" />,
+      onSelect: () => onMove(1),
+    },
+    {
+      id: 'delete',
+      label: t('boardMenu.deleteTodo'),
+      icon: <Trash2 className="w-3.5 h-3.5" />,
+      danger: true,
+      dividerBefore: true,
+      onSelect: onDelete,
+    },
+  ];
 
   return (
     <>
@@ -137,113 +101,19 @@ export const TodoActionMenu: React.FC<TodoActionMenuProps> = ({
         title={t('boardMenu.moreActions')}
         aria-label={t('boardMenu.moreActions')}
         aria-expanded={open}
-        className="mx-icon-ghost p-1.5 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:text-[var(--lumina-text)] transition-opacity shrink-0 cursor-pointer"
+        className="mx-icon-ghost p-1.5 rounded-full opacity-75 hover:opacity-100 transition-opacity shrink-0 cursor-pointer"
+        style={{ color: 'var(--mx-card-fg)' }}
       >
         <MoreVertical className="w-4 h-4" />
       </button>
 
-      {open &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            ref={menuRef}
-            data-mx-modal="window"
-            onClick={(e) => e.stopPropagation()}
-            style={{ top: coords.top, left: coords.left }}
-            className="mx-window fixed z-[260] min-w-[215px] p-1.5 shadow-xl text-xs select-none"
-          >
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onEdit();
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[var(--lumina-text)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-            >
-              <Pencil className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-              <span>{t('boardMenu.edit')}</span>
-            </button>
-
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onToggleDuePicker();
-              }}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-black/5 dark:hover:bg-white/10 transition-colors ${
-                hasDue
-                  ? 'text-violet-600 dark:text-violet-300 font-semibold'
-                  : 'text-[var(--lumina-text)]'
-              }`}
-            >
-              <Bell
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  hasDue ? 'text-violet-500' : 'text-[var(--lumina-text-muted)]'
-                }`}
-              />
-              <span>{t('boardMenu.reminder')}</span>
-            </button>
-
-            {hasDescription && (
-              <button
-                type="button"
-                data-mx-ghost="true"
-                onClick={() => {
-                  close();
-                  onToggleExpand();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[var(--lumina-text)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-              >
-                <FileText className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-                <span>{t('boardMenu.toggleDetails')}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onMove(-1);
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[var(--lumina-text)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-            >
-              <ChevronUp className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-              <span>{t('boardMenu.moveUp')}</span>
-            </button>
-
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onMove(1);
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[var(--lumina-text)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-            >
-              <ChevronDown className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-              <span>{t('boardMenu.moveDown')}</span>
-            </button>
-
-            <div className="my-1 border-t border-[var(--lumina-border)]/50" />
-
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onDelete();
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors font-medium"
-            >
-              <Trash2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{t('boardMenu.deleteTodo')}</span>
-            </button>
-          </div>,
-          document.body
-        )}
+      <MxMenuPopover
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        anchorRef={triggerRef}
+        items={items}
+        width={224}
+      />
     </>
   );
 };
@@ -275,8 +145,58 @@ export const NoteActionMenu: React.FC<NoteActionMenuProps> = ({
 }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  const { triggerRef, menuRef, coords } = usePortalMenuPosition(open, close);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const items: MxMenuItem[] = [
+    {
+      id: 'edit',
+      label: t('boardMenu.edit'),
+      icon: <Pencil className="w-3.5 h-3.5" />,
+      onSelect: onEdit,
+    },
+    {
+      id: 'collapse',
+      label: isCollapsed ? t('boardMenu.expandNote') : t('boardMenu.collapseNote'),
+      icon: isCollapsed ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />,
+      onSelect: onToggleCollapse,
+    },
+    ...(canMoveTop
+      ? [
+          {
+            id: 'top',
+            label: t('boardMenu.moveTop'),
+            icon: <ArrowUpToLine className="w-3.5 h-3.5" />,
+            onSelect: () => onMove('top' as const),
+          },
+        ]
+      : []),
+    {
+      id: 'up',
+      label: t('boardMenu.moveUp'),
+      icon: <ChevronUp className="w-3.5 h-3.5" />,
+      onSelect: () => onMove(-1),
+    },
+    {
+      id: 'down',
+      label: t('boardMenu.moveDown'),
+      icon: <ChevronDown className="w-3.5 h-3.5" />,
+      onSelect: () => onMove(1),
+    },
+    {
+      id: 'archive',
+      label: isArchived ? t('boardMenu.unarchiveNote') : t('boardMenu.archiveNote'),
+      icon: isArchived ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />,
+      onSelect: onToggleArchive,
+    },
+    {
+      id: 'delete',
+      label: t('boardMenu.deleteNote'),
+      icon: <Trash2 className="w-3.5 h-3.5" />,
+      danger: true,
+      dividerBefore: true,
+      onSelect: onDelete,
+    },
+  ];
 
   return (
     <>
@@ -291,140 +211,34 @@ export const NoteActionMenu: React.FC<NoteActionMenuProps> = ({
         title={t('boardMenu.moreActions')}
         aria-label={t('boardMenu.moreActions')}
         aria-expanded={open}
-        className="mx-icon-ghost p-1.5 rounded-full text-[var(--lumina-text-muted)] opacity-75 hover:opacity-100 hover:text-[var(--lumina-text)] transition-opacity shrink-0 cursor-pointer"
+        className="mx-icon-ghost p-1.5 rounded-full opacity-75 hover:opacity-100 transition-opacity shrink-0 cursor-pointer"
+        style={{ color: 'var(--mx-card-fg)' }}
       >
         <MoreVertical className="w-4 h-4" />
       </button>
 
-      {open &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            ref={menuRef}
-            data-mx-modal="window"
-            onClick={(e) => e.stopPropagation()}
-            style={{ top: coords.top, left: coords.left }}
-            className="mx-window fixed z-[260] min-w-[232px] p-1.5 shadow-xl text-xs select-none"
-          >
-            <div className="px-2.5 py-2 flex items-center justify-between gap-3 border-b border-[var(--lumina-border)]/50 mb-1">
-              <span className="text-[11px] font-semibold text-[var(--lumina-text-muted)] shrink-0">
-                {t('boardMenu.colorLabel')}
-              </span>
-              <NoteColorSwatchPicker
-                value={currentColor}
-                onSelect={(c) => {
-                  onSelectColor(c);
-                  close();
-                }}
-                size="md"
-              />
-            </div>
-
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onEdit();
+      <MxMenuPopover
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        anchorRef={triggerRef}
+        width={242}
+        headerSlot={
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold opacity-75 shrink-0">
+              {t('boardMenu.colorLabel')}
+            </span>
+            <NoteColorSwatchPicker
+              value={currentColor}
+              onSelect={(c) => {
+                onSelectColor(c);
+                setOpen(false);
               }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[var(--lumina-text)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-            >
-              <Pencil className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-              <span>{t('boardMenu.edit')}</span>
-            </button>
-
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onToggleCollapse();
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[var(--lumina-text)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-            >
-              {isCollapsed ? (
-                <Maximize2 className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-              ) : (
-                <Minimize2 className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-              )}
-              <span>{isCollapsed ? t('boardMenu.expandNote') : t('boardMenu.collapseNote')}</span>
-            </button>
-
-            {canMoveTop && (
-              <button
-                type="button"
-                data-mx-ghost="true"
-                onClick={() => {
-                  close();
-                  onMove('top');
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[var(--lumina-text)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-              >
-                <ArrowUpToLine className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-                <span>{t('boardMenu.moveTop')}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onMove(-1);
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[var(--lumina-text)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-            >
-              <ChevronUp className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-              <span>{t('boardMenu.moveUp')}</span>
-            </button>
-
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onMove(1);
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[var(--lumina-text)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-            >
-              <ChevronDown className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-              <span>{t('boardMenu.moveDown')}</span>
-            </button>
-
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onToggleArchive();
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-[var(--lumina-text)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-            >
-              {isArchived ? (
-                <ArchiveRestore className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-              ) : (
-                <Archive className="w-3.5 h-3.5 text-[var(--lumina-text-muted)] shrink-0" />
-              )}
-              <span>{isArchived ? t('boardMenu.unarchiveNote') : t('boardMenu.archiveNote')}</span>
-            </button>
-
-            <div className="my-1 border-t border-[var(--lumina-border)]/50" />
-
-            <button
-              type="button"
-              data-mx-ghost="true"
-              onClick={() => {
-                close();
-                onDelete();
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors font-medium"
-            >
-              <Trash2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{t('boardMenu.deleteNote')}</span>
-            </button>
-          </div>,
-          document.body
-        )}
+              size="md"
+            />
+          </div>
+        }
+        items={items}
+      />
     </>
   );
 };

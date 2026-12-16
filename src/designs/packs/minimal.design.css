@@ -26,8 +26,22 @@ html[data-design="minimal"] {
   --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 88%, transparent);
   --mx-roller-blur: 14px;
   --mx-roller-shadow: 0 -2px 12px rgba(0, 0, 0, 0.04);
+  --mx-font-sans: Inter, system-ui, -apple-system, sans-serif;
+  --mx-font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent) 24%, #e2e8f0);
+  --mx-selection-fg: #0f172a;
+  --mx-tooltip-bg: rgba(15, 23, 42, 0.92);
+  --mx-tooltip-fg: #f8fafc;
+  --mx-tooltip-border: transparent;
+  --mx-tooltip-radius: 12px;
+  --mx-tooltip-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.20);
+  --mx-divider: color-mix(in srgb, var(--lumina-accent) 10%, rgba(128, 128, 128, 0.12));
+  --mx-scrollbar-thumb: rgba(100, 116, 139, 0.24);
   /* Code-Editor-Bühne */
-  --mx-code-bg: var(--lumina-bg);
+  --mx-code-bg: #f8fafc;
+  --mx-code-fg: #0f172a;
+  --mx-code-header-bg: #f1f5f9;
+  --mx-code-border: transparent;
   --mx-code-gutter-bg: transparent;
   --mx-code-tab-radius: 8px;
   /* Visuelles Dateisystem */
@@ -64,6 +78,18 @@ html[data-design="minimal"] {
 
 html.dark[data-design="minimal"] {
   --mx-divider-color: rgba(255, 255, 255, 0.07);
+  --mx-divider: rgba(255, 255, 255, 0.07);
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent) 42%, #1e293b);
+  --mx-selection-fg: #f8fafc;
+  --mx-tooltip-bg: rgba(15, 23, 42, 0.96);
+  --mx-tooltip-fg: #f8fafc;
+  --mx-tooltip-border: transparent;
+  --mx-tooltip-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.58);
+  --mx-scrollbar-thumb: rgba(148, 163, 184, 0.22);
+  --mx-code-bg: #0b1120;
+  --mx-code-fg: #e2e8f0;
+  --mx-code-header-bg: #111827;
+  --mx-code-border: transparent;
   --mx-card-bg: rgba(255, 255, 255, 0.035);
   --mx-input-bg: rgba(255, 255, 255, 0.045);
   --mx-btn-soft-bg: rgba(255, 255, 255, 0.05);

@@ -167,7 +167,7 @@ import { Capacitor } from '@capacitor/core';
 import type { ActivityStep, Attachment, ChatAttachment, ChatMessage } from '../types/chat';
 import { getAttachmentBlob, getAttachmentObjectUrl } from '../services/p2pSync';
 import { nativeFetch } from '../services/nativeHttp';
-import { saveAttachmentBlobOnAndroidNative, saveImageCrossPlatform } from '../utils/exportFile';
+import { exportFileCrossPlatform, saveAttachmentBlobOnAndroidNative, saveBlobToMatrixelHome, saveImageCrossPlatform } from '../utils/exportFile';
 import {
   DEFAULT_USER_AVATAR,
   DEFAULT_USER_NAME,
@@ -1272,6 +1272,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           window.dispatchEvent(new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } }));
         }, 140);
       } else {
+        const homePng = await saveBlobToMatrixelHome(pngBlob, `Matrixel-Diagramm-${Date.now()}.png`, "Atelier");
+        if (homePng.ok) return;
         const pngUrl = URL.createObjectURL(pngBlob);
         const a = document.createElement('a');
         a.href = pngUrl;
@@ -1332,15 +1334,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     );
     // UTF-8 BOM + Semikolon für sofortiges Öffnen in LibreOffice Calc / Excel mit deutschen Umlauten
     const csvContent = '\uFEFF' + csvRows.join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Matrixel-Tabelle-\${msgId.slice(0, 6)}-\${tableIdx + 1}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+    void exportFileCrossPlatform(`Matrixel-Tabelle-${msgId.slice(0, 6)}-${tableIdx + 1}.csv`, csvContent, 'text/csv;charset=utf-8', 'Dokumente');
   };
 
   const handleCopyTableTsv = async (table: string[][], msgId: string) => {

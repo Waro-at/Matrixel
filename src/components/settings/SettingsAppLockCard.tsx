@@ -3,6 +3,7 @@ import { Eye, EyeOff, Lock } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { type AppSettings } from '../../types/chat';
 import { getAppLockEnabled, getAppLockTimeout, hasAppLockHash, setAppLockEnabled, setAppLockSecret, setAppLockTimeout, subscribeAppLockConfigChange, type AppLockTimeout } from '../../services/appLockService';
+import { MxSelect } from '../../core/ui/MxSelect';
 
 export interface SettingsAppLockCardProps {
   isOpen: boolean;
@@ -102,7 +103,7 @@ export const SettingsAppLockCard: React.FC<SettingsAppLockCardProps> = ({
   const isActive = appLockEnabledState && appLockHasHashState;
 
   return (
-      <div data-hebamme-spot="set-data-applock" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
+      <div data-hebamme-spot="set-data-applock" className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] p-4 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Lock className="w-4 h-4 shrink-0 text-[var(--lumina-accent-text)]" />
@@ -126,7 +127,7 @@ export const SettingsAppLockCard: React.FC<SettingsAppLockCardProps> = ({
           )}
         </div>
 
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] px-3.5 py-2.5">
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 px-3.5 py-2.5">
           <div className="min-w-0">
             <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
               {t('appLock.enableTitle')}
@@ -194,7 +195,7 @@ export const SettingsAppLockCard: React.FC<SettingsAppLockCardProps> = ({
                     ? t('appLock.secretStoredPlaceholder')
                     : t('appLock.secretInputPlaceholder')
                 }
-                className="w-full min-h-[42px] rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] pl-3 pr-10 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                className="w-full min-h-[42px] rounded-xl border border-black/12 dark:border-white/12 bg-white/80 dark:bg-black/28 pl-3 pr-10 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
               />
               <button
                 type="button"
@@ -218,30 +219,33 @@ export const SettingsAppLockCard: React.FC<SettingsAppLockCardProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-          <label className="block space-y-1">
+          <div className="block space-y-1">
             <span className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
               {t('appLock.autoLockLabel')}
             </span>
-            <select
+            <MxSelect
               value={appLockTimeoutState}
-              onChange={(e) => {
-                const next = e.target.value as AppLockTimeout;
-                setAppLockTimeoutState(next);
-                setAppLockTimeout(next);
+              onChange={(next) => {
+                const nextTimeout = next as AppLockTimeout;
+                setAppLockTimeoutState(nextTimeout);
+                setAppLockTimeout(nextTimeout);
               }}
-              className="w-full min-h-[42px] rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
-            >
-              <option value="start">{t('appLock.timeoutStart')}</option>
-              <option value="1">{t('appLock.timeout1')}</option>
-              <option value="5">{t('appLock.timeout5')}</option>
-              <option value="15">{t('appLock.timeout15')}</option>
-            </select>
-          </label>
+              options={[
+                { value: 'start', label: t('appLock.timeoutStart') },
+                { value: '1', label: t('appLock.timeout1') },
+                { value: '5', label: t('appLock.timeout5') },
+                { value: '15', label: t('appLock.timeout15') },
+              ]}
+              compact={false}
+              width={250}
+              className="w-full"
+            />
+          </div>
 
           <button
             type="button"
             onClick={handleTestAppLockNow}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] hover:bg-black/5 dark:hover:bg-white/6 px-3.5 py-2 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors"
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-black/12 dark:border-white/12 bg-white/80 dark:bg-black/28 hover:bg-black/5 dark:hover:bg-white/6 px-3.5 py-2 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors"
           >
             <span>{t('appLock.lockNowTest')}</span>
           </button>

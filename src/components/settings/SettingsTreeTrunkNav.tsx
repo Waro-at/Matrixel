@@ -1,0 +1,210 @@
+import React from 'react';
+import {
+  Blocks,
+  Cpu,
+  FolderHeart,
+  Palette,
+  ShieldCheck,
+  Users,
+  Volume2,
+} from 'lucide-react';
+import {
+  defaultSettingsRegistry,
+  type SettingsBranchId,
+  type SettingsBranchNode,
+} from '../../core/settings/SettingsGovernanceRegistry';
+
+export interface SettingsTreeTrunkNavProps {
+  activeBranch: SettingsBranchId;
+  isLivingRoom: boolean;
+  conferenceEnabled: boolean;
+  connectedPeersCount: number;
+  branchSummaries: Record<SettingsBranchId, string>;
+  onSelectBranch: (branch: SettingsBranchId) => void;
+}
+
+function getBranchIcon(id: SettingsBranchId) {
+  switch (id) {
+    case 'appearance':
+      return <Palette className="w-4 h-4 shrink-0" />;
+    case 'voice':
+      return <Volume2 className="w-4 h-4 shrink-0" />;
+    case 'intelligence':
+      return <Cpu className="w-4 h-4 shrink-0" />;
+    case 'security':
+      return <ShieldCheck className="w-4 h-4 shrink-0" />;
+    case 'storage':
+      return <FolderHeart className="w-4 h-4 shrink-0" />;
+    case 'modules':
+      return <Blocks className="w-4 h-4 shrink-0" />;
+    case 'conference':
+      return <Users className="w-4 h-4 shrink-0" />;
+  }
+}
+
+export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
+  activeBranch,
+  isLivingRoom,
+  conferenceEnabled,
+  connectedPeersCount,
+  branchSummaries,
+  onSelectBranch,
+}) => {
+  const trunkBranches = defaultSettingsRegistry.getBranches('trunk');
+  const programBranches = defaultSettingsRegistry
+    .getBranches('programs')
+    .filter((b) => (b.id === 'conference' ? conferenceEnabled : true));
+
+  const renderBranchButton = (node: SettingsBranchNode) => {
+    const active = activeBranch === node.id;
+    const summary = branchSummaries[node.id] || node.subtitle;
+
+    if (isLivingRoom) {
+      return (
+        <button
+          key={node.id}
+          type="button"
+          onClick={() => onSelectBranch(node.id)}
+          className={`group relative w-full flex items-center gap-3 pl-9 pr-4 py-3.5 rounded-[24px] text-left transition-all duration-250 ${
+            active
+              ? 'bg-white/85 dark:bg-white/[0.11] shadow-[0_10px_28px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.18)] text-[#1F1F1F] dark:text-white'
+              : 'hover:bg-white/45 dark:hover:bg-white/[0.05] text-[#475569] dark:text-[#CBD5E1]'
+          }`}
+        >
+          {/* Organische geschwungene Ast-Kurve aus dem Stamm */}
+          <svg
+            viewBox="0 0 36 44"
+            className="absolute left-1.5 top-1/2 -translate-y-1/2 w-8 h-10 pointer-events-none overflow-visible"
+            fill="none"
+          >
+            <path
+              d="M 8 0 C 8 20, 18 22, 30 22"
+              stroke={active ? 'var(--lumina-accent)' : 'currentColor'}
+              strokeOpacity={active ? 0.95 : 0.22}
+              strokeWidth={active ? 2.4 : 1.4}
+              strokeLinecap="round"
+            />
+            <circle
+              cx="30"
+              cy="22"
+              r={active ? 3.8 : 2.2}
+              fill={active ? 'var(--lumina-accent)' : 'currentColor'}
+              fillOpacity={active ? 1 : 0.3}
+            />
+          </svg>
+
+          <span
+            className={`p-2 rounded-2xl transition-colors ${
+              active
+                ? 'bg-[var(--lumina-accent-soft)]/65 text-[var(--lumina-accent)]'
+                : 'bg-black/[0.04] dark:bg-white/[0.06] text-[#64748B] dark:text-[#94A3B8]'
+            }`}
+          >
+            {getBranchIcon(node.id)}
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold truncate">{node.livingTitle}</span>
+              {node.id === 'conference' && connectedPeersCount > 0 && (
+                <span className="rounded-full bg-emerald-500 text-white text-[10px] font-bold px-2 py-0.5">
+                  {connectedPeersCount}
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate mt-0.5">
+              {summary}
+            </div>
+          </div>
+        </button>
+      );
+    }
+
+    // ⚡ MASCHINENRAUM: Der Baum ist eine leuchtende Platine (45°-Leiterbahnen)
+    return (
+      <button
+        key={node.id}
+        type="button"
+        onClick={() => onSelectBranch(node.id)}
+        className={`group relative w-full flex items-center gap-3 pl-10 pr-3.5 py-2.5 rounded-xl text-left font-mono transition-all ${
+          active
+            ? 'bg-[var(--lumina-accent)]/18 border border-[var(--lumina-accent)]/60 shadow-[0_0_22px_rgba(56,189,248,0.16)] text-white'
+            : 'border border-transparent hover:border-white/12 hover:bg-white/[0.04] text-[#94A3B8]'
+        }`}
+      >
+        {/* 45°-Platinen-Leiterbahn + Lötauge */}
+        <svg
+          viewBox="0 0 38 40"
+          className="absolute left-1.5 top-1/2 -translate-y-1/2 w-8 h-9 pointer-events-none overflow-visible"
+          fill="none"
+        >
+          <path
+            d="M 8 0 L 8 12 L 18 22 L 31 22"
+            stroke={active ? 'var(--lumina-accent)' : '#475569'}
+            strokeOpacity={active ? 1 : 0.45}
+            strokeWidth={active ? 2 : 1.2}
+          />
+          <circle
+            cx="31"
+            cy="22"
+            r={active ? 3.4 : 2.3}
+            stroke={active ? 'var(--lumina-accent)' : '#64748B'}
+            strokeWidth="1.6"
+            fill={active ? 'var(--lumina-accent)' : '#070B12'}
+          />
+        </svg>
+
+        <span
+          className={
+            active ? 'text-[var(--lumina-accent)]' : 'text-[#64748B] group-hover:text-[#CBD5E1]'
+          }
+        >
+          {getBranchIcon(node.id)}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] tracking-wider text-[var(--lumina-accent)] opacity-85">
+            {node.hackerCode}
+          </div>
+          <div className="text-xs font-semibold text-[#F1F5F9] truncate">{node.livingTitle}</div>
+          <div className="text-[10px] text-[#94A3B8] truncate">{summary}</div>
+        </div>
+      </button>
+    );
+  };
+
+  return (
+    <nav
+      aria-label="Einstellungs-Stamm"
+      className={`w-full lg:w-[300px] xl:w-[335px] shrink-0 p-4 sm:p-6 overflow-y-auto ${
+        isLivingRoom
+          ? 'border-b lg:border-b-0 lg:border-r border-white/55 dark:border-white/10'
+          : 'border-b lg:border-b-0 lg:border-r border-[var(--lumina-accent)]/25 bg-black/28'
+      }`}
+    >
+      {/* Durchgehende Stamm-Ader (Organisch) bzw. Haupt-Bus-Leiterbahn (Platine) */}
+      <div className="relative space-y-1.5">
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute left-[13px] top-3 bottom-3 ${
+            isLivingRoom
+              ? 'w-[2.5px] rounded-full bg-gradient-to-b from-[var(--lumina-accent)]/65 via-[var(--lumina-accent)]/25 to-transparent'
+              : 'w-[2px] bg-gradient-to-b from-[var(--lumina-accent)]/80 via-cyan-500/35 to-transparent'
+          }`}
+        />
+
+        <div className="pl-7 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+          {isLivingRoom ? '🌿 Der Stamm' : '⚡ SYSTEM BUS // TRUNK'}
+        </div>
+
+        {trunkBranches.map(renderBranchButton)}
+
+        <div className="pl-7 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+          {isLivingRoom ? '🧩 Wachsende Äste (Programme)' : '🧩 EXTENSIONS // MODULES'}
+        </div>
+
+        {programBranches.map(renderBranchButton)}
+      </div>
+    </nav>
+  );
+};

@@ -1,6 +1,17 @@
 /* @matrixel-design: retro95 | capabilities: shell, chatRoller, easel, codeStage, filesystem */
 html[data-design="retro95"] {
-  --mx-font-ui: 'Tahoma', 'MS Sans Serif', 'Geneva', 'DejaVu Sans', sans-serif;
+  --mx-font-ui: Tahoma, 'MS Sans Serif', sans-serif;
+  --mx-font-sans: Tahoma, 'MS Sans Serif', sans-serif;
+  --mx-font-mono: 'Courier New', monospace;
+  --mx-selection-bg: #000080;
+  --mx-selection-fg: #ffffff;
+  --mx-tooltip-bg: #ffffe1;
+  --mx-tooltip-fg: #000000;
+  --mx-tooltip-border: #000000;
+  --mx-tooltip-radius: 0px;
+  --mx-tooltip-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+  --mx-divider: #808080;
+  --mx-scrollbar-thumb: #808080;
   --lumina-bg: #d4d0c8;
   --lumina-surface: #c0c0c0;
   --lumina-surface-elevated: #d4d0c8;
@@ -33,7 +44,10 @@ html[data-design="retro95"] {
   --mx-roller-bg: #c0c0c0;
   --mx-roller-blur: 0px;
   --mx-roller-shadow: 0 -2px 0 #ffffff, 0 -4px 0 #808080;
-  --mx-code-bg: #ffffff;
+  --mx-code-bg: #000000;
+  --mx-code-fg: #c0c0c0;
+  --mx-code-header-bg: #000080;
+  --mx-code-border: #808080;
   --mx-code-gutter-bg: #c0c0c0;
   --mx-code-tab-radius: 0px;
   --mx-fs-grid-gap: 10px;
@@ -79,8 +93,19 @@ html.dark[data-design="retro95"] {
   --mx-btn-primary-fg: #ffffff;
   --mx-btn-soft-bg: #383838;
   --mx-btn-soft-shadow: inset 2px 2px 0 #5a5a5a, inset -2px -2px 0 #141414;
+  --mx-divider: #5a5a5a;
+  --mx-selection-bg: #000080;
+  --mx-selection-fg: #ffffff;
+  --mx-tooltip-bg: #ffffe1;
+  --mx-tooltip-fg: #000000;
+  --mx-tooltip-border: #000000;
+  --mx-tooltip-shadow: 2px 2px 0 rgba(0, 0, 0, 0.65);
+  --mx-scrollbar-thumb: #666666;
   --mx-roller-bg: #333333;
-  --mx-code-bg: #1e1e1e;
+  --mx-code-bg: #000000;
+  --mx-code-fg: #e5e5e5;
+  --mx-code-header-bg: #000080;
+  --mx-code-border: #5a5a5a;
   --mx-code-gutter-bg: #2c2c2c;
   --mx-fs-tile-bg: #383838;
   --mx-fs-tile-border: #141414;

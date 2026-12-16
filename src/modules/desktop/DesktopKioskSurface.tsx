@@ -1,3 +1,4 @@
+import { DesktopHomeFoldersStrip } from "../fileManager/DesktopHomeFoldersStrip";
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -21,149 +22,30 @@ import {
 import { useTranslation } from '../../i18n/LanguageContext';
 import { loadEaselDb, subscribeEaselDbChange } from '../easel/easelDb';
 import { readLocalMediaBase64 } from '../easel/easelRuntimeClient';
+import { dispatchOpenOsTerminal } from '../osDock/osDockWorkspaceBridge';
 
-export const DESKTOP_WALLPAPER_STORAGE_KEY = 'matrixel_desktop_wallpaper_v1';
-export const DESKTOP_KIOSK_ITEMS_STORAGE_KEY = 'matrixel_desktop_kiosk_items_v1';
-
-export type DesktopPresetThemeId =
-  | 'emerald-cosmos'
-  | 'deep-ocean'
-  | 'copper-nebula'
-  | 'minimal-slate';
-
-export interface DesktopWallpaperState {
-  mode: 'preset' | 'custom' | 'easel';
-  presetId: DesktopPresetThemeId;
-  imageDataUrl?: string;
-  easelMediaId?: string;
-  easelPreviewUrl?: string;
-  easelTitle?: string;
-  dimPct: number;
-  blurPx: number;
-}
-
-export interface DesktopKioskItem {
-  id: string;
-  kind: 'folder' | 'note' | 'shortcut-easel' | 'shortcut-whiteboard' | 'shortcut-todo' | 'terminal';
-  name: string;
-  content?: string;
-  createdAt: number;
-}
-
-const DEFAULT_WALLPAPER_STATE: DesktopWallpaperState = {
-  mode: 'preset',
-  presetId: 'emerald-cosmos',
-  dimPct: 28,
-  blurPx: 0,
+import {
+  clearWallpaperDataUrlFromIdb,
+  DEFAULT_WALLPAPER_STATE,
+  DESKTOP_KIOSK_ITEMS_STORAGE_KEY,
+  DESKTOP_WALLPAPER_STORAGE_KEY,
+  getPresetDisplayMeta,
+  loadWallpaperDataUrlFromIdb,
+  loadWallpaperConfig,
+  PRESET_GRADIENTS,
+  saveWallpaperDataUrlToIdb,
+  saveWallpaperConfig,
+  type DesktopKioskItem,
+  type DesktopPresetThemeId,
+  type DesktopWallpaperState,
+} from './desktopWallpaperPresets';
+export {
+  DESKTOP_KIOSK_ITEMS_STORAGE_KEY,
+  DESKTOP_WALLPAPER_STORAGE_KEY,
+  type DesktopKioskItem,
+  type DesktopPresetThemeId,
+  type DesktopWallpaperState,
 };
-
-const IDB_NAME = 'matrixel_desktop_kiosk_idb';
-const IDB_STORE = 'wallpaper_blobs';
-const IDB_CUSTOM_KEY = 'active_custom_wallpaper';
-
-function openDesktopIdb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB unavailable'));
-      return;
-    }
-    const req = indexedDB.open(IDB_NAME, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(IDB_STORE)) {
-        db.createObjectStore(IDB_STORE);
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function saveWallpaperDataUrlToIdb(dataUrl: string): Promise<void> {
-  try {
-    const db = await openDesktopIdb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(dataUrl, IDB_CUSTOM_KEY);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  } catch {
-    // ignore IDB errors
-  }
-}
-
-async function loadWallpaperDataUrlFromIdb(): Promise<string | null> {
-  try {
-    const db = await openDesktopIdb();
-    const res = await new Promise<string | null>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(IDB_CUSTOM_KEY);
-      req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result : null);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
-    return res;
-  } catch {
-    return null;
-  }
-}
-
-async function clearWallpaperDataUrlFromIdb(): Promise<void> {
-  try {
-    const db = await openDesktopIdb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).delete(IDB_CUSTOM_KEY);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-    db.close();
-  } catch {
-    // ignore
-  }
-}
-
-function loadWallpaperConfig(): DesktopWallpaperState {
-  if (typeof window === 'undefined') return DEFAULT_WALLPAPER_STATE;
-  try {
-    const raw = window.localStorage.getItem(DESKTOP_WALLPAPER_STORAGE_KEY);
-    if (!raw) return DEFAULT_WALLPAPER_STATE;
-    const parsed = JSON.parse(raw) as Partial<DesktopWallpaperState>;
-    return {
-      mode:
-        parsed.mode === 'custom' || parsed.mode === 'easel' || parsed.mode === 'preset'
-          ? parsed.mode
-          : 'preset',
-      presetId: parsed.presetId || 'emerald-cosmos',
-      imageDataUrl: typeof parsed.imageDataUrl === 'string' ? parsed.imageDataUrl : undefined,
-      easelMediaId: typeof parsed.easelMediaId === 'string' ? parsed.easelMediaId : undefined,
-      easelPreviewUrl:
-        typeof parsed.easelPreviewUrl === 'string' ? parsed.easelPreviewUrl : undefined,
-      easelTitle: typeof parsed.easelTitle === 'string' ? parsed.easelTitle : undefined,
-      dimPct: typeof parsed.dimPct === 'number' ? Math.max(0, Math.min(85, parsed.dimPct)) : 28,
-      blurPx: typeof parsed.blurPx === 'number' ? Math.max(0, Math.min(24, parsed.blurPx)) : 0,
-    };
-  } catch {
-    return DEFAULT_WALLPAPER_STATE;
-  }
-}
-
-function saveWallpaperConfig(next: DesktopWallpaperState): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const slim: DesktopWallpaperState = {
-      ...next,
-      // Keep large base64 strings out of localStorage quota if stored in IDB
-      imageDataUrl:
-        next.imageDataUrl && next.imageDataUrl.length < 180_000 ? next.imageDataUrl : undefined,
-    };
-    window.localStorage.setItem(DESKTOP_WALLPAPER_STORAGE_KEY, JSON.stringify(slim));
-  } catch {
-    // ignore storage quota errors
-  }
-}
 
 function getDefaultKioskItems(isEn: boolean): DesktopKioskItem[] {
   const now = Date.now();
@@ -171,7 +53,7 @@ function getDefaultKioskItems(isEn: boolean): DesktopKioskItem[] {
     {
       id: 'shortcut-easel',
       kind: 'shortcut-easel',
-      name: isEn ? 'Studio Stage' : 'Atelier-Bühne',
+      name: isEn ? 'Studio' : 'Atelier',
       createdAt: now - 4000,
     },
     {
@@ -192,6 +74,12 @@ function getDefaultKioskItems(isEn: boolean): DesktopKioskItem[] {
       name: isEn ? 'Projects' : 'Projekte',
       createdAt: now - 1000,
     },
+    {
+      id: 'shortcut-terminal',
+      kind: 'terminal',
+      name: isEn ? 'Terminal' : 'Terminal',
+      createdAt: now - 500,
+    },
   ];
 }
 
@@ -202,7 +90,21 @@ function loadKioskItems(isEn: boolean): DesktopKioskItem[] {
     if (!raw) return getDefaultKioskItems(isEn);
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed as DesktopKioskItem[];
+      const items = (parsed as DesktopKioskItem[]).map((it) => (it.kind === 'shortcut-easel' && it.name === 'Atelier-Bühne' ? { ...it, name: 'Atelier' } : it));
+      if (!items.some((it) => it.kind === 'terminal')) {
+        const withTerminal: DesktopKioskItem[] = [
+          ...items,
+          {
+            id: 'shortcut-terminal',
+            kind: 'terminal',
+            name: isEn ? 'Terminal' : 'Terminal',
+            createdAt: Date.now(),
+          },
+        ];
+        saveKioskItems(withTerminal);
+        return withTerminal;
+      }
+      return items;
     }
   } catch {
     // ignore
@@ -230,25 +132,17 @@ export interface DesktopKioskSurfaceProps {
   onOpenEaselStage?: () => void;
   onOpenWhiteboardStage?: () => void;
   onOpenNotesTodoStage?: () => void;
+  onOpenTerminal?: () => void;
   onShowChat?: () => void;
   isChatCollapsed?: boolean;
 }
 
-const PRESET_GRADIENTS: Record<DesktopPresetThemeId, string> = {
-  'emerald-cosmos':
-    'radial-gradient(circle at 22% 20%, rgba(16, 185, 129, 0.34), transparent 52%), radial-gradient(circle at 80% 75%, rgba(14, 116, 144, 0.36), transparent 55%), linear-gradient(145deg, #071318 0%, #0b1f24 48%, #09111e 100%)',
-  'deep-ocean':
-    'radial-gradient(circle at 75% 22%, rgba(56, 189, 248, 0.28), transparent 50%), radial-gradient(circle at 18% 80%, rgba(99, 102, 241, 0.26), transparent 55%), linear-gradient(155deg, #060d1f 0%, #0c1d36 52%, #071120 100%)',
-  'copper-nebula':
-    'radial-gradient(circle at 28% 24%, rgba(245, 158, 11, 0.28), transparent 50%), radial-gradient(circle at 78% 76%, rgba(225, 29, 72, 0.24), transparent 54%), linear-gradient(145deg, #180e0c 0%, #241519 50%, #110d16 100%)',
-  'minimal-slate':
-    'radial-gradient(circle at 50% 0%, rgba(148, 163, 184, 0.14), transparent 60%), linear-gradient(160deg, #0f1419 0%, #161d24 100%)',
-};
 
 export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
   onOpenEaselStage,
   onOpenWhiteboardStage,
   onOpenNotesTodoStage,
+  onOpenTerminal,
 }) => {
   const { language } = useTranslation();
   const isEn = language === 'en';
@@ -264,7 +158,14 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
   const [easelPickerOpen, setEaselPickerOpen] = useState(false);
   const [easelCandidates, setEaselCandidates] = useState<EaselGalleryCandidate[]>([]);
   const [activeNoteEditor, setActiveNoteEditor] = useState<DesktopKioskItem | null>(null);
-  const [terminalPreviewOpen, setTerminalPreviewOpen] = useState(false);
+
+  const triggerOpenTerminal = useCallback(() => {
+    if (onOpenTerminal) {
+      onOpenTerminal();
+    } else {
+      dispatchOpenOsTerminal();
+    }
+  }, [onOpenTerminal]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -451,7 +352,7 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
       return;
     }
     if (item.kind === 'terminal') {
-      setTerminalPreviewOpen(true);
+      triggerOpenTerminal();
       return;
     }
     if (item.kind === 'note') {
@@ -500,7 +401,7 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
           longPressTimerRef.current = null;
         }
       }}
-      className="relative w-full h-full overflow-hidden select-none text-white"
+      className="relative w-full h-full overflow-hidden select-none text-[var(--mx-card-fg)]"
     >
       {/* Wallpaper Layer */}
       <div
@@ -539,19 +440,17 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
       {/* Top-Left Desktop Kiosk Grid */}
       <div className="relative z-10 p-4 sm:p-6 flex flex-col h-full justify-between pointer-events-none">
         <div
-          className={`grid ${
-            compactGrid
-              ? 'grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2.5'
-              : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-3.5'
-          } max-w-5xl pointer-events-auto`}
+          style={{ gridTemplateColumns: compactGrid ? 'repeat(auto-fill, 92px)' : 'repeat(auto-fill, 108px)' }}
+          className="grid gap-3 justify-start content-start pointer-events-auto"
         >
+          <DesktopHomeFoldersStrip />
           {kioskItems.map((item) => {
             const isDeletable = item.kind === 'folder' || item.kind === 'note';
             return (
               <div
                 key={item.id}
                 onClick={() => handleItemActivate(item)}
-                className="group relative flex flex-col items-center justify-start gap-1.5 rounded-2xl p-2.5 text-center cursor-pointer transition-all hover:bg-white/12 active:scale-95 border border-transparent hover:border-white/20 backdrop-blur-[2px]"
+                className="mx-fs-tile group relative w-full aspect-square flex flex-col items-center justify-center gap-1.5 p-2 text-center cursor-pointer transition-all hover:-translate-y-0.5 active:scale-95 text-[var(--mx-card-fg)]"
               >
                 {isDeletable && (
                   <button
@@ -561,35 +460,43 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
                       handleDeleteKioskItem(item.id);
                     }}
                     title={isEn ? 'Remove from desktop' : 'Vom Schreibtisch entfernen'}
-                    className="opacity-0 group-hover:opacity-100 absolute top-1 right-1 w-5 h-5 rounded-full bg-black/55 hover:bg-rose-600 text-white flex items-center justify-center transition-opacity"
+                    className="mx-btn opacity-0 group-hover:opacity-100 absolute top-1 right-1 w-5 h-5 flex items-center justify-center hover:bg-rose-600 hover:text-white transition-opacity"
                   >
                     <X className="w-3 h-3" />
                   </button>
                 )}
 
-                <div className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg border border-white/20 bg-slate-900/65 group-hover:bg-slate-900/85 transition-colors">
+                <div
+                  style={{
+                    borderRadius: 'min(14px, var(--mx-radius-card, 14px))',
+                    background: 'var(--lumina-accent-soft)',
+                    color: 'var(--lumina-accent-soft-fg, var(--lumina-accent-text))',
+                    border: 'var(--mx-border-width, 1px) solid var(--mx-card-border)',
+                  }}
+                  className="w-11 h-11 flex items-center justify-center transition-transform group-hover:scale-105"
+                >
                   {item.kind === 'shortcut-easel' && (
-                    <Palette className="w-6 h-6 text-amber-300" />
+                    <Palette className="w-5 h-5 text-[var(--lumina-accent-text)]" />
                   )}
                   {item.kind === 'shortcut-whiteboard' && (
-                    <PenTool className="w-6 h-6 text-emerald-300" />
+                    <PenTool className="w-5 h-5 text-[var(--lumina-accent-text)]" />
                   )}
                   {item.kind === 'shortcut-todo' && (
-                    <ClipboardList className="w-6 h-6 text-sky-300" />
+                    <ClipboardList className="w-5 h-5 text-[var(--lumina-accent-text)]" />
                   )}
                   {item.kind === 'folder' && (
-                    <Folder className="w-6 h-6 text-amber-400 fill-amber-400/25" />
+                    <Folder className="w-5 h-5 text-[var(--lumina-accent-text)]" />
                   )}
                   {item.kind === 'note' && (
-                    <FilePlus2 className="w-6 h-6 text-teal-200" />
+                    <FilePlus2 className="w-5 h-5 text-[var(--lumina-accent-text)]" />
                   )}
                   {item.kind === 'terminal' && (
-                    <Terminal className="w-6 h-6 text-emerald-400" />
+                    <Terminal className="w-5 h-5 text-[var(--lumina-accent-text)]" />
                   )}
                 </div>
 
-                <span className="text-[11px] sm:text-xs font-medium leading-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] line-clamp-2 px-1">
-                  {item.name}
+                <span lang={isEn ? "en" : "de"} style={{ hyphens: "auto", WebkitHyphens: "auto" }} className="w-full text-[11px] sm:text-xs font-semibold leading-snug text-[var(--mx-card-fg)] line-clamp-2 px-0.5">
+                  {item.name === 'Skizzenbrett' ? 'Skizzen\u00ADbrett' : item.name}
                 </span>
               </div>
             );
@@ -600,6 +507,7 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
         <div className="flex items-center justify-end gap-2 pointer-events-auto pb-1">
           <button
             type="button"
+            data-shape="pill"
             onClick={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               openContextMenuAt(rect.left - 220, rect.top - 360);
@@ -609,9 +517,9 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
                 ? 'Customize Desktop & Wallpaper (or right-click anywhere)'
                 : 'Schreibtisch & Hintergrundbild anpassen (oder Rechtsklick auf die Fläche)'
             }
-            className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/65 hover:bg-slate-900/85 text-white/90 border border-white/20 px-3 py-1.5 text-xs font-medium shadow-lg backdrop-blur-md transition-all"
+            className="mx-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer"
           >
-            <ImageIcon className="w-3.5 h-3.5 text-emerald-300" />
+            <ImageIcon className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
             <span>{isEn ? 'Desktop' : 'Schreibtisch'}</span>
           </button>
         </div>
@@ -622,17 +530,18 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
         <div
           data-mx-desktop-menu="true"
           style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          className="fixed z-[90] w-[296px] rounded-2xl bg-slate-950/92 text-slate-100 border border-white/15 shadow-2xl backdrop-blur-xl p-2 space-y-1.5 text-xs"
+          className="mx-menu fixed z-[90] w-[296px] space-y-1.5 text-xs"
         >
-          <div className="px-2.5 py-1 flex items-center justify-between border-b border-white/10">
-            <span className="font-semibold text-[11px] uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+          <div className="mx-menu-header flex items-center justify-between">
+            <span className="font-semibold text-[11px] uppercase tracking-wider text-[var(--lumina-accent-text)] flex items-center gap-1.5">
               <Monitor className="w-3.5 h-3.5" />
               {isEn ? 'Matrixel Desktop' : 'Matrixel-Schreibtisch'}
             </span>
             <button
               type="button"
+              data-mx-ghost="true"
               onClick={() => setCtxMenu(null)}
-              className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white"
+              className="mx-btn p-1 opacity-75 hover:opacity-100 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -641,11 +550,13 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 hover:bg-white/10 text-left font-medium transition-colors"
+            className="mx-menuitem gap-2.5 px-2.5 py-2 text-left font-medium transition-colors cursor-pointer"
           >
-            <Upload className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>
-              {isEn ? 'Upload custom wallpaper…' : 'Eigenes Hintergrundbild hochladen…'}
+            <span className="flex items-center gap-2.5">
+              <Upload className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+              <span>
+                {isEn ? 'Upload custom wallpaper…' : 'Eigenes Hintergrundbild hochladen…'}
+              </span>
             </span>
           </button>
 
@@ -656,50 +567,49 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
               setEaselPickerOpen(true);
               setCtxMenu(null);
             }}
-            className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 hover:bg-white/10 text-left font-medium transition-colors"
+            className="mx-menuitem gap-2.5 px-2.5 py-2 text-left font-medium transition-colors cursor-pointer"
           >
-            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-            <span>
-              {isEn
-                ? 'Choose artwork from Studio…'
-                : 'Bild aus dem Atelier wählen…'}
+            <span className="flex items-center gap-2.5">
+              <Sparkles className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+              <span>
+                {isEn
+                  ? 'Choose artwork from Studio…'
+                  : 'Bild aus dem Atelier wählen…'}
+              </span>
             </span>
           </button>
 
           {/* Preset Themes */}
-          <div className="px-2.5 pt-1 pb-1.5 space-y-1.5 border-t border-white/10">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              {isEn ? 'Cosmos Presets' : 'Kosmos-Hintergrund-Vorlagen'}
+          <div
+            style={{ borderTop: '1px solid var(--mx-divider, var(--mx-card-border))' }}
+            className="px-2.5 pt-2 pb-1.5 space-y-1.5"
+          >
+            <div className="text-[10px] font-semibold uppercase tracking-wider opacity-70">
+              {isEn ? 'Design-Harmonic Presets' : 'Design-Hintergrund-Vorlagen'}
             </div>
             <div className="grid grid-cols-4 gap-1.5">
-              {(
-                [
-                  { id: 'emerald-cosmos', label: isEn ? 'Emerald' : 'Smaragd' },
-                  { id: 'deep-ocean', label: isEn ? 'Ocean' : 'Tiefsee' },
-                  { id: 'copper-nebula', label: isEn ? 'Copper' : 'Kupfer' },
-                  { id: 'minimal-slate', label: isEn ? 'Slate' : 'Schlicht' },
-                ] as const
-              ).map((preset) => {
+              {getPresetDisplayMeta(isEn).map((preset) => {
                 const active = wallpaper.mode === 'preset' && wallpaper.presetId === preset.id;
                 return (
                   <button
                     key={preset.id}
                     type="button"
+                    data-active={active ? 'true' : undefined}
                     onClick={() =>
                       updateWallpaper({
                         mode: 'preset',
                         presetId: preset.id,
                       })
                     }
-                    className={`group flex flex-col items-center gap-1 rounded-xl p-1 border transition-all ${
-                      active
-                        ? 'border-emerald-400 bg-emerald-500/15'
-                        : 'border-white/10 hover:border-white/30'
-                    }`}
+                    className="mx-choice group flex flex-col items-center gap-1 p-1 transition-all cursor-pointer"
                   >
                     <div
-                      className="w-full h-6 rounded-lg border border-white/15"
-                      style={{ backgroundImage: PRESET_GRADIENTS[preset.id] }}
+                      style={{
+                        backgroundImage: PRESET_GRADIENTS[preset.id],
+                        borderRadius: 'var(--mx-radius-btn)',
+                        border: '1px solid var(--mx-card-border)',
+                      }}
+                      className="w-full h-6"
                     />
                     <span className="text-[10px] truncate max-w-full">{preset.label}</span>
                   </button>
@@ -709,10 +619,13 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
           </div>
 
           {/* Dimming & Blur Sliders */}
-          <div className="px-2.5 py-1.5 space-y-2 border-t border-white/10">
-            <div className="flex items-center justify-between text-[11px] text-slate-300">
+          <div
+            style={{ borderTop: '1px solid var(--mx-divider, var(--mx-card-border))' }}
+            className="px-2.5 py-1.5 space-y-2"
+          >
+            <div className="flex items-center justify-between text-[11px] opacity-85">
               <span className="flex items-center gap-1">
-                <Sliders className="w-3 h-3 text-emerald-400" />
+                <Sliders className="w-3 h-3 text-[var(--lumina-accent-text)]" />
                 {isEn ? 'Dimming' : 'Abdunkelung'}
               </span>
               <span className="font-mono text-[10px]">{wallpaper.dimPct}%</span>
@@ -723,10 +636,10 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
               max={80}
               value={wallpaper.dimPct}
               onChange={(e) => updateWallpaper({ dimPct: Number(e.target.value) })}
-              className="w-full accent-emerald-400 h-1.5 cursor-pointer"
+              className="w-full accent-[var(--lumina-accent)] h-1.5 cursor-pointer"
             />
 
-            <div className="flex items-center justify-between text-[11px] text-slate-300">
+            <div className="flex items-center justify-between text-[11px] opacity-85">
               <span>{isEn ? 'Soft Blur' : 'Unschärfe (Blur)'}</span>
               <span className="font-mono text-[10px]">{wallpaper.blurPx}px</span>
             </div>
@@ -736,38 +649,47 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
               max={20}
               value={wallpaper.blurPx}
               onChange={(e) => updateWallpaper({ blurPx: Number(e.target.value) })}
-              className="w-full accent-emerald-400 h-1.5 cursor-pointer"
+              className="w-full accent-[var(--lumina-accent)] h-1.5 cursor-pointer"
             />
           </div>
 
           {/* File Kiosk Actions */}
-          <div className="pt-1 border-t border-white/10 space-y-0.5">
+          <div
+            style={{ borderTop: '1px solid var(--mx-divider, var(--mx-card-border))' }}
+            className="pt-1 space-y-0.5"
+          >
             <button
               type="button"
               onClick={handleCreateFolder}
-              className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 hover:bg-white/10 text-left transition-colors"
+              className="mx-menuitem gap-2.5 px-2.5 py-1.5 text-left transition-colors cursor-pointer"
             >
-              <FolderPlus className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>{isEn ? 'New Folder on Desktop' : 'Neuer Ordner auf Schreibtisch'}</span>
+              <span className="flex items-center gap-2.5">
+                <FolderPlus className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+                <span>{isEn ? 'New Folder on Desktop' : 'Neuer Ordner auf Schreibtisch'}</span>
+              </span>
             </button>
             <button
               type="button"
               onClick={handleCreateNoteFile}
-              className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 hover:bg-white/10 text-left transition-colors"
+              className="mx-menuitem gap-2.5 px-2.5 py-1.5 text-left transition-colors cursor-pointer"
             >
-              <FilePlus2 className="w-4 h-4 text-sky-300 shrink-0" />
-              <span>{isEn ? 'New Note / Text File' : 'Neue Notiz / Textdatei'}</span>
+              <span className="flex items-center gap-2.5">
+                <FilePlus2 className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+                <span>{isEn ? 'New Note / Text File' : 'Neue Notiz / Textdatei'}</span>
+              </span>
             </button>
             <button
               type="button"
               onClick={() => {
-                setTerminalPreviewOpen(true);
+                triggerOpenTerminal();
                 setCtxMenu(null);
               }}
-              className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 hover:bg-white/10 text-left transition-colors"
+              className="mx-menuitem gap-2.5 px-2.5 py-1.5 text-left transition-colors cursor-pointer"
             >
-              <Terminal className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>{isEn ? 'Open Terminal Drawer' : 'Terminal-Ansicht öffnen'}</span>
+              <span className="flex items-center gap-2.5">
+                <Terminal className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+                <span>{isEn ? 'Open Terminal Frame' : 'Terminal-Rahmen öffnen'}</span>
+              </span>
             </button>
             <button
               type="button"
@@ -775,30 +697,37 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
                 setCompactGrid((v) => !v);
                 setCtxMenu(null);
               }}
-              className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 hover:bg-white/10 text-left transition-colors"
+              className="mx-menuitem gap-2.5 px-2.5 py-1.5 text-left transition-colors cursor-pointer"
             >
-              <LayoutGrid className="w-4 h-4 text-purple-300 shrink-0" />
-              <span>
-                {compactGrid
-                  ? isEn
-                    ? 'Standard Icon Size'
-                    : 'Standard-Symbolgröße'
-                  : isEn
-                  ? 'Compact Desktop Grid'
-                  : 'Schreibtisch kompakt anordnen'}
+              <span className="flex items-center gap-2.5">
+                <LayoutGrid className="w-4 h-4 text-[var(--lumina-accent-text)] shrink-0" />
+                <span>
+                  {compactGrid
+                    ? isEn
+                      ? 'Standard Icon Size'
+                      : 'Standard-Symbolgröße'
+                    : isEn
+                    ? 'Compact Desktop Grid'
+                    : 'Schreibtisch kompakt anordnen'}
+                </span>
               </span>
             </button>
           </div>
 
           {wallpaper.mode !== 'preset' && (
-            <div className="pt-1 border-t border-white/10">
+            <div
+              style={{ borderTop: '1px solid var(--mx-divider, var(--mx-card-border))' }}
+              className="pt-1"
+            >
               <button
                 type="button"
                 onClick={() => void handleResetWallpaper()}
-                className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 hover:bg-rose-500/20 text-rose-300 text-left transition-colors"
+                className="mx-menuitem gap-2.5 px-2.5 py-1.5 text-rose-500 text-left transition-colors cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4 shrink-0" />
-                <span>{isEn ? 'Reset Wallpaper' : 'Hintergrundbild zurücksetzen'}</span>
+                <span className="flex items-center gap-2.5">
+                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <span>{isEn ? 'Reset Wallpaper' : 'Hintergrundbild zurücksetzen'}</span>
+                </span>
               </button>
             </div>
           )}
@@ -807,11 +736,14 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
 
       {/* Studio Artwork Wallpaper Picker Modal */}
       {easelPickerOpen && (
-        <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl rounded-2xl bg-slate-950 border border-white/15 p-4 text-white shadow-2xl space-y-3">
+        <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div
+            data-mx-modal="window"
+            className="mx-window w-full max-w-xl p-4 space-y-3 text-[var(--mx-card-fg)]"
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-300" />
+                <Sparkles className="w-4 h-4 text-[var(--lumina-accent-text)]" />
                 <span>
                   {isEn
                     ? 'Choose Studio Artwork as Desktop Wallpaper'
@@ -820,16 +752,17 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
               </h3>
               <button
                 type="button"
+                data-mx-ghost="true"
                 onClick={() => setEaselPickerOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300"
+                className="mx-btn p-1.5 opacity-75 hover:opacity-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {easelCandidates.length === 0 ? (
-              <div className="rounded-xl border border-white/10 bg-white/5 p-6 text-center space-y-2">
-                <p className="text-xs text-slate-300">
+              <div className="mx-card p-6 text-center space-y-2">
+                <p className="text-xs opacity-80">
                   {isEn
                     ? 'No artworks stored in your Studio yet.'
                     : 'Im Atelier sind aktuell noch keine Kunstwerke gespeichert.'}
@@ -837,11 +770,12 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
                 {onOpenEaselStage && (
                   <button
                     type="button"
+                    data-variant="primary"
                     onClick={() => {
                       setEaselPickerOpen(false);
                       onOpenEaselStage();
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white"
+                    className="mx-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold cursor-pointer"
                   >
                     <Palette className="w-3.5 h-3.5" />
                     <span>{isEn ? 'Open Studio' : 'Atelier öffnen'}</span>
@@ -857,6 +791,7 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
                     <button
                       key={art.id}
                       type="button"
+                      data-active={selected ? 'true' : undefined}
                       onClick={() => {
                         updateWallpaper({
                           mode: 'easel',
@@ -866,11 +801,7 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
                         });
                         setEaselPickerOpen(false);
                       }}
-                      className={`group relative rounded-xl overflow-hidden border aspect-square text-left transition-all ${
-                        selected
-                          ? 'border-emerald-400 ring-2 ring-emerald-400/60'
-                          : 'border-white/15 hover:border-white/40'
-                      }`}
+                      className="mx-choice group relative overflow-hidden aspect-square text-left transition-all cursor-pointer"
                     >
                       <img
                         src={art.previewUrl}
@@ -883,7 +814,7 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
                         </div>
                       </div>
                       {selected && (
-                        <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow">
+                        <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] flex items-center justify-center shadow">
                           <Check className="w-3 h-3" />
                         </div>
                       )}
@@ -899,7 +830,10 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
       {/* Quick Desktop Note / Folder Inspector */}
       {activeNoteEditor && (
         <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-white/15 p-4 text-white shadow-2xl space-y-3">
+          <div
+            data-mx-modal="window"
+            className="mx-window w-full max-w-md p-4 space-y-3 text-[var(--mx-card-fg)]"
+          >
             <div className="flex items-center justify-between gap-2">
               <input
                 type="text"
@@ -907,12 +841,13 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
                 onChange={(e) =>
                   setActiveNoteEditor({ ...activeNoteEditor, name: e.target.value })
                 }
-                className="flex-1 bg-white/8 border border-white/15 rounded-lg px-2.5 py-1 text-xs font-semibold text-white outline-none focus:border-emerald-400"
+                className="mx-input flex-1 px-2.5 py-1 text-xs font-semibold outline-none"
               />
               <button
                 type="button"
+                data-mx-ghost="true"
                 onClick={() => setActiveNoteEditor(null)}
-                className="p-1 rounded-lg hover:bg-white/10 text-slate-300"
+                className="mx-btn p-1 opacity-75 hover:opacity-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -926,19 +861,20 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
               placeholder={
                 isEn ? 'Write desktop note…' : 'Notiz direkt auf dem Schreibtisch festhalten…'
               }
-              className="w-full rounded-xl bg-black/35 border border-white/15 p-2.5 text-xs text-slate-100 outline-none focus:border-emerald-400"
+              className="mx-input w-full p-2.5 text-xs outline-none"
             />
             <div className="flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => handleDeleteKioskItem(activeNoteEditor.id)}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20"
+                className="mx-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-rose-500 hover:bg-rose-500/15 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{isEn ? 'Delete' : 'Löschen'}</span>
               </button>
               <button
                 type="button"
+                data-variant="primary"
                 onClick={() => {
                   const next = kioskItems.map((it) =>
                     it.id === activeNoteEditor.id ? activeNoteEditor : it
@@ -947,7 +883,7 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
                   saveKioskItems(next);
                   setActiveNoteEditor(null);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white"
+                className="mx-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>{isEn ? 'Save' : 'Speichern'}</span>
@@ -957,30 +893,6 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
         </div>
       )}
 
-      {/* Prepared Terminal Kiosk Drawer Preview */}
-      {terminalPreviewOpen && (
-        <div className="fixed inset-x-4 bottom-4 z-[92] max-w-2xl mx-auto rounded-2xl bg-slate-950/95 border border-emerald-500/40 p-3.5 text-emerald-300 font-mono text-xs shadow-2xl backdrop-blur-xl">
-          <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
-            <span className="flex items-center gap-2 font-bold text-emerald-400">
-              <Terminal className="w-4 h-4" />
-              Matrixel OS · Terminal-Schublade (Kiosk-Vorbereitung)
-            </span>
-            <button
-              type="button"
-              onClick={() => setTerminalPreviewOpen(false)}
-              className="p-1 rounded hover:bg-white/10 text-slate-400 hover:text-white"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="space-y-1 text-[11px] text-slate-300">
-            <div>$ matrixel-os status --desktop</div>
-            <div className="text-emerald-400">
-              ✓ Datei-Kiosk & Schreibtisch-Ebene aktiv (permanenter Grundboden).
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

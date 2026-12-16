@@ -1,3 +1,5 @@
+import { MxGlobalTooltip } from './core/ui/MxGlobalTooltip';
+import { modelRegistry } from './core/models/ModelRegistry';
 import { UiInspectorOverlay } from './components/UiInspectorOverlay';
 import { ScreenCaptureToolModal } from './components/ScreenCaptureToolModal';
 import { saveEnabledModules } from './modules/moduleRegistry';
@@ -282,6 +284,12 @@ import { useRunGeneration } from './hooks/useRunGeneration';
 import { useChatSendAndRetry } from './hooks/useChatSendAndRetry';
 import { useConversationManager } from './hooks/useConversationManager';
 import { useWorkbenchBridge } from './hooks/useWorkbenchBridge';
+import { OsDockProvider } from './modules/osDock/OsDockContext';
+import {
+  dispatchOpenOsTerminal,
+  OsDockEventListener,
+  OsDockStandardZone,
+} from './modules/osDock/osDockWorkspaceBridge';
 
 export default function App() {
   const { language, locale, t } = useTranslation();
@@ -2025,10 +2033,14 @@ export default function App() {
     return () => window.removeEventListener('matrixel:easel-layout', onEaselLayout);
   }, []);
 
+  const prevEaselPanelOpenRef = useRef(easelPanelOpen);
   useEffect(() => {
-    if (easelPanelOpen && Boolean(enabledModules.easel) && easelBackdropMode) {
+    const justOpened = easelPanelOpen && !prevEaselPanelOpenRef.current;
+    prevEaselPanelOpenRef.current = easelPanelOpen;
+    if (justOpened && Boolean(enabledModules.easel)) {
+      setEaselBackdropMode(true);
       setActiveCenterStage((prev) => (prev === 'desktop' ? 'easel' : prev));
-    } else {
+    } else if (!easelPanelOpen || !enabledModules.easel || !easelBackdropMode) {
       setActiveCenterStage((prev) => (prev === 'easel' ? 'desktop' : prev));
     }
   }, [easelPanelOpen, enabledModules.easel, easelBackdropMode]);
@@ -2449,6 +2461,7 @@ export default function App() {
     };
   }, [profiles, enabledModules, setEnabledModules, handleSend, runHebammeSpokenIntro, isGenerating]);
 
+  useEffect(() => { modelRegistry.syncSnapshot({ profiles, settings }); }, [profiles, settings]);
   return (
     <div className="mx-left-wing flex h-[100dvh] w-full overflow-hidden bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors duration-200">
       <OfflineIndicator />
@@ -2643,14 +2656,45 @@ export default function App() {
         />
 
         {/* Split-Screen Workspace: Permanent Desktop Kiosk Ground Floor + Center Stage + Right Docks */}
+        <OsDockProvider
+          availableZones={{
+            'center-bottom': true,
+            'center-top': true,
+            'center-left': true,
+            'center-right': true,
+          }}
+        >
+        <OsDockEventListener />
         <div data-mx-layer="chat-roller" className="mx-chat-roller flex flex-1 min-h-0 overflow-hidden relative">
           <div className="flex flex-1 flex-col min-w-0 min-h-0 relative overflow-hidden">
+          {/* Magnet-Andock-Schiene: Alle 4 mitwandernden Bühnenkanten (unter Chat z-30, wandert mit Seitenleisten rein/raus!) */}
+          <div style={effectiveEaselBackdrop && easelPanelOpen ? { right: 'var(--mx-easel-rail-w, 390px)' } : undefined} className="pointer-events-none absolute top-0 left-0 right-0 z-[15]">
+            <OsDockStandardZone zone="center-top" />
+          </div>
+          <div style={effectiveEaselBackdrop && easelPanelOpen ? { right: 'var(--mx-easel-rail-w, 390px)' } : undefined} className="pointer-events-none absolute bottom-0 left-0 right-0 z-[15]">
+            <OsDockStandardZone zone="center-bottom" />
+          </div>
+          <div className="pointer-events-none absolute left-0 top-0 bottom-0 z-[15] flex flex-col">
+            <OsDockStandardZone zone="center-left" className="h-full" />
+          </div>
+          <div
+            style={
+              effectiveEaselBackdrop && easelPanelOpen
+                ? { right: 'var(--mx-easel-rail-w, 390px)' }
+                : undefined
+            }
+            className="pointer-events-none absolute right-0 top-0 bottom-0 z-[15] flex flex-col max-md:!right-0"
+          >
+            <OsDockStandardZone zone="center-right" className="h-full" />
+          </div>
+
           {/* Layer 0: Permanent Matrixel OS Desktop (File Kiosk) */}
           <div className="absolute inset-0 z-0">
             <DesktopKioskSurface
               onOpenEaselStage={() => handleSelectCenterStage('easel')}
               onOpenWhiteboardStage={() => handleSelectCenterStage('whiteboard')}
               onOpenNotesTodoStage={() => handleSelectCenterStage('notes-todo')}
+              onOpenTerminal={dispatchOpenOsTerminal}
               onShowChat={() => setChatSheetCollapsed(false)}
               isChatCollapsed={chatSheetCollapsed}
             />
@@ -2732,14 +2776,14 @@ export default function App() {
             </div>
           )}
 
-          {/* Layer 2: Floating Chat Sheet Roller (works over Desktop, Studio Stage, Sketchboard & To-Do) */}
+          {/* Layer 2: Floating Chat Sheet Roller (ALWAYS topmost z-30 over Desktop, Docks & Stages) */}
           <div
             style={
               effectiveEaselBackdrop
                 ? { right: 'var(--mx-easel-rail-w, 390px)' }
                 : undefined
             }
-            className="pointer-events-none absolute inset-y-0 left-0 right-0 z-20 max-md:!right-0"
+            className="pointer-events-none absolute inset-y-0 left-0 right-0 z-30 max-md:!right-0"
           >
             {isEaselBackdropActive && chatSheetCollapsed && (
               <div className="pointer-events-auto">
@@ -3277,53 +3321,55 @@ export default function App() {
           </div>
 
           {!effectiveEaselBackdrop && (
-            <LazyEaselPane
-              isOpen={easelPanelOpen}
-              enabled={Boolean(enabledModules.easel)}
-              forceColumnMode={true}
-              onClose={() => setEaselPanelOpen(false)}
-              onOpenLocalSettings={() => openSettings('engines')}
-              activeHomeRouteUrl={activeProfile.baseUrl}
-              activeOllamaModel={activeProfile.provider === 'ollama' ? activeProfile.selectedModel : ''}
-              pendingImport={pendingEaselImport}
-              onConsumePendingImport={() => setPendingEaselImport(null)}
-              onSendImageToChat={async ({ mediaId, previewUrl, mimeType, title, engineLabel }) => {
-                const now = Date.now();
-                const loaded = await readLocalMediaBase64(mediaId, previewUrl).catch(() => null);
-                const imgMsg = {
-                  id: `msg-easel-${now}-${Math.random().toString(36).slice(2, 6)}`,
-                  role: 'assistant' as const,
-                  content: `🎨 **Staffelei-Werk:** ${title} *(${engineLabel})*`,
-                  createdAt: now,
-                  modelLabel: engineLabel,
-                  attachments: [
-                    {
-                      id: `att-easel-${now}`,
-                      name: `${title.slice(0, 32).replace(/[^a-zA-Z0-9äöüß_-]+/g, '-') || 'staffelei'}.png`,
-                      mimeType: loaded?.mimeType || mimeType,
-                      dataBase64: loaded?.base64 || '',
-                      mediaId,
-                      previewUrl,
-                    },
-                  ],
-                };
-                if (activeConversation) {
-                  setConversations((prev) =>
-                    prev.map((c) =>
-                      c.id === activeConversation.id
-                        ? {
-                            ...c,
-                            messages: [...c.messages, imgMsg],
-                            updatedAt: now,
-                            hasImages: true,
-                            messageCount: (c.messageCount ?? c.messages.length) + 1,
-                          }
-                        : c
-                    )
-                  );
-                }
-              }}
-            />
+            <div className="relative h-full flex shrink-0">
+              <LazyEaselPane
+                isOpen={easelPanelOpen}
+                enabled={Boolean(enabledModules.easel)}
+                forceColumnMode={true}
+                onClose={() => setEaselPanelOpen(false)}
+                onOpenLocalSettings={() => openSettings('engines')}
+                activeHomeRouteUrl={activeProfile.baseUrl}
+                activeOllamaModel={activeProfile.provider === 'ollama' ? activeProfile.selectedModel : ''}
+                pendingImport={pendingEaselImport}
+                onConsumePendingImport={() => setPendingEaselImport(null)}
+                onSendImageToChat={async ({ mediaId, previewUrl, mimeType, title, engineLabel }) => {
+                  const now = Date.now();
+                  const loaded = await readLocalMediaBase64(mediaId, previewUrl).catch(() => null);
+                  const imgMsg = {
+                    id: `msg-easel-${now}-${Math.random().toString(36).slice(2, 6)}`,
+                    role: 'assistant' as const,
+                    content: `🎨 **Staffelei-Werk:** ${title} *(${engineLabel})*`,
+                    createdAt: now,
+                    modelLabel: engineLabel,
+                    attachments: [
+                      {
+                        id: `att-easel-${now}`,
+                        name: `${title.slice(0, 32).replace(/[^a-zA-Z0-9äöüß_-]+/g, '-') || 'staffelei'}.png`,
+                        mimeType: loaded?.mimeType || mimeType,
+                        dataBase64: loaded?.base64 || '',
+                        mediaId,
+                        previewUrl,
+                      },
+                    ],
+                  };
+                  if (activeConversation) {
+                    setConversations((prev) =>
+                      prev.map((c) =>
+                        c.id === activeConversation.id
+                          ? {
+                              ...c,
+                              messages: [...c.messages, imgMsg],
+                              updatedAt: now,
+                              hasImages: true,
+                              messageCount: (c.messageCount ?? c.messages.length) + 1,
+                            }
+                          : c
+                      )
+                    );
+                  }
+                }}
+              />
+            </div>
           )}
 
           <div className="wb-right-dock-wrap relative z-30 h-full flex shrink-0"><LazyWorkbenchPane
@@ -3360,8 +3406,10 @@ export default function App() {
             workbenchAutoWrite={workbenchAutoWrite}
             workbenchModelOptions={workbenchModelOptions}
             workbenchPanelOpen={workbenchPanelOpen}
-          /></div>
+          />
+          </div>
         </div>
+        </OsDockProvider>
       </div>
 
       <AppModalsHost
@@ -3465,6 +3513,7 @@ export default function App() {
           />
           <UiInspectorOverlay />
       <ScreenCaptureToolModal />
+          <MxGlobalTooltip />
     </div>
   );
 }

@@ -51,6 +51,7 @@ import {
   PROJECT_INSPECTOR_OPENAI_TOOLS,
   PROJECT_INSPECTOR_SYSTEM_HINT,
   executeProjectInspectorTool,
+  isProjectInspectorEnabled,
   isProjectInspectorToolName,
   probeWorkbenchInspectorAvailable,
 } from '../utils/projectInspectorTool';
@@ -140,12 +141,7 @@ export const CLOUD_PROVIDERS: CloudProviderMeta[] = [
   },
 ];
 
-export const DEFAULT_ENABLED_CLOUD_MODELS: string[] = [
-  'gemini-4-hydrogen',
-  'gemini-3.1-flash-lite',
-  'gemini-4-argon',
-  'gemini-3.1-flash-lite-image',
-];
+export const DEFAULT_ENABLED_CLOUD_MODELS: string[] = [];
 
 export const GEMINI_CLOUD_MODELS: GeminiCloudModelOption[] = [
   {
@@ -749,30 +745,19 @@ export function getCloudModelCatalogItem(
 export function getEnabledCloudModelsList(
   enabledCloudModels: string[] | undefined,
   customCloudModels?: CustomCloudModelEntry[],
-  ensureIncludeKey?: string
+  _ensureIncludeKey?: string
 ): GeminiCloudModelOption[] {
-  const baseKeys =
-    Array.isArray(enabledCloudModels) && enabledCloudModels.length > 0
-      ? enabledCloudModels
-      : DEFAULT_ENABLED_CLOUD_MODELS;
+  const baseKeys = Array.isArray(enabledCloudModels)
+    ? enabledCloudModels
+    : DEFAULT_ENABLED_CLOUD_MODELS;
   const seen = new Set<string>();
   const result: GeminiCloudModelOption[] = [];
-
   for (const key of baseKeys) {
     const normalized = parseCloudModelKey(key).qualifiedKey;
     if (!normalized || seen.has(normalized)) continue;
     seen.add(normalized);
     result.push(getCloudModelCatalogItem(normalized, customCloudModels));
   }
-
-  if (ensureIncludeKey?.trim()) {
-    const normalizedCurrent = parseCloudModelKey(ensureIncludeKey).qualifiedKey;
-    if (normalizedCurrent && !seen.has(normalizedCurrent)) {
-      seen.add(normalizedCurrent);
-      result.unshift(getCloudModelCatalogItem(normalizedCurrent, customCloudModels));
-    }
-  }
-
   return result;
 }
 
@@ -783,7 +768,7 @@ export const DEFAULT_PROFILES: EngineProfile[] = [
     provider: 'ollama',
     baseUrl: 'http://localhost:11434',
     transport: 'browser-direct',
-    selectedModel: 'llama3.2',
+    selectedModel: '',
     discoveredModels: [],
     temperature: 0.7,
     numCtx: 0,
@@ -794,7 +779,7 @@ export const DEFAULT_PROFILES: EngineProfile[] = [
     provider: 'openai-compatible',
     baseUrl: 'http://localhost:1234/v1',
     transport: 'browser-direct',
-    selectedModel: 'local-model',
+    selectedModel: '',
     discoveredModels: [],
     temperature: 0.7,
     numCtx: 8192,
@@ -805,7 +790,7 @@ export const DEFAULT_PROFILES: EngineProfile[] = [
     provider: 'gemini',
     baseUrl: '/api/gemini/chat',
     transport: 'server-proxy',
-    selectedModel: 'gemini-4-hydrogen',
+    selectedModel: '',
     discoveredModels: GEMINI_CLOUD_MODELS,
     temperature: 0.7,
     numCtx: 32768,
@@ -2280,6 +2265,7 @@ export async function streamChatCompletion(params: {
   forceImage?: boolean;
   webSearchEnabled?: boolean;
   localWebSearch?: boolean;
+  disableProjectInspector?: boolean;
   signal: AbortSignal;
   callbacks: StreamCallbacks;
 }): Promise<void> {
@@ -2300,9 +2286,11 @@ export async function streamChatCompletion(params: {
     forceImage,
     webSearchEnabled,
     localWebSearch,
+    disableProjectInspector,
     signal,
     callbacks: rawCallbacks,
   } = params;
+  const allowInspectorForCall = !disableProjectInspector && isProjectInspectorEnabled();
   let mutableArchivedMessages = archivedMessages ?? [];
   let remoteArchiveFetchedInTurn = false;
 
@@ -2658,12 +2646,13 @@ export async function streamChatCompletion(params: {
         status === 422 ||
         /\b(tool|tools|function|tool_choice|support)/i.test(msg);
 
-      const inspectorAvailable = toolsEnabled ? await probeWorkbenchInspectorAvailable() : false;
+      const inspectorAvailable =
+        toolsEnabled && allowInspectorForCall ? await probeWorkbenchInspectorAvailable() : false;
       const effectiveSystemWithInspector =
         inspectorAvailable && !effectiveExtSystemPrompt.includes('search_project_code')
           ? `${effectiveExtSystemPrompt}\n\n${PROJECT_INSPECTOR_SYSTEM_HINT}`
           : effectiveExtSystemPrompt;
-      const maxToolRounds = inspectorAvailable ? 32 : 8;
+      const maxToolRounds = 4;
       let forceFinalAnswerOnly = false;
 
       for (let round = 0; round < maxToolRounds; round++) {
@@ -3069,6 +3058,7 @@ export async function streamChatCompletion(params: {
           thinkingLevel,
           forceImage,
           webSearchEnabled: isWebEnabled,
+          projectInspectorEnabled: !isDirectImage && allowInspectorForCall,
           signal,
           callbacks,
         });
@@ -3081,7 +3071,7 @@ export async function streamChatCompletion(params: {
         const authHeaders = await getFirebaseAuthHeaders();
         const res = await fetch('/api/gemini/chat', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Matrixel', ...authHeaders },
           body: JSON.stringify({
             model: targetModel,
             messages: payloadMessages,
@@ -3092,6 +3082,7 @@ export async function streamChatCompletion(params: {
             thinkingLevel,
             forceImage,
             webSearchEnabled: isWebEnabled,
+            projectInspectorEnabled: !isDirectImage && allowInspectorForCall,
           }),
           signal,
         });
@@ -3366,14 +3357,27 @@ export async function streamChatCompletion(params: {
     const lastUserMessageId = lastUserMessage?.id;
 
     if (profile.provider === 'ollama') {
+      type OllamaToolCall = {
+        function?: { name?: string; arguments?: Record<string, unknown> | string };
+      };
+      const ollamaInspectorAvailable = allowInspectorForCall
+        ? await probeWorkbenchInspectorAvailable()
+        : false;
+      const ollamaSystemContent =
+        ollamaInspectorAvailable && !effectiveLocalSystemPrompt.includes('search_project_code')
+          ? `${effectiveLocalSystemPrompt.trim()}\n\n${PROJECT_INSPECTOR_SYSTEM_HINT}`.trim()
+          : effectiveLocalSystemPrompt.trim();
+
       const ollamaMessages: Array<{
-        role: 'system' | 'user' | 'assistant';
+        role: 'system' | 'user' | 'assistant' | 'tool';
         content: string;
         images?: string[];
+        tool_calls?: OllamaToolCall[];
+        tool_name?: string;
       }> = [];
 
-      if (effectiveLocalSystemPrompt.trim()) {
-        ollamaMessages.push({ role: 'system', content: effectiveLocalSystemPrompt.trim() });
+      if (ollamaSystemContent) {
+        ollamaMessages.push({ role: 'system', content: ollamaSystemContent });
       }
 
       for (const m of messages) {
@@ -3389,57 +3393,86 @@ export async function streamChatCompletion(params: {
         });
       }
 
-      const res = await fetchTarget(
-        profile,
-        '/api/chat',
-        'POST',
-        {
-          model,
-          messages: ollamaMessages,
-          stream: true,
-          keep_alive: `${Math.max(1, loadCacheCompressionPrefs().ttlMinutes)}m`,
-          options: {
-            temperature: profile.temperature,
-            ...(profile.numCtx > 0 ? { num_ctx: profile.numCtx } : {}),
-          },
-        },
-        signal
-      );
-
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        throw new Error(`Ollama Fehler (HTTP ${res.status}): ${errText.slice(0, 240)}`);
-      }
-
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error('Kein Stream von Ollama erhalten.');
-
-      const decoder = new TextDecoder();
-      let buffer = '';
+      let ollamaToolsEnabled = ollamaInspectorAvailable;
+      const maxOllamaRounds = ollamaInspectorAvailable ? 4 : 1;
       let metrics: MessageMetrics | undefined;
       let startedLocalWriting = false;
       let doneReason: string | undefined;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
+      for (let ollamaRound = 0; ollamaRound < maxOllamaRounds; ollamaRound++) {
+        if (signal.aborted) break;
+        const useOllamaTools = ollamaToolsEnabled && ollamaRound < maxOllamaRounds - 1;
+        const res = await fetchTarget(
+          profile,
+          '/api/chat',
+          'POST',
+          {
+            model,
+            messages: ollamaMessages,
+            stream: true,
+            ...(useOllamaTools ? { tools: PROJECT_INSPECTOR_OPENAI_TOOLS } : {}),
+            keep_alive: `${Math.max(1, loadCacheCompressionPrefs().ttlMinutes)}m`,
+            options: {
+              temperature: profile.temperature,
+              ...(profile.numCtx > 0 ? { num_ctx: profile.numCtx } : {}),
+            },
+          },
+          signal
+        );
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          const chunk = JSON.parse(trimmed) as {
-            message?: { content?: string; thinking?: string };
-            done?: boolean;
-            done_reason?: string;
-            error?: string;
-            eval_count?: number;
-            eval_duration?: number;
-            prompt_eval_count?: number;
-          };
-          if (chunk.error) throw new Error(chunk.error);
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          if (
+            useOllamaTools &&
+            ollamaRound === 0 &&
+            !accumulated.trim() &&
+            (res.status === 400 || /\b(tool|tools|function|support)/i.test(errText))
+          ) {
+            ollamaToolsEnabled = false;
+            ollamaRound = -1;
+            continue;
+          }
+          throw new Error(`Ollama Fehler (HTTP ${res.status}): ${errText.slice(0, 240)}`);
+        }
+
+        const reader = res.body?.getReader();
+        if (!reader) throw new Error('Kein Stream von Ollama erhalten.');
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let roundOllamaContent = '';
+        const roundOllamaToolCalls: OllamaToolCall[] = [];
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            const chunk = JSON.parse(trimmed) as {
+              message?: {
+                content?: string;
+                thinking?: string;
+                tool_calls?: OllamaToolCall[];
+              };
+              done?: boolean;
+              done_reason?: string;
+              error?: string;
+              eval_count?: number;
+              eval_duration?: number;
+              prompt_eval_count?: number;
+            };
+            if (chunk.error) throw new Error(chunk.error);
+            if (Array.isArray(chunk.message?.tool_calls)) {
+              roundOllamaToolCalls.push(...chunk.message.tool_calls);
+            }
+            if (chunk.message?.content) {
+              roundOllamaContent += chunk.message.content;
+            }
           if (chunk.message?.thinking) {
             if (firstTokenMs === undefined) {
               firstTokenMs = Math.round(performance.now() - startTime);
@@ -3513,6 +3546,51 @@ export async function streamChatCompletion(params: {
             };
           }
         }
+        }
+
+        const ollamaInspectorCalls = roundOllamaToolCalls.filter((tc) =>
+          isProjectInspectorToolName(tc.function?.name || '')
+        );
+        if (
+          ollamaInspectorCalls.length > 0 &&
+          ollamaRound < maxOllamaRounds - 1 &&
+          !signal.aborted
+        ) {
+          if (inThoughtBlock) {
+            accumulated += '\n</think>\n\n';
+            inThoughtBlock = false;
+          }
+          ollamaMessages.push({
+            role: 'assistant',
+            content: roundOllamaContent,
+            tool_calls: roundOllamaToolCalls,
+          });
+          for (const tc of ollamaInspectorCalls) {
+            const fnName = tc.function?.name || '';
+            let parsedArgs: Record<string, unknown> = {};
+            const rawArgs = tc.function?.arguments;
+            if (typeof rawArgs === 'string') {
+              try {
+                parsedArgs = JSON.parse(rawArgs) as Record<string, unknown>;
+              } catch {
+                parsedArgs = {};
+              }
+            } else if (rawArgs && typeof rawArgs === 'object') {
+              parsedArgs = rawArgs;
+            }
+            const toolOut = await executeProjectInspectorTool(fnName, parsedArgs, {
+              onStatus: callbacks.onStatus,
+              onStep: callbacks.onStep,
+            });
+            ollamaMessages.push({
+              role: 'tool',
+              tool_name: fnName,
+              content: toolOut,
+            });
+          }
+          continue;
+        }
+        break;
       }
 
       if (inThoughtBlock) {
@@ -3562,8 +3640,15 @@ export async function streamChatCompletion(params: {
       name?: string;
     }> = [];
 
-    if (effectiveLocalSystemPrompt.trim()) {
-      openAiMessages.push({ role: 'system', content: effectiveLocalSystemPrompt.trim() });
+    const compatInspectorAvailable = allowInspectorForCall
+      ? await probeWorkbenchInspectorAvailable()
+      : false;
+    const compatSystemPrompt =
+      compatInspectorAvailable && !effectiveLocalSystemPrompt.includes('search_project_code')
+        ? `${effectiveLocalSystemPrompt.trim()}\n\n${PROJECT_INSPECTOR_SYSTEM_HINT}`.trim()
+        : effectiveLocalSystemPrompt.trim();
+    if (compatSystemPrompt) {
+      openAiMessages.push({ role: 'system', content: compatSystemPrompt });
     }
 
     for (const m of messages) {
@@ -3592,16 +3677,24 @@ export async function streamChatCompletion(params: {
     const cleanBase = normalizeBaseUrl(profile.baseUrl);
     const chatPath = cleanBase.endsWith('/v1') ? '/chat/completions' : '/v1/chat/completions';
 
-    let localToolsEnabled =
+    const localRecallEnabled =
       allowArchiveAccess !== false &&
       (mutableArchivedMessages.length > 0 || Boolean(onLoadArchiveMessages));
+    let localToolsEnabled = localRecallEnabled || compatInspectorAvailable;
+    const maxCompatRounds = 4;
     let tokenApprox = 0;
     let startedOpenAiWriting = false;
     let openAiUsage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | undefined;
 
-    for (let round = 0; round < 4; round++) {
+    for (let round = 0; round < maxCompatRounds; round++) {
+      const activeToolDefs = [
+        ...(localRecallEnabled ? [RECALL_CHAT_HISTORY_OPENAI_TOOL] : []),
+        ...(compatInspectorAvailable ? PROJECT_INSPECTOR_OPENAI_TOOLS : []),
+      ];
       const roundTools =
-        localToolsEnabled && round < 3 ? [RECALL_CHAT_HISTORY_OPENAI_TOOL] : undefined;
+        localToolsEnabled && round < maxCompatRounds - 1 && activeToolDefs.length > 0
+          ? activeToolDefs
+          : undefined;
 
       const res = await fetchTarget(
         profile,
@@ -3760,7 +3853,7 @@ export async function streamChatCompletion(params: {
         .map(([, tc]) => tc)
         .filter((tc) => Boolean(tc.function.name));
 
-      if (collectedRoundTools.length > 0 && round < 3) {
+      if (collectedRoundTools.length > 0 && round < maxCompatRounds - 1) {
         if (inThoughtBlock) {
           accumulated += '\n</think>\n\n';
           inThoughtBlock = false;
@@ -3821,6 +3914,17 @@ export async function streamChatCompletion(params: {
               tool_call_id: tc.id,
               name: tc.function.name,
               content: recallRes.transcript,
+            });
+          } else if (isProjectInspectorToolName(tc.function.name)) {
+            const inspectorOut = await executeProjectInspectorTool(tc.function.name, parsedArgs, {
+              onStatus: callbacks.onStatus,
+              onStep: callbacks.onStep,
+            });
+            openAiMessages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              name: tc.function.name,
+              content: inspectorOut,
             });
           } else {
             openAiMessages.push({

@@ -79,7 +79,7 @@ export function EaselLightboxGrid({
     const md = buildPromptsMarkdown(entries);
     const safeTitle = (thread.title || 'atelier-prompts').toLowerCase().replace(/[^a-z0-9äöüß_-]+/gi, '-').slice(0, 32);
     const fname = `${safeTitle}-v${entries[0].version}-v${entries[entries.length - 1].version}-prompts.md`;
-    await exportFileCrossPlatform(md, fname, 'text/markdown;charset=utf-8');
+    await exportFileCrossPlatform(fname, md, 'text/markdown;charset=utf-8', 'Atelier');
   };
 
   const handleDownloadClick = async () => {

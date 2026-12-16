@@ -179,7 +179,7 @@ export const SettingsDataVaultSection: React.FC<SettingsDataVaultSectionProps> =
               </div>
 
               {/* AES-256-GCM Encrypted Settings Backup & Restore */}
-              <div data-hebamme-spot="set-data-aesbackup" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#1A1C20] p-4 space-y-3">
+              <div data-hebamme-spot="set-data-aesbackup" className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] p-4 space-y-3">
                 <div className="flex items-start gap-2.5">
                   <div className="w-8 h-8 rounded-xl bg-[var(--lumina-accent-soft)]/70 flex items-center justify-center shrink-0 mt-0.5">
                     <Lock className="w-4 h-4 text-[var(--lumina-accent)]" />
@@ -208,7 +208,7 @@ export const SettingsDataVaultSection: React.FC<SettingsDataVaultSectionProps> =
                       }}
                       autoComplete="new-password"
                       placeholder={t('settings.ui.strongPasswordToEncrypt')}
-                      className="w-full min-h-[42px] rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#131417] pl-3.5 pr-11 py-2 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#80868B] focus:outline-none focus:border-[var(--lumina-accent)]"
+                      className="w-full min-h-[42px] rounded-xl border border-black/12 dark:border-white/12 bg-white/85 dark:bg-black/35 pl-3.5 pr-11 py-2 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#80868B] focus:outline-none focus:border-[var(--lumina-accent)]"
                     />
                     <button
                       type="button"
@@ -272,7 +272,7 @@ export const SettingsDataVaultSection: React.FC<SettingsDataVaultSectionProps> =
                       }
                       settingsBackupFileInputRef.current?.click();
                     }}
-                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#131417] hover:bg-black/5 dark:hover:bg-white/5 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors disabled:opacity-50"
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-black/12 dark:border-white/12 bg-white/85 dark:bg-black/35 hover:bg-black/5 dark:hover:bg-white/5 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors disabled:opacity-50"
                   >
                     <Upload className="w-4 h-4 shrink-0" />
                     <span>

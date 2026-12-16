@@ -59,7 +59,7 @@ export const SettingsE2EECard: React.FC<SettingsE2EECardProps> = ({
   }, []);
 
   return (
-    <div data-hebamme-spot="set-data-e2ee" data-hebamme="tresor" className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3">
+    <div data-hebamme-spot="set-data-e2ee" data-hebamme="tresor" className="rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-black/28 p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                       {t('e2ee.title')}
@@ -174,7 +174,7 @@ export const SettingsE2EECard: React.FC<SettingsE2EECardProps> = ({
                           }
                         }}
                         placeholder={t('e2ee.passphrasePlaceholder')}
-                        className="w-full min-h-[40px] rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] pl-3 pr-10 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                        className="w-full min-h-[40px] rounded-xl border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] pl-3 pr-10 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                       <button
                         type="button"

@@ -1,5 +1,16 @@
 /* @matrixel-design: lego | capabilities: shell, chatRoller, easel, codeStage, filesystem */
 html[data-design="lego"] {
+  --mx-font-sans: 'Nunito', 'Rubik', Inter, system-ui, sans-serif;
+  --mx-font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  --mx-selection-bg: var(--lumina-accent);
+  --mx-selection-fg: var(--lumina-accent-fg, #ffffff);
+  --mx-tooltip-bg: #ffffff;
+  --mx-tooltip-fg: #0f172a;
+  --mx-tooltip-border: #9aa4b2;
+  --mx-tooltip-radius: 5px;
+  --mx-tooltip-shadow: 0 3px 0 #9aa4b2, 0 8px 18px rgba(15, 23, 42, 0.18);
+  --mx-divider: #c5cbd3;
+  --mx-scrollbar-thumb: #9aa4b2;
   --lumina-bg: #eef1f5;
   --lumina-surface: #e3e7ed;
   --lumina-surface-elevated: #ffffff;
@@ -33,7 +44,10 @@ html[data-design="lego"] {
   --mx-roller-bg: rgba(240, 243, 247, 0.96);
   --mx-roller-blur: 6px;
   --mx-roller-shadow: 0 -3px 0 var(--lumina-accent), 0 -10px 24px rgba(0, 35, 95, 0.18);
-  --mx-code-bg: #ffffff;
+  --mx-code-bg: #f8fafc;
+  --mx-code-fg: #0f172a;
+  --mx-code-header-bg: #e6e9ef;
+  --mx-code-border: #b4bcc6;
   --mx-code-gutter-bg: #e6e9ef;
   --mx-code-tab-radius: 5px;
   --mx-fs-grid-gap: 14px;
@@ -86,6 +100,14 @@ html.dark[data-design="lego"] {
   --lumina-surface: #212733;
   --lumina-surface-elevated: #2b3342;
   --mx-divider-color: #364154;
+  --mx-divider: #364154;
+  --mx-selection-bg: var(--lumina-accent);
+  --mx-selection-fg: var(--lumina-accent-fg, #ffffff);
+  --mx-tooltip-bg: #28303e;
+  --mx-tooltip-fg: #f1f5f9;
+  --mx-tooltip-border: #46546d;
+  --mx-tooltip-shadow: 0 3px 0 #11151c, 0 12px 24px rgba(0, 0, 0, 0.55);
+  --mx-scrollbar-thumb: #46546d;
   --mx-card-bg: #28303e;
   --mx-card-border: #3d495e;
   --mx-card-shadow: 0 3px 0 #11151c, inset 0 1.5px 0 rgba(255, 255, 255, 0.12);
@@ -95,7 +117,10 @@ html.dark[data-design="lego"] {
   --mx-btn-soft-border: #46546d;
   --mx-btn-soft-shadow: 0 3px 0 #12161f, inset 0 1px 0 rgba(255, 255, 255, 0.14);
   --mx-roller-bg: rgba(33, 39, 51, 0.96);
-  --mx-code-bg: #141820;
+  --mx-code-bg: #0f172a;
+  --mx-code-fg: #f1f5f9;
+  --mx-code-header-bg: #1e293b;
+  --mx-code-border: #3d495e;
   --mx-code-gutter-bg: #212733;
   --mx-fs-tile-bg: #28303e;
   --mx-fs-tile-border: #3d495e;

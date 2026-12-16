@@ -2,10 +2,18 @@ import fs from 'fs';
 import path from 'path';
 import { getVaultV2Paths } from '../vaultV2Engine';
 import type { Express, Request, Response } from 'express';
-import { ThinkingLevel, Type } from '@google/genai';
+import { FunctionCallingConfigMode, ThinkingLevel, Type } from '@google/genai';
 import type { FunctionDeclaration, Part } from '@google/genai';
 import { ALLOWED_GEMINI_MODELS, sanitizeGeminiModelId, DIRECT_IMAGE_MODELS, ALLOWED_ASPECT_RATIOS, buildZeroThinkingConfig, buildChatThinkingConfig, generateImageDeclaration, recallChatHistoryDeclaration, extractImageToolCallFromText, getCompleteJsonEndIndex, formatGeminiErrorMessage, getGeminiClient } from '../llmServerHelpers.ts';
 import type { RequestedThinkingDepth, ChatMessageInput, ArchivedMessageInput } from '../llmServerHelpers.ts';
+import { isSameOriginOrLocalKeyRequest } from '../envAndAuth.ts';
+import {
+  PROJECT_INSPECTOR_SERVER_DECLARATIONS,
+  PROJECT_INSPECTOR_SERVER_HINT,
+  buildProjectInspectorServerPromptBlock,
+  executeServerProjectInspector,
+  isServerProjectInspectorTool,
+} from '../projectInspectorEngine.ts';
 
 
 function loadVaultV2ArchiveForChat(
@@ -85,11 +93,15 @@ export function registerGeminiChatRoute(app: Express): void {
       systemInstruction?: string;
       thinkingLevel?: RequestedThinkingDepth;
       forceImage?: boolean;
-      webSearchEnabled?: boolean;
-      allowArchiveAccess?: boolean;
-    };
-    const webSearchEnabled = body.webSearchEnabled !== false;
-    const allowArchiveAccess = body.allowArchiveAccess !== false;
+     webSearchEnabled?: boolean;
+     allowArchiveAccess?: boolean;
+     projectInspectorEnabled?: boolean;
+     projectId?: string;
+   };
+   const webSearchEnabled = body.webSearchEnabled !== false;
+   const allowArchiveAccess = body.allowArchiveAccess !== false;
+   const projectInspectorEnabled =
+     body.projectInspectorEnabled !== false && isSameOriginOrLocalKeyRequest(req);
     const archivedMessages =
       allowArchiveAccess && Array.isArray(body.archivedMessages)
         ? body.archivedMessages
@@ -570,9 +582,15 @@ export function registerGeminiChatRoute(app: Express): void {
           );
         }
         hints.push(imageToolHint);
-        if (recallToolHint) {
-          hints.push(recallToolHint);
-        }
+       if (recallToolHint) {
+         hints.push(recallToolHint);
+       }
+       if (
+         projectInspectorEnabled &&
+         !(body.systemInstruction || '').includes('search_project_code')
+       ) {
+         hints.push(await buildProjectInspectorServerPromptBlock(process.cwd()));
+       }
         const capabilityHint = `Hinweise zu deinen Tools in Matrixel: ${hints
           .map((h, i) => `${i + 1}) ${h}`)
           .join(' ')}`;
@@ -590,6 +608,7 @@ export function registerGeminiChatRoute(app: Express): void {
         const buildRoundConfig = (opts?: {
           disableImage?: boolean;
           disableTools?: boolean;
+          forceNoFunctionCalls?: boolean;
           overrideInstruction?: string;
         }) => {
           const fnDecls: FunctionDeclaration[] = [];
@@ -597,17 +616,25 @@ export function registerGeminiChatRoute(app: Express): void {
             if (!opts?.disableImage) {
               fnDecls.push(generateImageDeclaration);
             }
-            if (hasArchiveAvailable) {
-              fnDecls.push(recallChatHistoryDeclaration);
-            }
-          }
+           if (hasArchiveAvailable) {
+             fnDecls.push(recallChatHistoryDeclaration);
+           }
+           if (projectInspectorEnabled) {
+             fnDecls.push(...PROJECT_INSPECTOR_SERVER_DECLARATIONS);
+           }
+         }
 
           const roundTools: Array<
             | { googleSearch: Record<string, never> }
             | { urlContext: Record<string, never> }
             | { functionDeclarations: FunctionDeclaration[] }
           > = [];
-          if (!opts?.disableTools && webSearchEnabled && !opts?.overrideInstruction) {
+          if (
+            !opts?.disableTools &&
+            !opts?.forceNoFunctionCalls &&
+            webSearchEnabled &&
+            !opts?.overrideInstruction
+          ) {
             roundTools.push({ googleSearch: {} }, { urlContext: {} });
           }
           if (fnDecls.length > 0) {
@@ -622,7 +649,10 @@ export function registerGeminiChatRoute(app: Express): void {
               includeThoughts?: boolean;
             };
             tools?: typeof roundTools;
-            toolConfig?: { includeServerSideToolInvocations?: boolean };
+            toolConfig?: {
+              includeServerSideToolInvocations?: boolean;
+              functionCallingConfig?: { mode: FunctionCallingConfigMode };
+            };
             abortSignal: AbortSignal;
           } = {
             abortSignal: attemptController.signal,
@@ -630,7 +660,12 @@ export function registerGeminiChatRoute(app: Express): void {
             ...(roundTools.length > 0
               ? {
                   tools: roundTools,
-                  toolConfig: { includeServerSideToolInvocations: true },
+                  toolConfig: opts?.forceNoFunctionCalls
+                    ? {
+                        includeServerSideToolInvocations: true,
+                        functionCallingConfig: { mode: FunctionCallingConfigMode.NONE },
+                      }
+                    : { includeServerSideToolInvocations: true },
                 }
               : {}),
             ...(thinkingConfig ? { thinkingConfig } : {}),
@@ -656,14 +691,16 @@ export function registerGeminiChatRoute(app: Express): void {
           let activeRoundModel = targetModel;
           let recoveryTriggered = false;
 
-          for (let round = 0; round < 4; round++) {
-            if (abortController.signal.aborted || attemptController.signal.aborted) break;
+         const maxToolRounds = projectInspectorEnabled ? 7 : 4;
+         for (let round = 0; round < maxToolRounds; round++) {
+           if (abortController.signal.aborted || attemptController.signal.aborted) break;
 
-            const roundConfig = buildRoundConfig({
-              disableImage: disableImageNextRound,
-              disableTools: disableToolsNextRound,
-              overrideInstruction: followUpInstructionOverride,
-            });
+           const roundConfig = buildRoundConfig({
+             disableImage: disableImageNextRound,
+             disableTools: disableToolsNextRound,
+             forceNoFunctionCalls: projectInspectorEnabled && round >= maxToolRounds - 1,
+             overrideInstruction: followUpInstructionOverride,
+           });
             if (forceLowThinkingNextRound) {
               roundConfig.thinkingConfig = buildZeroThinkingConfig(activeRoundModel) as typeof roundConfig.thinkingConfig;
             }
@@ -984,25 +1021,70 @@ export function registerGeminiChatRoute(app: Express): void {
               completedRoundsUsage = latestUsage;
             }
 
-            const recallCalls = detectedFunctionCalls.filter(
-              (c) => c.name === 'recall_chat_history'
-            );
-            const imageCalls = detectedFunctionCalls.filter((c) => c.name === 'generate_image');
-            const totalImageRequests = imageCalls.length + syntheticImageCalls.length;
+           const recallCalls = detectedFunctionCalls.filter(
+             (c) => c.name === 'recall_chat_history'
+           );
+           const inspectorCalls = projectInspectorEnabled
+             ? detectedFunctionCalls.filter((c) => isServerProjectInspectorTool(c.name))
+             : [];
+           const imageCalls = detectedFunctionCalls.filter((c) => c.name === 'generate_image');
+           const totalImageRequests = imageCalls.length + syntheticImageCalls.length;
 
-            // Execute recall_chat_history and/or generate_image calls
-            if (
-              (recallCalls.length > 0 || totalImageRequests > 0) &&
-              !abortController.signal.aborted
-            ) {
-              sendStep(analyzeStepId, analyzeLabel, 'done');
-              if (currentPhase === 'thinking') {
-                sendStep('thinking', 'Modell denkt nach & strukturiert Antwort', 'done');
-              }
+           // Execute recall_chat_history, project_inspector and/or generate_image calls
+           if (
+             (recallCalls.length > 0 || inspectorCalls.length > 0 || totalImageRequests > 0) &&
+             !abortController.signal.aborted
+           ) {
+             sendStep(analyzeStepId, analyzeLabel, 'done');
+             if (currentPhase === 'thinking') {
+               sendStep('thinking', 'Modell denkt nach & strukturiert Antwort', 'done');
+             }
 
-              const functionResponseParts: Part[] = [];
-              const extraMultimodalParts: Part[] = [];
-              let generatedInRound = 0;
+             const functionResponseParts: Part[] = [];
+             const extraMultimodalParts: Part[] = [];
+             let generatedInRound = 0;
+
+             for (const call of inspectorCalls) {
+               const tName = call.name || 'read_project_file';
+               const stepId = `inspector-${tName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+               const previewArg =
+                 tName === 'read_project_file'
+                   ? String(call.args?.filePath || '')
+                   : String(call.args?.query || '');
+               sendStep(
+                 stepId,
+                 tName === 'read_project_file'
+                   ? `📖 Dirigent liest ${previewArg}…`
+                   : `🔎 Späher durchsucht Projekt nach „${previewArg.slice(0, 40)}“…`,
+                 'active'
+               );
+               sendStatus(
+                 tName === 'read_project_file'
+                   ? `Dirigent liest ${previewArg}…`
+                   : `Späher durchsucht Projekt…`
+               );
+               const resInsp = executeServerProjectInspector(
+                 tName,
+                 call.args ?? {},
+                 body.projectId
+               );
+               sendStep(
+                 stepId,
+                 resInsp.stepLabel,
+                 resInsp.ok ? 'done' : 'error',
+                 resInsp.stepDetail
+               );
+               functionResponseParts.push({
+                 functionResponse: {
+                   id: call.id,
+                   name: tName,
+                   response: {
+                     ok: resInsp.ok,
+                     result: resInsp.output,
+                   },
+                 },
+               });
+             }
 
               for (const call of recallCalls) {
                 sendStep('memory-recall', 'Originalverlauf wird durchsucht…', 'active');
@@ -1174,11 +1256,12 @@ export function registerGeminiChatRoute(app: Express): void {
               }
             }
 
-            if (
-              !roundTextEmitted.trim() &&
-              recallCalls.length === 0 &&
-              totalImageRequests === 0 &&
-              !recoveryTriggered &&
+           if (
+             !roundTextEmitted.trim() &&
+             recallCalls.length === 0 &&
+             inspectorCalls.length === 0 &&
+             totalImageRequests === 0 &&
+             !recoveryTriggered &&
               !abortController.signal.aborted &&
               !attemptController.signal.aborted
             ) {

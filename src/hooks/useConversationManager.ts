@@ -997,8 +997,18 @@ export function useConversationManager({
         opts.push({ value: val, label: String(objLabel || (meta as { label?: string; name?: string } | undefined)?.label || meta?.name || id), group: 'cloud' });
       }
       for (const prof of profiles || []) {
-        if (!prof || prof.provider === 'gemini' || prof.provider === 'none') continue;
-        const localModels = Array.from(new Set([...(prof.discoveredModels || []), prof.selectedModel].filter((x): x is string => typeof x === 'string' && x.length > 0)));
+        if (!prof || prof.provider === 'gemini' || (prof.provider as string) === 'none') continue;
+        const hiddenSet = new Set(prof.hiddenModels || []);
+        const discoveredNames = (prof.discoveredModels || [])
+          .map((m) => (typeof m === 'string' ? m : m?.id || m?.name || ''))
+          .filter((name) => Boolean(name) && !hiddenSet.has(name));
+        const localModels = Array.from(
+          new Set(
+            [...discoveredNames, prof.selectedModel].filter(
+              (x): x is string => typeof x === 'string' && x.trim().length > 0 && !hiddenSet.has(x)
+            )
+          )
+        );
         for (const lm of localModels) {
           const val = `${prof.id}::${lm}`;
           if (seen.has(val)) continue;

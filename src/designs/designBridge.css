@@ -290,6 +290,13 @@ html:not([data-design="minimal"]) [data-mx-composer="box"] textarea {
   outline: none !important;
 }
 
+/* Pillen-Innenabstand für alle Composer-Eingabefelder (Haupt-Chat, Roller-Chat, Atelier), damit Unterlängen wie 'g' nicht in die Rundung schneiden */
+[data-mx-composer="box"] textarea,
+html[data-mx-minimalist='1'] [data-mx-composer-box] textarea {
+  padding-left: 12px !important;
+  padding-right: 12px !important;
+}
+
 /* Formtreue Kopfleisten-, Composer- & Ordner-Icons übernehmen synchron --mx-radius-icon */
 .mx-cmp-icon,
 .mx-cmp-send,
@@ -471,16 +478,10 @@ html:not([data-design="minimal"]) .easel-frosted-chat {
   border-radius: var(--mx-radius-card) !important;
 }
 
-/* Themen-Schriftarten */
-html[data-design="paper"] body,
-html[data-design="steampunk"] body,
-html[data-design="retro95"] body,
-html[data-design="winxp"] body,
-html[data-design="paper"] .font-display,
-html[data-design="steampunk"] .font-display,
-html[data-design="retro95"] .font-display,
-html[data-design="winxp"] .font-display {
-  font-family: var(--mx-font-ui) !important;
+/* Themen-Schriftarten modular über --mx-font-sans für alle Designs */
+html[data-design] body,
+html[data-design] .font-display {
+  font-family: var(--mx-font-sans, var(--mx-font-ui, Inter, system-ui, sans-serif)) !important;
 }
 
 /* Code-Editor & Dateisystem-Bühne */

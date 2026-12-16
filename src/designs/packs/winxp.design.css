@@ -1,6 +1,17 @@
 /* @matrixel-design: winxp | capabilities: shell, chatRoller, easel, codeStage, filesystem */
 html[data-design="winxp"] {
-  --mx-font-ui: 'Tahoma', 'Verdana', 'Trebuchet MS', 'DejaVu Sans', sans-serif;
+  --mx-font-ui: Tahoma, 'Segoe UI', sans-serif;
+  --mx-font-sans: Tahoma, 'Segoe UI', sans-serif;
+  --mx-font-mono: 'Lucida Console', 'Consolas', 'Courier New', monospace;
+  --mx-selection-bg: #316ac5;
+  --mx-selection-fg: #ffffff;
+  --mx-tooltip-bg: #ffffe1;
+  --mx-tooltip-fg: #000000;
+  --mx-tooltip-border: #000000;
+  --mx-tooltip-radius: 3px;
+  --mx-tooltip-shadow: 2px 2px 4px rgba(0, 0, 0, 0.28);
+  --mx-divider: #aca899;
+  --mx-scrollbar-thumb: #8ea9d8;
   --lumina-bg: #f3f1e6;
   --lumina-surface: #ece9d8;
   --lumina-surface-elevated: #f8f6ee;
@@ -34,6 +45,9 @@ html[data-design="winxp"] {
   --mx-roller-blur: 10px;
   --mx-roller-shadow: 0 -3px 0 #0054e3, 0 -10px 24px rgba(0, 45, 120, 0.22);
   --mx-code-bg: #ffffff;
+  --mx-code-fg: #111827;
+  --mx-code-header-bg: #ece9d8;
+  --mx-code-border: #7f9db9;
   --mx-code-gutter-bg: #ece9d8;
   --mx-code-tab-radius: 4px;
   --mx-fs-grid-gap: 14px;
@@ -74,13 +88,24 @@ html.dark[data-design="winxp"] {
   --lumina-accent-2: #52a2ff;
   --lumina-accent-text: #8ec0ff;
   --mx-divider-color: #3a4b66;
+  --mx-divider: #3a4b66;
+  --mx-selection-bg: #316ac5;
+  --mx-selection-fg: #ffffff;
+  --mx-tooltip-bg: #ffffe1;
+  --mx-tooltip-fg: #000000;
+  --mx-tooltip-border: #000000;
+  --mx-tooltip-shadow: 2px 2px 6px rgba(0, 0, 0, 0.55);
+  --mx-scrollbar-thumb: #47638a;
   --mx-card-bg: linear-gradient(180deg, #2b374b 0%, #1e2736 100%);
   --mx-card-border: #47638a;
   --mx-input-bg: #131923;
   --mx-btn-soft-bg: linear-gradient(180deg, #324158 0%, #222d3e 100%);
   --mx-btn-soft-border: #4d6c99;
   --mx-roller-bg: rgba(30, 38, 52, 0.94);
-  --mx-code-bg: #131923;
+  --mx-code-bg: #0c1017;
+  --mx-code-fg: #e5e7eb;
+  --mx-code-header-bg: #1e2634;
+  --mx-code-border: #47638a;
   --mx-code-gutter-bg: #1e2634;
   --mx-fs-tile-bg: #232e40;
   --mx-fs-tile-border: #47638a;

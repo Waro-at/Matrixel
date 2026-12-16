@@ -899,13 +899,25 @@ export function useCloudSyncEngine({
 
   const getEffectiveBeforeTimestamp = (msgs: ChatMessage[]): number | undefined => {
     if (!msgs || msgs.length === 0) return undefined;
-    // Falls am Anfang 1-4 Anker-Nachrichten stehen und danach eine zeitliche Lücke klafft,
-    // suchen wir die fehlenden Nachrichten VOR dem jüngeren Block (statt vor Nachricht #1)!
-    if (msgs.length >= 3) {
+    // 1) Zuerst das gesamte Array auf einen echten msgIndex-Sprung scannen (z. B. #1 -> #1430)
+    if (msgs.length >= 2) {
+      for (let i = 0; i < msgs.length - 1; i++) {
+        const a = msgs[i];
+        const b = msgs[i + 1];
+        if (
+          typeof a?.msgIndex === 'number' &&
+          typeof b?.msgIndex === 'number' &&
+          b.msgIndex - a.msgIndex > 1 &&
+          Number(b.createdAt || 0) > 0
+        ) {
+          return Number(b.createdAt);
+        }
+      }
+
+      // 2) Sonst über das gesamte Array die größte Zeitlücke > 120_000 ms suchen
       let biggestGapIdx = -1;
       let biggestGapMs = 0;
-      const scanLimit = Math.min(msgs.length - 1, 12);
-      for (let i = 0; i < scanLimit; i++) {
+      for (let i = 0; i < msgs.length - 1; i++) {
         const tA = Number(msgs[i]?.createdAt || 0);
         const tB = Number(msgs[i + 1]?.createdAt || 0);
         if (tA > 0 && tB > tA && tB - tA > biggestGapMs) {
@@ -923,21 +935,69 @@ export function useCloudSyncEngine({
 
   const handleLoadOlderMessages = async (targetConvId?: string): Promise<ChatMessage[]> => {
     const convId = targetConvId ?? activeConversationId;
-    if (!convId || !cloudUser) return [];
-    if (isFirestoreQuotaMuted()) {
-      handleCloudSyncFailure(new Error('resource-exhausted'), t('app.errorQuotaReached'));
-      return [];
-    }
+    if (!convId) return [];
     if (loadingOlderConvIdRef.current === convId) return [];
 
     const currentConv = conversationsRef.current.find((c) => c.id === convId);
     if (!currentConv) return [];
 
-    const fallbackBeforeMs = getEffectiveBeforeTimestamp(currentConv.messages);
-
     loadingOlderConvIdRef.current = convId;
     setLoadingOlderConvId(convId);
     try {
+      // 1) Zuerst blitzschnell lokalen Festplatten-/IndexedDB-Vault prüfen (funktioniert auch komplett offline!)
+      const vaultChat = await loadSingleChatFromVault(convId).catch(() => null);
+      if (vaultChat && Array.isArray(vaultChat.messages) && vaultChat.messages.length > 0) {
+        const existingLocalIds = new Set(currentConv.messages.map((m) => m.id));
+        const missingFromVault = vaultChat.messages.filter((m) => m?.id && !existingLocalIds.has(m.id));
+        if (missingFromVault.length > 0) {
+          let mergedVaultResult: ChatMessage[] = currentConv.messages;
+          const totalExpected = Math.max(
+            currentConv.messageCount ?? 0,
+            vaultChat.messageCount ?? 0,
+            currentConv.messages.length + missingFromVault.length
+          );
+          const stillHasMore = totalExpected > currentConv.messages.length + missingFromVault.length;
+          hasMoreOlderMapRef.current[convId] = stillHasMore;
+          setHasMoreOlderByConv((prev) => ({ ...prev, [convId]: stillHasMore }));
+
+          const nextUpdated = conversationsRef.current.map((c) => {
+            if (c.id !== convId) return c;
+            mergedVaultResult = mergeCloudMessageList(c, vaultChat.messages, [], stillHasMore);
+            return {
+              ...c,
+              _messagesLoaded: true,
+              messages: mergedVaultResult,
+              messageCount: Math.max(c.messageCount ?? 0, vaultChat.messageCount ?? 0, mergedVaultResult.length),
+            };
+          });
+          conversationsRef.current = nextUpdated;
+          setConversations((prev) =>
+            prev.map((c) => {
+              if (c.id !== convId) return c;
+              const merged = mergeCloudMessageList(c, vaultChat.messages, [], stillHasMore);
+              return {
+                ...c,
+                _messagesLoaded: true,
+                messages: merged,
+                messageCount: Math.max(c.messageCount ?? 0, vaultChat.messageCount ?? 0, merged.length),
+              };
+            })
+          );
+          if (!stillHasMore || !cloudUser) {
+            return mergedVaultResult;
+          }
+        }
+      }
+
+      if (!cloudUser) return conversationsRef.current.find((c) => c.id === convId)?.messages ?? currentConv.messages;
+      if (isFirestoreQuotaMuted()) {
+        handleCloudSyncFailure(new Error('resource-exhausted'), t('app.errorQuotaReached'));
+        return conversationsRef.current.find((c) => c.id === convId)?.messages ?? currentConv.messages;
+      }
+
+      const freshConv = conversationsRef.current.find((c) => c.id === convId) ?? currentConv;
+      const fallbackBeforeMs = getEffectiveBeforeTimestamp(freshConv.messages);
+
       let res = await fetchOlderConversationMessages(
         cloudUser.uid,
         convId,
@@ -945,25 +1005,24 @@ export function useCloudSyncEngine({
         INITIAL_MESSAGE_PAGE_SIZE
       );
 
-      // Falls wegen Anker-Nachricht #1 mit fallbackBeforeMs nichts kam, hole ungefiltert die älteren Seiten
-      if (res.messages.length === 0 && fallbackBeforeMs !== undefined) {
-        const fallbackRes = await fetchOlderConversationMessages(
-          cloudUser.uid,
-          convId,
-          undefined,
-          INITIAL_MESSAGE_PAGE_SIZE * 3
-        );
-        const existingIds = new Set(currentConv.messages.map((m) => m.id));
-        const missing = fallbackRes.messages.filter((m) => !existingIds.has(m.id));
-        if (missing.length > 0) {
-          res = { messages: missing, hasMoreOlder: fallbackRes.hasMoreOlder };
+      const existingIds = new Set(freshConv.messages.map((m) => m.id));
+      let newlyAdded = res.messages.filter((m) => !existingIds.has(m.id));
+
+      // Falls 0 echt neue Nachrichten kamen (z. B. wegen Anker-Nachricht #1), obwohl noch ältere fehlen -> Komplettabruf!
+      if (newlyAdded.length === 0 && (freshConv.messageCount ?? 0) > freshConv.messages.length) {
+        const fullCloud = await fetchConversationMessagesOnce(cloudUser.uid, convId);
+        const missingFull = fullCloud.filter((m) => !existingIds.has(m.id));
+        if (missingFull.length > 0 || fullCloud.length > 0) {
+          res = { messages: fullCloud, hasMoreOlder: false };
+          newlyAdded = missingFull;
         }
       }
 
+      hasMoreOlderMapRef.current[convId] = res.hasMoreOlder;
       setHasMoreOlderByConv((prev) => ({ ...prev, [convId]: res.hasMoreOlder }));
 
-      if (res.messages.length > 0) {
-        let mergedResult: ChatMessage[] = currentConv.messages;
+      if (res.messages.length > 0 && newlyAdded.length > 0) {
+        let mergedResult: ChatMessage[] = freshConv.messages;
         const preserveOffset = res.hasMoreOlder;
         const nextUpdated = conversationsRef.current.map((c) => {
           if (c.id !== convId) return c;
@@ -992,10 +1051,10 @@ export function useCloudSyncEngine({
         );
         return mergedResult;
       }
-      return currentConv.messages;
+      return freshConv.messages;
     } catch (err: unknown) {
       handleCloudSyncFailure(err, t('app.errorOlderLoad'));
-      return currentConv.messages;
+      return conversationsRef.current.find((c) => c.id === convId)?.messages ?? currentConv.messages;
     } finally {
       if (loadingOlderConvIdRef.current === convId) {
         loadingOlderConvIdRef.current = null;
@@ -1006,45 +1065,88 @@ export function useCloudSyncEngine({
 
   const handleLoadAllOlderMessages = async (targetConvId?: string): Promise<ChatMessage[]> => {
     const convId = targetConvId ?? activeConversationId;
-    if (!convId || !cloudUser) return [];
-    if (isFirestoreQuotaMuted()) {
-      handleCloudSyncFailure(new Error('resource-exhausted'), t('app.errorQuotaReached'));
-      return [];
-    }
+    if (!convId) return [];
     if (loadingOlderConvIdRef.current === convId) return [];
 
     const currentConv = conversationsRef.current.find((c) => c.id === convId);
     if (!currentConv) return [];
 
-    const fallbackBeforeMs = getEffectiveBeforeTimestamp(currentConv.messages);
-
     loadingOlderConvIdRef.current = convId;
     setLoadingOlderConvId(convId);
     try {
+      // 1) Zuerst lokalen Vault prüfen und fehlende Nachrichten sofort mergen
+      const vaultChat = await loadSingleChatFromVault(convId).catch(() => null);
+      if (vaultChat && Array.isArray(vaultChat.messages) && vaultChat.messages.length > 0) {
+        const existingLocalIds = new Set(currentConv.messages.map((m) => m.id));
+        const missingFromVault = vaultChat.messages.filter((m) => m?.id && !existingLocalIds.has(m.id));
+        if (missingFromVault.length > 0) {
+          let mergedVaultResult: ChatMessage[] = currentConv.messages;
+          const totalExpected = Math.max(
+            currentConv.messageCount ?? 0,
+            vaultChat.messageCount ?? 0,
+            currentConv.messages.length + missingFromVault.length
+          );
+          const stillHasMore = totalExpected > currentConv.messages.length + missingFromVault.length;
+
+          const nextUpdated = conversationsRef.current.map((c) => {
+            if (c.id !== convId) return c;
+            mergedVaultResult = mergeCloudMessageList(c, vaultChat.messages, [], stillHasMore);
+            return {
+              ...c,
+              _messagesLoaded: true,
+              messages: mergedVaultResult,
+              messageCount: Math.max(c.messageCount ?? 0, vaultChat.messageCount ?? 0, mergedVaultResult.length),
+            };
+          });
+          conversationsRef.current = nextUpdated;
+          setConversations((prev) =>
+            prev.map((c) => {
+              if (c.id !== convId) return c;
+              const merged = mergeCloudMessageList(c, vaultChat.messages, [], stillHasMore);
+              return {
+                ...c,
+                _messagesLoaded: true,
+                messages: merged,
+                messageCount: Math.max(c.messageCount ?? 0, vaultChat.messageCount ?? 0, merged.length),
+              };
+            })
+          );
+          if (!stillHasMore || !cloudUser) {
+            hasMoreOlderMapRef.current[convId] = false;
+            setHasMoreOlderByConv((prev) => ({ ...prev, [convId]: false }));
+            return mergedVaultResult;
+          }
+        }
+      }
+
+      if (!cloudUser) return conversationsRef.current.find((c) => c.id === convId)?.messages ?? currentConv.messages;
+      if (isFirestoreQuotaMuted()) {
+        handleCloudSyncFailure(new Error('resource-exhausted'), t('app.errorQuotaReached'));
+        return conversationsRef.current.find((c) => c.id === convId)?.messages ?? currentConv.messages;
+      }
+
+      const freshConv = conversationsRef.current.find((c) => c.id === convId) ?? currentConv;
+      const fallbackBeforeMs = getEffectiveBeforeTimestamp(freshConv.messages);
+
       let allOlder = await fetchAllRemainingOlderMessages(
         cloudUser.uid,
         convId,
         fallbackBeforeMs
       );
-      const existingIds = new Set(currentConv.messages.map((m) => m.id));
+      const existingIds = new Set(freshConv.messages.map((m) => m.id));
       const newCount = allOlder.filter((m) => !existingIds.has(m.id)).length;
       if (newCount === 0) {
-        // Wenn wegen Anker-Nachricht #1 mit fallbackBeforeMs keine neuen Nachrichten kamen,
-        // hole ohne Timestamp-Grenze alle Nachrichten des Verlaufs!
-        const retryAll = await fetchAllRemainingOlderMessages(
-          cloudUser.uid,
-          convId,
-          undefined
-        );
-        if (retryAll.length > 0) {
-          allOlder = retryAll;
+        // Wenn mit fallbackBeforeMs keine neuen Nachrichten kamen, hole per Komplettabruf alle Nachrichten des Verlaufs!
+        const fullCloud = await fetchConversationMessagesOnce(cloudUser.uid, convId);
+        if (fullCloud.length > 0) {
+          allOlder = fullCloud;
         }
       }
       hasMoreOlderMapRef.current[convId] = false;
       setHasMoreOlderByConv((prev) => ({ ...prev, [convId]: false }));
 
       if (allOlder.length > 0) {
-        let mergedResult: ChatMessage[] = currentConv.messages;
+        let mergedResult: ChatMessage[] = freshConv.messages;
         const nextUpdated = conversationsRef.current.map((c) => {
           if (c.id !== convId) return c;
           mergedResult = mergeCloudMessageList(c, allOlder, [], false);
@@ -1076,10 +1178,10 @@ export function useCloudSyncEngine({
           prev.map((c) => (c.id === convId ? { ...c, messageCount: c.messages.length } : c))
         );
       }
-      return currentConv.messages;
+      return freshConv.messages;
     } catch (err: unknown) {
       handleCloudSyncFailure(err, t('app.errorOlderLoad'));
-      return currentConv.messages;
+      return conversationsRef.current.find((c) => c.id === convId)?.messages ?? currentConv.messages;
     } finally {
       if (loadingOlderConvIdRef.current === convId) {
         loadingOlderConvIdRef.current = null;
@@ -1416,7 +1518,18 @@ export function useCloudSyncEngine({
       (existing.messageCount ?? 0) > 1000 &&
       existing.messages.length <= 1005
     );
-    const hasLocalMessages = Boolean(existing && existing.messages.length > 0 && !hasLockedLocalMessages && !looksTruncatedAt1000);
+    const hasHistoryGap = Boolean(
+      existing &&
+      existing.messages.length > 0 &&
+      (existing.messageCount ?? 0) > existing.messages.length + 3
+    );
+    const hasLocalMessages = Boolean(
+      existing &&
+      existing.messages.length > 0 &&
+      !hasLockedLocalMessages &&
+      !looksTruncatedAt1000 &&
+      !hasHistoryGap
+    );
     const loadAll = !false;
 
     if (mode === 'manual') {

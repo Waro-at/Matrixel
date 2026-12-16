@@ -1,3 +1,4 @@
+import { SidebarFileManagerPane } from "../modules/fileManager/SidebarFileManagerPane";
 import { searchVaultOfflineChats } from '../services/localDiskVault';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -231,6 +232,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
   const { locale, t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
+  const [sidebarViewMode, setSidebarViewMode] = useState<'chats' | 'files'>('chats');
+  const [fileManagerJumpDir, setFileManagerJumpDir] = useState<string>('');
+
+  useEffect(() => {
+    const onOpenFiles = (ev: Event) => {
+      const rel = (ev as CustomEvent<{ relPath?: string }>).detail?.relPath ?? '';
+      setFileManagerJumpDir(rel);
+      setSidebarViewMode('files');
+      if (isDesktopCollapsed) {
+        onToggleDesktopCollapse();
+      }
+    };
+    window.addEventListener('matrixel:open-sidebar-files', onOpenFiles);
+    return () => window.removeEventListener('matrixel:open-sidebar-files', onOpenFiles);
+  }, [isDesktopCollapsed, onToggleDesktopCollapse]);
   const [vaultSearchHits, setVaultSearchHits] = useState<Set<string>>(() => new Set());
   React.useEffect(() => {
     const q = searchQuery.trim();
@@ -769,7 +785,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 if (e.key === 'Escape') setEditingId(null);
               }}
               autoFocus
-              className="flex-1 min-w-0 rounded-lg bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] border border-[var(--lumina-accent)] px-2 py-1 text-sm focus:outline-none"
+              style={{ backgroundColor: "var(--mx-input-bg, var(--mx-card-bg))", color: "var(--mx-input-fg, var(--mx-card-fg))", borderColor: "var(--lumina-accent)" }} className="mx-input flex-1 min-w-0 rounded-xl border px-2.5 py-1 text-sm focus:outline-none"
             />
             <button
               type="button"
@@ -945,6 +961,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
+      {/* Doppel-Herz: [ 💬 Chats | 📁 Dateien ] — nur auf Tablet/PC/Pi (>= 768px), Handy bleibt schlank! */}
+      <div className="hidden md:block px-3 pt-1.5 pb-1 shrink-0">
+        <div className="grid grid-cols-2 rounded-2xl p-1 bg-black/[0.045] dark:bg-white/[0.06] border border-black/6 dark:border-white/8">
+          <button
+            type="button"
+            onClick={() => setSidebarViewMode('chats')}
+            className={`py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              sidebarViewMode === 'chats'
+                ? 'bg-[var(--lumina-surface,#ffffff)] text-[#1F1F1F] dark:text-white shadow-xs'
+                : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-white'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>Chats</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSidebarViewMode('files')}
+            className={`py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              sidebarViewMode === 'files'
+                ? 'bg-[var(--lumina-surface,#ffffff)] text-[#1F1F1F] dark:text-white shadow-xs'
+                : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-white'
+            }`}
+          >
+            <Folder className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
+            <span>Dateien</span>
+          </button>
+        </div>
+      </div>
+
+      {sidebarViewMode === 'files' ? (
+        <SidebarFileManagerPane
+          initialRelPath={fileManagerJumpDir}
+          onOpenWorkspaceSettings={() => {
+            onOpenSettings('data');
+            onCloseMobile();
+          }}
+        />
+      ) : (
+        <>
       {/* New Chat Button (Linksklick: Neuer Chat · Rechtsklick / Long-Press: Kontextmenü mit Chat-Import) */}
       <div className="px-3 py-2 shrink-0">
         <input
@@ -1641,6 +1697,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 
@@ -1706,12 +1764,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {hoverTooltip && !contextMenu && (
         <div
           role="tooltip"
-          style={{ top: hoverTooltip.top, left: hoverTooltip.left }}
-          className="fixed z-[9990] pointer-events-none max-w-[340px] rounded-xl bg-[#1F2937]/96 dark:bg-[#26282B]/98 text-white dark:text-[#F1F3F4] border border-white/14 shadow-[0_8px_24px_rgba(0,0,0,0.28)] px-3 py-1.5 backdrop-blur-md"
+          style={{ top: hoverTooltip.top, left: hoverTooltip.left, backgroundColor: "var(--mx-tooltip-bg)", color: "var(--mx-tooltip-fg)", borderColor: "var(--mx-tooltip-border)", borderRadius: "var(--mx-tooltip-radius, 12px)", boxShadow: "var(--mx-tooltip-shadow)" }}
+          className="fixed z-[9990] pointer-events-none max-w-[340px] border px-3 py-1.5 backdrop-blur-md"
         >
           <div className="text-xs font-medium leading-snug break-words">{hoverTooltip.text}</div>
           {hoverTooltip.subtext && (
-            <div className="mt-0.5 text-[10.5px] text-white/70 dark:text-[#9AA0A6] leading-tight">
+            <div className="mt-0.5 text-[10.5px] opacity-75 leading-tight">
               {hoverTooltip.subtext}
             </div>
           )}

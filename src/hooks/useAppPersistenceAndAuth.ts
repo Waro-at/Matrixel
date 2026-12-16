@@ -422,14 +422,50 @@ export function useAppPersistenceAndAuth({
           : [];
         const vaultMsgCount = countMessagesInVaultConversations(vaultConvs);
 
+        const countLoadedMsgs = (list: Conversation[]) =>
+          list.reduce((sum, c) => sum + (Array.isArray(c?.messages) ? c.messages.length : 0), 0);
+
+        const currentLoadedCount = countLoadedMsgs(currentConvs);
+        const vaultLoadedCount = countLoadedMsgs(vaultConvs);
+
+        const activeIdNow = activeConversationIdRef.current ?? vault?.activeConvId ?? null;
+        const activeVaultConv = activeIdNow ? vaultConvs.find((c) => c.id === activeIdNow) : undefined;
+        const activeCurrentConv = activeIdNow ? currentConvs.find((c) => c.id === activeIdNow) : undefined;
+        const activeVaultHasMoreLoaded =
+          Boolean(activeVaultConv && Array.isArray(activeVaultConv.messages)) &&
+          (activeVaultConv?.messages?.length ?? 0) > (activeCurrentConv?.messages?.length ?? 0);
+
         if (
           vaultConvs.length > 0 &&
-          (vaultMsgCount > currentMsgCount ||
-            (currentConvs.length === 0 && vaultConvs.length > 0))
+          (vaultLoadedCount > currentLoadedCount ||
+            vaultMsgCount > currentMsgCount ||
+            currentConvs.length === 0 ||
+            activeVaultHasMoreLoaded)
         ) {
+          const currentById = new Map(currentConvs.map((c) => [c.id, c]));
+          const vaultIds = new Set(vaultConvs.map((c) => c.id));
+
           const restored = vaultConvs.map((c) => {
-            const rawMsgs = Array.isArray(c?.messages) ? c.messages : [];
-            const sanitizedMsgs: ChatMessage[] = rawMsgs.map((m) => {
+            const rawVaultMsgs = Array.isArray(c?.messages) ? c.messages : [];
+            const liveConv = currentById.get(c.id);
+            const liveMsgs = Array.isArray(liveConv?.messages) ? liveConv.messages : [];
+
+            let combinedRawMsgs: ChatMessage[] = rawVaultMsgs;
+            if (liveMsgs.length > 0) {
+              if (rawVaultMsgs.length === 0 && c._messagesLoaded === false) {
+                combinedRawMsgs = liveMsgs;
+              } else {
+                const seenIds = new Set(rawVaultMsgs.map((m) => m.id));
+                const missingLive = liveMsgs.filter((m) => m?.id && !seenIds.has(m.id));
+                if (missingLive.length > 0) {
+                  combinedRawMsgs = [...rawVaultMsgs, ...missingLive].sort(
+                    (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
+                  );
+                }
+              }
+            }
+
+            const sanitizedMsgs: ChatMessage[] = combinedRawMsgs.map((m) => {
               const isOrphanedEmptyAssistant =
                 m.role === 'assistant' &&
                 m.type !== 'system_notice' &&
@@ -460,25 +496,37 @@ export function useAppPersistenceAndAuth({
               }
               return m;
             });
+            const effectiveMessageCount = Math.max(
+              c.messageCount ?? 0,
+              liveConv?.messageCount ?? 0,
+              sanitizedMsgs.length
+            );
             const firstRealMsgIndex = sanitizedMsgs.find(
               (m) => m.type !== 'system_notice'
             )?.msgIndex;
             const isPartial =
-              (c.messageCount ?? 0) > sanitizedMsgs.length ||
+              effectiveMessageCount > sanitizedMsgs.length ||
               (typeof firstRealMsgIndex === 'number' && firstRealMsgIndex > 1);
             if (c._messagesLoaded === false && sanitizedMsgs.length === 0) {
-              return { ...c, messages: [], _messagesLoaded: false };
+              return { ...c, messageCount: effectiveMessageCount, messages: [], _messagesLoaded: false };
             }
+            const indexedMsgs = ensureMessageIndices(sanitizedMsgs, {
+              preserveBaseOffset: isPartial,
+            });
             return {
               ...c,
+              updatedAt: Math.max(c.updatedAt ?? 0, liveConv?.updatedAt ?? 0),
+              messageCount: Math.max(effectiveMessageCount, indexedMsgs.length),
               _messagesLoaded: true,
-              messages: ensureMessageIndices(sanitizedMsgs, {
-                preserveBaseOffset: isPartial,
-              }),
+              messages: indexedMsgs,
             };
           });
 
-          const filteredRestored = restored.filter((c) => c.id !== '__matrixel_notes_todo_board_v1__');
+          const brandNewLiveConvs = currentConvs.filter(
+            (c) => c.id && !vaultIds.has(c.id) && c.id !== '__matrixel_notes_todo_board_v1__'
+          );
+          const mergedAll = [...brandNewLiveConvs, ...restored];
+          const filteredRestored = mergedAll.filter((c) => c.id !== '__matrixel_notes_todo_board_v1__');
           conversationsRef.current = filteredRestored;
           setConversations(filteredRestored);
 
@@ -839,13 +887,13 @@ export function useAppPersistenceAndAuth({
   useEffect(() => {
     if (!modelPickerOpen && !palettePickerOpen) return;
     const handleClick = (e: MouseEvent) => {
-      if (modelPickerRef.current && !modelPickerRef.current.contains(e.target as Node)) {
+      if (modelPickerRef.current && !modelPickerRef.current.contains(e.target as Node) && !((e.target as Node as HTMLElement | null)?.closest?.('[data-mx-portal-popover="true"]'))) {
         setModelPickerOpen(false);
       }
       if (
         palettePickerRef.current &&
         !palettePickerRef.current.contains(e.target as Node) &&
-        !(e.target instanceof Element && e.target.closest('[data-mx-palette-portal="true"]'))
+        !(e.target instanceof Element && (e.target.closest('[data-mx-palette-portal="true"]') || e.target.closest('[data-mx-portal-popover="true"]')))
       ) {
         setPalettePickerOpen(false);
       }

@@ -1,6 +1,17 @@
 /* @matrixel-design: paper | capabilities: shell, chatRoller, easel, codeStage, filesystem */
 html[data-design="paper"] {
-  --mx-font-ui: 'Georgia', 'Cambria', 'Palatino Linotype', 'DejaVu Serif', serif;
+  --mx-font-ui: Georgia, 'Cambria', 'Times New Roman', serif;
+  --mx-font-sans: Georgia, 'Cambria', 'Times New Roman', serif;
+  --mx-font-mono: 'Courier New', ui-monospace, monospace;
+  --mx-selection-bg: #fde68a;
+  --mx-selection-fg: #1b365d;
+  --mx-tooltip-bg: #fdfbf7;
+  --mx-tooltip-fg: #1f2937;
+  --mx-tooltip-border: rgba(27, 54, 93, 0.38);
+  --mx-tooltip-radius: 4px;
+  --mx-tooltip-shadow: 3px 3px 0px rgba(27, 54, 93, 0.18);
+  --mx-divider: rgba(27, 54, 93, 0.24);
+  --mx-scrollbar-thumb: rgba(27, 54, 93, 0.28);
   --lumina-bg: #fbf8f1;
   --lumina-surface: #f4efe4;
   --lumina-surface-elevated: #fdfbf7;
@@ -30,7 +41,10 @@ html[data-design="paper"] {
   --mx-roller-bg: rgba(247, 242, 231, 0.94);
   --mx-roller-blur: 8px;
   --mx-roller-shadow: 0 -2px 0px rgba(27, 54, 93, 0.20), 0 -10px 24px rgba(27, 38, 59, 0.10);
-  --mx-code-bg: #fdfbf7;
+  --mx-code-bg: #faf6eb;
+  --mx-code-fg: #1f2937;
+  --mx-code-header-bg: #efe7d5;
+  --mx-code-border: rgba(27, 54, 93, 0.28);
   --mx-code-gutter-bg: #f1eadb;
   --mx-code-tab-radius: 4px;
   --mx-fs-grid-gap: 14px;
@@ -68,6 +82,18 @@ html.dark[data-design="paper"] {
   --lumina-surface: #211e1a;
   --lumina-surface-elevated: #292520;
   --mx-divider-color: rgba(230, 211, 179, 0.18);
+  --mx-divider: rgba(230, 211, 179, 0.18);
+  --mx-selection-bg: #78350f;
+  --mx-selection-fg: #fef3c7;
+  --mx-tooltip-bg: #28241f;
+  --mx-tooltip-fg: #f3ece0;
+  --mx-tooltip-border: rgba(230, 211, 179, 0.32);
+  --mx-tooltip-shadow: 3px 3px 0px rgba(0, 0, 0, 0.72);
+  --mx-scrollbar-thumb: rgba(230, 211, 179, 0.26);
+  --mx-code-bg: #1b1815;
+  --mx-code-fg: #ede4d3;
+  --mx-code-header-bg: #24201b;
+  --mx-code-border: rgba(230, 211, 179, 0.22);
   --mx-card-bg: #28241f;
   --mx-card-border: rgba(230, 211, 179, 0.22);
   --mx-card-shadow: 2px 2px 0px rgba(0, 0, 0, 0.65);

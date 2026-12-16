@@ -11,7 +11,7 @@ import type {
   ThinkingMode,
 } from '../types/chat';
 
-export const MAX_ATTACHMENTS = 6;
+export const MAX_ATTACHMENTS = 12;
 export const MAX_IMAGE_BASE64_LEN = 240_000;
 export const MAX_TEXT_ATTACHMENT_LEN = 28_000;
 export const MAX_MESSAGE_CONTENT_LEN = 195_000;

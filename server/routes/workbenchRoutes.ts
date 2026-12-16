@@ -1,3 +1,4 @@
+import { defaultArchitectureGuard } from '../core/ArchitectureGuard.ts';
 import crypto from 'crypto';
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
@@ -918,6 +919,23 @@ export function registerWorkbenchRoutes(app: Express): void {
         stagedPaths.push(normalizedRel);
       }
 
+      const archCheck = defaultArchitectureGuard.inspectCandidates(
+        projectRoot,
+        candidateFiles
+          .filter((c): c is { filePath: string; content: string } => typeof c?.filePath === 'string' && typeof c?.content === 'string')
+      );
+      if (!archCheck.ok) {
+        res.json({
+          ok: false,
+          stage: 'architecture-guard',
+          durationMs: Date.now() - startedAt,
+          stagedPaths,
+          diagnostics: archCheck.violations,
+          rawOutput: archCheck.formattedReport,
+        });
+        return;
+      }
+
       const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
       const tscRes = spawnSync(npxBin, ['tsc', '--noEmit', '--pretty', 'false'], {
         cwd: sandboxReal,
@@ -1002,72 +1020,7 @@ export function registerWorkbenchRoutes(app: Express): void {
     }
   });
 
-  app.post('/api/workbench/sandbox-verify', (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    if (!isSameOriginOrLocalKeyRequest(req)) {
-      res.status(403).json({ ok: false, error: 'Cross-origin sandbox check rejected.' });
-      return;
-    }
-    const body = req.body as { files?: Array<{ filePath?: string; content?: string }>; projectId?: string } | null;
-    const candidateFiles = Array.isArray(body?.files) ? body!.files : [];
-    if (candidateFiles.length === 0) {
-      res.json({ ok: true, durationMs: 0, diagnostics: [], rawOutput: '' });
-      return;
-    }
-    const wbTarget = resolveWorkbenchTarget(body?.projectId ?? req.query.projectId);
-    const projectRoot = wbTarget.projectRoot;
-    if (!fs.existsSync(path.join(projectRoot, 'tsconfig.json'))) {
-      res.json({ ok: true, durationMs: 1, diagnostics: [], rawOutput: '' });
-      return;
-    }
-    const startedAt = Date.now();
-    const sandboxDir = path.join(os.tmpdir(), `matrixel-drydock-${process.pid}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`);
-    try {
-      fs.mkdirSync(sandboxDir, { recursive: true, mode: 0o700 });
-      for (const entry of fs.readdirSync(projectRoot, { withFileTypes: true })) {
-        const name = entry.name;
-        if (isWorkbenchIgnoredDirName(name) && name !== 'node_modules') continue;
-        if (name.startsWith('.env')) continue;
-        const srcFull = path.join(projectRoot, name);
-        const dstFull = path.join(sandboxDir, name);
-        if (name === 'node_modules' || name === 'public') fs.symlinkSync(srcFull, dstFull, 'dir');
-        else if (name === 'src' || name === 'server') fs.cpSync(srcFull, dstFull, { recursive: true });
-        else if (entry.isFile() && isWorkbenchEligibleFileName(name)) fs.copyFileSync(srcFull, dstFull);
-      }
-      const sandboxReal = fs.realpathSync(sandboxDir);
-      for (const item of candidateFiles) {
-        if (!item || typeof item.filePath !== 'string' || typeof item.content !== 'string') continue;
-        const rel = item.filePath.replace(/\\/g, '/').replace(/^\.\/+/, '').trim();
-        if (!rel || rel.startsWith('/') || rel.includes('..') || rel.includes('\0')) continue;
-        const dstTarget = path.resolve(sandboxReal, rel);
-        if (!dstTarget.startsWith(sandboxReal + path.sep)) continue;
-        fs.mkdirSync(path.dirname(dstTarget), { recursive: true });
-        fs.writeFileSync(dstTarget, item.content, 'utf8');
-      }
-      const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-      const tscRes = spawnSync(npxBin, ['tsc', '--noEmit', '--pretty', 'false'], {
-        cwd: sandboxReal, shell: false, encoding: 'utf8', timeout: 45_000,
-      });
-      const rawTsc = `${tscRes.stdout || ''}\n${tscRes.stderr || ''}`.trim();
-      const diagnostics: Array<{ filePath: string; line: number; column: number; code: string; message: string }> = [];
-      const diagRe = /^([^(\n]+)\((\d+),(\d+)\):\s*error\s+(TS\d+):\s*(.+)$/gm;
-      let dm: RegExpExecArray | null;
-      while ((dm = diagRe.exec(rawTsc)) !== null) {
-        diagnostics.push({ filePath: dm[1].trim(), line: Number(dm[2]), column: Number(dm[3]), code: dm[4], message: dm[5].trim() });
-      }
-      res.json({
-        ok: tscRes.status === 0,
-        stage: 'tsc',
-        durationMs: Date.now() - startedAt,
-        diagnostics: diagnostics.slice(0, 30),
-        rawOutput: tscRes.status === 0 ? '0 Fehler' : rawTsc.slice(0, 12000),
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ ok: false, durationMs: Date.now() - startedAt, diagnostics: [], rawOutput: String(err) });
-    } finally {
-      try { fs.rmSync(sandboxDir, { recursive: true, force: true }); } catch {}
-    }
-  });
+
 
   let workbenchBuildInFlight = false;
 

@@ -8,6 +8,7 @@ import { getWorkbenchDbStats, loadWorkbenchDb, subscribeWorkbenchDbChange, type 
 import { getEaselDbStats, loadEaselDb, subscribeEaselDbChange } from '../../modules/easel/easelDb';
 import { type EaselDbStats } from '../../modules/easel/easelTypes';
 import { type AppSettings } from '../../types/chat';
+import { MxSelect } from '../../core/ui/MxSelect';
 
 export interface SettingsModulesAndLanguageCardProps {
   enabledModules: EnabledModulesState;
@@ -74,7 +75,7 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
   return (
     <>
               {/* Language Switcher (exclusively inside App & Daten) */}
-              <div data-hebamme-spot="set-data-lang" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div data-hebamme-spot="set-data-lang" className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                 <div className="flex items-start gap-2.5 min-w-0">
                   <Globe className="w-4 h-4 shrink-0 text-[var(--lumina-accent-text)] mt-0.5" />
                   <div className="min-w-0">
@@ -86,11 +87,10 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
                     </div>
                   </div>
                 </div>
-                <select
-                  aria-label={t('language.selectLabel')}
+                <MxSelect
                   value={language}
-                  onChange={(e) => {
-                    const nextLang = e.target.value as LanguageCode;
+                  onChange={(next) => {
+                    const nextLang = next as LanguageCode;
                     setLanguage(nextLang);
                     if (isDefaultSystemPrompt(settings.systemPrompt)) {
                       onUpdateSettings({
@@ -98,18 +98,20 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
                       });
                     }
                   }}
-                  className="min-h-[40px] sm:w-56 shrink-0 rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-3 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)] cursor-pointer"
-                >
-                  {languages.map((lang) => (
-                    <option key={lang.code} value={lang.code}>
-                      {lang.flag} {lang.label} ({lang.englishName})
-                    </option>
-                  ))}
-                </select>
+                  options={languages.map((lang) => ({
+                    value: lang.code,
+                    label: `${lang.flag} ${lang.label}`,
+                    subtitle: lang.englishName,
+                  }))}
+                  compact={false}
+                  width={240}
+                  align="right"
+                  className="sm:w-56 shrink-0"
+                />
               </div>
 
               {/* 🧩 Erweiterungs-Module (Matrixel Modules Add-ons) */}
-              <div data-hebamme-spot="set-data-modules" className="rounded-2xl border border-[var(--lumina-accent)]/30 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
+              <div data-hebamme-spot="set-data-modules" className="rounded-2xl border border-[var(--lumina-accent)]/30 bg-white/60 dark:bg-white/[0.04] p-4 space-y-3.5">
                 <div className="space-y-0.5">
                   <h3 className="text-xs sm:text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                     {t('settings.ui.extensionModulesAddOns')}
@@ -145,10 +147,10 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
                         key={mod.id}
                         className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
                           isMobileLocked
-                            ? 'border-black/10 dark:border-white/10 bg-white/60 dark:bg-[#1E1F20]/55 opacity-60'
+                            ? 'border-black/10 dark:border-white/10 bg-white/55 dark:bg-black/22 opacity-60'
                             : isEnabled
-                              ? 'border-[var(--lumina-accent)]/35 bg-white dark:bg-[#1E1F20]'
-                              : 'border-black/10 dark:border-white/10 bg-white/60 dark:bg-[#1E1F20]/55 opacity-80'
+                              ? 'border-[var(--lumina-accent)]/35 bg-white/80 dark:bg-black/28'
+                              : 'border-black/10 dark:border-white/10 bg-white/55 dark:bg-black/22 opacity-80'
                         }`}
                       >
                         <div className="space-y-2">

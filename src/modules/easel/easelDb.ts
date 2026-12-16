@@ -346,26 +346,7 @@ export const ASPECT_RATIO_DIMENSIONS: Record<EaselAspectRatio, { width: number; 
   '2:3': { width: 832, height: 1216, label: '2:3 Foto' },
 };
 
-export const EASEL_CLOUD_MODEL_PRESETS: Record<EaselCloudProvider, ReadonlyArray<{ id: string; label: string }>> = {
-  gemini: [
-    { id: 'gemini-3.1-flash-image-preview', label: 'Gemini 3.1 Flash Image (Schnell & Allround)' },
-    { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image (Stark bei Referenzen)' },
-    { id: 'imagen-4.0-generate-001', label: 'Google Imagen 4.0 (Fotorealismus & Studio)' },
-    { id: 'imagen-3.0-generate-002', label: 'Google Imagen 3.0' },
-  ],
-  openrouter: [
-    { id: 'google/gemini-3.1-flash-image-preview', label: 'Gemini 3.1 Flash Image (via OpenRouter)' },
-    { id: 'black-forest-labs/flux.2-pro', label: 'FLUX.2 Pro (Fotorealismus & Typografie)' },
-    { id: 'black-forest-labs/flux.2-flex', label: 'FLUX.2 Flex (Schnell & Detailstark)' },
-    { id: 'black-forest-labs/flux.2-klein-4b', label: 'FLUX.2 Klein 4B (Ultraschnell & Günstig)' },
-    { id: 'openai/gpt-5-image-mini', label: 'GPT-5 Image Mini (via OpenRouter)' },
-    { id: 'bytedance-seed/seedream-4.5', label: 'Seedream 4.5 (Kreativ & Stilvoll)' },
-  ],
-  openai: [
-    { id: 'gpt-image-1', label: 'OpenAI GPT-Image-1 (Präzise Regie & Text)' },
-    { id: 'dall-e-3', label: 'OpenAI DALL·E 3' },
-  ],
-};
+export const EASEL_CLOUD_MODEL_PRESETS: Record<EaselCloudProvider, ReadonlyArray<{ id: string; label: string }>> = { gemini: [], openrouter: [], openai: [] };
 
 export function getDefaultEaselEngineConfig(): EaselEngineConfig {
   return {
@@ -378,10 +359,27 @@ export function getDefaultEaselEngineConfig(): EaselEngineConfig {
     ollamaUrlForVramRelease: 'http://localhost:11434',
     routeChatImagesToLocal: false,
     cloudProvider: 'gemini',
-    cloudModel: 'gemini-2.5-flash-image',
+    cloudModel: '',
     autoEnhancePrompt: true,
     panelWidthPx: 500, uiMode: 'simple', workspaceLayout: 'backdrop', resolutionTier: '1K', stripExifBeforeUpload: true, embedRecipeInPng: true, storyboardSecondsPerSlide: 3.5, storyboardResolution: '1080p', storyboardSubtitles: true,
   };
+}
+
+export function clearEaselCloudModelIfMatches(deletedModelId: string, providerId?: string): void {
+  if (typeof window === 'undefined') return;
+  const cleanDel = (deletedModelId || '').trim().toLowerCase().replace(/^models\//i, '');
+  if (!cleanDel) return;
+  try {
+    const raw = window.localStorage.getItem(EASEL_CONFIG_STORAGE_KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw) as Partial<EaselEngineConfig> | null;
+    if (!p || typeof p !== 'object') return;
+    const cur = String(p.cloudModel || '').trim().toLowerCase().replace(/^models\//i, '');
+    if (cur && (!providerId || !p.cloudProvider || p.cloudProvider === providerId) && (cur === cleanDel || cur.endsWith('/' + cleanDel))) {
+      window.localStorage.setItem(EASEL_CONFIG_STORAGE_KEY, JSON.stringify({ ...p, cloudModel: '' }));
+      window.dispatchEvent(new CustomEvent('matrixel:easel-config-changed'));
+    }
+  } catch {}
 }
 
 export function loadEaselEngineConfig(): EaselEngineConfig {

@@ -1,153 +1,57 @@
 import { OllamaVramStatusBadge } from '../OllamaVramStatusBadge';
 import React from 'react';
 import { EaselIcon } from '../EaselIcon';
-import { buildAllAssistantModelGroups, checkMemoryHealthWarning, checkVisionTargetWarning, humanizeModelError, isEmbeddingOnlyModel } from '../../utils/modelHealth';
+import { checkMemoryHealthWarning } from '../../utils/modelHealth';
 import { Capacitor } from '@capacitor/core';
 import {
   Ban,
   Brain,
   Check,
-  ChevronDown,
-  ChevronUp,
   ClipboardList,
-  Cloud,
-  Cpu,
   Download,
-  Folder,
-  KeyRound,
   Lock,
   Menu,
-  Moon,
   PanelLeftOpen,
-  Crosshair,
   PenTool,
   Plus,
   RefreshCw,
-  RotateCcw,
   Settings,
   ShieldCheck,
-  Sparkles,
   Star,
-  Sun,
   Users,
   Wrench,
-  X,
 } from 'lucide-react';
 import { WakePcIcon } from '../../components/WakePcIcon';
 import { ct } from '../../i18n/translations';
 import type {
-  ActivityStep,
   AppSettings,
-  Attachment,
-  ChatMessage,
   CloudProvidersHealth,
-  CloudUser,
-  ColorPaletteId,
   Conversation,
   ConversationMemory,
   EngineProfile,
-  MemorySummaryBlock,
-  RecalledRangeMetadata,
-  ResolvedThinkingTier,
-  SyncProvider,
-  ThinkingDepth,
-  ThinkingMode,
-  ThinkingRoutedBy,
 } from '../../types/chat';
 import {
-  checkCloudHealth,
-  clearLocalRouteCache,
-  CONTEXT_WINDOW_OPTIONS,
-  DEFAULT_PROFILES,
-  discoverLocalModels,
-  fetchCloudProviderModels,
-  formatNumCtxShort,
-  GEMINI_CLOUD_MODELS,
-  getActiveLocalRouteInfo,
-  getCloudModelCatalogItem,
-  getCloudModelDefaultThinking,
-  getEnabledCloudModelsList,
-  getModelDefaults,
-  isCloudProviderConfigured,
-  loadWolConfig,
-  OLLAMA_FALLBACK_URL_STORAGE_KEY,
-  OLLAMA_PRIMARY_URL_STORAGE_KEY,
-  parseCloudModelKey,
-  streamChatCompletion,
-  subscribeLocalRouteChange,
-  subscribeWolConfigChange,
-  triggerWakePc,
-  type ResolvedLocalRouteInfo,
-  type WolConfig,
-} from '../../services/llmClient';
-import {
-  getStoredP2PBoundConvId,
-  getStoredP2PRoomCode,
-  isP2PAutoConnectEnabled,
   p2pSync,
-  type P2PPeerLifecycleEvent,
   type P2PStatusSnapshot,
 } from '../../services/p2pSync';
 import {
-  adjustMemoryForDeletedMessage,
-  analyzeArchiveRecallDemand,
-  buildMemoryPayload,
-  classifyThinkingRoute,
-  compressMemoryChunk,
-  createDefaultMemory,
-  ensureMessageIndices,
-  formatResolvedThinkingShort,
-  formatThinkingModeLabel,
-  getNextChunkToCompress,
   getUncompressedMessages,
-  hasGlobalMemoryContent,
-  loadGlobalMemory,
-  mapTierToThinkingDepth,
-  recalcLastCompressedIndex,
-  saveGlobalMemory,
-  subscribeGlobalMemoryChange,
-  truncateMemoryAfterIndex,
-  type GlobalCrossChatMemory,
 } from '../../services/memoryService';
-import {
-  loadEnabledModules,
-  saveEnabledModules,
-  subscribeModuleRegistryChange,
-  type EnabledModulesState,
+import type {
+  EnabledModulesState,
 } from '../../modules/moduleRegistry';
-import { Sidebar } from '../../components/Sidebar';
 import {
   DEFAULT_USER_AVATAR,
   DEFAULT_USER_NAME,
-  getOrCreateMatrixelDeviceId,
-  getProviderDisplayMeta,
-  loadLocalUserProfile,
   MATRIXEL_LOGO_PATH,
-  resolveAssistantSenderInfo,
-  saveLocalUserProfile,
-  stripLeadingAssistantPrefixes,
-  type LocalUserProfile,
 } from '../../constants/avatars';
 import {
-  clearDefaultAi,
   isSameDefaultAi,
-  loadDefaultAi,
-  normalizeDefaultAiModel,
-  saveDefaultAi,
-  type DefaultAiConfig,
 } from '../../constants/defaultAi';
-import {
-  getLocalizedDefaultSystemPrompt,
-  isDefaultSystemPrompt,
-  localizeModelCapability,
-  localizeModelContext,
-  localizeModelRole,
-  localizeModelSpeed,
-  localizeModelTagline,
-} from '../../i18n/translations';
 import { HeaderModelBadgeButton } from './HeaderModelBadgeButton';
 import { HeaderModelPickerPopover } from './HeaderModelPickerPopover';
 import { HeaderDesignPalettePopover } from './HeaderDesignPalettePopover';
+import { MxHeaderClock } from './MxHeaderClock';
 import { HeaderCollapseEdgeBtn, HeaderRestoreFloatingBtn } from './HeaderCollapseToggle';
 import { HeaderOpenWorkspacesBar, type MatrixelCenterStageId } from './HeaderOpenWorkspacesBar';
 import { HebammeWindowHelpButton } from '../../modules/hebamme/HebammeWindowHelpButton';
@@ -354,9 +258,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
     );
   }
 
-  const headerEdgeFadeClass = modelPickerOpen
-    ? ''
-    : hdrCanScrollLeft && hdrCanScrollRight
+  const headerEdgeFadeClass = hdrCanScrollLeft && hdrCanScrollRight
     ? 'swipe-fade-both'
     : hdrCanScrollLeft
     ? 'swipe-fade-left'
@@ -368,7 +270,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
     <>
         {/* Compact Top Bar (extra top padding clears Android status bar on phones AND tablets; KI-Auswahl protected against horizontal squeeze) */}
         <header
-          className={`mx-header relative z-40 shrink-0 min-h-14 ${
+          className={`mx-header relative z-[45] shrink-0 min-h-14 ${
             Capacitor.isNativePlatform()
               ? 'pt-7 pb-1.5 sm:pb-2'
               : 'pt-7 pb-1.5 sm:pt-2.5 sm:pb-2'
@@ -407,21 +309,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
 
           </div>
 
-          <div
-            ref={headerScrollRef}
-            onScroll={updateHeaderScrollFade}
-            className={`flex-1 min-w-0 py-0.5 ${modelPickerOpen ? 'overflow-visible' : `overflow-x-auto no-scrollbar ${headerEdgeFadeClass}`}`}
-            style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
-            onWheel={(e) => {
-              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                e.currentTarget.scrollLeft += e.deltaY;
-              }
-              updateHeaderScrollFade();
-            }}
-          >
-            <div className="flex items-center gap-1 sm:gap-1.5 min-w-full w-max px-1.5">
-              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            {/* Quick Model & Engine Switcher (calm brand title in Simple Mode) */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 min-w-0">
+            {/* Quick Model & Engine Switcher (fest außerhalb des Icon-Scrollers -> 0 Überlappung & Popover frei!) */}
             {simpleMode ? (
               <div className="min-h-[42px] flex items-center gap-2.5 px-2 min-w-0">
                 <img
@@ -429,12 +318,12 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   alt={t('modal.app.logoAlt')}
                   className="w-8 h-8 rounded-full object-cover border-2 border-amber-400/70 shadow-sm shrink-0 bg-[#0f172a]"
                 />
-                <span className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+                <span className="font-display text-base font-semibold text-[var(--mx-card-fg)] truncate">
                   {t('modal.app.brandName')}
                 </span>
               </div>
             ) : (
-            <div className="sm:relative flex flex-1 sm:flex-initial shrink-0 items-center gap-1 min-w-0" ref={modelPickerRef}>
+            <div className="sm:relative flex shrink-0 items-center gap-1 min-w-0" ref={modelPickerRef}>
               <HeaderModelBadgeButton
                 activeProfile={activeProfile}
                 activeThinkingMode={activeThinkingMode}
@@ -462,7 +351,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               />
 
               {modelPickerOpen && (
-                <HeaderModelPickerPopover
+                <HeaderModelPickerPopover anchorRef={modelPickerRef}
                   activeConversation={activeConversation}
                   activeProfile={activeProfile}
                   activeThinkingMode={activeThinkingMode}
@@ -514,8 +403,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               )}
             </div>
             )}
-
-              {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) - fest bei der Modell-Wahl */}
+            {/* Quick 1-click Pause / Reiner-Chat Toggle (Ban) - fest bei der Modell-Wahl */}
               <button
                 data-hebamme-spot="main-hdr-pause"
                 data-mx-hdr-btn="true"
@@ -583,7 +471,21 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                   </button>
                 );
               })()}
-              </div>
+          </div>
+
+          <div
+            ref={headerScrollRef}
+            onScroll={updateHeaderScrollFade}
+            className={`flex-1 min-w-0 py-0.5 overflow-x-auto no-scrollbar ${headerEdgeFadeClass}`}
+            style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.currentTarget.scrollLeft += e.deltaY;
+              }
+              updateHeaderScrollFade();
+            }}
+          >
+            <div className="flex items-center gap-1 sm:gap-1.5 min-w-full w-max px-1">
               {onSelectCenterStage && onCloseWorkspaceStage && (
                 <div className="flex items-center mx-1 sm:mx-2 shrink-0">
                   <HeaderOpenWorkspacesBar
@@ -930,7 +832,9 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               <Plus className="w-5 h-5" />
             </button>
 
-            {/* Quick Color Palette Picker */}
+            
+
+            <div className={hebammeActiveSpot === 'main-hdr-settings' ? 'flex items-center gap-1' : 'flex items-center gap-0.5 md:hidden'}>
             <HeaderDesignPalettePopover
               palettePickerRef={palettePickerRef}
               palettePickerOpen={palettePickerOpen}
@@ -941,7 +845,6 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               t={t}
               language={language}
             />
-
             <button
               data-hebamme-spot="main-hdr-settings"
               data-mx-hdr-btn="true"
@@ -953,6 +856,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             >
               <Settings className="w-5 h-5" />
             </button>
+            </div>
 
             <HebammeWindowHelpButton windowId="main" />
 
@@ -996,9 +900,15 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                 </button>
               );
             })()}
+            <div
+              style={{ borderColor: 'var(--mx-divider, var(--mx-card-border))' }}
+              className="shrink-0 pl-1.5 ml-0.5 border-l flex items-center"
+            >
+              <MxHeaderClock />
+            </div>
               </div>
             </div>
-          </div>
+        </div>
 
           <HeaderCollapseEdgeBtn
             onCollapse={() => setIsHeaderCollapsed(true)}

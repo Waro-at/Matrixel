@@ -244,7 +244,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
   };
 
   return (
-    <div data-hebamme="sync" data-hebamme-spot="set-data-sync" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-4">
+    <div data-hebamme="sync" data-hebamme-spot="set-data-sync" className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] p-4 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Cloud
@@ -373,7 +373,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                           className={`min-h-[50px] flex flex-col items-start justify-center rounded-xl border px-3 py-2 text-left transition-colors ${
                             active
                               ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)]/50 text-[#1F1F1F] dark:text-[#E3E3E3]'
-                              : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/4 dark:hover:bg-white/4'
+                              : 'border-black/10 dark:border-white/10 bg-white/80 dark:bg-black/28 text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/4 dark:hover:bg-white/4'
                           }`}
                         >
                           <span className="text-xs leading-4 font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate w-full">
@@ -390,7 +390,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
 
                 {/* Cloud-Sync-Hauptschalter (Circuit Breaker) */}
                 {(syncProvider === 'firebase' || syncProvider === 'supabase') && (
-                  <div className="flex items-start justify-between gap-3 rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] px-3 py-2.5">
+                  <div className="flex items-start justify-between gap-3 rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 px-3 py-2.5">
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                         {t('settings.data.masterSwitchTitle')}
@@ -435,7 +435,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                       !cloudUser.hasPasswordProvider && (
                         <form
                           onSubmit={(e) => void handleLinkPasswordForMobile(e)}
-                          className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3 space-y-2"
+                          className="rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 p-3 space-y-2"
                         >
                           <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                             {t('settings.data.linkPwdTitle')}
@@ -452,7 +452,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                               onChange={(e) => setLinkPwdInput(e.target.value)}
                               placeholder={t('settings.data.linkPwdPlaceholder')}
                               autoComplete="new-password"
-                              className="flex-1 min-h-[38px] rounded-lg border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                              className="flex-1 min-h-[38px] rounded-lg border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                             />
                             <button
                               type="submit"
@@ -484,7 +484,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                 {syncProvider === 'supabase' && (
                   <div className="space-y-3">
                     {/* URL & Anon Key */}
-                    <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3">
+                    <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 p-3.5 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                           {t('settings.data.supaConnTitle')}
@@ -520,7 +520,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                               }
                             }}
                             placeholder={t('modal.supa.urlPlaceholder')}
-                            className="w-full min-h-[40px] rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                            className="w-full min-h-[40px] rounded-xl border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] px-3 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                           />
                         </label>
 
@@ -534,7 +534,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                               value={supabaseKeyInput}
                               onChange={(e) => setSupabaseKeyInput(e.target.value)}
                               placeholder={t('modal.supa.anonKeyPlaceholder')}
-                              className="w-full min-h-[40px] rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] pl-3 pr-10 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                              className="w-full min-h-[40px] rounded-xl border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] pl-3 pr-10 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                             />
                             <button
                               type="button"
@@ -605,7 +605,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
 
                     {/* Supabase Auth & Direkter Raum-Sync */}
                     {supabaseConfigured && (
-                      <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3">
+                      <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 p-3.5 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                             {t('settings.data.supaAuthTitle')}
@@ -634,7 +634,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                                   }}
                                   className={`min-h-[34px] rounded-lg px-2 text-xs font-medium transition-colors ${
                                     supabaseAuthMode === 'login'
-                                      ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
+                                      ? 'bg-white dark:bg-white/[0.11] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
                                       : 'text-[#5F6368] dark:text-[#9AA0A6]'
                                   }`}
                                 >
@@ -648,7 +648,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                                   }}
                                   className={`min-h-[34px] rounded-lg px-2 text-xs font-medium transition-colors ${
                                     supabaseAuthMode === 'register'
-                                      ? 'bg-white dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
+                                      ? 'bg-white dark:bg-white/[0.11] text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs'
                                       : 'text-[#5F6368] dark:text-[#9AA0A6]'
                                   }`}
                                 >
@@ -664,7 +664,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                                   onChange={(e) => setSupabaseEmailInput(e.target.value)}
                                   placeholder={t('auth.emailPlaceholder')}
                                   autoComplete="email"
-                                  className="min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                                  className="min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                                 />
                                 <input
                                   type="password"
@@ -678,7 +678,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                                       ? 'new-password'
                                       : 'current-password'
                                   }
-                                  className="min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                                  className="min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                                 />
                               </div>
 
@@ -708,7 +708,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                                   value={supabaseRoomInput}
                                   onChange={(e) => setSupabaseRoomInput(e.target.value)}
                                   placeholder={t('settings.data.supaRoomPlaceholder')}
-                                  className="flex-1 min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                                  className="flex-1 min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] px-3 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                                 />
                                 <button
                                   type="button"
@@ -723,7 +723,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                         )}
 
                         {cloudUser?.provider === 'supabase-room' && (
-                          <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F8F9FA] dark:bg-[#131314] px-3 py-2 text-xs">
+                          <div className="flex items-center justify-between gap-2 rounded-lg bg-white/60 dark:bg-white/[0.04] px-3 py-2 text-xs">
                             <span className="text-[#5F6368] dark:text-[#9AA0A6]">
                               {t('settings.data.supaRoomActive', {
                                 name: cloudUser.displayName || '',
@@ -754,7 +754,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                     )}
 
                     {/* Aufklappbarer SQL-Setup Hilfe-Block */}
-                    <details className="group rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3">
+                    <details className="group rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 p-3">
                       <summary className="cursor-pointer flex items-center justify-between gap-2 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] select-none list-none">
                         <span className="inline-flex items-center gap-2">
                           <Terminal className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
@@ -786,7 +786,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                               : t('settings.data.supaSqlCopyBtn')}
                           </span>
                         </button>
-                        <pre className="max-h-48 overflow-auto rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-black/8 dark:border-white/8 p-2.5 text-[10px] leading-relaxed font-mono text-[#444746] dark:text-[#C4C7C5]">
+                        <pre className="max-h-48 overflow-auto rounded-xl bg-white/60 dark:bg-white/[0.04] border border-black/8 dark:border-white/8 p-2.5 text-[10px] leading-relaxed font-mono text-[#444746] dark:text-[#C4C7C5]">
                           {SUPABASE_SETUP_SQL}
                         </pre>
                       </div>
@@ -795,7 +795,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                 )}
 
                 {/* Hinweis auf den eigenen Konferenz-Reiter */}
-                <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
                     {ct(language, 'confDataTabHint')}
                   </span>
@@ -947,7 +947,7 @@ export const SettingsCloudSyncSection: React.FC<SettingsCloudSyncSectionProps> =
                   hebammeActiveSpot === 'set-data-quotaguard') && (
                   <div data-hebamme-spot="set-data-quotaguard" className="space-y-2.5 pt-2 border-t border-black/8 dark:border-white/8">
                     {(syncProvider === 'firebase' || hebammeActiveSpot === 'set-data-quotaguard') && (
-                      <div className="flex items-start justify-between gap-3 rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] px-3 py-2.5">
+                      <div className="flex items-start justify-between gap-3 rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 px-3 py-2.5">
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                             {t('settings.data.quotaGuardTitle')}

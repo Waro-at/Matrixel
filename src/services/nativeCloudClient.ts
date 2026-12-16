@@ -1,3 +1,11 @@
+import {
+  PROJECT_INSPECTOR_GEMINI_DECLARATIONS,
+  PROJECT_INSPECTOR_SYSTEM_HINT,
+  executeProjectInspectorTool,
+  isProjectInspectorEnabled,
+  isProjectInspectorToolName,
+  probeWorkbenchInspectorAvailable,
+} from '../utils/projectInspectorTool';
 import type {
   Attachment,
   CloudProviderId,
@@ -7,6 +15,7 @@ import type {
 } from '../types/chat';
 import { getApiKey, normalizeSecureProvider, type SecureKeyProvider } from './secureKeyStore';
 import { nativeFetch } from './nativeHttp';
+import { CloudModelCatalogPolicy } from '../core/models/CloudModelCatalogPolicy';
 import {
   CREATE_DOCUMENT_GEMINI_DECLARATION,
   CREATE_DOCUMENT_SYSTEM_HINT,
@@ -693,7 +702,9 @@ export async function testNativeCloudApiKey(
       headers['X-Title'] = 'Matrixel';
     }
 
-    const res = await nativeFetch(meta.modelsUrl, { method: 'GET', headers });
+    const probeUrl =
+      canonical === 'openrouter' ? CloudModelCatalogPolicy.OPENROUTER_AUTH_KEY_URL : meta.modelsUrl;
+    const res = await nativeFetch(probeUrl, { method: 'GET', headers });
     if (!res.ok) {
       const raw = await res.text().catch(() => '');
       return {
@@ -701,8 +712,14 @@ export async function testNativeCloudApiKey(
         message: formatExternalCloudError(meta.label, res.status, raw),
       };
     }
-    const json = (await res.json().catch(() => ({}))) as { data?: unknown[] };
+    const json = (await res.json().catch(() => ({}))) as { data?: unknown };
     const latency = Math.round(performance.now() - startedAt);
+    if (canonical === 'openrouter') {
+      return {
+        ok: true,
+        message: CloudModelCatalogPolicy.formatOpenRouterAuthSuccess(latency, json),
+      };
+    }
     const count = Array.isArray(json.data) ? json.data.length : 0;
     return {
       ok: true,
@@ -819,7 +836,7 @@ export async function fetchNativeCloudProviderModels(
   const upstreamPromise = nativeFetch(meta.modelsUrl, { method: 'GET', headers });
   const openRouterImagePromise =
     provider === 'openrouter'
-      ? nativeFetch('https://openrouter.ai/api/v1/models?output_modalities=image', {
+      ? nativeFetch(CloudModelCatalogPolicy.OPENROUTER_IMAGE_MODELS_URL, {
           method: 'GET',
           headers,
         }).catch(() => null)
@@ -835,124 +852,13 @@ export async function fetchNativeCloudProviderModels(
     throw new Error(formatExternalCloudError(meta.label, upstream.status, errText));
   }
 
-  const json = (await upstream.json()) as {
-    data?: Array<any>;
-  };
+  const json = await upstream.json();
+  const imgJson =
+    openRouterImgRes && openRouterImgRes.ok
+      ? await openRouterImgRes.json().catch(() => null)
+      : null;
 
-  let list = Array.isArray(json.data) ? json.data : [];
-
-  if (provider === 'openrouter') {
-    const byId = new Map<string, any>();
-    for (const item of list) {
-      if (item && typeof item.id === 'string' && item.id.trim()) {
-        byId.set(item.id.trim(), item);
-      }
-    }
-    if (openRouterImgRes && openRouterImgRes.ok) {
-      const imgJson = (await openRouterImgRes.json().catch(() => null)) as {
-        data?: Array<any>;
-      } | null;
-      for (const item of imgJson?.data ?? []) {
-        if (item && typeof item.id === 'string' && item.id.trim()) {
-          const idKey = item.id.trim();
-          const existing = byId.get(idKey);
-          byId.set(idKey, {
-            ...(existing || {}),
-            ...item,
-            architecture: {
-              ...(existing?.architecture || {}),
-              ...(item.architecture || {}),
-              output_modalities: Array.from(
-                new Set([
-                  ...(Array.isArray(existing?.architecture?.output_modalities)
-                    ? existing.architecture.output_modalities
-                    : []),
-                  ...(Array.isArray(item.architecture?.output_modalities)
-                    ? item.architecture.output_modalities
-                    : []),
-                  'image',
-                ])
-              ),
-            },
-          });
-        }
-      }
-    }
-    const STUDIO_OPENROUTER_IMAGE_FALLBACKS: Array<{ id: string; name: string }> = [
-      { id: 'black-forest-labs/flux.2-pro', name: 'Black Forest Labs: FLUX.2 Pro' },
-      { id: 'black-forest-labs/flux.2-flex', name: 'Black Forest Labs: FLUX.2 Flex' },
-      { id: 'black-forest-labs/flux.2-klein-4b', name: 'Black Forest Labs: FLUX.2 Klein 4B' },
-      { id: 'black-forest-labs/flux.2-max', name: 'Black Forest Labs: FLUX.2 Max' },
-      { id: 'google/gemini-2.5-flash-image-preview', name: 'Google: Gemini 2.5 Flash Image Preview' },
-      { id: 'bytedance-seed/seedream-4.5', name: 'ByteDance: Seedream 4.5' },
-    ];
-    for (const fb of STUDIO_OPENROUTER_IMAGE_FALLBACKS) {
-      if (!byId.has(fb.id)) {
-        byId.set(fb.id, {
-          id: fb.id,
-          name: fb.name,
-          architecture: { modality: 'text->image', output_modalities: ['image'] },
-        });
-      }
-    }
-    list = Array.from(byId.values());
-  }
-
-  if (provider === 'openai') {
-    list = list.filter((m) => {
-      const id = m.id.toLowerCase();
-      if (
-        id.includes('embedding') ||
-        id.includes('whisper') ||
-        id.includes('tts') ||
-        id.includes('dall-e') ||
-        id.includes('moderation') ||
-        id.includes('transcribe') ||
-        id.includes('realtime') ||
-        id.includes('audio') ||
-        id.startsWith('babbage') ||
-        id.startsWith('davinci')
-      ) {
-        return false;
-      }
-      return (
-        id.startsWith('gpt-') ||
-        id.startsWith('o1') ||
-        id.startsWith('o3') ||
-        id.startsWith('o4') ||
-        id.startsWith('chatgpt-')
-      );
-    });
-  }
-
-  return list
-    .map((m: any) => {
-          const idLow = String(m.id || '').toLowerCase();
-          const tags: string[] = [];
-          const outMods: string[] = Array.isArray(m.architecture?.output_modalities) ? m.architecture.output_modalities : [];
-          const modalityStr = String(m.architecture?.modality || '').toLowerCase();
-          const supParams: string[] = Array.isArray(m.supported_parameters) ? m.supported_parameters : [];
-          const pPrompt = m.pricing?.prompt !== undefined ? parseFloat(String(m.pricing.prompt)) : NaN;
-          const pComp = m.pricing?.completion !== undefined ? parseFloat(String(m.pricing.completion)) : NaN;
-          if (idLow.endsWith(':free') || (!Number.isNaN(pPrompt) && pPrompt === 0 && !Number.isNaN(pComp) && pComp === 0)) tags.push('free');
-          if (outMods.includes('image') || modalityStr.includes('->image') || (modalityStr.includes('+image') && idLow.includes('image')) || /flux|imagen|ideogram|recraft|riverflow|stable-diffusion|dall-e|-image|seedream|gpt-image|grok-.*image|photon/.test(idLow)) tags.push('image');
-          if (supParams.includes('reasoning') || supParams.includes('include_reasoning') || /coder|deepseek-r1|qwq|-pro\b|sonnet|opus|\bo1\b|\bo3\b|\bo4\b|argon|neon|carbon/.test(idLow)) tags.push('pro');
-          if (tags.includes('free') || (!Number.isNaN(pPrompt) && pPrompt > 0 && pPrompt <= 0.00000045) || /flash|lite|mini|nano|haiku|hydrogen|8b|7b|3b/.test(idLow)) tags.push('budget');
-          const pImg = m.pricing?.image !== undefined ? parseFloat(String(m.pricing.image)) : NaN;
-          let priceHint: string | undefined;
-          if (!Number.isNaN(pPrompt) && !Number.isNaN(pComp) && (pPrompt > 0 || pComp > 0)) {
-            priceHint = `${(pPrompt * 1_000_000).toFixed(2)}/${(pComp * 1_000_000).toFixed(2)} pro 1M`;
-          } else if (!Number.isNaN(pImg) && pImg > 0) {
-            priceHint = `$${pImg < 0.01 ? pImg.toFixed(4) : pImg.toFixed(3)}/img`;
-          }
-          return { id: m.id, name: m.display_name || m.name || m.id, contextLength: typeof m.context_length === 'number' ? m.context_length : undefined, tags, priceHint };
-        })
-    .sort((a, b) => {
-      const aExp = a.id.startsWith('~') || a.name.startsWith('~') ? 1 : 0;
-      const bExp = b.id.startsWith('~') || b.name.startsWith('~') ? 1 : 0;
-      if (aExp !== bExp) return aExp - bExp;
-      return a.id.localeCompare(b.id);
-    });
+  return CloudModelCatalogPolicy.buildNormalizedCatalog(provider, json, imgJson);
 }
 
 export async function runNativeGeminiWebResearch(params: {
@@ -1968,6 +1874,7 @@ export async function streamNativeGeminiChat(params: {
   thinkingLevel: ThinkingDepth;
   forceImage?: boolean;
   webSearchEnabled: boolean;
+  projectInspectorEnabled?: boolean;
   signal: AbortSignal;
   callbacks: NativeStreamCallbacks;
 }): Promise<void> {
@@ -2335,6 +2242,11 @@ export async function streamNativeGeminiChat(params: {
       };
     });
 
+  const inspectorAvailable =
+    params.projectInspectorEnabled !== false && isProjectInspectorEnabled()
+      ? await probeWorkbenchInspectorAvailable()
+      : false;
+
   const hints: string[] = [];
   if (webSearchEnabled) {
     hints.push(
@@ -2349,6 +2261,9 @@ export async function streamNativeGeminiChat(params: {
     hints.push(
       'Originalverlauf & Dateien: Über `recall_chat_history` kannst du komprimierte Chat-Abschnitte [Msg X-Y] sowie hochgeladene Dateien, PDFs und Bilder im Original nachladen.'
     );
+  }
+  if (inspectorAvailable && !systemInstruction.includes('search_project_code')) {
+    hints.push(PROJECT_INSPECTOR_SYSTEM_HINT);
   }
   const capabilityHint = `Hinweise zu deinen Tools in Matrixel: ${hints
     .map((h, i) => `${i + 1}) ${h}`)
@@ -2372,16 +2287,22 @@ export async function streamNativeGeminiChat(params: {
   let startedAnswering = false;
   const lastUserPromptText = lastUserMessage?.content ?? '';
 
+  const maxToolRounds = inspectorAvailable ? 4 : 4;
   try {
-    for (let round = 0; round < 4; round++) {
+    for (let round = 0; round < maxToolRounds; round++) {
       if (signal.aborted) break;
 
+      const effectiveDisableTools =
+        disableToolsNextRound || (inspectorAvailable && round >= maxToolRounds - 1);
       const fnDecls: Array<Record<string, unknown>> = [];
-      if (!disableToolsNextRound) {
+      if (!effectiveDisableTools) {
         if (!disableImageNextRound) {
           fnDecls.push(GENERATE_IMAGE_DECLARATION);
         }
         fnDecls.push(CREATE_DOCUMENT_GEMINI_DECLARATION);
+        if (inspectorAvailable) {
+          fnDecls.push(...PROJECT_INSPECTOR_GEMINI_DECLARATIONS);
+        }
         if (
           archivedMessages.length > 0 ||
           (allowArchiveAccess && Boolean(onLoadArchiveMessages))
@@ -2740,17 +2661,38 @@ export async function streamNativeGeminiChat(params: {
       }
 
       const recallCalls = detectedFunctionCalls.filter((c) => c.name === 'recall_chat_history');
+      const inspectorCalls = detectedFunctionCalls.filter((c) =>
+        isProjectInspectorToolName(c.name || '')
+      );
       const imageCalls = detectedFunctionCalls.filter((c) => c.name === 'generate_image');
       const documentCalls = detectedFunctionCalls.filter((c) => c.name === 'create_document');
       const totalImageRequests = imageCalls.length + syntheticImageCalls.length;
 
       if (
-        (recallCalls.length > 0 || totalImageRequests > 0 || documentCalls.length > 0) &&
+        (recallCalls.length > 0 ||
+          inspectorCalls.length > 0 ||
+          totalImageRequests > 0 ||
+          documentCalls.length > 0) &&
         !signal.aborted
       ) {
         const functionResponseParts: Array<Record<string, unknown>> = [];
         const extraMultimodalParts: Array<Record<string, unknown>> = [];
         let generatedInRound = 0;
+
+        for (const call of inspectorCalls) {
+          const toolName = call.name || '';
+          const outText = await executeProjectInspectorTool(toolName, call.args ?? {}, {
+            onStatus: callbacks.onStatus,
+            onStep: callbacks.onStep,
+          });
+          functionResponseParts.push({
+            functionResponse: {
+              ...(call.id ? { id: call.id } : {}),
+              name: toolName,
+              response: { result: outText },
+            },
+          });
+        }
 
         for (const call of recallCalls) {
           callbacks.onStep?.({

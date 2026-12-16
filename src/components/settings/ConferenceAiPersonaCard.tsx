@@ -69,7 +69,7 @@ export const ConferenceAiPersonaCard: React.FC<ConferenceAiPersonaCardProps> = (
   };
 
   return (
-    <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] p-4 space-y-4">
+    <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-black/28 p-4 space-y-4">
       <div className="space-y-1">
         <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
           🎭 Meine eigene KI im Konferenzraum (Rolle & Sichtbarkeit)
@@ -148,7 +148,7 @@ export const ConferenceAiPersonaCard: React.FC<ConferenceAiPersonaCardProps> = (
             value={persona.callsign}
             onChange={(e) => setPersona(saveConferencePersona({ callsign: e.target.value }))}
             placeholder="z. B. Luna, Nova, Sokrates …"
-            className="w-full min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+            className="w-full min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] px-3 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
           />
         </div>
 
@@ -236,14 +236,14 @@ export const ConferenceAiPersonaCard: React.FC<ConferenceAiPersonaCardProps> = (
         </div>
 
         {addingCustom && (
-          <div className="rounded-xl border border-[var(--lumina-accent)]/35 bg-[#F8F9FA] dark:bg-[#131314] p-3 space-y-2">
+          <div className="rounded-xl border border-[var(--lumina-accent)]/35 bg-white/60 dark:bg-white/[0.04] p-3 space-y-2">
             <div className="flex gap-2">
               <input
                 type="text"
                 maxLength={4}
                 value={customIcon}
                 onChange={(e) => setCustomIcon(e.target.value)}
-                className="w-12 rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-2 py-1 text-center text-sm"
+                className="w-12 rounded-lg border border-black/12 dark:border-white/12 bg-white/80 dark:bg-black/28 px-2 py-1 text-center text-sm"
                 placeholder="🦉"
               />
               <input
@@ -252,7 +252,7 @@ export const ConferenceAiPersonaCard: React.FC<ConferenceAiPersonaCardProps> = (
                 value={customLabel}
                 onChange={(e) => setCustomLabel(e.target.value)}
                 placeholder="Rollen-Name (z. B. Diplomat, Coach …)"
-                className="flex-1 rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-2.5 py-1 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]"
+                className="flex-1 rounded-lg border border-black/12 dark:border-white/12 bg-white/80 dark:bg-black/28 px-2.5 py-1 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]"
               />
             </div>
             <textarea
@@ -260,7 +260,7 @@ export const ConferenceAiPersonaCard: React.FC<ConferenceAiPersonaCardProps> = (
               value={customInstr}
               onChange={(e) => setCustomInstr(e.target.value)}
               placeholder="Wie soll sich diese KI im Raum verhalten?"
-              className="w-full rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-2.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]"
+              className="w-full rounded-lg border border-black/12 dark:border-white/12 bg-white/80 dark:bg-black/28 px-2.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3]"
             />
             <div className="flex justify-end gap-2">
               <button

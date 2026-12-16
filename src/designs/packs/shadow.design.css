@@ -26,7 +26,21 @@ html[data-design="shadow"] {
   --mx-roller-bg: color-mix(in srgb, var(--lumina-bg) 82%, transparent);
   --mx-roller-blur: 22px;
   --mx-roller-shadow: 0 -16px 42px -4px rgba(15, 23, 42, 0.25), 0 -4px 12px rgba(15, 23, 42, 0.11);
-  --mx-code-bg: var(--lumina-surface-elevated);
+  --mx-font-sans: Inter, system-ui, -apple-system, sans-serif;
+  --mx-font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent) 28%, #dbeafe);
+  --mx-selection-fg: #0f172a;
+  --mx-tooltip-bg: var(--lumina-surface-elevated);
+  --mx-tooltip-fg: #0f172a;
+  --mx-tooltip-border: var(--mx-card-border);
+  --mx-tooltip-radius: 12px;
+  --mx-tooltip-shadow: 0 16px 36px -6px rgba(15, 23, 42, 0.26), 0 6px 14px -2px rgba(15, 23, 42, 0.14);
+  --mx-divider: color-mix(in srgb, var(--lumina-accent) 18%, rgba(15, 23, 42, 0.12));
+  --mx-scrollbar-thumb: rgba(100, 116, 139, 0.34);
+  --mx-code-bg: #f8fafc;
+  --mx-code-fg: #0f172a;
+  --mx-code-header-bg: #eef2f6;
+  --mx-code-border: var(--mx-card-border);
   --mx-code-gutter-bg: color-mix(in srgb, var(--lumina-surface) 75%, transparent);
   --mx-code-tab-radius: 12px;
   --mx-fs-grid-gap: 18px;
@@ -63,6 +77,18 @@ html[data-design="shadow"] {
 
 html.dark[data-design="shadow"] {
   --mx-divider-color: color-mix(in srgb, var(--lumina-accent) 24%, rgba(255, 255, 255, 0.12));
+  --mx-divider: color-mix(in srgb, var(--lumina-accent) 24%, rgba(255, 255, 255, 0.12));
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent) 45%, #1e293b);
+  --mx-selection-fg: #f8fafc;
+  --mx-tooltip-bg: #1e293b;
+  --mx-tooltip-fg: #f8fafc;
+  --mx-tooltip-border: rgba(255, 255, 255, 0.14);
+  --mx-tooltip-shadow: 0 20px 44px -6px rgba(0, 0, 0, 0.75);
+  --mx-scrollbar-thumb: rgba(148, 163, 184, 0.30);
+  --mx-code-bg: #0b1120;
+  --mx-code-fg: #e2e8f0;
+  --mx-code-header-bg: #111827;
+  --mx-code-border: rgba(255, 255, 255, 0.14);
   --mx-panel-shadow-left: 18px 0 42px -6px rgba(0, 0, 0, 0.72), 4px 0 14px rgba(0, 0, 0, 0.45);
   --mx-panel-shadow-right: -18px 0 42px -6px rgba(0, 0, 0, 0.72), -4px 0 14px rgba(0, 0, 0, 0.45);
   --mx-card-bg: color-mix(in srgb, var(--lumina-surface-elevated) 92%, rgba(255, 255, 255, 0.05));
@@ -97,7 +123,7 @@ html.dark[data-design="shadow"] {
 html[data-design="shadow"] .mx-header {
   box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.16);
   position: relative;
-  z-index: 26;
+  z-index: 45;
 }
 html.dark[data-design="shadow"] .mx-header {
   box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.62);

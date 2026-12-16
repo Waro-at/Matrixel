@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { ChevronDown, Cpu, Download, Eye, Film, FolderPlus, LayoutPanelLeft, Lock, MessageSquarePlus, Pencil, Plus, Redo2, Settings2, Trash2, Undo2, Unlock, Upload, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { MxSelect } from '../../core/ui/MxSelect';
+import { MxPortalPopover } from '../../core/ui/MxPortalPopover';
+import { ChevronDown, Cpu, Download, Eye, Film, FolderPlus, Lock, MessageSquarePlus, Pencil, Plus, Redo2, Settings2, Trash2, Undo2, Unlock, Upload, X } from 'lucide-react';
 import { EaselIcon } from '../../components/EaselIcon';
 import { HebammeWindowHelpButton } from '../hebamme/HebammeWindowHelpButton';
 import type {
@@ -45,28 +47,27 @@ interface Props {
 
 export function EaselPortfolioHeaderBar(p: Props) {
   const [confirmTrashOpen, setConfirmTrashOpen] = useState(false);
+  const engineBtnRef = useRef<HTMLButtonElement | null>(null);
 
   return (
     <div className="space-y-2">
       {/* Einheitlicher Matrixel-Studio-Container-Kopf (Geschwister-Look zur Werkbank) */}
-      <div className="-mx-3 -mt-3 px-3.5 py-2 border-b border-black/8 dark:border-white/8 bg-white/90 dark:bg-[#18191B]/95 space-y-1.5">
+      <div className="-mx-3 -mt-3 px-3.5 py-2 border-b border-black/8 dark:border-white/8 bg-[var(--mx-surface-bg,var(--mx-card-bg))] space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
             <div className="w-7 h-7 rounded-lg bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)] flex items-center justify-center shrink-0">
               <EaselIcon className="w-4 h-4" />
             </div>
-            <select
+            <MxSelect
               value={p.activePortfolioId}
-              onChange={(e) => p.onSelectPortfolio(e.target.value)}
-              title="Aktive Mappe im Atelier wechseln"
-              className="min-w-0 flex-1 max-w-[135px] sm:max-w-[175px] rounded-lg bg-transparent hover:bg-black/5 dark:hover:bg-white/5 px-1.5 py-1 text-[13px] font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate focus:outline-none cursor-pointer"
-            >
-              {p.portfolios.map((pf) => (
-                <option key={pf.id} value={pf.id} className="bg-white dark:bg-[#1E1F22] text-[#1F1F1F] dark:text-[#E3E3E3]">
-                  {pf.icon} {pf.name}
-                </option>
-              ))}
-            </select>
+              onChange={(id) => p.onSelectPortfolio(id)}
+              options={p.portfolios.map((pf) => ({
+                value: pf.id,
+                label: `${pf.icon} ${pf.name}`,
+              }))}
+              width={240}
+              className="flex-1 max-w-[175px]"
+            />
             <button
               type="button"
               onClick={p.onCreatePortfolio}
@@ -78,21 +79,6 @@ export function EaselPortfolioHeaderBar(p: Props) {
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
-            {!p.isCompactViewport && (
-              <button
-                type="button"
-                onClick={() => p.onChangeLayout(p.layout === 'backdrop' ? 'split' : 'backdrop')}
-                title={p.layout === 'backdrop' ? 'Auf kompakte Seiten-Spalte neben dem Chat umschalten' : 'Auf große Atelier-Bühne umschalten'}
-                className={`px-2 py-1 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
-                  p.layout === 'backdrop'
-                    ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
-                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <LayoutPanelLeft className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{p.layout === 'backdrop' ? 'Bühne' : 'Spalte'}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={p.onToggleSettings}
@@ -161,6 +147,7 @@ export function EaselPortfolioHeaderBar(p: Props) {
           </div>
 
           <button
+            ref={engineBtnRef}
             type="button"
             onClick={p.onToggleSettings}
             title="Aktive Maler-KI wechseln"
@@ -177,7 +164,15 @@ export function EaselPortfolioHeaderBar(p: Props) {
         </div>
       </div>
 
-      {p.studioSettingsDrawer}
+      <MxPortalPopover
+        isOpen={p.settingsOpen}
+        onClose={p.onToggleSettings}
+        anchorRef={engineBtnRef}
+        width={356}
+        align="right"
+      >
+        {p.studioSettingsDrawer}
+      </MxPortalPopover>
 
       {/* Film-Fortschrittsbalken (erscheint nur während des Exports) */}
       {p.storyboardProgress !== null && (

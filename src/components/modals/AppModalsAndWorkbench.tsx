@@ -1,3 +1,4 @@
+import { SettingsCeilingPullTab } from "../settings/SettingsCeilingPullTab";
 import React, { Suspense } from 'react';
 import { buildAllAssistantModelGroups, checkMemoryHealthWarning, checkVisionTargetWarning, humanizeModelError, isEmbeddingOnlyModel } from '../../utils/modelHealth';
 import {
@@ -299,6 +300,10 @@ export function LazyWorkbenchPane({ activeConvProjectId, activeConversation, act
                     sourceConversationTitle: activeConversation?.title,
                     profile: resolvedProf,
                     model: resolvedProf.selectedModel,
+                    availableProfiles: profiles,
+                    validModelSpecs: Array.isArray(workbenchModelOptions)
+                      ? workbenchModelOptions.map((o: { value: string }) => o.value)
+                      : undefined,
                     thinkingLevel,
                     autoWrite: workbenchAutoWrite,
                     signal: controller.signal,
@@ -420,6 +425,11 @@ export interface AppModalsHostProps {
 export function AppModalsHost({ activeConversation, activeConversationId, activeFirebaseMappedUser, activeMemory, activeProfile, activeSupabaseUser, archiveOpen, authModalOpen, cloudHealth, cloudSyncAvailable, cloudSyncEnabled, cloudSyncError, cloudSyncStatus, cloudTransferProgress, cloudUser, compressingBlockId, conversations, conversationsRef, defaultAi, enqueueCloudWrite, explicitlyDeletedIdsRef, handleBulkArchiveOlderThan, handleChangeSyncProvider, handleClearDefaultAi, handleCompressNow, handleDeleteConversation, handleDeleteMemoryBlocks, handleExportAllJSON, handleExportConversation, handleExportConversationPdf, handleImportJSON, handleLoadAllOlderMessages, handleManualSyncNow, handleRecompressBlock, handleRefreshEmailVerification, handleResendEmailVerification, handleSetDefaultAi, handleSignInGoogle, handleSignOutGoogle, handleStartConferenceForActiveChat, handleStop, handleStopConference, handleToggleArchiveConversation, handleToggleCloudSyncEnabled, handleToggleQuotaGuard, handleTransferAllChatsToCloud, handleUpdateMemory, handleUpdateVisionTarget, hasUnloadedCloudHistory, hiddenSinceAtRef, isAppLocked, isCompressingMemory, isGenerating, lastExplicitDeleteAtRef, lastUserActivityAtRef, loadingOlderConvId, matrixelDeviceId, memoryError, memoryInspectorInitialTab, memoryModalOpen, openSettings, pendingVerificationUser, profileModalOpen, profiles, quotaGuardEnabled, refreshCloudHealth, resetNewChatCleanState, setActiveConversationId, setArchiveOpen, setAuthModalOpen, setConversations, setDraftChatConfig, setIsAppLocked, setMemoryError, setMemoryModalOpen, setProfileModalOpen, setProfiles, setSettings, setSettingsOpen, setUserProfile, settings, settingsOpen, settingsTab, supabaseConfiguredState, syncProvider, t, userProfile, visionTarget, isNotesOpen, onCloseNotes, onAttachNotesToChat }: AppModalsHostProps) {
   return (
     <>
+      <SettingsCeilingPullTab
+        isOpen={settingsOpen}
+        isLivingRoom={settings.uiMode !== "full"}
+        onPullOpen={() => openSettings()}
+      />
       {settingsOpen && (
         <Suspense fallback={null}>
       <LazySettingsModal

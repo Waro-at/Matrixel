@@ -11,20 +11,44 @@ export const ChatRollerRestorePill: React.FC<ChatRollerRestorePillProps> = ({
   label,
   title,
 }) => {
+  const [hovered, setHovered] = React.useState(false);
+
   return (
-    <div className="absolute bottom-3 left-0 right-0 z-30 flex items-center justify-center gap-2 pointer-events-none">
-      <button
-        type="button"
-        onClick={onRestore}
-        title={title}
-        data-shape="pill"
-        className="mx-btn pointer-events-auto group flex items-center gap-2.5 rounded-full pl-2 pr-4 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.45)] hover:scale-105 transition font-bold text-xs cursor-pointer"
+    <div className="absolute bottom-1.5 left-0 right-0 z-30 flex items-center justify-center pointer-events-none">
+      <div
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        className="pointer-events-auto flex flex-col items-center justify-end px-4 pt-2 pb-1"
       >
-        <span className="mx-roller-sphere w-8 h-8 flex items-center justify-center text-base font-black transition-all">
-          ↑
-        </span>
-        <span>{label}</span>
-      </button>
+        {hovered ? (
+          <button
+            type="button"
+            onClick={onRestore}
+            title={title}
+            data-shape="pill"
+            className="mx-btn group flex items-center gap-2 rounded-full pl-2 pr-3.5 py-1 shadow-[0_8px_28px_rgba(0,0,0,0.5)] hover:scale-105 transition-all font-bold text-xs cursor-pointer"
+          >
+            <span className="mx-roller-sphere w-7 h-7 flex items-center justify-center text-sm font-black transition-all">
+              ↑
+            </span>
+            <span>{label}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onRestore}
+            onFocus={() => setHovered(true)}
+            title={title}
+            aria-label={title}
+            className="group flex flex-col items-center gap-0.5 cursor-pointer py-0.5 px-3 focus:outline-none"
+          >
+            <span className="text-[10px] leading-none font-bold text-[var(--lumina-accent)]/75 select-none">
+              ⌃
+            </span>
+            <span className="h-1.5 w-20 rounded-full bg-[var(--lumina-accent)]/60 shadow-[0_0_10px_var(--lumina-accent)] transition-all" />
+          </button>
+        )}
+      </div>
     </div>
   );
 };

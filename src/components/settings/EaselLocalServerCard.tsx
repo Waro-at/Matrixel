@@ -65,7 +65,7 @@ export const EaselLocalServerCard: React.FC<EaselLocalServerCardProps> = ({
   return (
     <div
       data-hebamme-spot="set-mod-easel-local"
-      className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#1E1F20] p-4 space-y-3"
+      className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] p-4 space-y-3"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
@@ -117,7 +117,7 @@ export const EaselLocalServerCard: React.FC<EaselLocalServerCardProps> = ({
                   className={`min-h-[36px] rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     active
                       ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)]/50 text-[var(--lumina-accent-text)]'
-                      : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#131314] text-[#5F6368] dark:text-[#9AA0A6]'
+                      : 'border-black/10 dark:border-white/10 bg-white/85 dark:bg-black/35 text-[#5F6368] dark:text-[#9AA0A6]'
                   }`}
                 >
                   {opt.label}
@@ -139,7 +139,7 @@ export const EaselLocalServerCard: React.FC<EaselLocalServerCardProps> = ({
                   ? 'http://localhost:8188'
                   : 'http://localhost:7860'
               }
-              className="w-full min-h-[40px] rounded-xl bg-white dark:bg-[#131314] border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+              className="w-full min-h-[40px] rounded-xl bg-white/85 dark:bg-black/35 border border-black/12 dark:border-white/12 px-3 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
             />
             {cfg.localProtocol === 'openai-images' && (
               <p className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] px-1">

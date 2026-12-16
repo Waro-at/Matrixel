@@ -47,9 +47,15 @@ function buildCompactUnifiedDiff(beforeText: string | null, afterText: string, m
   return out.length > 0 ? out : ['  (Keine Zeilenunterschiede)'];
 }
 
-import { getWorkbenchExecutionTier, getWorkbenchTierModels, type WorkbenchExecutionTier } from '../workbenchAgent';
+import {
+  getWorkbenchContextBudget,
+  getWorkbenchExecutionTier,
+  getWorkbenchTierModels,
+  type WorkbenchExecutionTier,
+} from '../workbenchAgent';
 import { getFirebaseAuthHeaders } from '../../../firebase';
 import { streamChatCompletion } from '../../../services/llmClient';
+import { loadGlobalMemory } from '../../../services/memoryService';
 import type { ChatMessage, EngineProfile, MessageMetrics, ThinkingDepth } from '../../../types/chat';
 import { notifyLocalModelSlotClaimed } from '../../../utils/cacheManager';
 import { scanProjectFromServer } from '../codeIngestor';
@@ -229,7 +235,7 @@ function buildEngineerSystemPrompt(isInquiry: boolean): string {
     ].join('\n');
   }
 
-  return [
+  const basePrompt = [
     'Du bist der leitende Werkbank-Ingenieur 2.0 in Matrixel OS.',
     'Deine Aufgabe: Setze den Fertigungsauftrag präzise, typsicher und symmetrisch über alle betroffenen Dateien um.',
     '',
@@ -259,6 +265,10 @@ function buildEngineerSystemPrompt(isInquiry: boolean): string {
     '2. Schreibe niemals Platzhalter wie "// ... rest unchanged".',
     '3. Fasse am Ende nach allen Codeblöcken kurz in 2–4 deutschen Stichpunkten (- ✅ ...) zusammen, was umgesetzt wurde.',
   ].join('\n');
+
+  const archDir = (loadGlobalMemory().architectureDirective || '').trim();
+  if (!archDir) return basePrompt;
+  return [basePrompt, '', '=== AKTIVE ARCHITEKTUR-DIREKTIVE ===', archDir].join('\n');
 }
 
 export async function runWorkbenchV2Orchestrator(
@@ -268,6 +278,8 @@ export async function runWorkbenchV2Orchestrator(
     sourceConversationTitle?: string;
     profile: EngineProfile;
     model: string;
+    availableProfiles?: EngineProfile[];
+    validModelSpecs?: string[];
     thinkingLevel: ThinkingDepth;
     autoWrite: boolean;
     signal: AbortSignal;
@@ -293,6 +305,8 @@ export async function runWorkbenchV2Orchestrator(
     sourceConversationTitle,
     profile,
     model,
+    availableProfiles,
+    validModelSpecs,
     thinkingLevel,
     autoWrite,
     signal,
@@ -353,64 +367,127 @@ export async function runWorkbenchV2Orchestrator(
   const configuredTier: WorkbenchExecutionTier = getWorkbenchExecutionTier();
   const activeTier: WorkbenchExecutionTier = directorTierOverride || configuredTier;
   const customTierModels = getWorkbenchTierModels();
-  const parseCustomModelSpec = (spec: string): { providerPrefix?: string; modelId?: string } => {
+  const allProfiles: EngineProfile[] =
+    Array.isArray(availableProfiles) && availableProfiles.length > 0 ? availableProfiles : [profile];
+  const validSpecSet = new Set<string>(validModelSpecs || []);
+  const isKnownValidModel = (m: string): boolean => {
+    const c = (m || '').trim();
+    if (!c) return false;
+    if (validSpecSet.size === 0) return true;
+    if (validSpecSet.has(c)) return true;
+    for (const vs of validSpecSet) if (vs.endsWith('::' + c)) return true;
+    return false;
+  };
+  const rawArgModel = (model || '').trim();
+  const rawProfModel = (profile.selectedModel || '').trim();
+  const mainChatModel = isKnownValidModel(rawArgModel)
+    ? rawArgModel
+    : isKnownValidModel(rawProfModel)
+    ? rawProfModel
+    : validSpecSet.size === 0 ? (rawArgModel || rawProfModel) : '';
+
+  const parseCustomModelSpec = (spec: string): { profileId?: string; modelId?: string } => {
     const clean = (spec || '').trim();
     if (!clean) return {};
     if (clean.includes('::')) {
       const [prov, ...rest] = clean.split('::');
-      return { providerPrefix: prov.trim().toLowerCase(), modelId: rest.join('::').trim() };
+      return { profileId: prov.trim(), modelId: rest.join('::').trim() };
     }
     return { modelId: clean };
   };
 
-  const chatIsLocal = isTrulyLocalEndpoint(profile);
+  const isTierSpecCurrentlyValid = (rawSpec: string): boolean => {
+    const clean = (rawSpec || '').trim();
+    if (!clean) return false;
+    if (validSpecSet.size > 0) {
+      if (validSpecSet.has(clean)) return true;
+      for (const vs of validSpecSet) {
+        if (vs.endsWith(`::${clean}`)) return true;
+      }
+      return false;
+    }
+    const { profileId, modelId } = parseCustomModelSpec(clean);
+    if (!modelId) return false;
+    if (modelId === mainChatModel) return true;
+    return allProfiles.some((p) => {
+      if (profileId && p.id !== profileId) return false;
+      if (p.selectedModel === modelId) return true;
+      const hidden = new Set(p.hiddenModels || []);
+      return (p.discoveredModels || []).some((dm) => {
+        const nm = typeof dm === 'string' ? dm : dm?.id || dm?.name || '';
+        return nm === modelId && !hidden.has(nm);
+      });
+    });
+  };
 
   const resolveStageSpec = (stage: 'local' | 'flash' | 'flagship') => {
     const baseTemp = typeof settings.temperature === 'number' ? settings.temperature : 0.2;
-    const specStr = customTierModels[stage];
-    const parseCustomModelSpec = (spec: string): { providerPrefix?: string; modelId?: string } => {
-      const clean = (spec || '').trim();
-      if (!clean) return {};
-      if (clean.includes('::')) {
-        const [prov, ...rest] = clean.split('::');
-        return { providerPrefix: prov.trim().toLowerCase(), modelId: rest.join('::').trim() };
-      }
-      return { modelId: clean };
-    };
-    const spec = parseCustomModelSpec(specStr);
-    
-    if (stage === 'local' && !spec.modelId) spec.modelId = 'qwen2.5-coder:14b';
-    if (stage === 'flash' && !spec.modelId) spec.modelId = 'gemini-3.1-flash-lite';
-    if (stage === 'flagship' && !spec.modelId) spec.modelId = 'openrouter:google/gemini-4-carbon';
+    const rawTierStr = (customTierModels[stage] || '').trim();
+    const validRaw = isTierSpecCurrentlyValid(rawTierStr) ? rawTierStr : '';
+    const parsed = parseCustomModelSpec(validRaw);
 
+    const stageBaseTitle =
+      stage === 'local'
+        ? '🏠 Lokal (Heim-GPU)'
+        : stage === 'flash'
+        ? '⚡ Schnell-Chirurg'
+        : '🧠 Meister-Chirurg';
+
+    if (parsed.modelId) {
+      let inferredProfId = parsed.profileId;
+      if (!inferredProfId) {
+        for (const vs of validSpecSet) {
+          if (vs.endsWith('::' + parsed.modelId)) {
+            inferredProfId = vs.split('::')[0];
+            break;
+          }
+        }
+      }
+      const matchedProf =
+        (inferredProfId ? allProfiles.find((p) => p.id === inferredProfId) : undefined) ||
+        allProfiles.find((p) =>
+          p.selectedModel === parsed.modelId ||
+          (p.discoveredModels || []).some((dm) => (typeof dm === 'string' ? dm : dm?.id || dm?.name) === parsed.modelId)
+        ) ||
+        (stage !== 'local' ? allProfiles.find((p) => p.provider === 'gemini') : undefined);
+      if (matchedProf) {
+        return {
+          hasModel: true,
+          activeProfile: { ...matchedProf, temperature: baseTemp } as EngineProfile,
+          activeModel: parsed.modelId,
+          shortName: parsed.modelId.split('/').pop() || parsed.modelId,
+          stageTitle: stageBaseTitle,
+        };
+      }
+    }
+
+    // Kein eigenes Stufen-Modell gesetzt -> dynamisch dem aktiven Hauptchat-Modell folgen!
     if (stage === 'local') {
+      if (isTrulyLocalEndpoint(profile) && mainChatModel) {
+        return {
+          hasModel: true,
+          activeProfile: { ...profile, temperature: baseTemp } as EngineProfile,
+          activeModel: mainChatModel,
+          shortName: mainChatModel.split('/').pop() || mainChatModel,
+          stageTitle: `${stageBaseTitle} (Hauptchat)`,
+        };
+      }
       return {
-        activeProfile: {
-          ...profile,
-          provider: 'ollama' as const,
-          baseUrl: (profile.provider === 'ollama' && profile.baseUrl) ? profile.baseUrl : 'http://localhost:11434',
-          temperature: baseTemp
-        } as EngineProfile,
-        activeModel: spec.modelId!,
-        shortName: spec.modelId!.split('/').pop() || spec.modelId!,
-        stageTitle: '🏠 Lokal (Heim-GPU)'
-      };
-    } else {
-      const isCloudPrefix = !spec.providerPrefix || ['gemini-cloud', 'gemini', 'openrouter', 'openai', 'anthropic', 'mistral', 'deepseek', 'xai', 'groq'].includes(spec.providerPrefix);
-      return {
-        activeProfile: {
-          ...profile,
-          id: 'gemini-cloud',
-          provider: 'gemini' as const,
-          baseUrl: '/api/gemini/chat',
-          transport: profile.provider === 'gemini' ? profile.transport : 'server-proxy',
-          temperature: baseTemp
-        } as EngineProfile,
-        activeModel: spec.modelId!,
-        shortName: spec.modelId!.split('/').pop() || spec.modelId!,
-        stageTitle: stage === 'flash' ? '⚡ Schnell-Chirurg' : '🧠 Meister-Chirurg'
+        hasModel: false,
+        activeProfile: { ...profile, temperature: baseTemp } as EngineProfile,
+        activeModel: '',
+        shortName: 'Nicht konfiguriert',
+        stageTitle: stageBaseTitle,
       };
     }
+
+    return {
+      hasModel: Boolean(mainChatModel),
+      activeProfile: { ...profile, temperature: baseTemp } as EngineProfile,
+      activeModel: mainChatModel,
+      shortName: mainChatModel ? mainChatModel.split('/').pop() || mainChatModel : 'Kein Modell',
+      stageTitle: `${stageBaseTitle} (Hauptchat)`,
+    };
   };
 
   const prePaths = Array.from(new Set([
@@ -423,12 +500,21 @@ export async function runWorkbenchV2Orchestrator(
 
   if (configuredTier !== 'auto') {
     startStage = configuredTier as 'local' | 'flash' | 'flagship';
-    startReason = `Manuell auf Stufe ${startStage} fixiert`;
+    if (!resolveStageSpec(startStage).hasModel && mainChatModel) {
+      startStage = 'flagship';
+      startReason = '🔄 Gewählte Stufe ohne eigenes Modell → nutze aktives Hauptchat-Modell';
+    } else {
+      startReason = `Manuell auf Stufe ${startStage} fixiert`;
+    }
   } else {
-    if (directorTierOverride === 'local' || (!directorTierOverride && prePaths.length <= 1 && trimmedReq.length < 950)) {
+    const localSpecReady = resolveStageSpec('local').hasModel;
+    if (
+      localSpecReady &&
+      (directorTierOverride === 'local' || (!directorTierOverride && prePaths.length <= 1 && trimmedReq.length < 950))
+    ) {
       startStage = 'local';
       startReason = '🧭 Einschätzung: Kompakter 1-Datei-Auftrag → Start auf Stufe 1 (Lokal · 0 €)';
-    } else if (prePaths.length >= 4) {
+    } else if (prePaths.length >= 4 || !resolveStageSpec('flash').hasModel) {
       startStage = 'flagship';
       startReason = `🧭 Einschätzung: Große Mehrdatei-OP (${prePaths.length} Dateien) → Direktstart auf Stufe 3 (Meister)`;
     } else {
@@ -444,12 +530,30 @@ export async function runWorkbenchV2Orchestrator(
   };
 
   let currentStage = startStage;
-  let effectiveProfile: EngineProfile = resolveStageSpec(currentStage).activeProfile;
-  let activeRunModel: string = resolveStageSpec(currentStage).activeModel;
-  let activeTierBadge: string = resolveStageSpec(currentStage).stageTitle;
+  const initialResolved = resolveStageSpec(currentStage);
+  let effectiveProfile: EngineProfile = initialResolved.activeProfile;
+  let activeRunModel: string = initialResolved.activeModel;
+  let activeTierBadge: string = initialResolved.stageTitle;
   let activeReasonText: string = startReason;
   let isLocalModel = isTrulyLocalEndpoint(effectiveProfile);
   let effectiveMaxOutputTokens = isLocalModel ? 12288 : Math.max(24576, settings.maxOutputTokens || 32768);
+
+  if (!activeRunModel.trim()) {
+    const noModelMsg = '🛑 Kein KI-Modell ausgewählt: Bitte wähle oben im Hauptchat oder in der Werkbank ein aktives Modell aus.';
+    onProgress?.({ id: 'no-model', label: noModelMsg, status: 'error' });
+    const fallbackDb = await loadWorkbenchDb();
+    return {
+      ok: false,
+      db: fallbackDb,
+      openedSourceIds: [],
+      proposedChanges: [],
+      appliedFiles: [],
+      summaryForMainChat: noModelMsg,
+      summaryText: noModelMsg,
+      rawAgentResponse: '',
+      error: noModelMsg,
+    };
+  }
 
   const emitRelayState = (reason: string) => {
     const spec = resolveStageSpec(currentStage);
@@ -498,26 +602,56 @@ export async function runWorkbenchV2Orchestrator(
       throw new Error(hardStop);
     }
     
-    const prev = currentStage;
-    if (currentStage === 'local') currentStage = 'flash';
-    else if (currentStage === 'flash') currentStage = 'flagship';
-    else {
-      stageStates[currentStage] = 'aborted';
-      emitRelayState(`🛑 Abbruch: Meister-Stufe gescheitert — ${shortProblem}`);
-      throw new Error(`Meister-Stufe gescheitert: ${shortProblem}`);
+    const prevKey = `${effectiveProfile.provider}::${effectiveProfile.baseUrl}::${activeRunModel}`;
+    const order: Array<'local' | 'flash' | 'flagship'> = ['local', 'flash', 'flagship'];
+    const startIdx = order.indexOf(currentStage);
+    let foundNext: ReturnType<typeof resolveStageSpec> | null = null;
+    let nextStageId: 'local' | 'flash' | 'flagship' = currentStage;
+
+    for (let idx = startIdx + 1; idx < order.length; idx++) {
+      const candStage = order[idx];
+      const candSpec = resolveStageSpec(candStage);
+      const candKey = `${candSpec.activeProfile.provider}::${candSpec.activeProfile.baseUrl}::${candSpec.activeModel}`;
+      if (candSpec.hasModel && candSpec.activeModel && candKey !== prevKey) {
+        foundNext = candSpec;
+        nextStageId = candStage;
+        break;
+      }
+      stageStates[candStage] = 'skipped';
     }
-    
-    stageStates[prev] = 'escalated';
+
+    if (!foundNext && mainChatModel) {
+      const mainKey = `${profile.provider}::${profile.baseUrl}::${mainChatModel}`;
+      if (mainKey !== prevKey) {
+        const baseTemp = typeof settings.temperature === 'number' ? settings.temperature : 0.2;
+        foundNext = {
+          hasModel: true,
+          activeProfile: { ...profile, temperature: baseTemp } as EngineProfile,
+          activeModel: mainChatModel,
+          shortName: mainChatModel.split('/').pop() || mainChatModel,
+          stageTitle: '🛟 Hauptchat-Fallback',
+        };
+        nextStageId = 'flagship';
+      }
+    }
+
+    if (!foundNext) {
+      stageStates[currentStage] = 'aborted';
+      emitRelayState(`🛑 Abbruch: Keine weitere Rückfall-Stufe verfügbar — ${shortProblem}`);
+      throw new Error(`Werkbank-Stufe gescheitert: ${shortProblem}`);
+    }
+
+    stageStates[currentStage] = 'escalated';
+    currentStage = nextStageId;
     stageStates[currentStage] = 'active';
-    
-    const nextSpec = resolveStageSpec(currentStage);
-    effectiveProfile = nextSpec.activeProfile;
-    activeRunModel = nextSpec.activeModel;
-    activeTierBadge = nextSpec.stageTitle;
+
+    effectiveProfile = foundNext.activeProfile;
+    activeRunModel = foundNext.activeModel;
+    activeTierBadge = foundNext.stageTitle;
     isLocalModel = isTrulyLocalEndpoint(effectiveProfile);
     effectiveMaxOutputTokens = isLocalModel ? 12288 : Math.max(24576, settings.maxOutputTokens || 32768);
-    
-    emitRelayState(`↪️ Weitergegeben an ${nextSpec.stageTitle} (${nextSpec.shortName}) — ${shortProblem}`);
+
+    emitRelayState(`↪️ Weitergegeben an ${foundNext.stageTitle} (${foundNext.shortName}) — ${shortProblem}`);
   };
 
   if (isLocalModel) {
@@ -603,7 +737,8 @@ export async function runWorkbenchV2Orchestrator(
     const explicitPaths = Array.from(
       new Set([...directorPinnedPaths, ...extractExplicitFilePaths(db, trimmedReq)])
     );
-    const charBudget = isLocalModel ? 85_000 : 185_000;
+    const configuredBudget = getWorkbenchContextBudget();
+    const charBudget = isLocalModel ? Math.min(configuredBudget, 48_000) : configuredBudget;
     const assembled = assembleWorkbenchContext(db, scoringReq, explicitPaths, charBudget);
 
     const latestByPath = new Map<string, WorkbenchSourceRecord>();
@@ -612,7 +747,7 @@ export async function runWorkbenchV2Orchestrator(
     }
 
     for (const p of directorPinnedPaths) {
-      if (!latestByPath.has(p) && !/neue\s+Datei|anlegen|erstellen/i.test(trimmedReq)) {
+      if (isPureInquiry && !latestByPath.has(p)) {
         const hardStop = `🛑 Not-Aus vor Start: Pflicht-Datei "${p}" existiert nicht im Projekt`;
         stageStates[currentStage] = 'aborted';
         emitRelayState(hardStop);
@@ -673,11 +808,14 @@ export async function runWorkbenchV2Orchestrator(
       let lastUiFlush = 0;
       let finalTurnText = '';
 
-      await streamChatCompletion({
+      for (let attempt404 = 0; attempt404 < 3; attempt404++) {
+        try {
+          await streamChatCompletion({
         profile: effectiveProfile,
         model: activeRunModel,
         messages: turnMessages,
         allowArchiveAccess: false,
+        disableProjectInspector: true,
         systemPrompt: buildEngineerSystemPrompt(isPureInquiry),
         thinkingLevel: isLocalModel ? 'LOW' : (currentStage === 'flash' && explicitPaths.length > 0 && explicitPaths.length <= 3 ? 'MEDIUM' : (settings.thinkingLevel || thinkingLevel)),
         maxOutputTokens: effectiveMaxOutputTokens,
@@ -724,6 +862,17 @@ export async function runWorkbenchV2Orchestrator(
           },
         },
       });
+          break;
+        } catch (turnErr: unknown) {
+          const msg = turnErr instanceof Error ? turnErr.message : String(turnErr);
+          if (attempt404 < 2 && /\b404\b|not[\s_-]*found|does not exist|unknown model/i.test(msg)) {
+            escalateStage('Modell meldet 404 Not Found', msg);
+            finalTurnText = '';
+            continue;
+          }
+          throw turnErr;
+        }
+      }
 
       const finalLive = extractLiveUnderstandingAndThinking(finalTurnText);
       if (finalLive.thinking) {
@@ -794,7 +943,7 @@ export async function runWorkbenchV2Orchestrator(
       conversationTurns.push({
         id: `a-exp-${expRound}`,
         role: 'assistant',
-        content: cleanEngineerOutput,
+        content: cleanEngineerOutput.slice(-800),
         createdAt: Date.now(),
       });
       conversationTurns.push({
@@ -893,21 +1042,14 @@ export async function runWorkbenchV2Orchestrator(
 
       if (editBlocks.length === 0 && stagedFiles.size === 0) {
         if (attempt < 3) {
-          conversationTurns.push({
-            id: `a-noedit-${attempt}`,
-            role: 'assistant',
-            content: cleanEngineerOutput,
-            createdAt: Date.now(),
-          });
-          conversationTurns.push({
+          const retryMsg: ChatMessage = {
             id: `u-noedit-${attempt}`,
             role: 'user',
-            content:
-              'Du hast noch keinen ausführbaren ```patch:pfad``` oder ```file:pfad``` Block ausgegeben. Bitte gib jetzt den konkreten SEARCH/REPLACE-Patch für die Änderung aus.',
+            content: `${initialUserContent}\n\nWICHTIG: Du hast eben keinen ausführbaren \`\`\`patch:pfad\`\`\` oder \`\`\`file:pfad\`\`\` Block ausgegeben. Gib JETZT direkt den konkreten SEARCH/REPLACE-Patch ohne Zeilennummern-Präfixe aus!`,
             createdAt: Date.now(),
-          });
+          };
           rawEngineerOutput = await runSingleEngineerTurn(
-            conversationTurns,
+            [retryMsg],
             `Fordere konkreten Code-Patch an (Versuch ${attempt + 1}/3)…`
           );
           cleanEngineerOutput = stripWorkbenchThinking(rawEngineerOutput);
@@ -942,17 +1084,9 @@ export async function runWorkbenchV2Orchestrator(
           if (stageHealAttempted) {
             try {
               escalateStage('Patch-Anker nicht gefunden');
-              stagedFiles.clear();
-              conversationTurns.length = 1;
-              rawEngineerOutput = await runSingleEngineerTurn(
-                conversationTurns,
-                `Neustart nach Patch-Fehler (Versuch ${attempt + 1}/4)…`
-              );
-              cleanEngineerOutput = stripWorkbenchThinking(rawEngineerOutput);
               stageHealAttempted = false;
-              continue;
             } catch {
-              // Fallback if escalation fails
+              // Fallback auf aktuelle Stufe
             }
           } else {
             stageHealAttempted = true;
@@ -998,27 +1132,26 @@ export async function runWorkbenchV2Orchestrator(
             
             return `Fehler: ${pe.error}\n${executeWorkbenchReadTool(wsDb, pe.filePath, { startLine, endLine })}`;
           });
-          conversationTurns.push({
-            id: `a-perr-${attempt}`,
-            role: 'assistant',
-            content: cleanEngineerOutput,
-            createdAt: Date.now(),
-          });
-          conversationTurns.push({
+          const isolatedPatchHealTurn: ChatMessage = {
             id: `u-perr-${attempt}`,
             role: 'user',
             content: [
-              '=== PATCH-KORREKTUR ERFORDERLICH ===',
-              'Folgende SEARCH-Blöcke konnten nicht eindeutig zugeordnet werden:',
+              '=== ISOLIERTE MINI-HEILRUNDE (PATCH-ANKER-KORREKTUR) ===',
+              `URSPRÜNGLICHER AUFTRAG (Kurzreferenz):\n${trimmedReq.slice(0, 1800)}`,
+              stagedFiles.size > 0
+                ? `BEREITS ERFOLGREICH IM ARBEITSSTAND GEPATCHT (BLEIBEN ERHALTEN — NICHT ERNEUT SENDEN!): ${Array.from(stagedFiles.keys()).join(', ')}`
+                : '',
+              'Folgende SEARCH-Blöcke passten nicht exakt auf die Originalzeilen:',
               ...realSlices,
-              '',
-              'Bitte gib NUR für die fehlerhaften Stellen einen korrigierten ```patch:pfad``` Block mit exakten Originalzeilen (ohne Zeilennummern-Präfix) aus!',
-            ].join('\n\n'),
+              'Gib JETZT NUR für die oben fehlgeschlagene(n) Datei(en) einen korrigierten ```patch:pfad``` Block mit 100 % zeichengenauen Originalzeilen (OHNE "123 | " Zeilennummern!) aus!',
+            ]
+              .filter(Boolean)
+              .join('\n\n'),
             createdAt: Date.now(),
-          });
+          };
           rawEngineerOutput = await runSingleEngineerTurn(
-            conversationTurns,
-            `Korrigiere Patch-Anker (Runde ${attempt}/2)…`
+            [isolatedPatchHealTurn],
+            `Isolierte Mini-Heilung für Patch-Anker (Runde ${attempt}/3)…`
           );
           cleanEngineerOutput = stripWorkbenchThinking(rawEngineerOutput);
           continue;
@@ -1064,17 +1197,9 @@ export async function runWorkbenchV2Orchestrator(
         if (stageHealAttempted) {
           try {
             escalateStage('Trockendock-Fehler', lastDrydockError);
-            stagedFiles.clear();
-            conversationTurns.length = 1;
-            rawEngineerOutput = await runSingleEngineerTurn(
-              conversationTurns,
-              `Neustart nach Trockendock-Fehler (Versuch ${attempt + 1}/4)…`
-            );
-            cleanEngineerOutput = stripWorkbenchThinking(rawEngineerOutput);
             stageHealAttempted = false;
-            continue;
           } catch {
-            // Fallback if escalation fails
+            // Fallback auf aktuelle Stufe
           }
         } else {
           stageHealAttempted = true;
@@ -1114,30 +1239,28 @@ export async function runWorkbenchV2Orchestrator(
           );
         }
 
-        conversationTurns.push({
-          id: `a-ts-${attempt}`,
-          role: 'assistant',
-          content: cleanEngineerOutput,
-          createdAt: Date.now(),
-        });
-        conversationTurns.push({
+        const isolatedTsHealTurn: ChatMessage = {
           id: `u-ts-${attempt}`,
           role: 'user',
           content: [
-            '=== TROCKENDOCK COMPILER-FEHLER (VOR DEM SPEICHERN ABGEFANGEN) ===',
-            drydock.rawOutput.slice(0, 4500),
+            '=== ISOLIERTE MINI-HEILRUNDE: TROCKENDOCK COMPILER-FEHLER ===',
+            `URSPRÜNGLICHER AUFTRAG (Kurzreferenz):\n${trimmedReq.slice(0, 1600)}`,
+            `AKTUELL IM ARBEITSSTAND GEPATCHTE DATEIEN (bleiben erhalten!): ${Array.from(stagedFiles.keys()).join(', ')}`,
             '',
-            '=== AKTUELLE ZEILEN RUND UM DIE FEHLERSTELLEN (AUF DEINEM AKTUELLEN KANDIDATEN-STAND) ===',
+            '=== COMPILER-MELDUNG (npx tsc --noEmit) ===',
+            drydock.rawOutput.slice(0, 4000),
+            '',
+            '=== AKTUELLE ZEILEN RUND UM DIE FEHLERSTELLEN (AUF DEM ARBEITSSTAND) ===',
             diagSnippets.join('\n\n'),
             '',
-            'Bitte behebe exakt diese TypeScript-/Symmetrie-Fehler mit einem präzisen ```patch:pfad``` Block!',
+            'Gib JETZT NUR den minimalen korrigierenden ```patch:pfad``` Block (auf Basis des Arbeitsstands oben, OHNE Zeilennummern-Präfix!) aus, der genau diese TypeScript-Fehler behebt!',
           ].join('\n'),
           createdAt: Date.now(),
-        });
+        };
 
         rawEngineerOutput = await runSingleEngineerTurn(
-          conversationTurns,
-          `Selbstheilung für TypeScript-Fehler (Runde ${attempt}/3)…`
+          [isolatedTsHealTurn],
+          `Isolierte Mini-Heilung für TypeScript-Fehler (Runde ${attempt}/3)…`
         );
         cleanEngineerOutput = stripWorkbenchThinking(rawEngineerOutput);
       }

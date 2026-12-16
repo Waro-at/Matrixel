@@ -1,3 +1,4 @@
+import { MAX_ATTACHMENTS } from "../services/chatSyncUtils";
 import { extractLocalPdfText } from '../utils/pdfTextExtractor';
 import { isManualHelpActive, setManualHelpActive, subscribeManualHelpMode } from '../utils/systemManualMemory';
 import { compressImageFileForAi, getImageCompressionMode, setImageCompressionMode, subscribeImageCompressionMode, type ImageCompressionMode } from '../utils/imageCompressor';
@@ -10,8 +11,6 @@ import {
   ArrowUp,
   BookOpen,
   Brain,
-  Check,
-  ChevronDown,
   ClipboardPaste,
   Copy,
   ExternalLink,
@@ -47,6 +46,8 @@ import { getContextMenuLabels } from '../constants/contextMenuLabels';
 import { useTranslation } from '../i18n/LanguageContext';
 import { ComposerImageCompressionBar } from './chat/ComposerImageCompressionBar';
 import { ComposerMemoryLimitPopover } from './chat/ComposerMemoryLimitPopover';
+import { ComposerProjectAccessToggle } from './chat/ComposerProjectAccessToggle';
+import { MxSelect } from '../core/ui';
 
 export type WebSearchDepth = 'fast' | 'thorough' | 'deep';
 export type ComposerThinkingSelection = 'off' | 'auto' | 'low' | 'medium' | 'high';
@@ -880,8 +881,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [imageMode, setImageMode] = useState(false);
   const [warnerPrefs, setWarnerPrefs] = useState<ComposerWarnerPrefs>(() => loadComposerWarnerPrefs());
   useEffect(() => subscribeComposerWarnerPrefs(setWarnerPrefs), []);
-  const [webMenuOpen, setWebMenuOpen] = useState(false);
-  const [thinkingMenuOpen, setThinkingMenuOpen] = useState(false);
   const [hebammeActiveSpot, setHebammeActiveSpot] = useState<string | null>(null);
   useEffect(() => {
     const onSpot = (e: Event) => setHebammeActiveSpot((e as CustomEvent<string | null>).detail ?? null);
@@ -959,8 +958,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const audioCaptureInputRef = useRef<HTMLInputElement>(null);
-  const webMenuRef = useRef<HTMLDivElement>(null);
-  const thinkingMenuRef = useRef<HTMLDivElement>(null);
   const dragCounterRef = useRef(0);
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -980,28 +977,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       audioMonitorCleanupRef.current = null;
     }
   };
-
-  useEffect(() => {
-    if (!webMenuOpen && !thinkingMenuOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (
-        webMenuOpen &&
-        webMenuRef.current &&
-        !webMenuRef.current.contains(e.target as Node)
-      ) {
-        setWebMenuOpen(false);
-      }
-      if (
-        thinkingMenuOpen &&
-        thinkingMenuRef.current &&
-        !thinkingMenuRef.current.contains(e.target as Node)
-      ) {
-        setThinkingMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [webMenuOpen, thinkingMenuOpen]);
 
   // Listen for native Electron spellchecker suggestions if running inside desktop AppImage
   useEffect(() => {
@@ -1164,7 +1139,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       }
     }
 
-    const remainingSlots = Math.max(0, 4 - attachments.length);
+    const remainingSlots = Math.max(0, MAX_ATTACHMENTS - attachments.length);
     if (remainingSlots === 0) {
       setFileError(t('composer.errMaxAttachments'));
       return;
@@ -1195,7 +1170,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       setFileError(t('composer.errMaxAttachments'));
     }
     if (loaded.length > 0) {
-      setAttachments((prev) => [...prev, ...loaded].slice(0, 4));
+      setAttachments((prev) => [...prev, ...loaded].slice(0, MAX_ATTACHMENTS));
     }
   };
 
@@ -2667,12 +2642,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           {input.length > 0 && (
             <button
               type="button"
+              data-mx-clear-prompt="true"
               onClick={() => {
                 setInput('');
+                saveDraftText(conversationId, '');
                 textareaRef.current?.focus();
               }}
               className="shrink-0 mt-0.5 w-7 h-7 rounded-full flex items-center justify-center text-gray-400 hover:text-rose-500 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-              title="Eingabefeld leeren (✕)"
+              title="Eingabefeld leeren"
               aria-label="Eingabefeld leeren"
             >
               <X className="w-4 h-4" />
@@ -2682,7 +2659,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
         <div className="relative flex items-center justify-between gap-1.5 px-2.5 pb-2.5 pt-0.5 flex-nowrap">
           <div
-            className={`flex-1 min-w-0 py-0.5 ${attachMenuOpen || emojiPickerOpen || webMenuOpen || thinkingMenuOpen ? 'overflow-visible' : 'overflow-x-auto no-scrollbar swipe-fade-edges'}`}
+            className={`flex-1 min-w-0 py-0.5 ${attachMenuOpen || emojiPickerOpen ? 'overflow-visible' : 'overflow-x-auto no-scrollbar swipe-fade-edges'}`}
             style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
             onWheel={(e) => {
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -2935,22 +2912,42 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               </button>
             )}
 
-            {/* Schalter 2: 🌐 Web-Suche (Kombinierter Dropdown-Button mit Stufen) */}
+            {/* Schalter 2: 🌐 Web-Suche (MxSelect) */}
             {((!simpleMode &&
               !isNoAiMode &&
               !imageMode &&
               activeCloudMeta?.category !== 'image' &&
               (onChangeWebSearch || onToggleWeb)) ||
               hebammeActiveSpot === 'main-cmp-web') && (
-                <div ref={webMenuRef} data-hebamme-spot="main-cmp-web" className="rounded-full">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setThinkingMenuOpen(false);
-                      setWebMenuOpen((prev) => !prev);
+                <div data-hebamme-spot="main-cmp-web" className="shrink-0">
+                  <MxSelect
+                    value={
+                      (
+                        webSearchOptions.find((o) =>
+                          !webEnabled ? o.id === 'off' : o.enabled && o.depth === webSearchDepth
+                        ) ?? webSearchOptions[0]
+                      ).id
+                    }
+                    options={webSearchOptions.map((opt) => ({
+                      value: opt.id,
+                      label: opt.label,
+                      shortLabel: opt.shortLabel,
+                      subtitle: opt.description,
+                    }))}
+                    onChange={(nextId) => {
+                      const opt = webSearchOptions.find((o) => o.id === nextId);
+                      if (!opt) return;
+                      if (onChangeWebSearch) {
+                        onChangeWebSearch(opt.enabled, opt.depth);
+                      } else if (onToggleWeb && opt.enabled !== webEnabled) {
+                        onToggleWeb();
+                      }
                     }}
-                    className={getUnifiedSwitchClass(webEnabled)}
-                    title={
+                    leadingIcon={<Globe className="w-4 h-4 shrink-0" />}
+                    headerLabel={t('composer.webSearchLabel')}
+                    activeState={Boolean(webEnabled)}
+                    align="right"
+                    triggerTooltip={
                       activeCloudMeta
                         ? webEnabled
                           ? t('composer.webCloudOnTitle')
@@ -2959,61 +2956,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                         ? t('composer.webLocalOnTitle')
                         : t('composer.webLocalOffTitle')
                     }
-                    aria-label={t('composer.webToggleAria')}
-                    aria-expanded={webMenuOpen}
-                  >
-                    <Globe className="w-4 h-4 shrink-0" />
-                    <span className="text-[11px] font-medium whitespace-nowrap">
-                      {(webSearchOptions.find((o) => (!webEnabled ? o.id === 'off' : o.enabled && o.depth === webSearchDepth)) ?? webSearchOptions[0]).shortLabel}
-                    </span>
-                    <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
-                  </button>
-
-                  {webMenuOpen && (
-                    <div data-mx-modal="window" className="mx-window absolute right-0 bottom-full mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-1.5 z-40">
-                      <div className="px-2.5 py-1.5 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-                        {t('composer.webSearchLabel')}
-                      </div>
-                      <div className="space-y-0.5">
-                        {webSearchOptions.map((opt) => {
-                          const isSelected = !webEnabled
-                            ? opt.id === 'off'
-                            : opt.enabled && opt.depth === webSearchDepth;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => {
-                                if (onChangeWebSearch) {
-                                  onChangeWebSearch(opt.enabled, opt.depth);
-                                } else if (onToggleWeb && opt.enabled !== webEnabled) {
-                                  onToggleWeb();
-                                }
-                                setWebMenuOpen(false);
-                              }}
-                              className={`w-full min-h-[44px] flex items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
-                                isSelected
-                                  ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
-                                  : 'hover:bg-black/5 dark:hover:bg-white/6 text-[#1F1F1F] dark:text-[#E3E3E3]'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold">{opt.label}</div>
-                                <div className="text-[11px] opacity-80 leading-snug mt-0.5">
-                                  {opt.description}
-                                </div>
-                              </div>
-                              {isSelected && <Check className="w-4 h-4 shrink-0 mt-0.5" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                  />
                 </div>
               )}
 
-            {/* Schalter 3: 🧠 Thinking-Level */}
+            {/* Schalter 3: 🧠 Thinking-Level (MxSelect) */}
             {((!simpleMode &&
               !isNoAiMode &&
               activeProfile.provider === 'gemini' &&
@@ -3021,69 +2968,41 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               activeCloudMeta?.category !== 'image' &&
               activeCloudMeta?.supportsThinking) ||
               hebammeActiveSpot === 'main-cmp-thinking') && (
-                <div ref={thinkingMenuRef} data-hebamme-spot="main-cmp-thinking" className="rounded-full">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWebMenuOpen(false);
-                      setThinkingMenuOpen((prev) => !prev);
+                <div data-hebamme-spot="main-cmp-thinking" className="shrink-0">
+                  <MxSelect
+                    value={effectiveThinkingSelection}
+                    options={thinkingModeOptions.map((opt) => ({
+                      value: opt.id,
+                      label: opt.label,
+                      shortLabel: opt.shortLabel,
+                      subtitle: opt.description,
+                    }))}
+                    onChange={(nextId) => {
+                      const opt = thinkingModeOptions.find((o) => o.id === nextId);
+                      if (!opt) return;
+                      if (onChangeThinkingSelection) {
+                        onChangeThinkingSelection(opt.id);
+                      } else {
+                        onChangeThinkingMode(
+                          opt.id === 'off' || opt.id === 'low' ? 'off_min' : opt.id
+                        );
+                      }
                     }}
-                    className={getUnifiedSwitchClass(effectiveThinkingSelection !== 'off')}
-                    title={thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.label ?? t('composer.thinkingSelectTitle')}
-                    aria-label={t('composer.thinkingSelectTitle')}
-                    aria-expanded={thinkingMenuOpen}
-                  >
-                    <Brain className="w-4 h-4 shrink-0" />
-                    <span className="text-[11px] font-medium whitespace-nowrap">
-                      {thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.shortLabel ?? t('composer.thinkingShortAuto')}
-                    </span>
-                    <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
-                  </button>
-
-                  {thinkingMenuOpen && (
-                    <div data-mx-modal="window" className="mx-window absolute right-0 bottom-full mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-[var(--lumina-surface-elevated)] border border-black/10 dark:border-white/10 shadow-xl p-1.5 z-40">
-                      <div className="px-2.5 py-1.5 text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-                        {t('composer.thinkingMenuHeader')}
-                      </div>
-                      <div className="space-y-0.5">
-                        {thinkingModeOptions.map((opt) => {
-                          const isSelected = effectiveThinkingSelection === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => {
-                                if (onChangeThinkingSelection) {
-                                  onChangeThinkingSelection(opt.id);
-                                } else {
-                                  onChangeThinkingMode(
-                                    opt.id === 'off' || opt.id === 'low' ? 'off_min' : opt.id
-                                  );
-                                }
-                                setThinkingMenuOpen(false);
-                              }}
-                              className={`w-full min-h-[44px] flex items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
-                                isSelected
-                                  ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
-                                  : 'hover:bg-black/5 dark:hover:bg-white/6 text-[#1F1F1F] dark:text-[#E3E3E3]'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold">{opt.label}</div>
-                                <div className="text-[11px] opacity-80 leading-snug mt-0.5">
-                                  {opt.description}
-                                </div>
-                              </div>
-                              {isSelected && <Check className="w-4 h-4 shrink-0 mt-0.5" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                    leadingIcon={<Brain className="w-4 h-4 shrink-0" />}
+                    headerLabel={t('composer.thinkingMenuHeader')}
+                    activeState={effectiveThinkingSelection !== 'off'}
+                    align="right"
+                    triggerTooltip={
+                      thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.label ??
+                      t('composer.thinkingSelectTitle')
+                    }
+                  />
                 </div>
               )}
 
+            {!simpleMode && !isNoAiMode && showWorkbenchSendButton && (
+              <ComposerProjectAccessToggle getSwitchClass={getUnifiedSwitchClass} />
+            )}
             {((!simpleMode && !isNoAiMode && showWorkbenchSendButton) || hebammeActiveSpot === 'main-cmp-wb') && (
               <button data-hebamme-spot="main-cmp-wb"
                 type="button"

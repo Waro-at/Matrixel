@@ -663,11 +663,11 @@ export async function fetchOlderConversationMessagesSupabase(
 
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
   const watermark = getConversationSyncWatermark(uid, safeConvId, 'supabase');
-  const cursorMs =
-    watermark?.supabaseOldestTsMs ??
-    (typeof fallbackBeforeMs === 'number' && Number.isFinite(fallbackBeforeMs) && fallbackBeforeMs > 0
+  const validFallbackMs =
+    typeof fallbackBeforeMs === 'number' && Number.isFinite(fallbackBeforeMs) && fallbackBeforeMs > 0
       ? fallbackBeforeMs
-      : undefined);
+      : undefined;
+  const cursorMs = validFallbackMs ?? watermark?.supabaseOldestTsMs;
 
   if (!cursorMs) {
     return { messages: [], hasMoreOlder: false };
@@ -679,7 +679,7 @@ export async function fetchOlderConversationMessagesSupabase(
     .select('*')
     .eq('owner_id', uid)
     .eq('conversation_id', safeConvId)
-    .lte('timestamp', cursorMs)
+    .lt('timestamp', cursorMs)
     .order('timestamp', { ascending: false })
     .order('id', { ascending: false })
     .limit(clampedLimit);
@@ -691,7 +691,7 @@ export async function fetchOlderConversationMessagesSupabase(
       .select('*')
       .eq('owner_id', uid)
       .eq('conversation_id', safeConvId)
-      .lte('timestamp', cursorMs)
+      .lt('timestamp', cursorMs)
       .order('timestamp', { ascending: false })
       .order('id', { ascending: false })
       .limit(clampedLimit);
@@ -747,7 +747,7 @@ export async function fetchAllRemainingOlderMessagesSupabase(
     accumulated.push(...res.messages);
     const oldestCreatedAt = res.messages[0]?.createdAt;
     if (typeof oldestCreatedAt === 'number' && oldestCreatedAt > 0) {
-      currentFallbackMs = oldestCreatedAt;
+      currentFallbackMs = Math.max(1, oldestCreatedAt - 1);
     }
     if (!res.hasMoreOlder) break;
   }

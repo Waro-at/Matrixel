@@ -15,6 +15,9 @@ import { registerExternalCloudRoutes } from './server/routes/externalCloudRoutes
 import { registerGeminiChatRoute } from './server/routes/geminiChatRoute.ts';
 import { registerGeminiUtilityRoutes } from './server/routes/geminiUtilityRoutes.ts';
 import { registerLocalAndSystemRoutes } from './server/routes/localAndSystemRoutes.ts';
+import { registerTerminalRoutes } from './server/routes/terminalRoutes.ts';
+import { registerWorkspaceFolderRoutes } from './server/routes/workspaceFolderRoutes.ts';
+import { registerFileManagerRoutes } from './server/routes/fileManagerRoutes.ts';
 
 async function createServer() {
   const app = express();
@@ -66,6 +69,9 @@ async function createServer() {
   registerGeminiChatRoute(app);
   registerGeminiUtilityRoutes(app);
   registerLocalAndSystemRoutes(app);
+  registerTerminalRoutes(app);
+  registerWorkspaceFolderRoutes(app);
+  registerFileManagerRoutes(app);
 
   const httpServer = http.createServer(app);
 

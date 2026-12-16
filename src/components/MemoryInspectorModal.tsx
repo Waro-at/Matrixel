@@ -1,3 +1,4 @@
+import { modelRegistry } from '../core/models/ModelRegistry';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -39,7 +40,6 @@ import {
   saveGlobalMemory,
   saveImageRetentionCount,
   subscribeGlobalMemoryChange,
-  UTILITY_MODEL_OPTIONS,
   type GlobalCrossChatMemory,
   type ImageRetentionSetting,
 } from '../services/memoryService';
@@ -57,6 +57,7 @@ import { HebammeWindowHelpButton } from '../modules/hebamme/HebammeWindowHelpBut
 import { exportFileCrossPlatform } from '../utils/exportFile';
 import { useTranslation } from '../i18n/LanguageContext';
 import { ResizableModalFrame } from './ui/ResizableModalFrame';
+import { GlobalArchitectureDirectiveField } from './memory/GlobalArchitectureDirectiveField';
 import { loadCacheCompressionPrefs, resolveAdaptiveMemorySizing, saveCacheCompressionPrefs, subscribeCacheStateChange, type CacheCompressionPrefs } from '../utils/cacheManager';
 
 interface MemoryInspectorModalProps {
@@ -182,6 +183,9 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   const [coreEssenceDraft, setCoreEssenceDraft] = useState(
     () => loadGlobalMemory().coreEssence
   );
+  const [architectureDirectiveDraft, setArchitectureDirectiveDraft] = useState(
+    () => loadGlobalMemory().architectureDirective
+  );
   const [projectStenogramDraft, setProjectStenogramDraft] = useState(
     () => loadGlobalMemory().projectStenogram
   );
@@ -292,6 +296,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     const freshGlobal = loadGlobalMemory();
     setGlobalMemory(freshGlobal);
     setCoreEssenceDraft(freshGlobal.coreEssence);
+    setArchitectureDirectiveDraft(freshGlobal.architectureDirective);
     setProjectStenogramDraft(freshGlobal.projectStenogram);
     setDistillError(null);
     setImageRetention(loadImageRetentionCount());
@@ -546,6 +551,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   const globalWordCount = useMemo(() => {
     const parts = [
       globalMemory.coreEssence,
+      globalMemory.architectureDirective,
       globalMemory.projectStenogram,
       ...globalMemory.pinnedBlocks.map((p) => `${p.label} ${p.content}`),
     ];
@@ -557,8 +563,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   const sortedBlocks = [...memory.summaryBlocks].sort(
     (a, b) => a.fromMsgIndex - b.fromMsgIndex
   );
-  const utilityLabel =
-    UTILITY_MODEL_OPTIONS.find((u) => u.id === utilityModel)?.name ?? utilityModel;
+  const utilityLabel = modelRegistry.formatLabel(utilityModel, activeModelLabel || 'Auto');
   const threshold = memory.windowSize + memory.chunkSize;
   const dueChunkCount =
     uncompressedMessages.length >= threshold
@@ -830,6 +835,8 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
   const globalHasActiveContent = hasGlobalMemoryContent(globalMemory);
   const globalApproxTokens = Math.round(globalWordCount * TOKENS_PER_WORD);
   const coreEssenceDirty = coreEssenceDraft !== globalMemory.coreEssence;
+  const architectureDirectiveDirty =
+    architectureDirectiveDraft !== globalMemory.architectureDirective;
   const projectStenogramDirty = projectStenogramDraft !== globalMemory.projectStenogram;
 
   const handleToggleGlobalEnabled = () => {
@@ -850,6 +857,17 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     setGlobalMemory(updated);
     setCoreEssenceDraft(updated.coreEssence);
     flashSaved('global-core');
+  };
+
+  const handleSaveGlobalArchitectureDirective = () => {
+    const updated = saveGlobalMemory({
+      ...globalMemory,
+      architectureDirective: architectureDirectiveDraft.trim(),
+      updatedAt: Date.now(),
+    });
+    setGlobalMemory(updated);
+    setArchitectureDirectiveDraft(updated.architectureDirective);
+    flashSaved('global-arch');
   };
 
   const handleSaveGlobalStenogram = () => {
@@ -875,6 +893,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
         existingGlobal: {
           ...globalMemory,
           coreEssence: coreEssenceDraft,
+          architectureDirective: architectureDirectiveDraft,
           projectStenogram: projectStenogramDraft,
         },
         utilityModel,
@@ -1184,6 +1203,15 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                     </button>
                   </div>
                 </div>
+
+                <GlobalArchitectureDirectiveField
+                  value={architectureDirectiveDraft}
+                  dirty={architectureDirectiveDirty}
+                  saved={savedFlag === 'global-arch'}
+                  wordCount={countWords(architectureDirectiveDraft)}
+                  onChange={setArchitectureDirectiveDraft}
+                  onSave={handleSaveGlobalArchitectureDirective}
+                />
 
                 {/* Project Stenogram */}
                 <div className="space-y-2">

@@ -1,3 +1,4 @@
+import { isAbsolutePathLockedForAi } from "../core/MatrixelFileGuard.ts";
 import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
@@ -207,6 +208,10 @@ export function registerLocalAndSystemRoutes(app: Express): void {
     }
 
     const resolved = path.resolve(clean);
+    if (isAbsolutePathLockedForAi(resolved)) {
+      res.status(403).json({ error: "🔒 KI-Schloss aktiv: Diese Datei ist für jede KI gesperrt." });
+      return;
+    }
     const normalizedLower = resolved.replace(/\\/g, '/').toLowerCase();
     const baseNameLower = path.basename(resolved).toLowerCase();
     if (

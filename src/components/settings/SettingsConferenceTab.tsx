@@ -238,7 +238,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
               </div>
 
               {/* b) Meine Konferenz-Identität (Visitenkarte) */}
-              <div data-hebamme-spot="set-conf-identity" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
+              <div data-hebamme-spot="set-conf-identity" className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] p-4 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
@@ -263,7 +263,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                   </button>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3.5 rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3.5 rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 p-3">
                   <img
                     src={userProfile.userAvatar || DEFAULT_USER_AVATAR}
                     alt={confNameInput || DEFAULT_USER_NAME}
@@ -290,7 +290,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                           }
                         }}
                         placeholder={ct(language, 'confNamePlaceholder')}
-                        className="flex-1 min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                        className="flex-1 min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                       <button
                         type="button"
@@ -308,7 +308,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                 </div>
 
                 {showCosmosPicker && (
-                  <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3 space-y-2.5">
+                  <div className="rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6]">
                         {ct(language, 'confChooseAvatarHint')}
@@ -365,7 +365,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
               </div>
 
               {/* c) Konferenz-Raum Steuerung (🫏 P2P Direkt-Tunnel) */}
-              <div data-hebamme-spot="set-conf-room" className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3.5">
+              <div data-hebamme-spot="set-conf-room" className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] p-4 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
@@ -409,7 +409,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
 
                 <form
                   onSubmit={(e) => void handleConnectP2PRoom(e)}
-                  className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3.5 space-y-3"
+                  className="rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 p-3.5 space-y-3"
                 >
                   <label className="block space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
@@ -437,7 +437,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                       }}
                       placeholder={ct(language, 'confRoomPlaceholder')}
                       autoComplete="off"
-                      className="w-full min-h-[42px] rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3.5 py-2 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                      className="w-full min-h-[42px] rounded-xl border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] px-3.5 py-2 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                     />
                   </label>
 
@@ -475,7 +475,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                 </form>
 
                 {/* Live-Liste der aktuell anwesenden Teilnehmer im Raum */}
-                <div data-hebamme-spot="set-conf-peers" className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3.5 space-y-2.5">
+                <div data-hebamme-spot="set-conf-peers" className="rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                       {ct(language, 'confParticipants')}
@@ -491,7 +491,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
 
                   <div className="space-y-2">
                     {/* Eigene Karte */}
-                    <div className="flex items-center justify-between gap-2.5 rounded-xl border border-black/8 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-2">
+                    <div className="flex items-center justify-between gap-2.5 rounded-xl border border-black/8 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] px-3 py-2">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <img
                           src={userProfile.userAvatar || DEFAULT_USER_AVATAR}
@@ -512,7 +512,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                           </div>
                         </div>
                       </div>
-                      <span className="shrink-0 inline-flex items-center rounded-md border border-black/10 dark:border-white/12 bg-white dark:bg-[#1E1F20] px-2 py-0.5 text-[11px] font-mono font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                      <span className="shrink-0 inline-flex items-center rounded-md border border-black/10 dark:border-white/12 bg-white/80 dark:bg-black/28 px-2 py-0.5 text-[11px] font-mono font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
                         {matrixelDeviceId}
                       </span>
                     </div>
@@ -574,7 +574,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                     {p2pStatus.activeTransfers.map((tr) => (
                       <div
                         key={tr.transferId}
-                        className="rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] px-3 py-2 space-y-1"
+                        className="rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 px-3 py-2 space-y-1"
                       >
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                           <span className="truncate font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
@@ -618,7 +618,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                 )}
 
                 {/* Optionaler manueller Serverless-Handshake (100% ohne Broker) */}
-                <details data-hebamme-spot="set-conf-manual" className="group rounded-xl border border-black/8 dark:border-white/8 bg-white dark:bg-[#1E1F20] p-3">
+                <details data-hebamme-spot="set-conf-manual" className="group rounded-xl border border-black/8 dark:border-white/8 bg-white/80 dark:bg-black/28 p-3">
                   <summary className="cursor-pointer flex items-center justify-between gap-2 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] select-none list-none">
                     <span className="inline-flex items-center gap-2">
                       <KeyRound className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
@@ -675,7 +675,7 @@ export const SettingsConferenceTab: React.FC<SettingsConferenceTabProps> = ({
                             ? ct(language, 'confManualAnswerPlaceholder')
                             : ct(language, 'confManualOfferPlaceholder')
                         }
-                        className="flex-1 min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-[#F8F9FA] dark:bg-[#131314] px-3 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
+                        className="flex-1 min-h-[38px] rounded-xl border border-black/12 dark:border-white/12 bg-white/60 dark:bg-white/[0.04] px-3 py-1.5 text-xs font-mono text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[var(--lumina-accent)]"
                       />
                       <button
                         type="button"

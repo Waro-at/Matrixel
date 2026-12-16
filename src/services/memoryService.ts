@@ -131,6 +131,7 @@ export interface GlobalMemoryPin {
 export interface GlobalCrossChatMemory {
   enabled: boolean;
   coreEssence: string; // Destillierte Essenz über mehrere Chats hinweg (Beziehung, Architektur, Regeln)
+  architectureDirective: string; // Frei anpassbare Architektur-Direktive & System-Leitplanken (Haupt-Chat & Werkbank)
   projectStenogram: string; // Kompaktes Code-/Projekt-Inhaltsverzeichnis & aktueller Fertigungsplan
   pinnedBlocks: GlobalMemoryPin[];
   updatedAt: number;
@@ -138,23 +139,33 @@ export interface GlobalCrossChatMemory {
 
 const GLOBAL_MEMORY_CHANGE_EVENT = 'matrixel:global-memory-changed';
 
-export const MATRIXEL_MODULAR_OS_GUARD_ESSENCE = `Architektur-Wächter & Uhrmacher-Gesetz (Matrixel OS):
+const INITIAL_ARCHITECTURE_DIRECTIVE = `Architektur-Wächter & Uhrmacher-Gesetz (Matrixel OS):
 Matrixel wird als modulares Open-Source-KI-Betriebssystem für Wohnzimmer-Monitore, PC, Raspberry Pi und Tablet/Handy entwickelt.
 1. 100 % Modularität (wie Sprachen & Design-Pakete): Alle GUI-Elemente, Designs (src/designs/packs/), Erweiterungen (src/modules/) und Sprachen (src/i18n/locales/) müssen strikt in kleine, autarke Module ausgelagert bleiben. Keine Monolithen (> 600 Zeilen)!
-2. Aktive Warnpflicht vor allem Starren: Die KI MUSS Walter (🦊) sofort und ungefragt warnen, sobald irgendwo etwas Starres, Hartcodiertes (feste Listen, feste Pixel-Weichen, nicht-modulare Sonderlocken oder unflexible Abhängigkeiten) droht! Immer dynamische Metadaten/Adapter statt starrer Weichen nutzen.
-3. Freiwilliges Werkbank-Korsett: Sämtliche Code-Änderungen laufen ausnahmslos über die Zwei-Kammer-Werkbank (🔧) nach vorheriger Prüfung der echten Dateien (__REPO_MAP__.md / read_project_file). Kein Terminal-Geflicke am System vorbei.
-4. Kein Windows (Spalten statt Fenster): Auf großen Bildschirmen nutzt Matrixel klare, ein- und ausblendbare Spalten nebeneinander (mit Mindestbreite für den Chat-Roller) statt sich überlappender Fenster.`;
+2. Aktive Warnpflicht vor allem Starren: Die KI warnt Walter (🦊) sofort und ungefragt, sobald irgendwo etwas Starres, Hartcodiertes (feste Konstanten, feste Pixel-Weichen, nicht-modulare Sonderlocken) droht! Immer variable Felder/Metadaten/Adapter nutzen.
+3. Freiwilliges Werkbank-Korsett: Code-Änderungen laufen über die Zwei-Kammer-Werkbank (🔧) nach Prüfung der echten Dateien (__REPO_MAP__.md / read_project_file).
+4. Spalten & Andock-System statt Windows-Fenster-Chaos: Auf großen Bildschirmen nutzt Matrixel klare Spalten nebeneinander. Untersagt sind nur frei schwebende, spaltenübergreifende Überlappungs-Fenster ("Windows-Chaos"). Ausdrücklich erlaubt und erwünscht sind modulare Rahmen sowie magnetisch einrastbare/andockbare Schubladen und Leisten (Snap-Docks: halbhoch unten/oben, schmale Statusleiste oder Vollansicht) innerhalb einer Spalte!`;
+
+function stripLegacyHardcodedOsGuard(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(
+      /\n*Architektur-Wächter & Uhrmacher-Gesetz \(Matrixel OS\):[\s\S]*?statt sich überlappender Fenster\./g,
+      ''
+    )
+    .trim();
+}
 
 export function createDefaultGlobalMemory(
   overrides?: Partial<GlobalCrossChatMemory>
 ): GlobalCrossChatMemory {
-  let core = typeof overrides?.coreEssence === 'string' ? overrides.coreEssence : '';
-  if (!core.includes('Architektur-Wächter & Uhrmacher-Gesetz')) {
-    core = core ? `${core}\n\n${MATRIXEL_MODULAR_OS_GUARD_ESSENCE}` : MATRIXEL_MODULAR_OS_GUARD_ESSENCE;
-  }
   return {
     enabled: overrides?.enabled ?? true,
-    coreEssence: core,
+    coreEssence: typeof overrides?.coreEssence === 'string' ? overrides.coreEssence : '',
+    architectureDirective:
+      overrides && 'architectureDirective' in overrides && typeof overrides.architectureDirective === 'string'
+        ? overrides.architectureDirective
+        : INITIAL_ARCHITECTURE_DIRECTIVE,
     projectStenogram:
       typeof overrides?.projectStenogram === 'string' ? overrides.projectStenogram : '',
     pinnedBlocks: Array.isArray(overrides?.pinnedBlocks) ? overrides.pinnedBlocks : [],
@@ -205,19 +216,29 @@ export function loadGlobalMemory(): GlobalCrossChatMemory {
       .filter((p): p is GlobalMemoryPin => p !== null);
 
     let loadedCore = typeof obj.coreEssence === 'string' ? obj.coreEssence : '';
-    if (!loadedCore.includes('Architektur-Wächter & Uhrmacher-Gesetz')) {
-      loadedCore = loadedCore ? `${loadedCore}\n\n${MATRIXEL_MODULAR_OS_GUARD_ESSENCE}` : MATRIXEL_MODULAR_OS_GUARD_ESSENCE;
+    let architectureDirective: string;
+    if (!('architectureDirective' in obj)) {
+      loadedCore = stripLegacyHardcodedOsGuard(loadedCore);
+      architectureDirective = INITIAL_ARCHITECTURE_DIRECTIVE;
       if (typeof window !== 'undefined') {
         try {
-          const updatedObj = { ...obj, coreEssence: loadedCore };
-          window.localStorage.setItem(GLOBAL_MEMORY_STORAGE_KEY, JSON.stringify(updatedObj));
+          const migratedObj = {
+            ...obj,
+            coreEssence: loadedCore,
+            architectureDirective,
+          };
+          window.localStorage.setItem(GLOBAL_MEMORY_STORAGE_KEY, JSON.stringify(migratedObj));
         } catch {}
       }
+    } else {
+      architectureDirective =
+        typeof obj.architectureDirective === 'string' ? obj.architectureDirective : '';
     }
 
     return {
       enabled: typeof obj.enabled === 'boolean' ? obj.enabled : true,
       coreEssence: loadedCore,
+      architectureDirective,
       projectStenogram:
         typeof obj.projectStenogram === 'string' ? obj.projectStenogram : '',
       pinnedBlocks,
@@ -236,9 +257,17 @@ export function saveGlobalMemory(mem: GlobalCrossChatMemory): GlobalCrossChatMem
     .map(sanitizeGlobalMemoryPin)
     .filter((p): p is GlobalMemoryPin => p !== null);
 
+  const hasDirectiveKey = mem && typeof mem === 'object' && 'architectureDirective' in mem;
+  const rawCore = typeof mem.coreEssence === 'string' ? mem.coreEssence : '';
+
   const normalized: GlobalCrossChatMemory = {
     enabled: Boolean(mem.enabled),
-    coreEssence: typeof mem.coreEssence === 'string' ? mem.coreEssence : '',
+    coreEssence: hasDirectiveKey ? rawCore : stripLegacyHardcodedOsGuard(rawCore),
+    architectureDirective: hasDirectiveKey
+      ? typeof mem.architectureDirective === 'string'
+        ? mem.architectureDirective
+        : ''
+      : INITIAL_ARCHITECTURE_DIRECTIVE,
     projectStenogram:
       typeof mem.projectStenogram === 'string' ? mem.projectStenogram : '',
     pinnedBlocks: sanitizedPins,
@@ -319,6 +348,7 @@ export function hasGlobalMemoryContent(
 ): boolean {
   if (!globalMem || !globalMem.enabled) return false;
   if (globalMem.coreEssence.trim().length > 0) return true;
+  if ((globalMem.architectureDirective || '').trim().length > 0) return true;
   if (globalMem.projectStenogram.trim().length > 0) return true;
   return globalMem.pinnedBlocks.some((p) => p.content.trim().length > 0);
 }
@@ -328,14 +358,12 @@ export function buildGlobalMemoryPromptSection(
 ): string {
   if (!globalMem || !globalMem.enabled) return '';
 
-  let core = globalMem.coreEssence.trim();
-  if (!core.includes('Architektur-Wächter & Uhrmacher-Gesetz')) {
-    core = core ? `${core}\n\n${MATRIXEL_MODULAR_OS_GUARD_ESSENCE}` : MATRIXEL_MODULAR_OS_GUARD_ESSENCE;
-  }
+  const core = globalMem.coreEssence.trim();
+  const arch = (globalMem.architectureDirective || '').trim();
   const steno = globalMem.projectStenogram.trim();
   const pins = globalMem.pinnedBlocks.filter((p) => p.content.trim().length > 0);
 
-  if (!core && !steno && pins.length === 0) return '';
+  if (!core && !arch && !steno && pins.length === 0) return '';
 
   const lines: string[] = [
     '=== EBENE 3: CHAT-ÜBERGREIFENDES ÜBER-GEDÄCHTNIS (GLOBALER WISSENS-KERN) ===',
@@ -343,6 +371,9 @@ export function buildGlobalMemoryPromptSection(
 
   if (core) {
     lines.push(`[Übergreifende Essenz & Langzeit-Kern]\n${core}`);
+  }
+  if (arch) {
+    lines.push(`[Architektur-Direktive & System-Leitplanken]\n${arch}`);
   }
   if (steno) {
     lines.push(`[Projekt-Stenogramm & Aktueller Fertigungsplan]\n${steno}`);
@@ -1809,10 +1840,7 @@ export function buildMemoryPayload(
   const sortedBlocks = [...memory.summaryBlocks].sort(
     (a, b) => a.fromMsgIndex - b.fromMsgIndex
   );
-  let trimmedStyle = memory.styleAndFacts.trim();
-  if (!trimmedStyle.includes('Architektur-Wächter & Uhrmacher-Gesetz')) {
-    trimmedStyle = trimmedStyle ? `${trimmedStyle}\n\n${MATRIXEL_MODULAR_OS_GUARD_ESSENCE}` : MATRIXEL_MODULAR_OS_GUARD_ESSENCE;
-  }
+  const trimmedStyle = stripLegacyHardcodedOsGuard(memory.styleAndFacts.trim());
 
   // Include every message not covered by an existing summary block so nothing falls into a gap
   // between lastCompressedMsgIndex and windowSize.
@@ -2192,7 +2220,6 @@ export async function distillChatToGlobalMemory(params: {
       content: [
         `AUFGABE: Destilliere aus dem Chat "${safeTitle}" NUR die zeitlose, chat-übergreifende Kern-Essenz (wichtige Langzeit-Fakten, Beziehungs-/Arbeitsstil, geltende Architektur-Entscheidungen und verbindliche Regeln) und verschmelze sie ballastfrei mit der bisherigen übergreifenden Essenz.`,
         'Lasse temporäre Tagesdetails, Einmal-Fehler und Smalltalk weg. Formuliere klar, kompakt und strukturiert.',
-        'WICHTIG: Das "Architektur-Wächter & Uhrmacher-Gesetz (Matrixel OS)" (100 % Modularität, Warnpflicht vor Starrem, Werkbank-Korsett, Spalten-Architektur) MUSS zwingend und unverändert erhalten bleiben und darf niemals wegrationalisiert werden!',
         trimmedStyle ? `\n[Aktuelles Chat-Profil (Ebene 1)]:\n${trimmedStyle}` : '',
       ]
         .filter(Boolean)

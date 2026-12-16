@@ -103,6 +103,48 @@ function mergeRanges(ranges: Array<[number, number]>, gapMerge = 6): Array<[numb
   return merged;
 }
 
+function buildCompactLocaleWorksheet(
+  src: WorkbenchSourceRecord,
+  focusTerms: string[],
+  maxChars = 7500
+): string {
+  const code = src.rawCode || '';
+  const lines = code.split('\n');
+  const totalLines = lines.length;
+  const header = `=== DATEI: ${src.filePath} (LOCALE-AUSZUG MAX 7.5KB | ${totalLines} Zeilen | v${src.version}) ===`;
+  if (code.length + header.length <= maxChars) {
+    return `${header}\n${formatNumberedRange(lines, 1, totalLines)}`;
+  }
+  const lowerTerms = focusTerms.map((t) => t.toLowerCase()).filter((t) => t.length >= 3);
+  const ranges: Array<[number, number]> = [[1, Math.min(totalLines, 25)]];
+  for (let i = 0; i < totalLines; i++) {
+    const low = lines[i].toLowerCase();
+    if (lowerTerms.some((t) => low.includes(t))) {
+      ranges.push([Math.max(1, i + 1 - 10), Math.min(totalLines, i + 1 + 14)]);
+      i += 8;
+    }
+  }
+  ranges.push([Math.max(1, totalLines - 28), totalLines]);
+  const merged = mergeRanges(ranges, 4);
+  const out: string[] = [header];
+  let used = header.length;
+  let prevEnd = 0;
+  for (const [s, e] of merged) {
+    const chunk = formatNumberedRange(lines, s, e);
+    if (used + chunk.length > maxChars) {
+      out.push(`  ... [Locale-Auszug bei 7.500 Zeichen gedeckelt — gezielt per <wb_read file="${src.filePath}" start="${s}" end="${Math.min(totalLines, s + 120)}" /> lesbar] ...`);
+      break;
+    }
+    if (prevEnd > 0 && s > prevEnd + 1) {
+      out.push(`  ... [Z.${prevEnd + 1}–${s - 1} ausgeblendet] ...`);
+    }
+    out.push(chunk);
+    used += chunk.length + 40;
+    prevEnd = e;
+  }
+  return out.join('\n');
+}
+
 export function assembleFileWorksheet(
   src: WorkbenchSourceRecord,
   node: RepoFileNode | undefined,
@@ -110,6 +152,12 @@ export function assembleFileWorksheet(
   role: 'primary' | 'caller_neighbor' | 'api_peer',
   maxBudgetChars = 32000
 ): string {
+  const isLocaleJson =
+    src.filePath.includes('i18n/locales/') && src.filePath.endsWith('.json');
+  if (isLocaleJson) {
+    return buildCompactLocaleWorksheet(src, focusTerms, Math.min(maxBudgetChars, 7500));
+  }
+
   const code = src.rawCode || '';
   const lines = code.split('\n');
   const totalLines = lines.length;
@@ -126,7 +174,7 @@ export function assembleFileWorksheet(
     .filter(Boolean)
     .join('\n');
 
-  if (role === 'primary' && totalLines <= 1200 && code.length + 400 <= maxBudgetChars) {
+  if (role === 'primary' && totalLines <= 750 && code.length + 400 <= maxBudgetChars) {
     return `${headerMeta}\n${formatNumberedRange(lines, 1, totalLines)}`;
   }
 
@@ -221,7 +269,7 @@ export function assembleWorkbenchContext(
   db: WorkbenchDatabase,
   requirement: string,
   extraFocusPaths: string[] = [],
-  totalCharBudget = 92000
+  totalCharBudget = 56000
 ): AssembledWorkbenchContext {
   const latest = (db.sources || []).filter((s) => s.isLatest && Boolean(s.rawCode));
   const byPath = new Map<string, WorkbenchSourceRecord>(latest.map((s) => [s.filePath, s]));
@@ -297,12 +345,15 @@ export function assembleWorkbenchContext(
     }
   }
 
-  const minScoreThreshold = extraFocusPaths.length > 0 ? 135 : 1;
-  const rankedPrimaryPaths = Array.from(scores.entries())
-    .filter(([fp, v]) => extraFocusPaths.includes(fp) || v.score >= minScoreThreshold)
-    .sort((a, b) => b[1].score - a[1].score)
-    .slice(0, extraFocusPaths.length > 0 ? Math.min(8, extraFocusPaths.length + 2) : 8)
-    .map(([fp]) => fp);
+  const explicitMatchedPaths = extraFocusPaths.filter((fp) => byPath.has(fp));
+  const rankedPrimaryPaths =
+    explicitMatchedPaths.length > 0
+      ? explicitMatchedPaths
+      : Array.from(scores.entries())
+          .filter(([, v]) => v.score >= 1)
+          .sort((a, b) => b[1].score - a[1].score)
+          .slice(0, 5)
+          .map(([fp]) => fp);
 
   const primarySet = new Set(rankedPrimaryPaths);
   const neighborCandidates: Array<{ filePath: string; role: 'caller_neighbor' | 'api_peer'; reason: string; focusSymbols: string[] }> = [];
@@ -360,9 +411,10 @@ export function assembleWorkbenchContext(
     });
   }
 
-  for (const nb of neighborCandidates.slice(0, 4)) {
+  const allowedNeighbors = explicitMatchedPaths.length > 0 ? [] : neighborCandidates.slice(0, 3);
+  for (const nb of allowedNeighbors) {
     const src = byPath.get(nb.filePath);
-    if (!src) continue;
+    if (!src || src.lineCount > 900) continue;
     const rem = totalCharBudget - usedChars;
     if (rem < 5000) break;
     const ws = assembleFileWorksheet(

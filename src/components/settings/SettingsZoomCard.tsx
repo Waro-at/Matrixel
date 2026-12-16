@@ -20,7 +20,7 @@ export const SettingsZoomCard: React.FC<SettingsZoomCardProps> = ({
   };
 
   return (
-    <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-[#F8F9FA] dark:bg-[#131314] p-4 space-y-3">
+    <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] p-4 space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">

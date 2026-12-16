@@ -6,6 +6,24 @@
   --mx-radius-icon: var(--mx-radius-btn, 9999px);
   --mx-radius-pill: var(--mx-radius-btn, 9999px);
 
+  /* Schriftfamilien, Text-Markierung, Tooltips, Trennlinien, Scrollbalken & Code/Terminal-Tokens */
+  --mx-font-sans: Inter, system-ui, -apple-system, sans-serif;
+  --mx-font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent, #2563eb) 28%, #dbeafe);
+  --mx-selection-fg: #0f172a;
+  --mx-tooltip-bg: rgba(15, 23, 42, 0.94);
+  --mx-tooltip-fg: #f8fafc;
+  --mx-tooltip-border: rgba(148, 163, 184, 0.28);
+  --mx-tooltip-radius: var(--mx-radius-btn, 8px);
+  --mx-tooltip-shadow: 0 8px 22px -4px rgba(15, 23, 42, 0.24);
+  --mx-divider: var(--mx-divider-color, rgba(148, 163, 184, 0.24));
+  --mx-focus-ring: color-mix(in srgb, var(--lumina-accent, #2563eb) 45%, transparent);
+  --mx-scrollbar-thumb: color-mix(in srgb, var(--mx-card-fg, #64748b) 24%, transparent);
+  --mx-code-bg: #f8fafc;
+  --mx-code-fg: #0f172a;
+  --mx-code-header-bg: #eef2f6;
+  --mx-code-border: var(--mx-card-border, rgba(148, 163, 184, 0.28));
+
   /* 5 adaptive Notiz-Farbtönungen (24% Farbsättigung auf aktuellem Karten-Hintergrund für klare Sichtbarkeit in allen Designs) */
   --mx-tint-rose-bg: color-mix(in srgb, #fb7185 24%, var(--mx-card-bg, #ffffff));
   --mx-tint-rose-border: color-mix(in srgb, #f43f5e 52%, var(--mx-card-border, transparent));
@@ -21,6 +39,46 @@
 
   --mx-tint-violet-bg: color-mix(in srgb, #a78bfa 24%, var(--mx-card-bg, #ffffff));
   --mx-tint-violet-border: color-mix(in srgb, #8b5cf6 52%, var(--mx-card-border, transparent));
+}
+
+html.dark {
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent, #3b82f6) 42%, #1e3a8a);
+  --mx-selection-fg: #f8fafc;
+  --mx-tooltip-bg: rgba(15, 23, 42, 0.96);
+  --mx-tooltip-fg: #f8fafc;
+  --mx-tooltip-border: rgba(148, 163, 184, 0.24);
+  --mx-tooltip-shadow: 0 10px 26px -4px rgba(0, 0, 0, 0.62);
+  --mx-divider: var(--mx-divider-color, rgba(148, 163, 184, 0.16));
+  --mx-scrollbar-thumb: color-mix(in srgb, var(--mx-card-fg, #94a3b8) 26%, transparent);
+  --mx-code-bg: #0b1120;
+  --mx-code-fg: #e2e8f0;
+  --mx-code-header-bg: #111827;
+  --mx-code-border: var(--mx-card-border, rgba(148, 163, 184, 0.20));
+}
+
+/* Globale Schriftarten, Text-Markierung & Scrollbalken */
+html body {
+  font-family: var(--mx-font-sans, Inter, system-ui, sans-serif);
+}
+code,
+pre,
+kbd,
+samp,
+.font-mono,
+[data-mx-desktop-terminal="true"] {
+  font-family: var(--mx-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+}
+::selection {
+  background-color: var(--mx-selection-bg) !important;
+  color: var(--mx-selection-fg) !important;
+}
+::-moz-selection {
+  background-color: var(--mx-selection-bg) !important;
+  color: var(--mx-selection-fg) !important;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--mx-scrollbar-thumb);
+  border-radius: var(--mx-radius-btn, 9999px);
 }
 
 /* 1. mx-window / mx-roller (Große Gehäuse) */
@@ -95,6 +153,11 @@ html body [data-mx-tint="violet"] {
   border-color: var(--lumina-accent) !important;
   box-shadow: var(--mx-btn-primary-shadow, var(--mx-btn-soft-shadow)) !important;
 }
+.mx-btn[data-variant="primary"] :where(span, svg),
+.mx-btn[data-active="true"] :where(span, svg),
+.mx-btn[aria-pressed="true"] :where(span, svg) {
+  color: var(--lumina-accent-fg, #ffffff) !important;
+}
 .mx-btn[data-variant="accent-soft"], [data-mx-ui="btn"][data-variant="accent-soft"] {
   background: var(--lumina-accent-soft) !important;
   color: var(--lumina-accent-soft-fg, var(--lumina-accent-text)) !important;
@@ -108,14 +171,14 @@ html body [data-mx-tint="violet"] {
 .mx-choice, [data-mx-ui="choice"] {
   background: var(--mx-card-bg);
   border: var(--mx-border-width, 1px) solid var(--mx-card-border);
-  border-radius: var(--mx-radius-btn);
+  border-radius: min(18px, var(--mx-radius-card, 16px));
   box-shadow: var(--mx-btn-soft-shadow);
 }
 .mx-choice[data-active="true"], [data-mx-ui="choice"][data-active="true"],
 .mx-choice[aria-pressed="true"], [data-mx-ui="choice"][aria-pressed="true"] {
   border: 2px solid var(--lumina-accent) !important;
   background: color-mix(in srgb, var(--lumina-accent) 13%, var(--mx-card-bg)) !important;
-  border-radius: var(--mx-radius-btn) !important;
+  border-radius: min(18px, var(--mx-radius-card, 16px)) !important;
 }
 
 /* 6. mx-input & mx-input-wrap (Eingabefelder) */
@@ -210,4 +273,85 @@ input[data-mx-bare-input="true"] {
     transparent 14px
   );
   border-radius: 2px;
+}
+
+/* 13. mx-tooltip (Einheitliche Design-Tooltips über alle 12 Design-Pakete) */
+.mx-tooltip, [data-mx-ui="tooltip"] {
+  background: var(--mx-tooltip-bg);
+  color: var(--mx-tooltip-fg);
+  border: var(--mx-border-width, 1px) solid var(--mx-tooltip-border);
+  border-radius: var(--mx-tooltip-radius, var(--mx-radius-btn, 8px));
+  box-shadow: var(--mx-tooltip-shadow);
+}
+
+/* 14. mx-code-surface (Code-Blöcke & Terminal-Oberflächen) */
+.mx-code-surface, [data-mx-ui="code-surface"] {
+  background: var(--mx-code-bg);
+  color: var(--mx-code-fg);
+  border: var(--mx-border-width, 1px) solid var(--mx-code-border, var(--mx-card-border));
+}
+
+/* === MATRIXEL DESIGN-GRAMMATIK 2.0: Dynamische Harmonisierung für ALLE Designs === */
+html {
+  --mx-text-primary: var(--mx-card-fg, #111827);
+  --mx-text-muted: color-mix(in srgb, var(--mx-card-fg, #111827) 64%, transparent);
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent, #0ea5e9) 28%, transparent);
+  --mx-selection-fg: var(--mx-card-fg, #0f172a);
+  --mx-focus-ring: color-mix(in srgb, var(--lumina-accent, #0ea5e9) 52%, transparent);
+  --mx-active-border: color-mix(in srgb, var(--lumina-accent, #0ea5e9) 62%, var(--mx-card-border, transparent));
+  --mx-tooltip-bg: color-mix(in srgb, var(--mx-card-bg, #ffffff) 94%, var(--lumina-accent, #0ea5e9) 6%);
+  --mx-tooltip-fg: var(--mx-card-fg, #0f172a);
+  --mx-tooltip-border: color-mix(in srgb, var(--lumina-accent, #0ea5e9) 36%, var(--mx-card-border, rgba(148,163,184,0.3)));
+  --mx-tooltip-radius: var(--mx-radius-btn, 12px);
+  --mx-tooltip-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.22);
+}
+
+html.dark {
+  --mx-text-primary: var(--mx-card-fg, #f3f4f6);
+  --mx-text-muted: color-mix(in srgb, var(--mx-card-fg, #f3f4f6) 66%, transparent);
+  --mx-selection-bg: color-mix(in srgb, var(--lumina-accent, #38bdf8) 36%, transparent);
+  --mx-selection-fg: #ffffff;
+  --mx-tooltip-bg: color-mix(in srgb, var(--mx-card-bg, #181c24) 94%, var(--lumina-accent, #38bdf8) 6%);
+  --mx-tooltip-fg: var(--mx-card-fg, #f3f4f6);
+  --mx-tooltip-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.55);
+}
+
+/* Formtreuer Auswahl- & Fokus-Rahmen (erbt immer exakt den Radius des Elements!) */
+.mx-btn:focus-visible,
+.mx-choice:focus-visible,
+.mx-input:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+button:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 2px var(--mx-focus-ring) !important;
+}
+
+.mx-choice[data-active="true"],
+.mx-btn[data-active="true"],
+[data-mx-hdr-btn="true"][data-active="true"] {
+  border-color: var(--mx-active-border) !important;
+  box-shadow: 0 0 0 1.5px var(--mx-focus-ring);
+}
+
+/* Schreibtisch-Kacheln (.mx-fs-tile): Nie Pillen-Quetschung, immer sauberer Kachel-Radius */
+.mx-fs-tile {
+  background: var(--mx-fs-tile-bg, var(--mx-card-bg));
+  color: var(--mx-card-fg);
+  border: var(--mx-border-width, 1px) solid var(--mx-fs-tile-border, var(--mx-card-border));
+  border-radius: var(--mx-fs-tile-radius, min(18px, var(--mx-radius-card, 16px))) !important;
+  box-shadow: var(--mx-fs-tile-shadow, var(--mx-card-shadow));
+}
+
+/* Garantierter Kontrast für alle Eingabefelder im Hell- & Dunkelmodus */
+html:not(.dark) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+html:not(.dark) textarea,
+html:not(.dark) select {
+  color: var(--mx-input-fg, #111827);
+}
+html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+html.dark textarea,
+html.dark select {
+  color: var(--mx-input-fg, #f3f4f6);
 }
