@@ -1,0 +1,9 @@
+{
+  "id": "timer",
+  "titel": "Fokus- & Küchen-Timer",
+  "icon": "⏱️",
+  "beschreibung": "Schlichter Kurzzeit-Timer mit Sprach-Ansage – läuft live aus ~/Matrixel/apps/ ohne Neubau.",
+  "version": "1.0.0",
+  "erlaubteSpalten": ["voll", "spalte"],
+  "rechte": ["data", "ai"]
+}

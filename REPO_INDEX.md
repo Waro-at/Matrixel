@@ -1,0 +1,750 @@
+# Matrixel-OS Repo-Inhaltsverzeichnis (Auto-Build)
+
+Stand: 18.12.2026, 05:17:17 | Dateien: **424** | OOP-Dateien: **115** | Monolithen (>600Z): **48**
+
+## 1. Monolithen (> 600 Zeilen – Aufräum-Liste)
+- `src/App.tsx` (**3649 Zeilen**)
+- `src/services/chatSync.ts` (**2537 Zeilen**)
+- `src/components/MemoryInspectorModal.tsx` (**2427 Zeilen**)
+- `src/services/memoryService.ts` (**2321 Zeilen**)
+- `src/components/Sidebar.tsx` (**2067 Zeilen**)
+- `src/services/supabaseChatSync.ts` (**1899 Zeilen**)
+- `src/hooks/useCloudSyncEngine.ts` (**1821 Zeilen**)
+- `src/services/notesTodoStorage.ts` (**1613 Zeilen**)
+- `server/routes/geminiChatRoute.ts` (**1407 Zeilen**)
+- `src/components/settings/SettingsCloudEnginesSection.tsx` (**1356 Zeilen**)
+- `src/hooks/useRunGeneration.ts` (**1290 Zeilen**)
+- `src/modules/easel/easelRuntimeClient.ts` (**1277 Zeilen**)
+- `src/hooks/useMemoryAndModelActions.ts` (**1259 Zeilen**)
+- `src/hooks/useConversationManager.ts` (**1258 Zeilen**)
+- `server/routes/externalCloudRoutes.ts` (**1161 Zeilen**)
+- `src/hooks/useChatSendAndRetry.ts` (**1149 Zeilen**)
+- `server/routes/easelRoutes.ts` (**1119 Zeilen**)
+- `src/modules/skizzenatelier/SkizzenAtelierBuehne.tsx` (**1110 Zeilen**)
+- `src/modules/easel/EaselPanel.tsx` (**1102 Zeilen**)
+- `src/hooks/useAppPersistenceAndAuth.ts` (**1089 Zeilen**)
+- `src/services/cryptoService.ts` (**1024 Zeilen**)
+- `src/components/settings/SettingsCloudSyncSection.tsx` (**1013 Zeilen**)
+- `src/services/p2pSync.ts` (**995 Zeilen**)
+- `src/modules/hebamme/hebammeTourCatalog.ts` (**992 Zeilen**)
+- `src/components/settings/SettingsLocalEnginesSection.tsx` (**911 Zeilen**)
+- `src/services/localDiskVault.ts` (**898 Zeilen**)
+- `src/hooks/useConferenceP2PEngine.ts` (**873 Zeilen**)
+- `src/components/header/AppTopHeaderBar.tsx` (**868 Zeilen**)
+- `src/modules/hebamme/HebammeGuideOverlay.tsx` (**826 Zeilen**)
+- `src/components/settings/VerbindungenNetzwerkStage.tsx` (**766 Zeilen**)
+- `server/routes/localAndSystemRoutes.ts` (**747 Zeilen**)
+- `src/components/MarkdownRenderer.tsx` (**726 Zeilen**)
+- `src/components/settings/SettingsConferenceTab.tsx` (**718 Zeilen**)
+- `src/modules/easel/easelDb.ts` (**717 Zeilen**)
+- `src/components/ScreenCaptureToolModal.tsx` (**684 Zeilen**)
+- `src/services/llmClient.ts` (**680 Zeilen**)
+- `server/vaultV2Engine.ts` (**672 Zeilen**)
+- `server/routes/geminiUtilityRoutes.ts` (**660 Zeilen**)
+- `src/modules/hebamme/hebammeTourEn.ts` (**656 Zeilen**)
+- `src/services/pdfExport.ts` (**653 Zeilen**)
+- `src/modules/skizzenatelier/SkizzenWerkzeugLeiste.tsx` (**646 Zeilen**)
+- `src/services/llm/LocalEngineRouter.ts` (**646 Zeilen**)
+- `src/services/llm/providers/ExternalCloudProvider.ts` (**642 Zeilen**)
+- `src/services/chatSyncUtils.ts` (**631 Zeilen**)
+- `src/services/p2p/P2PWebRtcPeerManager.ts` (**620 Zeilen**)
+- `server/llmServerHelpers.ts` (**619 Zeilen**)
+- `src/supabase.ts` (**614 Zeilen**)
+- `src/services/llm/cloudModelCatalogData.ts` (**604 Zeilen**)
+
+## 2. OOP-Klassen (118)
+- `class AppFrame` → `src/core/apps/AppFrame.tsx` (109Z)
+- `class ArchitectureGuard` → `server/core/ArchitectureGuard.ts` (310Z)
+- `class BrowserDockApp` → `src/apps/browser/BrowserDockApp.tsx` (431Z)
+- `class ChatSprungBus` → `src/modules/chatNavigation/ChatSprungBus.ts` (54Z)
+- `class CloudModelCatalogPolicy` → `src/core/models/CloudModelCatalogPolicy.ts` (203Z)
+- `class CloudModelCatalog` → `src/services/llm/CloudModelCatalog.ts` (270Z)
+- `class ComposerOptionsBuilder` → `src/components/chatComposer/ComposerOptionsHelper.ts` (119Z)
+- `class DynamischeDockApp` → `src/modules/osDock/OsDockAppRegistry.ts` (140Z)
+- `class ErrorBoundary` → `src/components/ErrorBoundary.tsx` (123Z)
+- `class ExternalCloudCatalogAdapter` → `server/models/adapters/ExternalCloudCatalogAdapter.ts` (98Z)
+- `class ExternalCloudProvider` → `src/services/llm/providers/ExternalCloudProvider.ts` (642Z)
+- `class GeminiCatalogAdapter` → `server/models/adapters/GeminiCatalogAdapter.ts` (158Z)
+- `class GeminiDirectProvider` → `src/services/llm/providers/GeminiDirectProvider.ts` (398Z)
+- `class GeminiToolBlockStreamBuffer` → `src/services/nativeCloud/GeminiToolBlockStreamBuffer.ts` (150Z)
+- `class GoogleSignInError` → `src/firebase.ts` (524Z)
+- `class HeimSyncTresorEngine` → `server/sync/HeimSyncTresorEngine.ts` (241Z)
+- `class KalenderDockApp` → `src/apps/kalender/KalenderDockApp.tsx` (414Z)
+- `class LaufzeitAppLoader` → `src/core/apps/LaufzeitAppLoader.ts` (153Z)
+- `class LeinwandZeichenEngine` → `src/modules/skizzenatelier/LeinwandZeichenEngine.ts` (524Z)
+- `class LightweightMqttWssChannel` → `src/services/p2p/LightweightMqttWssChannel.ts` (279Z)
+- `class LinuxAudioController` → `server/os/hardware/LinuxAudioController.ts` (274Z)
+- `class LinuxBluetoothController` → `server/os/hardware/LinuxBluetoothController.ts` (177Z)
+- `class LinuxBrowserReaderEngine` → `server/os/network/LinuxBrowserReaderEngine.ts` (177Z)
+- `class LinuxDateiWerkzeugeEngine` → `server/os/files/LinuxDateiWerkzeugeEngine.ts` (205Z)
+- `class LinuxLaufwerkeUndTreiberEngine` → `server/os/hardware/LinuxLaufwerkeUndTreiberEngine.ts` (153Z)
+- `class LinuxNetworkController` → `server/os/hardware/LinuxNetworkController.ts` (156Z)
+- `class LinuxNetzwerkMountEngine` → `server/os/files/LinuxNetzwerkMountEngine.ts` (147Z)
+- `class LinuxPowerController` → `server/os/hardware/LinuxPowerController.ts` (86Z)
+- `class LinuxStorageMonitor` → `server/os/hardware/LinuxStorageMonitor.ts` (256Z)
+- `class LinuxSudoBroker` → `server/os/security/LinuxSudoBroker.ts` (91Z)
+- `class LinuxTaskManagerEngine` → `server/os/hardware/LinuxTaskManagerEngine.ts` (138Z)
+- `class LlmAttachmentHelper` → `src/services/llm/providers/LlmAttachmentHelper.ts` (123Z)
+- `class LocalEngineRouter` → `src/services/llm/LocalEngineRouter.ts` (646Z)
+- `class LocalWebResearcher` → `src/services/llm/LocalWebResearcher.ts` (348Z)
+- `class MappenVerwaltung` → `src/modules/skizzenatelier/MappenVerwaltung.ts` (268Z)
+- `class MatrixelAppRegistry` → `src/core/apps/AppRegistry.ts` (79Z)
+- `class MatrixelFileGuard` → `server/core/MatrixelFileGuard.ts` (434Z)
+- `class MatrixelFileManagerClient` → `src/modules/fileManager/fileManagerClient.ts` (279Z)
+- `class MatrixelKontextMenueBauer` → `src/modules/fileManager/DateiKontextMenue.tsx` (562Z)
+- `class MatrixelKontextMenue` → `src/modules/fileManager/DateiKontextMenue.tsx` (562Z)
+- `class MediaAudioTranscoder` → `server/files/MediaAudioTranscoder.ts` (178Z)
+- `class MediaplayerDockApp` → `src/apps/mediaplayer/MediaplayerDockApp.tsx` (328Z)
+- `class ModelCapabilityHydrator` → `src/core/models/ModelCapabilityHydrator.ts` (309Z)
+- `class ModelCapabilityParser` → `src/core/models/ModelCapabilityParser.ts` (350Z)
+- `class ModelCapabilityRegistry` → `src/core/models/ModelCapabilityRegistry.ts` (248Z)
+- `class ModelDefaultsDomain` → `src/core/settings/ModelDefaultsDomain.ts` (153Z)
+- `class ModelRegistry` → `src/core/models/ModelRegistry.ts` (295Z)
+- `class MxSchreibtischKachel` → `src/modules/fileManager/MxSchreibtischKachel.tsx` (90Z)
+- `class NativeAnthropicStreamer` → `src/services/nativeCloud/NativeAnthropicStreamer.ts` (252Z)
+- `class NativeGeminiArchiveRecall` → `src/services/nativeCloud/NativeGeminiArchiveRecall.ts` (180Z)
+- `class NativeGeminiImageExecutor` → `src/services/nativeCloud/NativeGeminiImageExecutor.ts` (178Z)
+- `class NativeGeminiToolExecutor` → `src/services/nativeCloud/NativeGeminiToolExecutor.ts` (317Z)
+- `class NotepadDockApp` → `src/apps/notepad/NotepadDockApp.tsx` (284Z)
+- `class NotesBoardChatFormatter` → `src/components/notes/NotesBoardHelpers.ts` (83Z)
+- `class NotesBoardSortHelper` → `src/components/notes/NotesBoardHelpers.ts` (83Z)
+- `class OllamaCatalogAdapter` → `server/models/adapters/OllamaCatalogAdapter.ts` (141Z)
+- `class OllamaStreamProvider` → `src/services/llm/providers/OllamaStreamProvider.ts` (334Z)
+- `class OpenAiCompatProvider` → `src/services/llm/providers/OpenAiCompatProvider.ts` (410Z)
+- `class OpenAiStreamAttachmentExtractor` → `src/services/nativeCloud/OpenAiStreamAttachmentExtractor.ts` (271Z)
+- `class OpenRouterCatalogAdapter` → `server/models/adapters/OpenRouterCatalogAdapter.ts` (101Z)
+- `class OsAutoBackupEngine` → `server/os/OsAutoBackupEngine.ts` (180Z)
+- `class OsBenutzerDomain` → `src/core/os/OsBenutzerDomain.ts` (396Z)
+- `class OsBenutzerEngine` → `server/os/OsBenutzerEngine.ts` (350Z)
+- `class OsBildschirmLupeEngine` → `src/core/os/OsBildschirmLupeEngine.ts` (105Z)
+- `class OsBildschirmTastaturEngine` → `src/core/os/OsBildschirmTastaturEngine.ts` (89Z)
+- `class OsCommandBus` → `src/core/os/commandBus/OsCommandBus.ts` (177Z)
+- `class OsDesktopGridEngine` → `src/modules/osDock/OsDesktopGridEngine.ts` (276Z)
+- `class OsDockAppRegistry` → `src/modules/osDock/OsDockAppRegistry.ts` (140Z)
+- `class OsGamepadEngine` → `src/core/os/OsGamepadEngine.ts` (205Z)
+- `class OsHardwareClient` → `src/core/os/OsHardwareClient.ts` (387Z)
+- `class OsHousekeepingDaemon` → `server/os/OsHousekeepingDaemon.ts` (339Z)
+- `class OsIndexedDbTreiber` → `src/core/os/storage/OsIndexedDbTreiber.ts` (139Z)
+- `class OsKalenderEngine` → `src/apps/kalender/OsKalenderEngine.ts` (275Z)
+- `class OsLinuxWerkzeugeClient` → `src/core/os/OsLinuxWerkzeugeClient.ts` (208Z)
+- `class OsMigrationEngine` → `server/os/OsMigrationEngine.ts` (199Z)
+- `class OsPfadArchitektur` → `server/os/OsPfadArchitektur.ts` (125Z)
+- `class OsServerSsdTreiber` → `src/core/os/storage/OsServerSsdTreiber.ts` (157Z)
+- `class OsSessionEngine` → `server/os/OsSessionEngine.ts` (199Z)
+- `class OsSprachBefehlsMatcher` → `src/core/os/commandBus/OsSprachBefehlsMatcher.ts` (133Z)
+- `class OsSprachDienst` → `server/os/OsSprachDienst.ts` (89Z)
+- `class OsSudoClient` → `src/core/os/OsSudoClient.ts` (60Z)
+- `class OsTrashEngine` → `server/os/OsTrashEngine.ts` (335Z)
+- `class OsUniversalTrashClient` → `src/core/os/trash/OsUniversalTrashClient.ts` (253Z)
+- `class OsWeckerUndKlangEngine` → `src/core/os/OsWeckerUndKlangEngine.ts` (203Z)
+- `class OsZustandsClient` → `src/core/os/storage/OsZustandsClient.ts` (346Z)
+- `class OsZustandsSpeicherEngine` → `server/os/OsZustandsSpeicherEngine.ts` (166Z)
+- `class P2PLifecycleGuard` → `src/services/p2p/P2PLifecycleGuard.ts` (303Z)
+- `class P2PManualHandshake` → `src/services/p2p/P2PManualHandshake.ts` (207Z)
+- `class P2POutboundMessenger` → `src/services/p2p/P2POutboundMessenger.ts` (364Z)
+- `class P2PRoomCrypto` → `src/services/p2p/P2PRoomCrypto.ts` (192Z)
+- `class P2PSignalingHub` → `src/services/p2p/P2PSignalingHub.ts` (548Z)
+- `class P2PSyncEngine` → `src/services/p2pSync.ts` (995Z)
+- `class P2PWebRtcPeerManager` → `src/services/p2p/P2PWebRtcPeerManager.ts` (620Z)
+- `class P2PWirePacketRouter` → `src/services/p2p/P2PWirePacketRouter.ts` (356Z)
+- `class P2PWireTransport` → `src/services/p2p/P2PWireTransport.ts` (532Z)
+- `class PapierkorbDockApp` → `src/apps/papierkorb/PapierkorbDockApp.tsx` (291Z)
+- `class PhilosophieSpiegelDienst` → `src/modules/skizzenatelier/PhilosophieSpiegelDienst.ts` (132Z)
+- `class ProjectInspectorPromptContext` → `server/projectInspectorEngine.ts` (405Z)
+- `class ServerModelCatalogEngine` → `server/models/ServerModelCatalogEngine.ts` (429Z)
+- `class SettingsChangeJournal` → `src/core/settings/SettingsChangeJournal.ts` (159Z)
+- `class SettingsGovernanceRegistry` → `src/core/settings/SettingsGovernanceRegistry.ts` (370Z)
+- `class SkizzenModusKatalog` → `src/modules/skizzenatelier/SkizzenModusProfile.ts` (175Z)
+- `class SkizzenRollerBruecke` → `src/modules/skizzenatelier/SkizzenRollerBruecke.ts` (88Z)
+- `class SteckdosenAppEngine` → `server/apps/SteckdosenAppEngine.ts` (240Z)
+- `class StiftZeiger` → `src/modules/skizzenatelier/StiftZeiger.ts` (51Z)
+- `class SystemPromptBuilder` → `src/services/llm/SystemPromptBuilder.ts` (140Z)
+- `class TabletHomeVaultAdapter` → `src/modules/fileManager/tabletHomeVaultAdapter.ts` (588Z)
+- `class TerminalBrueckeClient` → `src/modules/terminalBruecke/TerminalBrueckeClient.ts` (276Z)
+- `class TerminalBrueckeDienst` → `server/terminal/TerminalBrueckeDienst.ts` (343Z)
+- `class TigerentenAppStarter` → `src/modules/tigerente/TigerentenAppStarter.ts` (74Z)
+- `class TigerentenMotorikEngine` → `src/modules/tigerente/TigerentenMotorikEngine.ts` (294Z)
+- `class UeberGedaechtnisDatenbank` → `server/memory/UeberGedaechtnisDatenbank.ts` (281Z)
+- `class UeberGedaechtnisDbClient` → `src/modules/ueberGedaechtnis/UeberGedaechtnisDbClient.ts` (108Z)
+- `class UniversalVorschauDockApp` → `src/apps/universalVorschau/UniversalVorschauDockApp.tsx` (342Z)
+- `class VerbindungenNetzwerkDomain` → `src/core/settings/VerbindungenNetzwerkDomain.ts` (479Z)
+- `class WakeOnLanService` → `src/services/llm/WakeOnLanService.ts` (322Z)
+- `class WerkzeugKatalogEngine` → `server/memory/WerkzeugKatalogEngine.ts` (171Z)
+- `class WorkspaceFolderDomain` → `src/core/settings/WorkspaceFolderDomain.ts` (269Z)
+
+## 3. Server-API-Routen (149)
+- `/api/apps/:id/bundle.js` → `server/routes/steckdosenAppRouten.ts`
+- `/api/apps/:id/restore` → `server/routes/steckdosenAppRouten.ts`
+- `/api/apps/:id/snapshot` → `server/routes/steckdosenAppRouten.ts`
+- `/api/apps/:id/snapshots` → `server/routes/steckdosenAppRouten.ts`
+- `/api/apps` → `server/routes/steckdosenAppRouten.ts`
+- `/api/apps` → `server/routes/steckdosenAppRouten.ts`
+- `/api/cloud/chat` → `server/routes/externalCloudRoutes.ts`
+- `/api/cloud/models` → `server/routes/externalCloudRoutes.ts`
+- `/api/config/export-keys` → `server/routes/vaultAndConfigRoutes.ts`
+- `/api/config/import-keys` → `server/routes/vaultAndConfigRoutes.ts`
+- `/api/config` → `server/routes/healthAndP2PRoutes.ts`
+- `/api/download-bridge/:id/:filename` → `server/routes/downloadBridgeRoutes.ts`
+- `/api/download-bridge/:id` → `server/routes/downloadBridgeRoutes.ts`
+- `/api/download-bridge` → `server/routes/downloadBridgeRoutes.ts`
+- `/api/easel/analyze-image` → `server/routes/easelRoutes.ts`
+- `/api/easel/db` → `server/routes/easelRoutes.ts`
+- `/api/easel/db` → `server/routes/easelRoutes.ts`
+- `/api/easel/enhance-prompt` → `server/routes/easelRoutes.ts`
+- `/api/easel/generate` → `server/routes/easelRoutes.ts`
+- `/api/easel/import-media` → `server/routes/easelRoutes.ts`
+- `/api/easel/test-connection` → `server/routes/easelRoutes.ts`
+- `/api/files/ai-attach` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/empty-trash` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/human-preview` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/list` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/mkdir` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/permissions` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/rename` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/restore` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/save-to-room` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/stream` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/toggle-lock` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/trash` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/upload` → `server/routes/fileManagerRoutes.ts`
+- `/api/files/write-text` → `server/routes/fileManagerRoutes.ts`
+- `/api/gemini/chat` → `server/routes/geminiChatRoute.ts`
+- `/api/gemini/memory/compress` → `server/routes/geminiUtilityRoutes.ts`
+- `/api/gemini/models` → `server/routes/externalCloudRoutes.ts`
+- `/api/gemini/route-thinking` → `server/routes/geminiUtilityRoutes.ts`
+- `/api/gemini/transcribe` → `server/routes/geminiUtilityRoutes.ts`
+- `/api/gemini/tts` → `server/routes/geminiUtilityRoutes.ts`
+- `/api/health` → `server/routes/healthAndP2PRoutes.ts`
+- `/api/home-sync/status` → `server/routes/heimSyncRouten.ts`
+- `/api/local-proxy` → `server/routes/localAndSystemRoutes.ts`
+- `/api/local-vault/export-file` → `server/routes/vaultAndConfigRoutes.ts`
+- `/api/local-vault/load` → `server/routes/vaultAndConfigRoutes.ts`
+- `/api/local-vault/save` → `server/routes/vaultAndConfigRoutes.ts`
+- `/api/local-vault/v2/chat/:convId` → `server/vaultV2Engine.ts`
+- `/api/local-vault/v2/chat/:convId` → `server/vaultV2Engine.ts`
+- `/api/local-vault/v2/chat/:convId` → `server/vaultV2Engine.ts`
+- `/api/local-vault/v2/index` → `server/vaultV2Engine.ts`
+- `/api/local-vault/v2/media/:mediaId` → `server/vaultV2Engine.ts`
+- `/api/local-vault/v2/media` → `server/vaultV2Engine.ts`
+- `/api/local-vault/v2/meta` → `server/vaultV2Engine.ts`
+- `/api/local-vault/v2/search` → `server/vaultV2Engine.ts`
+- `/api/memory-db/card/:id` → `server/routes/ueberGedaechtnisRouten.ts`
+- `/api/memory-db/card` → `server/routes/ueberGedaechtnisRouten.ts`
+- `/api/memory-db/readme` → `server/routes/ueberGedaechtnisRouten.ts`
+- `/api/memory-db/repo-search` → `server/routes/ueberGedaechtnisRouten.ts`
+- `/api/memory-db/sync` → `server/routes/ueberGedaechtnisRouten.ts`
+- `/api/memory-db/tools/:id/note` → `server/routes/ueberGedaechtnisRouten.ts`
+- `/api/memory-db/tools/:id` → `server/routes/ueberGedaechtnisRouten.ts`
+- `/api/memory-db/tools` → `server/routes/ueberGedaechtnisRouten.ts`
+- `/api/memory-db` → `server/routes/ueberGedaechtnisRouten.ts`
+- `/api/memory-db` → `server/routes/ueberGedaechtnisRouten.ts`
+- `/api/os-terminal/exec` → `server/routes/terminalRoutes.ts`
+- `/api/os-terminal/info` → `server/routes/terminalRoutes.ts`
+- `/api/os-terminal/kill` → `server/routes/terminalRoutes.ts`
+- `/api/os/browser/read` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/hardware/audio` → `server/routes/osHardwareRouten.ts`
+- `/api/os/hardware/bluetooth` → `server/routes/osHardwareRouten.ts`
+- `/api/os/hardware/overview` → `server/routes/osHardwareRouten.ts`
+- `/api/os/hardware/power-config` → `server/routes/osHardwareRouten.ts`
+- `/api/os/hardware/storage/eject` → `server/routes/osHardwareRouten.ts`
+- `/api/os/hardware/storage/mount` → `server/routes/osHardwareRouten.ts`
+- `/api/os/hardware/wifi-scan` → `server/routes/osHardwareRouten.ts`
+- `/api/os/housekeeping/config` → `server/routes/osHousekeepingRouten.ts`
+- `/api/os/housekeeping/run` → `server/routes/osHousekeepingRouten.ts`
+- `/api/os/housekeeping/status` → `server/routes/osHousekeepingRouten.ts`
+- `/api/os/migration/create-bundle` → `server/routes/osTrashUndMigrationRouten.ts`
+- `/api/os/migration/download/:fileName` → `server/routes/osTrashUndMigrationRouten.ts`
+- `/api/os/migration/status` → `server/routes/osTrashUndMigrationRouten.ts`
+- `/api/os/models/capabilities` → `server/routes/osModellKatalogRouten.ts`
+- `/api/os/models/catalog` → `server/routes/osModellKatalogRouten.ts`
+- `/api/os/models/refresh` → `server/routes/osModellKatalogRouten.ts`
+- `/api/os/models/watch` → `server/routes/osModellKatalogRouten.ts`
+- `/api/os/session/login` → `server/routes/osSpeicherRouten.ts`
+- `/api/os/session/logout` → `server/routes/osSpeicherRouten.ts`
+- `/api/os/session/me` → `server/routes/osSpeicherRouten.ts`
+- `/api/os/store/:scope/:key` → `server/routes/osSpeicherRouten.ts`
+- `/api/os/store/:scope/:key` → `server/routes/osSpeicherRouten.ts`
+- `/api/os/store/:scope/:key` → `server/routes/osSpeicherRouten.ts`
+- `/api/os/sudo/lock` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/sudo/status` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/sudo/unlock` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/system/power` → `server/routes/osSystemUndBenutzerRouten.ts`
+- `/api/os/system/status` → `server/routes/osSystemUndBenutzerRouten.ts`
+- `/api/os/tools/disks-drivers` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/format-usb` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/gallery-images` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/net-mounts` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/net-mounts` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/print` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/printers` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/scan` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/tasks/kill` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/tasks` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/unzip` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/tools/zip` → `server/routes/osLinuxWerkzeugeRouten.ts`
+- `/api/os/trash/empty` → `server/routes/osTrashUndMigrationRouten.ts`
+- `/api/os/trash/list` → `server/routes/osTrashUndMigrationRouten.ts`
+- `/api/os/trash/put-object` → `server/routes/osTrashUndMigrationRouten.ts`
+- `/api/os/trash/restore` → `server/routes/osTrashUndMigrationRouten.ts`
+- `/api/os/users/:id` → `server/routes/osSystemUndBenutzerRouten.ts`
+- `/api/os/users/switch` → `server/routes/osSystemUndBenutzerRouten.ts`
+- `/api/os/users/upsert` → `server/routes/osSystemUndBenutzerRouten.ts`
+- `/api/os/users` → `server/routes/osSystemUndBenutzerRouten.ts`
+- `/api/p2p-signal` → `server/routes/healthAndP2PRoutes.ts`
+- `/api/p2p-signal` → `server/routes/healthAndP2PRoutes.ts`
+- `/api/p2p/signal` → `server/routes/healthAndP2PRoutes.ts`
+- `/api/p2p/signal` → `server/routes/healthAndP2PRoutes.ts`
+- `/api/pdf/extract` → `server/routes/externalCloudRoutes.ts`
+- `/api/providers/status` → `server/routes/healthAndP2PRoutes.ts`
+- `/api/read-local-file` → `server/routes/localAndSystemRoutes.ts`
+- `/api/read-local-file` → `server/routes/localAndSystemRoutes.ts`
+- `/api/spellcheck` → `server/routes/localAndSystemRoutes.ts`
+- `/api/terminal-bridge/abort` → `server/routes/terminalBrueckeRouten.ts`
+- `/api/terminal-bridge/exec` → `server/routes/terminalBrueckeRouten.ts`
+- `/api/terminal-bridge/job` → `server/routes/terminalBrueckeRouten.ts`
+- `/api/wake-pc` → `server/routes/localAndSystemRoutes.ts`
+- `/api/web/research` → `server/routes/geminiUtilityRoutes.ts`
+- `/api/whiteboard/reflect` → `server/routes/heimSyncRouten.ts`
+- `/api/workbench/inspect-ping` → `server/routes/workbenchRoutes.ts`
+- `/api/workbench/inspect-read` → `server/routes/workbenchRoutes.ts`
+- `/api/workbench/inspect-search` → `server/routes/workbenchRoutes.ts`
+- `/api/workbench/restore-stable` → `server/routes/workbenchRoutes.ts`
+- `/api/workspace/apply` → `server/routes/workspaceFolderRoutes.ts`
+- `/api/workspace/create-sample-note` → `server/routes/workspaceFolderRoutes.ts`
+- `/api/workspace/status` → `server/routes/workspaceFolderRoutes.ts`
+- `/api` → `server/routes/healthAndP2PRoutes.ts`
+- `/downloads/` → `server/routes/downloadBridgeRoutes.ts`
+- `/downloads/file/:filename` → `server/routes/downloadBridgeRoutes.ts`
+- `/downloads/index.html` → `server/routes/downloadBridgeRoutes.ts`
+- `/downloads` → `server/routes/downloadBridgeRoutes.ts`
+- `/rest/v1/${table}` → `server/routes/heimSyncRouten.ts`
+- `/rest/v1/${table}` → `server/routes/heimSyncRouten.ts`
+- `/rest/v1/${table}` → `server/routes/heimSyncRouten.ts`
+- `/rest/v1/${table}` → `server/routes/heimSyncRouten.ts`
+- `/rest/v1` → `server/routes/heimSyncRouten.ts`
+
+## 4. Alle Dateien, Klassen & Exporte
+- `server/apps/SteckdosenAppEngine.ts` (240Z) — Klassen: SteckdosenAppEngine | Exporte: defaultSteckdosenAppEngine
+- `server/core/ArchitectureGuard.ts` (310Z) — Klassen: ArchitectureGuard | Exporte: defaultArchitectureGuard
+- `server/core/MatrixelFileGuard.ts` (434Z) — Klassen: MatrixelFileGuard | Exporte: isAbsolutePathLockedForAi, defaultMatrixelFileGuard
+- `server/envAndAuth.ts` (265Z) — Exporte: resolveWritableEnvFilePath, syncLocalEnvFromFile, hasConfiguredEnvKey, parseAllowedCloudEmails, resolveFirebaseProjectIdForServer, getFirebaseAdminAuth, SERVER_DIR, loadedFromLocalEnvKeys, PORT, EXPORTABLE_PROVIDER_ENV_MAP, isSameOriginOrLocalKeyRequest, upsertLocalEnvFileKeys
+- `server/files/MediaAudioTranscoder.ts` (178Z) — Klassen: MediaAudioTranscoder | Exporte: defaultMediaAudioTranscoder
+- `server/llmServerHelpers.ts` (619Z ⚠️>600Z) — Exporte: sanitizeGeminiModelId, buildZeroThinkingConfig, buildChatThinkingConfig, normalizeAspectRatioValue, tryParseJsonFlexible, extractImageToolCallFromText, getCompleteJsonEndIndex, extractReadableGeminiApiError, formatGeminiErrorMessage, getGeminiClient, getExternalCloudConfig, formatExternalCloudError
+- `server/memory/UeberGedaechtnisDatenbank.ts` (281Z) — Klassen: UeberGedaechtnisDatenbank | Exporte: ueberGedaechtnisDatenbank
+- `server/memory/WerkzeugKatalogEngine.ts` (171Z) — Klassen: WerkzeugKatalogEngine | Exporte: werkzeugKatalogEngine
+- `server/models/adapters/ExternalCloudCatalogAdapter.ts` (98Z) — Klassen: ExternalCloudCatalogAdapter
+- `server/models/adapters/GeminiCatalogAdapter.ts` (158Z) — Klassen: GeminiCatalogAdapter
+- `server/models/adapters/OllamaCatalogAdapter.ts` (141Z) — Klassen: OllamaCatalogAdapter
+- `server/models/adapters/OpenRouterCatalogAdapter.ts` (101Z) — Klassen: OpenRouterCatalogAdapter
+- `server/models/IModelCatalogAdapter.ts` (60Z)
+- `server/models/ServerModelCatalogEngine.ts` (429Z) — Klassen: ServerModelCatalogEngine | Exporte: serverModelCatalogEngine
+- `server/networkHelpers.ts` (291Z) — Exporte: isAllowedLocalTarget, normalizeMacAddress, getLanBroadcastAddresses, sendWakeOnLanMagicPacket, isPrivateOrReservedIp, validateSafePublicUrl, extractReadableTextFromHtml, fetchPublicUrlText
+- `server/os/files/LinuxDateiWerkzeugeEngine.ts` (205Z) — Klassen: LinuxDateiWerkzeugeEngine | Exporte: linuxDateiWerkzeugeEngine
+- `server/os/files/LinuxNetzwerkMountEngine.ts` (147Z) — Klassen: LinuxNetzwerkMountEngine | Exporte: linuxNetzwerkMountEngine
+- `server/os/hardware/LinuxAudioController.ts` (274Z) — Klassen: LinuxAudioController | Exporte: linuxAudioController
+- `server/os/hardware/LinuxBluetoothController.ts` (177Z) — Klassen: LinuxBluetoothController | Exporte: linuxBluetoothController
+- `server/os/hardware/LinuxLaufwerkeUndTreiberEngine.ts` (153Z) — Klassen: LinuxLaufwerkeUndTreiberEngine | Exporte: linuxLaufwerkeUndTreiberEngine
+- `server/os/hardware/LinuxNetworkController.ts` (156Z) — Klassen: LinuxNetworkController | Exporte: linuxNetworkController
+- `server/os/hardware/LinuxPowerController.ts` (86Z) — Klassen: LinuxPowerController | Exporte: linuxPowerController
+- `server/os/hardware/LinuxStorageMonitor.ts` (256Z) — Klassen: LinuxStorageMonitor | Exporte: linuxStorageMonitor
+- `server/os/hardware/LinuxTaskManagerEngine.ts` (138Z) — Klassen: LinuxTaskManagerEngine | Exporte: linuxTaskManagerEngine
+- `server/os/network/LinuxBrowserReaderEngine.ts` (177Z) — Klassen: LinuxBrowserReaderEngine | Exporte: linuxBrowserReaderEngine
+- `server/os/OsAutoBackupEngine.ts` (180Z) — Klassen: OsAutoBackupEngine | Exporte: osAutoBackupEngine
+- `server/os/OsBenutzerEngine.ts` (350Z) — Klassen: OsBenutzerEngine | Exporte: osBenutzerEngine
+- `server/os/OsHousekeepingDaemon.ts` (339Z) — Klassen: OsHousekeepingDaemon | Exporte: osHousekeepingDaemon
+- `server/os/OsMigrationEngine.ts` (199Z) — Klassen: OsMigrationEngine | Exporte: osMigrationEngine
+- `server/os/OsPfadArchitektur.ts` (125Z) — Klassen: OsPfadArchitektur | Exporte: osPfadArchitektur
+- `server/os/OsSessionEngine.ts` (199Z) — Klassen: OsSessionEngine | Exporte: osSessionEngine
+- `server/os/OsSprachDienst.ts` (89Z) — Klassen: OsSprachDienst | Exporte: osSprachDienst
+- `server/os/OsTrashEngine.ts` (335Z) — Klassen: OsTrashEngine | Exporte: osTrashEngine
+- `server/os/OsZustandsSpeicherEngine.ts` (166Z) — Klassen: OsZustandsSpeicherEngine | Exporte: osZustandsSpeicherEngine
+- `server/os/security/LinuxSudoBroker.ts` (91Z) — Klassen: LinuxSudoBroker | Exporte: linuxSudoBroker
+- `server/projectInspectorEngine.ts` (405Z) — Klassen: ProjectInspectorPromptContext | Exporte: isServerProjectInspectorTool, buildProjectInspectorServerPromptBlock, executeServerProjectInspector, PROJECT_INSPECTOR_SERVER_HINT, PROJECT_INSPECTOR_SERVER_DECLARATIONS
+- `server/routes/downloadBridgeRoutes.ts` (379Z) — Exporte: registerDownloadBridgeRoutes, DOWNLOAD_BRIDGE_TTL_MS, downloadBridgeStore, purgeExpiredDownloads, sanitizeDownloadFilename, sanitizeDownloadMimeType | Routen: /api/download-bridge, /api/download-bridge/:id, /api/download-bridge/:id/:filename, /downloads, /downloads/, /downloads/index.html, /downloads/file/:filename
+- `server/routes/easelRoutes.ts` (1119Z ⚠️>600Z) — Exporte: registerEaselRoutes | Routen: /api/easel/db, /api/easel/db, /api/easel/import-media, /api/easel/test-connection, /api/easel/enhance-prompt, /api/easel/analyze-image, /api/easel/generate
+- `server/routes/externalCloudRoutes.ts` (1161Z ⚠️>600Z) — Exporte: registerExternalCloudRoutes | Routen: /api/gemini/models, /api/cloud/models, /api/cloud/chat, /api/pdf/extract
+- `server/routes/fileManagerRoutes.ts` (407Z) — Exporte: registerFileManagerRoutes | Routen: /api/files/list, /api/files/toggle-lock, /api/files/permissions, /api/files/rename, /api/files/mkdir, /api/files/write-text, /api/files/upload, /api/files/trash, /api/files/restore, /api/files/empty-trash, /api/files/stream, /api/files/human-preview, /api/files/ai-attach, /api/files/save-to-room
+- `server/routes/geminiChatRoute.ts` (1407Z ⚠️>600Z) — Exporte: registerGeminiChatRoute | Routen: /api/gemini/chat
+- `server/routes/geminiUtilityRoutes.ts` (660Z ⚠️>600Z) — Exporte: registerGeminiUtilityRoutes | Routen: /api/gemini/route-thinking, /api/gemini/memory/compress, /api/gemini/transcribe, /api/gemini/tts, /api/web/research
+- `server/routes/healthAndP2PRoutes.ts` (314Z) — Exporte: registerHealthP2PAndAuthGuard | Routen: /api/health, /api/providers/status, /api/config, /api/p2p-signal, /api/p2p-signal, /api/p2p/signal, /api/p2p/signal, /api
+- `server/routes/heimSyncRouten.ts` (181Z) — Exporte: registriereHeimSyncUndSkizzenRouten | Routen: /rest/v1, /api/home-sync/status, /rest/v1/${table}, /rest/v1/${table}, /rest/v1/${table}, /rest/v1/${table}, /api/whiteboard/reflect
+- `server/routes/localAndSystemRoutes.ts` (747Z ⚠️>600Z) — Exporte: registerLocalAndSystemRoutes | Routen: /api/local-proxy, /api/read-local-file, /api/read-local-file, /api/wake-pc, /api/spellcheck
+- `server/routes/osHardwareRouten.ts` (236Z) — Exporte: registriereOsHardwareRouten | Routen: /api/os/hardware/overview, /api/os/hardware/audio, /api/os/hardware/bluetooth, /api/os/hardware/wifi-scan, /api/os/hardware/storage/mount, /api/os/hardware/storage/eject, /api/os/hardware/power-config
+- `server/routes/osHousekeepingRouten.ts` (62Z) — Exporte: registriereOsHousekeepingRouten | Routen: /api/os/housekeeping/status, /api/os/housekeeping/run, /api/os/housekeeping/config
+- `server/routes/osLinuxWerkzeugeRouten.ts` (148Z) — Exporte: registriereOsLinuxWerkzeugeRouten | Routen: /api/os/sudo/status, /api/os/sudo/unlock, /api/os/sudo/lock, /api/os/browser/read, /api/os/tools/zip, /api/os/tools/unzip, /api/os/tools/printers, /api/os/tools/print, /api/os/tools/scan, /api/os/tools/net-mounts, /api/os/tools/net-mounts, /api/os/tools/gallery-images, /api/os/tools/tasks, /api/os/tools/tasks/kill, /api/os/tools/disks-drivers, /api/os/tools/format-usb
+- `server/routes/osModellKatalogRouten.ts` (100Z) — Exporte: registriereOsModellKatalogRouten | Routen: /api/os/models/capabilities, /api/os/models/catalog, /api/os/models/watch, /api/os/models/refresh
+- `server/routes/osSpeicherRouten.ts` (189Z) — Exporte: registriereOsSpeicherRouten | Routen: /api/os/session/me, /api/os/session/login, /api/os/session/logout, /api/os/store/:scope/:key, /api/os/store/:scope/:key, /api/os/store/:scope/:key
+- `server/routes/osSystemUndBenutzerRouten.ts` (217Z) — Exporte: registriereOsSystemUndBenutzerRouten | Routen: /api/os/users, /api/os/users/switch, /api/os/users/upsert, /api/os/users/:id, /api/os/system/status, /api/os/system/power
+- `server/routes/osTrashUndMigrationRouten.ts` (184Z) — Exporte: registriereOsTrashUndMigrationRouten | Routen: /api/os/trash/list, /api/os/trash/put-object, /api/os/trash/restore, /api/os/trash/empty, /api/os/migration/status, /api/os/migration/create-bundle, /api/os/migration/download/:fileName
+- `server/routes/steckdosenAppRouten.ts` (76Z) — Exporte: registerSteckdosenAppRouten | Routen: /api/apps, /api/apps, /api/apps/:id/bundle.js, /api/apps/:id/snapshot, /api/apps/:id/snapshots, /api/apps/:id/restore
+- `server/routes/terminalBrueckeRouten.ts` (66Z) — Exporte: registriereTerminalBrueckeRouten | Routen: /api/terminal-bridge/job, /api/terminal-bridge/abort, /api/terminal-bridge/exec
+- `server/routes/terminalRoutes.ts` (288Z) — Exporte: registerTerminalRoutes | Routen: /api/os-terminal/info, /api/os-terminal/exec, /api/os-terminal/kill
+- `server/routes/ueberGedaechtnisRouten.ts` (148Z) — Exporte: registriereUeberGedaechtnisRouten | Routen: /api/memory-db, /api/memory-db/repo-search, /api/memory-db/tools, /api/memory-db/tools/:id, /api/memory-db/tools/:id/note, /api/memory-db, /api/memory-db/readme, /api/memory-db/card, /api/memory-db/card/:id, /api/memory-db/sync
+- `server/routes/vaultAndConfigRoutes.ts` (261Z) — Exporte: registerVaultAndConfigRoutes | Routen: /api/config/export-keys, /api/config/import-keys, /api/local-vault/save, /api/local-vault/load, /api/local-vault/export-file
+- `server/routes/workbenchRoutes.ts` (428Z) — Exporte: registerWorkbenchRoutes | Routen: /api/workbench/restore-stable, /api/workbench/inspect-ping, /api/workbench/inspect-search, /api/workbench/inspect-read
+- `server/routes/workspaceFolderRoutes.ts` (268Z) — Exporte: loadServerWorkspaceState, getConfiguredMatrixelHomeDir, registerWorkspaceFolderRoutes | Routen: /api/workspace/status, /api/workspace/apply, /api/workspace/create-sample-note
+- `server/sync/HeimSyncTresorEngine.ts` (241Z) — Klassen: HeimSyncTresorEngine | Exporte: heimSyncTresorEngine
+- `server/terminal/TerminalBrueckeDienst.ts` (343Z) — Klassen: TerminalBrueckeDienst | Exporte: terminalBrueckeDienst
+- `server/vaultV2Engine.ts` (672Z ⚠️>600Z) — Exporte: getVaultV2Paths, toSafeVaultFileId, storeMediaBuffer, stripAndStoreConversationMedia, buildCatalogEntryFromConversation, ensureVaultV2Migrated, registerVaultV2Routes | Routen: /api/local-vault/v2/index, /api/local-vault/v2/chat/:convId, /api/local-vault/v2/chat/:convId, /api/local-vault/v2/chat/:convId, /api/local-vault/v2/meta, /api/local-vault/v2/media, /api/local-vault/v2/media/:mediaId, /api/local-vault/v2/search
+- `src/App.tsx` (3649Z ⚠️>600Z)
+- `src/app/appConfigHelpers.ts` (194Z) — Exporte: mapFirebaseUserToCloudUser, loadDeviceChatConfigs, saveDeviceChatConfigs, safeLoadJSON, makeTitleFromPrompt, buildDraftConfigFromDefaultAi, isNoAiConfig, STORAGE_KEYS, DEFAULT_SETTINGS, NO_AI_PROFILE, LAST_ACTIVE_AI_KEYS
+- `src/apps/browser/BrowserDockApp.tsx` (431Z) — Klassen: BrowserDockApp | Exporte: dispatchOpenOsBrowser
+- `src/apps/kalender/KalenderDockApp.tsx` (414Z) — Klassen: KalenderDockApp
+- `src/apps/kalender/OsKalenderEngine.ts` (275Z) — Klassen: OsKalenderEngine | Exporte: formatLocalIsoDate, defaultOsKalenderEngine
+- `src/apps/mediaplayer/MediaplayerDockApp.tsx` (328Z) — Klassen: MediaplayerDockApp | Exporte: detectMediaKind, setLastMediaplayerRequest, OPEN_MEDIAPLAYER_EVENT
+- `src/apps/notepad/NotepadDockApp.tsx` (284Z) — Klassen: NotepadDockApp | Exporte: istNotepadTextDatei, oeffneDateiImNotepadDock
+- `src/apps/notesTodoBoard/manifest.ts` (13Z) — Exporte: NOTES_TODO_BOARD_MANIFEST
+- `src/apps/notesTodoBoard/NotesTodoBoardApp.tsx` (19Z) — Exporte: NotesTodoBoardApp
+- `src/apps/papierkorb/PapierkorbDockApp.tsx` (291Z) — Klassen: PapierkorbDockApp
+- `src/apps/registriereKernApps.ts` (15Z) — Exporte: registriereMatrixelKernApps
+- `src/apps/universalVorschau/UniversalVorschauDockApp.tsx` (342Z) — Klassen: UniversalVorschauDockApp | Exporte: setLastUniversalPreviewRequest, OPEN_UNIVERSAL_PREVIEW_EVENT, MATRIXEL_FILE_DND_MIME
+- `src/components/AppLockOverlay.tsx` (242Z) — Exporte: AppLockOverlay
+- `src/components/ArchiveModal.tsx` (497Z) — Exporte: ArchiveModal
+- `src/components/AuthModal.tsx` (503Z) — Exporte: AuthModal
+- `src/components/chat/ChatImageCardFooter.tsx` (88Z) — Exporte: ChatImageCardFooter
+- `src/components/chat/ChatRollerGripBar.tsx` (141Z) — Exporte: ChatRollerRestorePill, ChatRollerGripBar
+- `src/components/chat/ComposerImageCompressionBar.tsx` (86Z) — Exporte: ComposerImageCompressionBar
+- `src/components/chat/ComposerMemoryLimitPopover.tsx` (83Z) — Exporte: ComposerMemoryLimitPopover
+- `src/components/chat/ComposerProjectAccessToggle.tsx` (44Z) — Exporte: ComposerProjectAccessToggle
+- `src/components/ChatComposer.tsx` (599Z) — Exporte: ChatComposer
+- `src/components/chatComposer/ChatComposerAttachmentHelper.ts` (492Z) — Exporte: compressImageViaCanvas, base64ToCompactBlob, inferAttachmentMimeType, isTextLikeAttachmentFile, formatCompactFileSize, isArchiveFile, fileToAttachment, isSupportedAttachmentFile, buildClipboardFileName, normalizeClipboardFile, hasFilesInDataTransfer, extractLocalFilePathsFromClipboardText
+- `src/components/chatComposer/ChatComposerSpeechAndDraftHelper.ts` (125Z) — Exporte: formatRecordingDuration, isEmbeddedFrame, isMicAllowedByFramePolicy, queryMicPermissionState, inferAudioMimeType, getDraftKey, loadDraftText, saveDraftText, DRAFT_STORAGE_PREFIX
+- `src/components/chatComposer/ChatComposerTypes.ts` (88Z) — Exporte: DEEP_WEB_LABELS, LOW_THINKING_LABELS
+- `src/components/chatComposer/ComposerActionToolbar.tsx` (460Z) — Exporte: ComposerActionToolbar
+- `src/components/chatComposer/ComposerAttachmentStrip.tsx` (154Z) — Exporte: ComposerAttachmentStrip
+- `src/components/chatComposer/ComposerFooterBar.tsx` (81Z) — Exporte: ComposerFooterBar
+- `src/components/chatComposer/ComposerOptionsHelper.ts` (119Z) — Klassen: ComposerOptionsBuilder | Exporte: buildComposerOptions
+- `src/components/chatComposer/ComposerSendControls.tsx` (93Z) — Exporte: ComposerSendControls
+- `src/components/chatComposer/ComposerStatusBanners.tsx` (361Z) — Exporte: ComposerStatusBanners
+- `src/components/chatComposer/useComposerAttachmentsAndDrop.ts` (334Z) — Exporte: useComposerAttachmentsAndDrop
+- `src/components/chatComposer/useComposerContextMenuAndSpellcheck.tsx` (457Z) — Exporte: useComposerContextMenuAndSpellcheck
+- `src/components/chatComposer/useComposerLifecycleEffects.ts` (180Z) — Exporte: useComposerLifecycleEffects
+- `src/components/chatComposer/useComposerRuntimeSync.ts` (81Z) — Exporte: useComposerRuntimeSync
+- `src/components/chatComposer/useComposerSubmitHandlers.ts` (110Z) — Exporte: useComposerSubmitHandlers
+- `src/components/chatComposer/useComposerVoiceDictation.ts` (406Z) — Exporte: useComposerVoiceDictation
+- `src/components/ChatMessageList.tsx` (510Z) — Exporte: ChatMessageList
+- `src/components/chatMessageList/ChatAssistantActionBar.tsx` (464Z) — Exporte: ChatAssistantActionBar
+- `src/components/chatMessageList/ChatAssistantMessage.tsx` (442Z) — Exporte: ChatAssistantMessage
+- `src/components/chatMessageList/ChatAttachmentItem.tsx` (420Z) — Exporte: ChatAttachmentItem
+- `src/components/chatMessageList/ChatAttachmentMediaHelper.ts` (434Z) — Exporte: extractAttachmentRawUrl, getLegacyDataUrl, getAttachmentImageUrl, getAttachmentMediaOrBlobUrl, canDownloadAttachment, decodeDataUrlOrBase64ToBlob, resolveAttachmentToBlob, isNativeCapacitorApp, isMobileOrTouchDevice, isImageAttachmentFile, isPrintablePreviewFile, blobToBase64Payload
+- `src/components/chatMessageList/ChatMediaModals.tsx` (365Z) — Exporte: ChatMediaModals
+- `src/components/chatMessageList/ChatMessageExportHelper.ts` (136Z) — Exporte: formatMarkdownForPdfPrint, formatMessageTimestamp, isImageModelId
+- `src/components/chatMessageList/ChatSystemAndUserMessage.tsx` (300Z) — Exporte: ChatSystemAndUserMessage
+- `src/components/chatMessageList/LiveActivityTimeline.tsx` (193Z) — Exporte: deriveGenerationState, LiveActivityTimeline
+- `src/components/chatMessageList/useAttachmentDownloadManager.ts` (506Z) — Exporte: useAttachmentDownloadManager
+- `src/components/chatMessageList/useChatMessageActions.tsx` (589Z) — Exporte: useChatMessageActions
+- `src/components/chatMessageList/useChatScrollWindowing.ts` (321Z) — Exporte: useChatScrollWindowing
+- `src/components/composer/EingabeSprungLeiste.tsx` (76Z) — Exporte: EingabeSprungLeiste
+- `src/components/ConfirmDialog.tsx` (170Z) — Exporte: ConfirmDialog
+- `src/components/ContextMenu.tsx` (182Z) — Exporte: ContextMenu
+- `src/components/EaselIcon.tsx` (28Z) — Exporte: EaselIcon
+- `src/components/ErrorBoundary.tsx` (123Z) — Klassen: ErrorBoundary
+- `src/components/header/AppTopHeaderBar.tsx` (868Z ⚠️>600Z) — Exporte: AppTopHeaderBar
+- `src/components/header/ConferenceStatusBar.tsx` (445Z) — Exporte: ConferenceStatusBar
+- `src/components/header/HeaderCollapseToggle.tsx` (65Z) — Exporte: HeaderRestoreFloatingBtn, HeaderCollapseEdgeBtn
+- `src/components/header/HeaderDesignPalettePopover.tsx` (290Z) — Exporte: HeaderDesignPalettePopover
+- `src/components/header/HeaderModelBadgeButton.tsx` (100Z) — Exporte: HeaderModelBadgeButton
+- `src/components/header/HeaderModelPickerPopover.tsx` (342Z) — Exporte: HeaderModelPickerPopover
+- `src/components/header/HeaderOpenWorkspacesBar.tsx` (155Z) — Exporte: HeaderOpenWorkspacesBar
+- `src/components/header/HeaderWolMenuButton.tsx` (150Z) — Exporte: HeaderWolMenuButton
+- `src/components/header/MxHeaderClock.tsx` (69Z) — Exporte: MxHeaderClock
+- `src/components/header/OsCommandLauncherButton.tsx` (42Z) — Exporte: OsCommandLauncherButton
+- `src/components/header/OsHeaderUserPill.tsx` (156Z) — Exporte: OsHeaderUserPill
+- `src/components/header/OsSystemTrayButton.tsx` (413Z) — Exporte: OsSystemTrayButton
+- `src/components/header/osTray/OsTrayAudioPanel.tsx` (315Z) — Exporte: OsTrayAudioPanel
+- `src/components/header/osTray/OsTrayConnectPanel.tsx` (240Z) — Exporte: OsTrayConnectPanel
+- `src/components/LuminaMark.tsx` (94Z) — Exporte: LuminaMark
+- `src/components/MarkdownRenderer.tsx` (726Z ⚠️>600Z) — Exporte: MarkdownRenderer
+- `src/components/memory/GlobalArchitectureDirectiveField.tsx` (64Z) — Exporte: GlobalArchitectureDirectiveField
+- `src/components/MemoryInspectorModal.tsx` (2427Z ⚠️>600Z) — Exporte: MemoryInspectorModal
+- `src/components/modals/AppModalsAndWorkbench.tsx` (456Z) — Exporte: AppModalsHost, LazyEaselPane
+- `src/components/MuleHeadIcon.tsx` (83Z) — Exporte: MuleHeadIcon
+- `src/components/notes/BoardHeaderBar.tsx` (287Z) — Exporte: BoardHeaderBar
+- `src/components/notes/BoardItemActionMenu.tsx` (245Z) — Exporte: TodoActionMenu, NoteActionMenu
+- `src/components/notes/BoardNoteCard.tsx` (366Z) — Exporte: BoardNoteCard
+- `src/components/notes/BoardNotesPinwall.tsx` (309Z) — Exporte: BoardNotesPinwall
+- `src/components/notes/BoardSubHeaderBar.tsx` (380Z) — Exporte: BoardSubHeaderBar
+- `src/components/notes/BoardTodoColumn.tsx` (436Z) — Exporte: BoardTodoColumn
+- `src/components/notes/BoardTodoItemCard.tsx` (455Z) — Exporte: BoardTodoItemCard
+- `src/components/notes/noteColorGrammar.tsx` (138Z) — Exporte: getNoteCardTint, getNoteCardColorClass, getNoteColorRank, NOTE_COLOR_OPTIONS, NoteColorSwatchPicker
+- `src/components/notes/NotesBoardHelpers.ts` (83Z) — Klassen: NotesBoardSortHelper, NotesBoardChatFormatter | Exporte: createLocalId, formatSyncTimeShort, LIST_ICON_CHOICES, NOTE_LAYOUT_STORAGE_KEY, NOTE_SORT_STORAGE_KEY, CHECKBOX_LINE_RE
+- `src/components/notes/useNotesBoardLifecycle.ts` (135Z) — Exporte: useNotesBoardLifecycle
+- `src/components/notes/useNotesBoardNoteActions.ts` (380Z) — Exporte: useNotesBoardNoteActions
+- `src/components/notes/useNotesBoardTodoAndListActions.ts` (457Z) — Exporte: useNotesBoardTodoAndListActions
+- `src/components/NotesTodoBoardModal.tsx` (599Z) — Exporte: NotesTodoBoardModal
+- `src/components/OfflineIndicator.tsx` (22Z) — Exporte: OfflineIndicator
+- `src/components/OllamaVramStatusBadge.tsx` (112Z) — Exporte: OllamaVramStatusBadge
+- `src/components/os/OsAlarmUndTastaturHost.tsx` (118Z) — Exporte: OsAlarmUndTastaturHost
+- `src/components/os/OsCommandPaletteModal.tsx` (272Z) — Exporte: OsCommandPaletteModal
+- `src/components/os/OsGlasSnakeOverlay.tsx` (441Z) — Exporte: dispatchToggleGlasSnake, GLAS_SNAKE_TOGGLE_EVENT, OsGlasSnakeHeaderButton, OsGlasSnakeOverlay
+- `src/components/os/OsLockscreenOverlay.tsx` (174Z) — Exporte: OsLockscreenOverlay
+- `src/components/os/OsSudoModalHost.tsx` (97Z) — Exporte: OsSudoModalHost
+- `src/components/os/OsTigerentenOverlay.tsx` (559Z) — Exporte: dispatchToggleTigerenten, dispatchOpenTigerentenMenu, TIGERENTEN_TOGGLE_EVENT, TIGERENTEN_MENU_EVENT, OsTigerentenHeaderButton, OsTigerentenOverlay
+- `src/components/ProfileModal.tsx` (295Z) — Exporte: ProfileModal
+- `src/components/PWAInstallButton.tsx` (82Z) — Exporte: PWAInstallButton
+- `src/components/ScreenCaptureToolModal.tsx` (684Z ⚠️>600Z) — Exporte: ScreenCaptureToolModal
+- `src/components/settings/BenutzerUndRaeumeStage.tsx` (310Z) — Exporte: BenutzerUndRaeumeStage
+- `src/components/settings/ConferenceAiPersonaCard.tsx` (288Z) — Exporte: ConferenceAiPersonaCard
+- `src/components/settings/EaselLocalServerCard.tsx` (199Z) — Exporte: EaselLocalServerCard
+- `src/components/settings/MeinKontoUndSchluesselStage.tsx` (252Z) — Exporte: MeinKontoUndSchluesselStage
+- `src/components/settings/OsLinuxMigrationCard.tsx` (249Z) — Exporte: OsLinuxMigrationCard
+- `src/components/settings/SettingsAiRoleAssignmentsCard.tsx` (197Z) — Exporte: SettingsAiRoleAssignmentsCard
+- `src/components/settings/SettingsAppearanceAndVoiceStage.tsx` (291Z) — Exporte: SettingsAppearanceAndVoiceStage
+- `src/components/settings/SettingsAppLockCard.tsx` (268Z) — Exporte: SettingsAppLockCard
+- `src/components/settings/SettingsBehaviorTab.tsx` (207Z) — Exporte: SettingsBehaviorTab
+- `src/components/settings/SettingsBranchStage.tsx` (415Z) — Exporte: SettingsBranchStage
+- `src/components/settings/SettingsCeilingPullTab.tsx` (100Z) — Exporte: SettingsCeilingPullTab
+- `src/components/settings/SettingsCloudEnginesSection.tsx` (1356Z ⚠️>600Z) — Exporte: SettingsCloudEnginesSection
+- `src/components/settings/SettingsCloudModelDefaultsCard.tsx` (213Z) — Exporte: SettingsCloudModelDefaultsCard
+- `src/components/settings/SettingsCloudSyncSection.tsx` (1013Z ⚠️>600Z) — Exporte: SettingsCloudSyncSection
+- `src/components/settings/SettingsCompactMobileSheet.tsx` (286Z) — Exporte: SettingsCompactMobileSheet
+- `src/components/settings/SettingsConferenceTab.tsx` (718Z ⚠️>600Z) — Exporte: SettingsConferenceTab
+- `src/components/settings/SettingsControlDeckBar.tsx` (277Z) — Exporte: SettingsControlDeckBar
+- `src/components/settings/SettingsDataVaultSection.tsx` (351Z) — Exporte: SettingsDataVaultSection
+- `src/components/settings/SettingsE2EECard.tsx` (219Z) — Exporte: SettingsE2EECard
+- `src/components/settings/SettingsEnginesOverviewHeader.tsx` (209Z) — Exporte: SettingsEnginesOverviewHeader, SettingsLocalSetupGuideCard
+- `src/components/settings/SettingsLocalEnginesSection.tsx` (911Z ⚠️>600Z) — Exporte: SettingsLocalEnginesSection
+- `src/components/settings/SettingsMachineRoomTabsBody.tsx` (133Z) — Exporte: SettingsMachineRoomTabsBody
+- `src/components/settings/SettingsModelDefaultsCard.tsx` (270Z) — Exporte: SettingsModelDefaultsCard
+- `src/components/settings/SettingsModulesAndLanguageCard.tsx` (202Z) — Exporte: SettingsModulesAndLanguageCard
+- `src/components/settings/SettingsSegmentedTabs.tsx` (134Z) — Exporte: SettingsSegmentedTabs
+- `src/components/settings/SettingsSimpleModeView.tsx` (302Z) — Exporte: SettingsSimpleModeView
+- `src/components/settings/SettingsTreeTrunkNav.tsx` (224Z) — Exporte: getSettingsBranchIcon, SettingsTreeTrunkNav
+- `src/components/settings/SettingsWorkspaceFolderCard.tsx` (510Z) — Exporte: SettingsWorkspaceFolderCard
+- `src/components/settings/SettingsZoomCard.tsx` (80Z) — Exporte: SettingsZoomCard
+- `src/components/settings/SystemUndSicherungStage.tsx` (229Z) — Exporte: SystemUndSicherungStage
+- `src/components/settings/useSettingsModalController.ts` (464Z) — Exporte: useSettingsModalController
+- `src/components/settings/VerbindungenNetzwerkStage.tsx` (766Z ⚠️>600Z) — Exporte: VerbindungenNetzwerkStage
+- `src/components/SettingsModal.tsx` (260Z) — Exporte: SettingsModal
+- `src/components/shared/SprachEingabeKnopf.tsx` (197Z) — Exporte: SprachEingabeKnopf
+- `src/components/Sidebar.tsx` (2067Z ⚠️>600Z) — Exporte: Sidebar
+- `src/components/ui/ResizableModalFrame.tsx` (196Z) — Exporte: ResizableModalFrame
+- `src/components/UiInspectorOverlay.tsx` (594Z) — Exporte: detectTsxSourceForElement, renderUiDiagnosticSnapshotBlob, UiInspectorOverlay
+- `src/components/WakePcIcon.tsx` (34Z) — Exporte: WakePcIcon
+- `src/constants/avatars.ts` (372Z) — Exporte: isValidMatrixelDeviceId, getOrCreateMatrixelDeviceId, sanitizeUserName, isValidAvatarSource, loadLocalUserProfile, saveLocalUserProfile, resizeAvatarImageToDataUrl, resolveModelProviderAndName, getProviderDisplayMeta, resolveAssistantSenderInfo, formatAssistantHeaderLabel, formatConferenceParticipantTag
+- `src/constants/contextMenuLabels.ts` (12Z) — Exporte: getContextMenuLabels
+- `src/constants/defaultAi.ts` (104Z) — Exporte: normalizeDefaultAiModel, loadDefaultAi, saveDefaultAi, clearDefaultAi, isSameDefaultAi, formatDefaultAiDisplay, DEFAULT_AI_STORAGE_KEYS
+- `src/constants/palettes.ts` (62Z) — Exporte: COLOR_PALETTES
+- `src/constants/visionRouter.ts` (346Z) — Exporte: encodeVisionOptionValue, decodeVisionOptionValue, getDefaultVisionTarget, saveVisionTarget, loadVisionTarget, buildVisionModelOptions, resolveVisionEngineProfile, isVisionSameAsActive, VISION_PROVIDER_STORAGE_KEY, VISION_MODEL_STORAGE_KEY
+- `src/core/apps/AppFrame.tsx` (109Z) — Klassen: AppFrame
+- `src/core/apps/AppRegistry.ts` (79Z) — Klassen: MatrixelAppRegistry | Exporte: defaultAppRegistry
+- `src/core/apps/AppSchrankOverlay.tsx` (359Z) — Exporte: AppSchrankOverlay
+- `src/core/apps/LaufzeitAppLoader.ts` (153Z) — Klassen: LaufzeitAppLoader | Exporte: defaultLaufzeitAppLoader, ladeLaufzeitAppListe, ladeLaufzeitAppKomponente
+- `src/core/apps/LaufzeitDockAppInhalt.tsx` (163Z) — Exporte: LaufzeitDockAppInhalt
+- `src/core/apps/LaufzeitDockBridge.tsx` (88Z) — Exporte: registriereLaufzeitAppImOs, synchronisiereAlleLaufzeitAppsInsOs
+- `src/core/apps/MatrixelMiniSdk.ts` (249Z) — Exporte: erstelleMatrixelMiniSdk
+- `src/core/models/CloudModelCatalogPolicy.ts` (203Z) — Klassen: CloudModelCatalogPolicy
+- `src/core/models/ModelCapabilityHydrator.ts` (309Z) — Klassen: ModelCapabilityHydrator | Exporte: defaultModelCapabilityHydrator
+- `src/core/models/ModelCapabilityParser.ts` (350Z) — Klassen: ModelCapabilityParser | Exporte: defaultModelCapabilityParser
+- `src/core/models/ModelCapabilityRegistry.ts` (248Z) — Klassen: ModelCapabilityRegistry | Exporte: defaultModelCapabilityRegistry
+- `src/core/models/ModelRegistry.ts` (295Z) — Klassen: ModelRegistry | Exporte: modelRegistry
+- `src/core/models/MxModelSelector.tsx` (410Z) — Exporte: MxModelSelector
+- `src/core/os/commandBus/OsBefehlsTypen.ts` (39Z)
+- `src/core/os/commandBus/OsCommandBus.ts` (177Z) — Klassen: OsCommandBus | Exporte: defaultOsCommandBus
+- `src/core/os/commandBus/OsKernBefehle.ts` (343Z) — Exporte: initialisiereOsKernBefehle
+- `src/core/os/commandBus/OsSprachBefehlsMatcher.ts` (133Z) — Klassen: OsSprachBefehlsMatcher | Exporte: defaultOsSprachBefehlsMatcher
+- `src/core/os/OsBenutzerDomain.ts` (396Z) — Klassen: OsBenutzerDomain | Exporte: defaultOsBenutzerDomain
+- `src/core/os/OsBildschirmLupeEngine.ts` (105Z) — Klassen: OsBildschirmLupeEngine | Exporte: defaultOsBildschirmLupeEngine
+- `src/core/os/OsBildschirmTastaturEngine.ts` (89Z) — Klassen: OsBildschirmTastaturEngine | Exporte: defaultOsBildschirmTastaturEngine
+- `src/core/os/OsGamepadEngine.ts` (205Z) — Klassen: OsGamepadEngine | Exporte: defaultOsGamepadEngine
+- `src/core/os/OsHardwareClient.ts` (387Z) — Klassen: OsHardwareClient | Exporte: defaultOsHardwareClient
+- `src/core/os/OsLinuxWerkzeugeClient.ts` (208Z) — Klassen: OsLinuxWerkzeugeClient | Exporte: defaultOsLinuxWerkzeugeClient
+- `src/core/os/OsSudoClient.ts` (60Z) — Klassen: OsSudoClient | Exporte: defaultOsSudoClient
+- `src/core/os/OsWeckerUndKlangEngine.ts` (203Z) — Klassen: OsWeckerUndKlangEngine | Exporte: defaultOsWeckerUndKlangEngine
+- `src/core/os/storage/IOsSpeicherTreiber.ts` (37Z)
+- `src/core/os/storage/OsIndexedDbTreiber.ts` (139Z) — Klassen: OsIndexedDbTreiber
+- `src/core/os/storage/OsServerSsdTreiber.ts` (157Z) — Klassen: OsServerSsdTreiber
+- `src/core/os/storage/OsZustandsClient.ts` (346Z) — Klassen: OsZustandsClient | Exporte: defaultOsZustandsClient
+- `src/core/os/trash/OsUniversalTrashClient.ts` (253Z) — Klassen: OsUniversalTrashClient | Exporte: defaultOsUniversalTrashClient
+- `src/core/settings/ModelDefaultsDomain.ts` (153Z) — Klassen: ModelDefaultsDomain
+- `src/core/settings/SettingsChangeJournal.ts` (159Z) — Klassen: SettingsChangeJournal | Exporte: defaultSettingsJournal
+- `src/core/settings/SettingsGovernanceRegistry.ts` (370Z) — Klassen: SettingsGovernanceRegistry | Exporte: mapLegacyTabToBranch, CORE_SETTINGS_BRANCHES, CORE_SETTINGS_CARDS, defaultSettingsRegistry
+- `src/core/settings/VerbindungenNetzwerkDomain.ts` (479Z) — Klassen: VerbindungenNetzwerkDomain | Exporte: defaultVerbindungenNetzwerkDomain
+- `src/core/settings/WorkspaceFolderDomain.ts` (269Z) — Klassen: WorkspaceFolderDomain | Exporte: defaultWorkspaceFolderDomain
+- `src/core/ui/index.ts` (12Z)
+- `src/core/ui/MxGlobalTooltip.tsx` (116Z) — Exporte: MxGlobalTooltip
+- `src/core/ui/MxIconButton.tsx` (102Z) — Exporte: MxIconButton
+- `src/core/ui/MxInput.tsx` (76Z) — Exporte: MxInput
+- `src/core/ui/MxMenuPopover.tsx` (87Z) — Exporte: MxMenuPopover
+- `src/core/ui/MxPillButton.tsx` (117Z) — Exporte: MxPillButton
+- `src/core/ui/MxPortalPopover.tsx` (147Z) — Exporte: MxPortalPopover
+- `src/core/ui/MxSelect.tsx` (154Z) — Exporte: MxSelect
+- `src/core/ui/MxTextarea.tsx` (103Z) — Exporte: MxTextarea
+- `src/core/ui/MxToggle.tsx` (133Z) — Exporte: MxToggle
+- `src/designs/designRegistry.ts` (206Z) — Exporte: loadCustomDesigns, getAllAvailableDesigns, applyActiveDesignToDom, exportDesignTemplateJson, importCustomDesignFromJson, deleteCustomDesign, CUSTOM_DESIGNS_STORAGE_KEY, BUILT_IN_ID_LIST, BUILT_IN_DESIGNS
+- `src/designs/designTypes.ts` (29Z)
+- `src/designs/packs/cosmos.ts` (12Z) — Exporte: cosmosDesign
+- `src/designs/packs/glass.ts` (13Z) — Exporte: glassDesign
+- `src/designs/packs/lego.ts` (12Z) — Exporte: legoDesign
+- `src/designs/packs/matrix.ts` (12Z) — Exporte: matrixDesign
+- `src/designs/packs/minimal.ts` (13Z) — Exporte: minimalDesign
+- `src/designs/packs/paper.ts` (13Z) — Exporte: paperDesign
+- `src/designs/packs/retro95.ts` (13Z) — Exporte: retro95Design
+- `src/designs/packs/sculpted.ts` (13Z) — Exporte: sculptedDesign
+- `src/designs/packs/shadow.ts` (13Z) — Exporte: shadowDesign
+- `src/designs/packs/steampunk.ts` (13Z) — Exporte: steampunkDesign
+- `src/designs/packs/studio.ts` (13Z) — Exporte: studioDesign
+- `src/designs/packs/winxp.ts` (13Z) — Exporte: winxpDesign
+- `src/firebase.ts` (524Z) — Klassen: GoogleSignInError | Exporte: handleFirestoreError, isFirestoreQuotaError, isFirestoreIndexError, extractFirestoreIndexUrl, getFirestoreQuotaUpgradeUrl, formatCloudSyncErrorMessage, signInWithGoogle, signInWithEmailPassword, registerWithEmailPassword, requestPasswordReset, resendVerificationEmail, refreshCurrentUserAuth
+- `src/hooks/useAppPersistenceAndAuth.ts` (1089Z ⚠️>600Z) — Exporte: useAppPersistenceAndAuth
+- `src/hooks/useChatSendAndRetry.ts` (1149Z ⚠️>600Z) — Exporte: useChatSendAndRetry
+- `src/hooks/useCloudSyncEngine.ts` (1821Z ⚠️>600Z) — Exporte: useCloudSyncEngine
+- `src/hooks/useConferenceP2PEngine.ts` (873Z ⚠️>600Z) — Exporte: useConferenceP2PEngine
+- `src/hooks/useConversationManager.ts` (1258Z ⚠️>600Z) — Exporte: useConversationManager
+- `src/hooks/useLongPress.ts` (75Z) — Exporte: useTouchLongPress
+- `src/hooks/useMemoryAndModelActions.ts` (1259Z ⚠️>600Z) — Exporte: useMemoryAndModelActions
+- `src/hooks/useOnlineStatus.ts` (23Z) — Exporte: useOnlineStatus
+- `src/hooks/usePWAInstall.ts` (61Z) — Exporte: usePWAInstall
+- `src/hooks/useRunGeneration.ts` (1290Z ⚠️>600Z) — Exporte: useRunGeneration
+- `src/i18n/LanguageContext.tsx` (90Z) — Exporte: translateGlobal, useTranslation, LanguageProvider
+- `src/i18n/translations.ts` (182Z) — Exporte: isSupportedLanguageCode, getLanguageOption, detectInitialLanguage, getCurrentAppLanguage, subscribeLocaleDictionaryLoaded, ensureLanguageLoaded, translateKey, ct, isDefaultSystemPrompt, getLocalizedDefaultSystemPrompt, localizePaletteName, localizePaletteSubtitle
+- `src/main.tsx` (15Z)
+- `src/modules/chatNavigation/ChatPerlenZeitleiste.tsx` (321Z) — Exporte: ChatPerlenZeitleiste
+- `src/modules/chatNavigation/ChatSprungBus.ts` (54Z) — Klassen: ChatSprungBus | Exporte: chatSprungBus
+- `src/modules/chatNavigation/SeitenleisteSuchtreffer.tsx` (76Z) — Exporte: SeitenleisteSuchtreffer
+- `src/modules/conference/conferenceDirector.ts` (307Z) — Exporte: loadConferencePersona, saveConferencePersona, cycleConferenceAiVisibility, subscribeConferencePersona, getAllConferenceRoles, getActiveConferenceRole, isExplicitCallForPersona, hasExplicitCallForOtherTarget, resolveConferenceTurnRouting, getConferencePersonaDisplayMeta, buildConferenceDirectorBriefing, applyConferencePerspectiveMirroring
+- `src/modules/desktop/DesktopHintergrundMenue.tsx` (387Z) — Exporte: DesktopHintergrundMenue
+- `src/modules/desktop/DesktopKioskSurface.tsx` (543Z) — Exporte: DesktopKioskSurface
+- `src/modules/desktop/DesktopTerminalDrawer.tsx` (435Z) — Exporte: DesktopTerminalDrawer
+- `src/modules/desktop/DesktopTerminalHeaderBar.tsx` (240Z) — Exporte: DesktopTerminalHeaderBar
+- `src/modules/desktop/desktopWallpaperPresets.ts` (189Z) — Exporte: getPresetDisplayMeta, saveWallpaperDataUrlToIdb, loadWallpaperDataUrlFromIdb, clearWallpaperDataUrlFromIdb, loadWallpaperConfig, saveWallpaperConfig, DESKTOP_WALLPAPER_STORAGE_KEY, DESKTOP_KIOSK_ITEMS_STORAGE_KEY, DEFAULT_WALLPAPER_STATE, PRESET_GRADIENTS
+- `src/modules/easel/EaselCanvasStage.tsx` (496Z) — Exporte: EaselCanvasStage
+- `src/modules/easel/EaselCloudModelPicker.tsx` (299Z) — Exporte: EaselCloudModelPicker
+- `src/modules/easel/easelDb.ts` (717Z ⚠️>600Z) — Exporte: getDefaultEaselEngineConfig, clearEaselCloudModelIfMatches, loadEaselEngineConfig, saveEaselEngineConfig, subscribeEaselConfigChange, resolveEffectiveEaselLocalUrl, createEmptyEaselDb, normalizeEaselDb, getEaselDbStats, loadEaselDb, saveEaselDb, subscribeEaselDbChange
+- `src/modules/easel/easelImageOps.ts` (175Z) — Exporte: createDefaultTextLayer, resolveFontStack, loadHtmlImage, drawTextLayersOnContext, renderDarkroomAndTextToDataUrl, removeBackgroundSmartToDataUrl, transformGeometryToDataUrl, prepareOutpaintData, DEFAULT_DARKROOM
+- `src/modules/easel/EaselLightboxGrid.tsx` (286Z) — Exporte: EaselLightboxGrid
+- `src/modules/easel/easelModelCatalog.ts` (362Z) — Exporte: persistOpenRouterArchMap, isImageCapableModel, fetchPublicOpenRouterCatalog, buildMergedImageOptions, OR_MODEL_ARCH_STORAGE_KEY, liveImageModelsCache, liveRawModelsCache
+- `src/modules/easel/EaselPanel.tsx` (1102Z ⚠️>600Z) — Exporte: EaselPanel
+- `src/modules/easel/easelPngMetadata.ts` (116Z) — Exporte: injectPngRecipeChunk, extractPngRecipeFromFile, sanitizeImageFileToBase64
+- `src/modules/easel/EaselPortfolioHeaderBar.tsx` (393Z) — Exporte: EaselPortfolioHeaderBar
+- `src/modules/easel/EaselProControlsSection.tsx` (164Z) — Exporte: EaselProControlsSection
+- `src/modules/easel/EaselReferenceDrawer.tsx` (138Z) — Exporte: EaselReferenceDrawer
+- `src/modules/easel/EaselReferenceFilmstrip.tsx` (301Z) — Exporte: EaselReferenceFilmstrip
+- `src/modules/easel/easelRuntimeClient.ts` (1277Z ⚠️>600Z) — Exporte: getCachedEaselMediaBlobUrl, ensureEaselMediaBlobUrl, saveMediaLocallyIdb, readLocalMediaBase64, hydrateEaselDbBlobUrls, importMediaUniversal, generateEaselArtworkUniversal, enhancePromptUniversal, analyzeImageUniversal, testLocalEaselServerUniversal
+- `src/modules/easel/EaselSketchPadModal.tsx` (98Z) — Exporte: EaselSketchPadModal
+- `src/modules/easel/EaselStageToolDrawers.tsx` (263Z) — Exporte: EaselStageToolDrawers
+- `src/modules/easel/easelStoryboardVideo.ts` (79Z) — Exporte: exportPortfolioStoryboardVideo
+- `src/modules/easel/easelTypes.ts` (73Z)
+- `src/modules/easel/RomanasAtelierPlakette.tsx` (42Z) — Exporte: RomanasAtelierPlakette
+- `src/modules/fileManager/DateiAnsichtenFluegel.tsx` (348Z) — Exporte: DateiAnsichtenFluegel
+- `src/modules/fileManager/DateiKontextMenue.tsx` (562Z) — Klassen: MatrixelKontextMenueBauer, MatrixelKontextMenue | Exporte: istBildDatei, formatDateiDatumKurz, sortiereDateiEintraege, DateiKontextMenue
+- `src/modules/fileManager/DateiLinuxWerkzeugLeiste.tsx` (134Z) — Exporte: DateiLinuxWerkzeugLeiste
+- `src/modules/fileManager/DesktopHomeFoldersStrip.tsx` (197Z) — Exporte: DesktopHomeFoldersStrip
+- `src/modules/fileManager/fileManagerClient.ts` (279Z) — Klassen: MatrixelFileManagerClient | Exporte: formatHumanBytes, defaultFileManagerClient
+- `src/modules/fileManager/FilePreviewModal.tsx` (137Z) — Exporte: FilePreviewModal
+- `src/modules/fileManager/HeimatOrdnerKopfLeiste.tsx` (296Z) — Exporte: HeimatOrdnerKopfLeiste
+- `src/modules/fileManager/MxSchreibtischKachel.tsx` (90Z) — Klassen: MxSchreibtischKachel
+- `src/modules/fileManager/SidebarFileManagerPane.tsx` (439Z) — Exporte: SidebarFileManagerPane
+- `src/modules/fileManager/tabletHomeVaultAdapter.ts` (588Z) — Klassen: TabletHomeVaultAdapter | Exporte: isNativeAndroidApp, defaultTabletHomeVaultAdapter
+- `src/modules/hebamme/HebammeGuideOverlay.tsx` (826Z ⚠️>600Z) — Exporte: HebammeGuideOverlay
+- `src/modules/hebamme/hebammeI18n.ts` (160Z) — Exporte: getHebammeUiStrings, resolveLocalizedHebammeStep, HEBAMME_SPEECH_EN_PART_1, HEBAMME_SPEECH_EN_PART_2, HEBAMME_GREETING_MARKDOWN_EN
+- `src/modules/hebamme/HebammeMessageActions.tsx` (76Z) — Exporte: HebammeMessageActions
+- `src/modules/hebamme/hebammeService.ts` (183Z) — Exporte: getHebammeIntroStrings, stripHebammeTags, parseHebammeActions, triggerHebammeDoor, triggerChoicePrompt, augmentMessagesWithSystemManual, HEBAMME_SPEECH_PART_1, HEBAMME_SPEECH_PART_2, HEBAMME_WELCOMED_KEY, HEBAMME_INITIAL_GREETING_MARKDOWN
+- `src/modules/hebamme/HebammeSpotlightBanner.tsx` (163Z) — Exporte: HebammeSpotlightBanner
+- `src/modules/hebamme/hebammeTourCatalog.ts` (992Z ⚠️>600Z) — Exporte: dispatchHebammeGuideCommand, HEBAMME_WINDOW_TOURS
+- `src/modules/hebamme/hebammeTourEn.ts` (656Z ⚠️>600Z) — Exporte: HEBAMME_STEPS_EN, HEBAMME_STEPS_OTHER_LOCALES
+- `src/modules/hebamme/HebammeWelcomeCard.tsx` (108Z) — Exporte: HebammeWelcomeCard
+- `src/modules/hebamme/HebammeWindowHelpButton.tsx` (128Z) — Exporte: HebammeWindowHelpButton
+- `src/modules/moduleRegistry.ts` (131Z) — Exporte: getDefaultEnabledModules, loadEnabledModules, saveEnabledModules, setModuleEnabled, isModuleEnabled, subscribeModuleRegistryChange, MATRIXEL_MODULES
+- `src/modules/osDock/OsDesktopGridEngine.ts` (276Z) — Klassen: OsDesktopGridEngine | Exporte: defaultOsDesktopGridEngine
+- `src/modules/osDock/OsDesktopGridHost.tsx` (481Z) — Exporte: OsDesktopGridHost
+- `src/modules/osDock/OsDockAnchorMenu.tsx` (91Z) — Exporte: OsDockAnchorMenu
+- `src/modules/osDock/OsDockAppRegistry.ts` (140Z) — Klassen: DynamischeDockApp, OsDockAppRegistry | Exporte: OPEN_OS_DOCK_APP_EVENT, defaultOsDockAppRegistry
+- `src/modules/osDock/OsDockContext.tsx` (586Z) — Exporte: useOsDock, OsDockProvider
+- `src/modules/osDock/OsDockSnapFrame.tsx` (276Z) — Exporte: OsDockSnapFrame
+- `src/modules/osDock/OsDockStripItem.tsx` (137Z) — Exporte: OsDockStripItem
+- `src/modules/osDock/osDockTypes.ts` (535Z) — Exporte: isHorizontalDockZone, normalizeDockZoneId, clampPosRatio, computePocketCount, ratioToPocketIndex, pocketIndexToRatio, resolvePanelDepthStep, depthAndSpanToExpandedSize, computePanelPocketSpan, nextExpandedSize, computeDirectionalPanelStep, packZonePanelsWithNeighborShrink
+- `src/modules/osDock/osDockWorkspaceBridge.tsx` (216Z) — Exporte: dispatchOpenOsAppSchrank, dispatchOpenOsKalender, dispatchOpenOsPapierkorb, dispatchOpenOsTerminal, OPEN_OS_TERMINAL_EVENT, OsDockEventListener, OsDockStandardZone, OsDesktopGridStage
+- `src/modules/osDock/OsDockZoneHost.tsx` (417Z) — Exporte: OsDockZoneHost
+- `src/modules/skizzenatelier/GedankenBuchLeiste.tsx` (274Z) — Exporte: GedankenBuchLeiste
+- `src/modules/skizzenatelier/LeinwandZeichenEngine.ts` (524Z) — Klassen: LeinwandZeichenEngine | Exporte: leinwandZeichenEngine
+- `src/modules/skizzenatelier/MappenAlbumFenster.tsx` (368Z) — Exporte: MappenAlbumFenster
+- `src/modules/skizzenatelier/MappenVerwaltung.ts` (268Z) — Klassen: MappenVerwaltung | Exporte: mappenVerwaltung
+- `src/modules/skizzenatelier/PhilosophieSpiegelDienst.ts` (132Z) — Klassen: PhilosophieSpiegelDienst | Exporte: philosophieSpiegelDienst
+- `src/modules/skizzenatelier/SkizzenAtelierBuehne.tsx` (1110Z ⚠️>600Z) — Exporte: SkizzenAtelierBuehne
+- `src/modules/skizzenatelier/SkizzenModelle.ts` (148Z) — Exporte: PAPIER_STIMMUNGEN, FARBRAD_FARBEN, SCHNELL_FARBEN, KINDER_FARBEN, MAPPEN_SPEICHER_SCHLUESSEL
+- `src/modules/skizzenatelier/SkizzenModusProfile.ts` (175Z) — Klassen: SkizzenModusKatalog | Exporte: skizzenModusKatalog
+- `src/modules/skizzenatelier/SkizzenRollerBruecke.ts` (88Z) — Klassen: SkizzenRollerBruecke | Exporte: skizzenRollerBruecke
+- `src/modules/skizzenatelier/SkizzenWerkzeugLeiste.tsx` (646Z ⚠️>600Z) — Exporte: SkizzenWerkzeugLeiste
+- `src/modules/skizzenatelier/StiftZeiger.ts` (51Z) — Klassen: StiftZeiger | Exporte: stiftZeiger
+- `src/modules/terminalBruecke/ChatTerminalBrueckeBlock.tsx` (455Z) — Exporte: istAusfuehrbareShellSprache, ChatTerminalBrueckeBlock
+- `src/modules/terminalBruecke/TerminalBrueckeClient.ts` (276Z) — Klassen: TerminalBrueckeClient | Exporte: terminalBrueckeClient
+- `src/modules/tigerente/TigerentenAppStarter.ts` (74Z) — Klassen: TigerentenAppStarter | Exporte: defaultTigerentenAppStarter
+- `src/modules/tigerente/TigerentenBuehnenAnsicht.tsx` (308Z) — Exporte: TigerentenBuehnenAnsicht
+- `src/modules/tigerente/TigerentenEinstellungsMenu.tsx` (308Z) — Exporte: TigerentenEinstellungsMenu
+- `src/modules/tigerente/TigerentenMotorikEngine.ts` (294Z) — Klassen: TigerentenMotorikEngine | Exporte: INTERACTIVE_SELECTOR
+- `src/modules/tigerente/TigerentenTypen.ts` (124Z) — Exporte: STANDARD_ERWACHSENEN_SETTINGS, STANDARD_KINDER_NEST_SETTINGS, TIGERENTEN_START_REZEPTE
+- `src/modules/ueberGedaechtnis/UeberGedaechtnisDbClient.ts` (108Z) — Klassen: UeberGedaechtnisDbClient | Exporte: ueberGedaechtnisDbClient
+- `src/modules/ueberGedaechtnis/UeberGedaechtnisKartenTab.tsx` (390Z) — Exporte: UeberGedaechtnisKartenTab
+- `src/modules/ueberGedaechtnis/UeberGedaechtnisSchreibBruecke.ts` (84Z) — Exporte: baueKiSchreibAnleitungFuerMemoryDb, wendeKiMemoryDbAktionenAn
+- `src/services/appLockService.ts` (299Z) — Exporte: subscribeAppLockConfigChange, hydrateAppLockPersistentStorage, hashAppLockSecret, getAppLockEnabled, setAppLockEnabled, getAppLockHash, hasAppLockHash, isAppLockActive, shouldStartLocked, setAppLockSecret, verifyAppLockSecret, getAppLockTimeout
+- `src/services/chatSync.ts` (2537Z ⚠️>600Z) — Exporte: setSyncProvider, setCloudSyncEnabled, encryptText, decryptText, isE2EEAvailableForCurrentProvider, messageHasEncryptedOrLockedContent, shouldBlockUnkeyedE2EEOverwrite, isQuotaGuardEnabled, setQuotaGuardEnabled, clearStaleQuotaLocksOnStartup, getFirestoreQuotaMutedUntil, isFirestoreQuotaMuted
+- `src/services/chatSyncUtils.ts` (631Z ⚠️>600Z) — Exporte: notifySyncConfigChanged, subscribeSyncConfigChange, getSyncProvider, setSyncProvider, isCloudSyncEnabled, setCloudSyncEnabled, isLoadLimit30Enabled, setLoadLimit30Enabled, toSafeFirestoreId, truncateUtf8, sanitizeCategory, isValidThinkingMode
+- `src/services/cryptoService.ts` (1024Z ⚠️>600Z) — Exporte: subscribeE2EEConfigChange, hydrateE2EEPersistentStorage, getE2EEEnabled, setE2EEEnabled, getE2EEPassphrase, setE2EEPassphrase, isE2EEActive, isE2EEEncryptedValue, isE2EELockedPlaceholder, hasEncryptedOrLockedPrefix, computeE2EEKeyCheckId, encryptTextIfActive
+- `src/services/llm/CloudModelCatalog.ts` (270Z) — Klassen: CloudModelCatalog | Exporte: parseCloudModelKey, toCloudModelKey, isCloudProviderConfigured, getCloudModelCatalogItem, getEnabledCloudModelsList, formatNumCtxShort, getCloudModelDefaultThinking, getModelDefaults, defaultCloudModelCatalog
+- `src/services/llm/cloudModelCatalogData.ts` (604Z ⚠️>600Z) — Exporte: CLOUD_PROVIDERS, DEFAULT_ENABLED_CLOUD_MODELS, GEMINI_CLOUD_MODELS, EXTERNAL_CLOUD_MODELS, ALL_CURATED_CLOUD_MODELS, DEFAULT_PROFILES, CONTEXT_WINDOW_OPTIONS
+- `src/services/llm/LocalEngineRouter.ts` (646Z ⚠️>600Z) — Klassen: LocalEngineRouter | Exporte: normalizeBaseUrl, getLocalProfileUrls, subscribeLocalRouteChange, getActiveLocalRouteInfo, clearLocalRouteCache, resolveActiveOllamaUrl, fetchTarget, discoverLocalModels, OLLAMA_PRIMARY_URL_STORAGE_KEY, OLLAMA_FALLBACK_URL_STORAGE_KEY, defaultLocalEngineRouter, fetchLocalTarget
+- `src/services/llm/LocalWebResearcher.ts` (348Z) — Klassen: LocalWebResearcher | Exporte: extractUrlsFromPrompt, runLocalWebResearch, defaultLocalWebResearcher
+- `src/services/llm/providers/ExternalCloudProvider.ts` (642Z ⚠️>600Z) — Klassen: ExternalCloudProvider | Exporte: defaultExternalCloudProvider
+- `src/services/llm/providers/GeminiDirectProvider.ts` (398Z) — Klassen: GeminiDirectProvider | Exporte: defaultGeminiDirectProvider
+- `src/services/llm/providers/LlmAttachmentHelper.ts` (123Z) — Klassen: LlmAttachmentHelper | Exporte: buildTextWithFileAttachments, extractPdfTextsForMessages, RECALL_CHAT_HISTORY_OPENAI_TOOL, defaultLlmAttachmentHelper
+- `src/services/llm/providers/LlmStreamProviderTypes.ts` (71Z)
+- `src/services/llm/providers/OllamaStreamProvider.ts` (334Z) — Klassen: OllamaStreamProvider | Exporte: defaultOllamaStreamProvider
+- `src/services/llm/providers/OpenAiCompatProvider.ts` (410Z) — Klassen: OpenAiCompatProvider | Exporte: defaultOpenAiCompatProvider
+- `src/services/llm/SystemPromptBuilder.ts` (140Z) — Klassen: SystemPromptBuilder | Exporte: formatCurrentGermanDate, detectModelHandoff, buildDynamicSystemPrompt, defaultSystemPromptBuilder
+- `src/services/llm/WakeOnLanService.ts` (322Z) — Klassen: WakeOnLanService | Exporte: subscribeWolConfigChange, loadWolConfig, saveWolConfig, triggerWakePc, WOL_ENABLED_STORAGE_KEY, WOL_URL_VPN_STORAGE_KEY, WOL_URL_LAN_STORAGE_KEY, WOL_MAC_STORAGE_KEY, WOL_DEVICES_STORAGE_KEY, DEFAULT_WOL_URL_LAN, DEFAULT_WOL_URL_VPN, DEFAULT_WOL_MAC
+- `src/services/llmClient.ts` (680Z ⚠️>600Z) — Exporte: checkCloudHealth, checkGeminiHealth, fetchCloudProviderModels, streamChatCompletion
+- `src/services/localDiskVault.ts` (898Z ⚠️>600Z) — Exporte: countMessagesInVaultConversations, storeMediaInIdbV2, getMediaBase64FromVault, getVaultMediaSyncUrl, hydrateMessagesMediaForLlm, offloadConversationMediaToVault, loadStateFromLocalVault, loadSingleChatFromVault, searchVaultOfflineChats, saveStateToLocalVault, hydrateAllConversationsFromVaultForBackup, persistImportedConversationsToVault
+- `src/services/memoryService.ts` (2321Z ⚠️>600Z) — Exporte: isWorkbenchContextEnabled, setWorkbenchContextEnabled, subscribeWorkbenchContextChange, isWorkbenchEmergencyCodeEnabled, setWorkbenchEmergencyCodeEnabled, createDefaultGlobalMemory, loadGlobalMemory, saveGlobalMemory, subscribeGlobalMemoryChange, pinBlockToGlobalMemory, removeGlobalMemoryPin, hasGlobalMemoryContent
+- `src/services/nativeCloud/GeminiToolBlockStreamBuffer.ts` (150Z) — Klassen: GeminiToolBlockStreamBuffer
+- `src/services/nativeCloud/NativeAnthropicStreamer.ts` (252Z) — Klassen: NativeAnthropicStreamer
+- `src/services/nativeCloud/NativeCloudCatalogService.ts` (221Z) — Exporte: testNativeCloudApiKey, fetchNativeGeminiModels, fetchNativeCloudProviderModels
+- `src/services/nativeCloud/NativeCloudHelpers.ts` (179Z) — Exporte: buildExternalProviderHeaders, formatExternalCloudError, extractReadableGeminiApiError, formatGeminiErrorMessage, readResponseTextLines, requireNativeKey
+- `src/services/nativeCloud/nativeCloudTypes.ts` (118Z) — Exporte: getExternalProviderMeta, GEMINI_REST_BASE, DIRECT_IMAGE_MODELS, GEMINI_4_THINKING_MODELS, ALLOWED_ASPECT_RATIOS, ALLOWED_UTILITY_MODELS
+- `src/services/nativeCloud/NativeCloudUtilities.ts` (404Z) — Exporte: nativeRouteThinking, nativeCompressMemoryChunk, nativeTranscribeAudio, nativeGenerateGeminiTts
+- `src/services/nativeCloud/NativeExternalCloudStreamer.ts` (431Z) — Exporte: streamNativeExternalCloudChat
+- `src/services/nativeCloud/NativeGeminiArchiveRecall.ts` (180Z) — Klassen: NativeGeminiArchiveRecall
+- `src/services/nativeCloud/NativeGeminiImageExecutor.ts` (178Z) — Klassen: NativeGeminiImageExecutor
+- `src/services/nativeCloud/NativeGeminiStreamer.ts` (577Z) — Exporte: streamNativeGeminiChat
+- `src/services/nativeCloud/NativeGeminiToolExecutor.ts` (317Z) — Klassen: NativeGeminiToolExecutor
+- `src/services/nativeCloud/NativeGeminiWebResearcher.ts` (175Z) — Exporte: runNativeGeminiWebResearch
+- `src/services/nativeCloud/NativeToolCallParser.ts` (368Z) — Exporte: buildZeroThinkingConfig, buildChatThinkingConfig, normalizeAspectRatioValue, tryParseJsonFlexible, extractImageToolCallFromText, getCompleteJsonEndIndex, GENERATE_IMAGE_DECLARATION, RECALL_CHAT_HISTORY_DECLARATION, IMAGE_PARAM_KEYS
+- `src/services/nativeCloud/OpenAiStreamAttachmentExtractor.ts` (271Z) — Klassen: OpenAiStreamAttachmentExtractor | Exporte: extractOpenAiContentText, extractOpenAiReasoningText
+- `src/services/nativeCloudClient.ts` (27Z)
+- `src/services/nativeHttp.ts` (122Z) — Exporte: nativeFetch
+- `src/services/notesTodoStorage.ts` (1613Z ⚠️>600Z) — Exporte: createDefaultNotesTodoCategories, loadNotesTodoBoardState, saveNotesTodoBoardState, loadNotesTodoCategories, loadBoardTombstones, saveBoardTombstones, saveNotesTodoCategories, exportNotesTodoBoardSnapshot, serializeNotesTodoBoardForSync, mergeOrRestoreNotesTodoBoard, subscribeNotesTodoChanges, getOpenTodoStats
+- `src/services/p2p/LightweightMqttWssChannel.ts` (279Z) — Klassen: LightweightMqttWssChannel
+- `src/services/p2p/P2PAttachmentStore.ts` (195Z) — Exporte: registerAttachmentBlob, registerCompactAttachmentBlob, getAttachmentBlob, getAttachmentObjectUrl, uint8ToBase64, base64ToUint8, base64ToBlob, blobToBase64, resolveAttachmentBinaryBlob, packBinaryChunkFrame, unpackBinaryChunkFrame
+- `src/services/p2p/P2PLifecycleGuard.ts` (303Z) — Klassen: P2PLifecycleGuard
+- `src/services/p2p/P2PManualHandshake.ts` (207Z) — Klassen: P2PManualHandshake
+- `src/services/p2p/P2POutboundMessenger.ts` (364Z) — Klassen: P2POutboundMessenger
+- `src/services/p2p/P2PRoomCrypto.ts` (192Z) — Klassen: P2PRoomCrypto | Exporte: generateRoomCode
+- `src/services/p2p/P2PSignalingHub.ts` (548Z) — Klassen: P2PSignalingHub
+- `src/services/p2p/p2pTypes.ts` (413Z) — Exporte: getStoredP2PRoomCode, setStoredP2PRoomCode, isP2PAutoConnectEnabled, setP2PAutoConnectEnabled, getStoredP2PBoundConvId, setStoredP2PBoundConvId, touchP2PSessionActivity, clearP2PSessionActivity, isP2PSessionFreshForAutoReconnect, P2P_DATA_CHANNEL_LABEL, P2P_CHUNK_SIZE_BYTES, P2P_JSON_CHUNK_CHARS
+- `src/services/p2p/P2PWebRtcPeerManager.ts` (620Z ⚠️>600Z) — Klassen: P2PWebRtcPeerManager
+- `src/services/p2p/P2PWirePacketRouter.ts` (356Z) — Klassen: P2PWirePacketRouter
+- `src/services/p2p/P2PWireTransport.ts` (532Z) — Klassen: P2PWireTransport
+- `src/services/p2pSync.ts` (995Z ⚠️>600Z) — Klassen: P2PSyncEngine | Exporte: p2pSync
+- `src/services/pdfExport.ts` (653Z ⚠️>600Z) — Exporte: exportConversationToPdf, exportSingleMessageToPdf
+- `src/services/secureKeyStore.ts` (109Z) — Exporte: isNativeApp, normalizeSecureProvider, getApiKey, setApiKey, removeApiKey, hasApiKey, getAllProviderKeyStatuses, getSecureKeyStoreStatus
+- `src/services/settingsBackupCrypto.ts` (555Z) — Exporte: isExcludedSettingsStorageKey, collectSettingsBackupPayload, encryptSettingsBackup, decryptAndRestoreSettingsBackup, SETTINGS_BACKUP_FORMAT, SETTINGS_BACKUP_FILENAME
+- `src/services/supabaseChatSync.ts` (1899Z ⚠️>600Z) — Exporte: fetchConversationsOnceSupabase, subscribeConversationsSupabase, subscribeConversationMessagesSupabase, fetchConversationMessagesDeltaOnceSupabase, fetchOlderConversationMessagesSupabase, fetchAllRemainingOlderMessagesSupabase, fetchConversationMessagesOnceSupabase, saveTurnMessageToCloudSupabase, togglePinConversationInCloudSupabase, setConversationCategoryInCloudSupabase, batchSetConversationsCategoryInCloudSupabase, toggleArchiveConversationInCloudSupabase
+- `src/services/ttsService.ts` (579Z) — Exporte: stopAllActiveSpeech, cleanTextForSpeech, findBundledHebammeMp3, startHybridSpeech, startTwoStageIntroSpeech, preloadGeminiTtsClip, preloadGeminiTtsClipDetailed
+- `src/supabase.ts` (614Z ⚠️>600Z) — Exporte: subscribeSupabaseConfigChange, hydrateSupabasePersistentStorage, getStoredSupabaseEmail, setStoredSupabaseEmail, sanitizeSupabaseUrl, isValidSupabaseUrl, getSupabaseConfigInfo, isSupabaseConfigured, loadSupabaseServerConfig, saveSupabaseCredentials, clearSupabaseCredentials, getSupabaseRoomId
+- `src/types.ts` (2Z)
+- `src/types/chat.ts` (247Z)
+- `src/utils/cacheManager.ts` (448Z) — Exporte: makeActiveModelCacheKey, makeLocalModelSlotKey, resolveModelCacheSpec, loadCacheCompressionPrefs, saveCacheCompressionPrefs, invalidateConversationCache, notifyLocalModelSlotClaimed, markConversationCacheWarm, getPearlThermalStatus, subscribeCacheStateChange, resolveAdaptiveMemorySizing, DEFAULT_CACHE_PREFS
+- `src/utils/clipboardBridge.ts` (40Z) — Exporte: copyTextReliable
+- `src/utils/composerWarners.ts` (29Z) — Exporte: loadComposerWarnerPrefs, updateComposerWarnerPrefs, subscribeComposerWarnerPrefs
+- `src/utils/costEstimator.ts` (124Z) — Exporte: ingestCloudModelPriceHints, estimateMessageCost, formatCostBadgeText
+- `src/utils/documentTool.ts` (371Z) — Exporte: isPureImageGenerationModel, generateDocumentAttachment, CREATE_DOCUMENT_GEMINI_DECLARATION, CREATE_DOCUMENT_OPENAI_TOOL, CREATE_DOCUMENT_SYSTEM_HINT
+- `src/utils/exportFile.ts` (403Z) — Exporte: saveTextToMatrixelHome, saveBlobToMatrixelHome, exportFileCrossPlatform, saveImageBlobOnAndroidNative, saveAttachmentBlobOnAndroidNative, saveImageCrossPlatform, MatrixelMedia
+- `src/utils/flightRecorder.ts` (69Z) — Exporte: logFlightEvent, getFlightLogEntries, formatFlightLogText, installGlobalFlightRecorder
+- `src/utils/imageCompressor.ts` (174Z) — Exporte: getImageCompressionMode, setImageCompressionMode, subscribeImageCompressionMode, compressImageFileForAi
+- `src/utils/mermaidSvgRenderer.ts` (204Z) — Exporte: renderMermaidToSvg
+- `src/utils/modelHealth.ts` (135Z) — Exporte: isEmbeddingOnlyModel, humanizeModelError, buildAllAssistantModelGroups, pickFirstAvailableAssistantModel, checkVisionTargetWarning, checkMemoryHealthWarning
+- `src/utils/ollamaPowerTools.ts` (68Z) — Exporte: runOllamaFillInTheMiddle, searchLocalTreasure, buildOllamaStrictJsonFormat
+- `src/utils/pdfTextExtractor.ts` (107Z) — Exporte: extractLocalPdfText
+- `src/utils/projectInspectorTool.ts` (515Z) — Exporte: isProjectInspectorEnabled, setProjectInspectorEnabled, isProjectInspectorToolName, probeWorkbenchInspectorAvailable, executeProjectInspectorTool, PROJECT_INSPECTOR_SYSTEM_HINT, PROJECT_INSPECTOR_OPENAI_TOOLS, PROJECT_INSPECTOR_STORAGE_KEY, PROJECT_INSPECTOR_GEMINI_DECLARATIONS
+- `src/utils/systemManualMemory.ts` (339Z) — Exporte: isManualModeEnabled, setManualModeEnabled, subscribeManualModeChange, getSystemManualBasePrompt, inspectManualAugmentation, buildManualAugmentationForMessage, formatManualAuditTag, stripManualAuditTag, isManualHelpActive, setManualHelpActive, subscribeManualHelpMode, MANUAL_MODE_STORAGE_KEY
+- `src/version.ts` (3Z) — Exporte: APP_VERSION, APP_FULL_VERSION

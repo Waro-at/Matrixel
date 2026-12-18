@@ -1,0 +1,10 @@
+{
+  "id": "laufwerke-treiber",
+  "titel": "Laufwerke & Treiber",
+  "icon": "💽",
+  "beschreibung": "Grafische Partitions-Balken, sicherer USB-Formatierer & Linux-Kernel-Treiber-Inspektor (ohne Fremd-GUI).",
+  "version": "1.0.0",
+  "erlaubteSpalten": ["dock", "voll"],
+  "rechte": ["data"],
+  "mehrfachInstanz": false
+}

@@ -11,6 +11,7 @@ export interface ServerLaufzeitAppInfo {
   erlaubteSpalten: string[];
   rechte: MatrixelAppRecht[];
   hatCode: boolean;
+  mehrfachInstanz?: boolean;
 }
 
 export interface AppSnapshotEintrag {

@@ -1,0 +1,15 @@
+{
+  "id": "augen-lied",
+  "titel": "Augen-Lied & Ein-Augen-Ruf",
+  "icon": "👁️",
+  "beschreibung": "Spielt die eigene Regenbogenhaut wie eine Schallplatte als persönliches Spieluhr-Lied ab (Ars-Electronica-Hommage) + Ein-Augen-Kompass gegen stummes Wegschieben.",
+  "version": "1.0.0",
+  "erlaubteSpalten": [
+    "voll",
+    "spalte"
+  ],
+  "rechte": [
+    "data",
+    "ai"
+  ]
+}

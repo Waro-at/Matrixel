@@ -28,6 +28,7 @@ import { registriereOsSpeicherRouten } from './server/routes/osSpeicherRouten.ts
 import { registriereOsModellKatalogRouten } from './server/routes/osModellKatalogRouten.ts';
 import { registriereOsHousekeepingRouten } from './server/routes/osHousekeepingRouten.ts';
 import { registriereOsHardwareRouten } from './server/routes/osHardwareRouten.ts';
+import { registriereOsLinuxWerkzeugeRouten } from './server/routes/osLinuxWerkzeugeRouten.ts';
 import { registriereOsTrashUndMigrationRouten } from './server/routes/osTrashUndMigrationRouten.ts';
 
 
@@ -100,6 +101,7 @@ async function createServer() {
   registriereOsModellKatalogRouten(app);
   registriereOsHousekeepingRouten(app);
   registriereOsHardwareRouten(app);
+  registriereOsLinuxWerkzeugeRouten(app);
   registriereOsTrashUndMigrationRouten(app);
   registerHealthP2PAndAuthGuard(app);
   registerVaultAndConfigRoutes(app);

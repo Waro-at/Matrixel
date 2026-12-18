@@ -1,0 +1,10 @@
+{
+  "id": "foto-galerie",
+  "titel": "Foto-Galerie Deluxe",
+  "icon": "📸",
+  "beschreibung": "Polaroid-Wühltisch, Ken-Burns-Kino-Diashow mit Ambient-Klang & Live-Dunkelkammer-Filtern!",
+  "version": "1.1.0",
+  "erlaubteSpalten": ["dock", "voll"],
+  "rechte": ["data", "files"],
+  "mehrfachInstanz": true
+}

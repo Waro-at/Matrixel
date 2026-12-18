@@ -1,6 +1,8 @@
 import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { FolderAiAccessLevel } from '../../core/settings/WorkspaceFolderDomain';
+import { useTranslation } from '../../i18n/LanguageContext';
 import {
   Check,
   Copy,
@@ -17,7 +19,12 @@ import {
   Pencil,
   RotateCcw,
   Trash2,
+  Archive,
+  FolderArchive,
+  Printer,
+  Shield,
   Unlock,
+  Zap,
 } from 'lucide-react';
 import {
   defaultFileManagerClient,
@@ -28,6 +35,7 @@ import {
 export type DateiSortierModus = 'name' | 'datum' | 'groesse';
 
 const BILD_ENDUNGEN = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
+const AUSFUEHRBAR_ENDUNGEN = new Set(['.sh', '.py', '.appimage', '.run', '.bin']);
 
 export function istBildDatei(item: MatrixelFileItem): boolean {
   return !item.isDir && BILD_ENDUNGEN.has((item.ext || '').toLowerCase());
@@ -151,8 +159,15 @@ export interface DateiKontextMenueProps {
   onOpen: (item: MatrixelFileItem) => void;
   onSendToChat?: (item: MatrixelFileItem) => void;
   onToggleLock: (item: MatrixelFileItem) => void;
+  onUpdatePermissions?: (
+    item: MatrixelFileItem,
+    patch: { writable?: boolean; executable?: boolean; aiAccess?: FolderAiAccessLevel }
+  ) => Promise<void> | void;
   onRename?: (item: MatrixelFileItem, newName: string) => Promise<void> | void;
   onTrashOrRestore?: (item: MatrixelFileItem) => void;
+  onZipItem?: (item: MatrixelFileItem) => void;
+  onUnzipItem?: (item: MatrixelFileItem) => void;
+  onPrintItem?: (item: MatrixelFileItem) => void;
   onCopiedNotice?: (msg: string) => void;
 }
 
@@ -167,18 +182,29 @@ export const DateiKontextMenue: React.FC<DateiKontextMenueProps> = ({
   onOpen,
   onSendToChat,
   onToggleLock,
+  onUpdatePermissions,
   onRename,
   onTrashOrRestore,
+  onZipItem,
+  onUnzipItem,
+  onPrintItem,
   onCopiedNotice,
 }) => {
+  const { t } = useTranslation();
+  const lowerName = item.name.toLowerCase();
+  const istArchiv = !item.isDir && /\.(zip|tar\.gz|tgz|tar)$/i.test(lowerName);
+  const istDruckbar = !item.isDir && /\.(pdf|png|jpe?g|webp|txt|md|csv)$/i.test(lowerName);
+  const kannAusfuehrbarSein = !item.isDir && AUSFUEHRBAR_ENDUNGEN.has((item.ext || '').toLowerCase());
+
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [renameMode, setRenameMode] = useState(false);
   const [draftName, setDraftName] = useState(item.name);
+  const [showPerms, setShowPerms] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const safeLeft = Math.max(8, Math.min(x, window.innerWidth - 252));
-  const safeTop = Math.max(8, Math.min(y, window.innerHeight - 340));
+  const safeLeft = Math.max(8, Math.min(x, window.innerWidth - 274));
+  const safeTop = Math.max(8, Math.min(y, window.innerHeight - 400));
 
   useEffect(() => {
     const onDown = (ev: MouseEvent | TouchEvent) => {
@@ -202,13 +228,15 @@ export const DateiKontextMenue: React.FC<DateiKontextMenueProps> = ({
   const fullDisplayPath = `${homePathLabel.replace(/\/$/, '')}/${item.relPath}`;
   const isLocked = item.aiAccess === 'locked';
   const isReadOnly = item.aiAccess === 'read-only';
+  const istBeschreibbar = item.writable !== false;
+  const istAusfuehrbar = Boolean(item.executable);
 
   const handleCopyPath = async () => {
     try {
       await navigator.clipboard.writeText(fullDisplayPath);
       setCopied(true);
       onCopiedNotice?.(`📋 Pfad kopiert: ${fullDisplayPath}`);
-      window.setTimeout(() => onClose(), 350);
+      window.setTimeout(() => onClose(), 300);
     } catch {
       onCopiedNotice?.(fullDisplayPath);
       onClose();
@@ -226,27 +254,36 @@ export const DateiKontextMenue: React.FC<DateiKontextMenueProps> = ({
   };
 
   const itemBtn =
-    'w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium text-left text-[#1F1F1F] dark:text-[#F1F5F9] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer';
+    'w-full flex items-center gap-2.5 rounded-[var(--mx-radius-btn,10px)] px-2.5 py-2 text-xs font-semibold text-left hover:bg-[var(--lumina-surface)] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed';
 
   return createPortal(
     <div
       ref={menuRef}
-      style={{ left: safeLeft, top: safeTop }}
-      onContextMenu={(e) => e.preventDefault()}
-      className="fixed z-[260] w-[240px] rounded-2xl border border-black/12 dark:border-white/15 bg-white/95 dark:bg-[#141821]/95 backdrop-blur-xl p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.28)] select-none"
+      style={{ left: safeLeft, top: safeTop, zIndex: 9980 }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      className="mx-ui-modal fixed w-[264px] p-2 select-none text-xs"
     >
-      <div className="px-2.5 py-1.5 border-b border-black/8 dark:border-white/10">
-        <div className="text-xs font-bold text-[#1F1F1F] dark:text-white truncate">{item.name}</div>
-        <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">
+      <div className="px-2.5 py-1.5 border-b border-[var(--mx-divider-color)]">
+        <div className="text-xs font-extrabold truncate flex items-center gap-1.5">
+          {!istBeschreibbar && <span title="Schreibgeschützt">🛡️</span>}
+          <span className="truncate">{item.name}</span>
+        </div>
+        <div className="text-[10px] mx-ui-muted truncate">
           {item.isDir ? 'Ordner' : formatHumanBytes(item.sizeBytes)}
+          {!istBeschreibbar ? ' · Schreibgeschützt' : ''}
           {item.mtimeMs ? ` · ${formatDateiDatumKurz(item.mtimeMs)}` : ''}
         </div>
       </div>
 
       {renameMode ? (
         <div className="p-2 space-y-2">
-          <div className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
-            ✏️ Neuer Name:
+          <div className="text-[11px] font-bold text-[var(--lumina-accent-text)]">
+            ✏️ {item.isDir ? 'Ordner umbenennen:' : 'Datei umbenennen:'}
           </div>
           <input
             type="text"
@@ -257,20 +294,20 @@ export const DateiKontextMenue: React.FC<DateiKontextMenueProps> = ({
               if (e.key === 'Enter') void submitRename();
               if (e.key === 'Escape') setRenameMode(false);
             }}
-            className="w-full rounded-xl border border-black/15 dark:border-white/20 bg-white dark:bg-black/40 px-2.5 py-1.5 text-xs text-[#1F1F1F] dark:text-white outline-none focus:border-[var(--lumina-accent)]"
+            className="mx-ui-input w-full px-2.5 py-1.5 text-xs font-semibold"
           />
           <div className="flex justify-end gap-1.5">
             <button
               type="button"
               onClick={() => setRenameMode(false)}
-              className="rounded-lg px-2.5 py-1 text-[11px] bg-black/8 dark:bg-white/10 text-[#1F1F1F] dark:text-white"
+              className="mx-ui-btn px-2.5 py-1 text-[11px] font-bold cursor-pointer"
             >
               Abbrechen
             </button>
             <button
               type="button"
               onClick={() => void submitRename()}
-              className="rounded-lg px-2.5 py-1 text-[11px] font-bold bg-[var(--lumina-accent)] text-white"
+              className="mx-ui-btn-primary px-2.5 py-1 text-[11px] font-extrabold cursor-pointer"
             >
               Speichern
             </button>
@@ -287,7 +324,7 @@ export const DateiKontextMenue: React.FC<DateiKontextMenueProps> = ({
             className={itemBtn}
           >
             <FolderOpen className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
-            <span>{item.isDir ? 'Ordner öffnen' : 'Öffnen / Vorschau'}</span>
+            <span>{item.isDir ? 'Ordner öffnen' : 'Öffnen / Bearbeiten'}</span>
           </button>
 
           {!isTrashDir && !item.isDir && !isLocked && onSendToChat && (
@@ -304,89 +341,177 @@ export const DateiKontextMenue: React.FC<DateiKontextMenueProps> = ({
             </button>
           )}
 
-          {!isTrashDir && !isRootCore && onRename && (
+          {!isTrashDir && onRename && (
             <button
               type="button"
+              disabled={isRootCore}
+              title={isRootCore ? 'Fester System-Ordner kann nicht umbenannt werden' : undefined}
               onClick={() => {
                 setDraftName(item.name);
                 setRenameMode(true);
               }}
               className={itemBtn}
             >
-              <Pencil className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span>Umbenennen…</span>
+              <Pencil className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
+              <span>{isRootCore ? 'Umbenennen (System-Ordner)' : 'Umbenennen…'}</span>
             </button>
+          )}
+
+          {/* Zahlenfreie Datei- & Ordner-Rechte */}
+          {!isTrashDir && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowPerms((v) => !v)}
+                className={itemBtn}
+              >
+                <Shield className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
+                <span>Rechte & KI-Schutz {showPerms ? '▴' : '▾'}</span>
+              </button>
+
+              {showPerms && (
+                <div className="mx-ui-subcard mx-1.5 my-1 p-2 space-y-2">
+                  {/* 1. Menschen-Schutz ohne Zahlen */}
+                  <div className="space-y-1">
+                    <div className="text-[10px] uppercase tracking-wider font-extrabold mx-ui-muted">
+                      👥 Änderungs-Schutz
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        disabled={!onUpdatePermissions}
+                        onClick={async () => {
+                          await onUpdatePermissions?.(item, { writable: true });
+                          onClose();
+                        }}
+                        className={`${istBeschreibbar ? 'mx-ui-btn-primary' : 'mx-ui-btn'} py-1 px-1.5 text-[10px] font-extrabold cursor-pointer`}
+                      >
+                        ✏️ Bearbeitbar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!onUpdatePermissions}
+                        onClick={async () => {
+                          await onUpdatePermissions?.(item, { writable: false });
+                          onClose();
+                        }}
+                        className={`${!istBeschreibbar ? 'mx-ui-btn-primary' : 'mx-ui-btn'} py-1 px-1.5 text-[10px] font-extrabold cursor-pointer`}
+                      >
+                        🛡️ Geschützt
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Optional: Skript/AppImage ausführbar */}
+                  {kannAusfuehrbarSein && onUpdatePermissions && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onUpdatePermissions(item, { executable: !istAusfuehrbar });
+                        onClose();
+                      }}
+                      className={`${istAusfuehrbar ? 'mx-ui-btn-primary' : 'mx-ui-btn'} w-full py-1 px-2 text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer`}
+                    >
+                      <Zap className="w-3 h-3" />
+                      <span>{istAusfuehrbar ? 'Als Programm ausführbar ✓' : 'Als Programm erlauben'}</span>
+                    </button>
+                  )}
+
+                  {/* 2. KI-Zugriff in 3 klaren Stufen */}
+                  <div className="space-y-1">
+                    <div className="text-[10px] uppercase tracking-wider font-extrabold mx-ui-muted">
+                      🤖 KI-Zugriff
+                    </div>
+                    {item.fixedLock ? (
+                      <div className="text-[10px] font-bold">🔒 Privat-Ordner ist dauerhaft gesperrt</div>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-1">
+                        {([
+                          { id: 'read-write' as const, label: '🔓 Offen', Icon: Unlock },
+                          { id: 'read-only' as const, label: '👁️ Lesen', Icon: Eye },
+                          { id: 'locked' as const, label: '🔒 Schloss', Icon: Lock },
+                        ]).map((st) => {
+                          const aktiv = item.aiAccess === st.id;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={async () => {
+                                if (onUpdatePermissions) {
+                                  await onUpdatePermissions(item, { aiAccess: st.id });
+                                } else {
+                                  onToggleLock(item);
+                                }
+                                onClose();
+                              }}
+                              className={`${aktiv ? 'mx-ui-btn-primary' : 'mx-ui-btn'} py-1 px-1 text-[10px] font-extrabold cursor-pointer truncate`}
+                            >
+                              {st.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           <button type="button" onClick={() => void handleCopyPath()} className={itemBtn}>
             {copied ? (
-              <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <Check className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
             ) : (
-              <Copy className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+              <Copy className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
             )}
             <span>Pfad kopieren</span>
           </button>
 
-          {!isTrashDir && (
-            <button
-              type="button"
-              disabled={item.fixedLock}
-              onClick={() => {
-                onToggleLock(item);
-                onClose();
-              }}
-              className={`${itemBtn} ${item.fixedLock ? 'opacity-50 cursor-not-allowed' : ''}`}
-            >
-              {isLocked ? (
-                <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              ) : isReadOnly ? (
-                <Eye className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-              ) : (
-                <Unlock className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              )}
-              <span>
-                {item.fixedLock
-                  ? '🔒 Privat (dauerhaft geschützt)'
-                  : isLocked
-                    ? '🔒 KI-Schloss → Nur Lesen'
-                    : isReadOnly
-                      ? '👁️ Nur Lesen → KI erlauben'
-                      : '🔓 Offen → 🔒 KI-Schloss zu!'}
-              </span>
+          {!isTrashDir && onZipItem && (
+            <button type="button" onClick={() => { onZipItem(item); onClose(); }} className={itemBtn}>
+              <Archive className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
+              <span>{t('os.tools.zipMenu')}</span>
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setShowInfo((v) => !v)}
-            className={itemBtn}
-          >
-            <Info className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
-            <span>Datei-Info {showInfo ? '▴' : '▾'}</span>
+          {!isTrashDir && istArchiv && onUnzipItem && (
+            <button type="button" onClick={() => { onUnzipItem(item); onClose(); }} className={itemBtn}>
+              <FolderArchive className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
+              <span>{t('os.tools.unzipMenu')}</span>
+            </button>
+          )}
+
+          {!isTrashDir && istDruckbar && onPrintItem && (
+            <button type="button" onClick={() => { onPrintItem(item); onClose(); }} className={itemBtn}>
+              <Printer className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
+              <span>{t('os.tools.printMenu')}</span>
+            </button>
+          )}
+
+          <button type="button" onClick={() => setShowInfo((v) => !v)} className={itemBtn}>
+            <Info className="w-3.5 h-3.5 mx-ui-muted shrink-0" />
+            <span>Eigenschaften {showInfo ? '▴' : '▾'}</span>
           </button>
 
           {showInfo && (
-            <div className="mx-2 my-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] p-2 text-[10px] text-[#475569] dark:text-[#CBD5E1] space-y-0.5 font-mono break-all">
-              <div>Pfad: {fullDisplayPath}</div>
-              {!item.isDir && <div>Größe: {formatHumanBytes(item.sizeBytes)} ({item.sizeBytes} B)</div>}
-              {item.mtimeMs > 0 && <div>Geändert: {new Date(item.mtimeMs).toLocaleString('de-DE')}</div>}
-              <div>KI-Schutz: {isLocked ? '🔒 Gesperrt' : isReadOnly ? '👁️ Nur Lesen' : '🔓 Offen'}</div>
+            <div className="mx-ui-subcard mx-1.5 my-1 p-2 text-[10px] space-y-0.5 break-all">
+              <div><strong>Pfad:</strong> {fullDisplayPath}</div>
+              {!item.isDir && <div><strong>Größe:</strong> {formatHumanBytes(item.sizeBytes)}</div>}
+              {item.mtimeMs > 0 && <div><strong>Geändert:</strong> {new Date(item.mtimeMs).toLocaleString('de-DE')}</div>}
+              <div><strong>Schutz:</strong> {istBeschreibbar ? '✏️ Frei bearbeitbar' : '🛡️ Schreibgeschützt'}</div>
+              <div><strong>KI:</strong> {isLocked ? '🔒 Gesperrt' : isReadOnly ? '👁️ Nur Lesen' : '🔓 Offen'}</div>
             </div>
           )}
 
-          {!isRootCore && onTrashOrRestore && (
-            <div className="pt-1 mt-1 border-t border-black/8 dark:border-white/10">
+          {!isRootCore && istBeschreibbar && onTrashOrRestore && (
+            <div className="pt-1 mt-1 border-t border-[var(--mx-divider-color)]">
               <button
                 type="button"
                 onClick={() => {
                   onTrashOrRestore(item);
                   onClose();
                 }}
-                className={`${itemBtn} ${
-                  isTrashDir
-                    ? 'text-emerald-700 dark:text-emerald-300'
-                    : 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/12'
-                }`}
+                className={`${itemBtn} ${isTrashDir ? 'text-[var(--lumina-accent-text)]' : 'text-rose-500'}`}
               >
                 {isTrashDir ? (
                   <>
@@ -408,7 +533,6 @@ export const DateiKontextMenue: React.FC<DateiKontextMenueProps> = ({
     document.body
   );
 };
-
 
 export interface MatrixelKontextMenueEintrag {
   id: string;
@@ -441,9 +565,9 @@ export class MatrixelKontextMenueBauer {
     return this;
   }
 
-  public mitSchliessen(onClose: () => void, label = "✕ Schließen"): this {
-    return this.fuegeTrennlinieHinzu("sep-close").fuegeEintragHinzu({
-      id: "close",
+  public fuegeSchliessenHinzu(onClose: () => void, label = 'Schließen'): this {
+    return this.fuegeTrennlinieHinzu('sep-close').fuegeEintragHinzu({
+      id: 'close',
       label,
       onClick: onClose,
     });
@@ -459,7 +583,7 @@ export class MatrixelKontextMenue extends React.Component<MatrixelKontextMenuePr
 
   private readonly handleWindowClick = () => this.props.onClose();
   private readonly handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") this.props.onClose();
+    if (e.key === 'Escape') this.props.onClose();
   };
   private readonly handleOtherMenuOpen = (e: Event) => {
     const custom = e as CustomEvent<{ menuId?: string }>;
@@ -469,16 +593,16 @@ export class MatrixelKontextMenue extends React.Component<MatrixelKontextMenuePr
   };
 
   public componentDidMount(): void {
-    window.dispatchEvent(new CustomEvent("matrixel:close-all-context-menus", { detail: { menuId: this.menuId } }));
-    window.addEventListener("click", this.handleWindowClick);
-    window.addEventListener("keydown", this.handleKeyDown);
-    window.addEventListener("matrixel:close-all-context-menus", this.handleOtherMenuOpen);
+    window.dispatchEvent(new CustomEvent('matrixel:close-all-context-menus', { detail: { menuId: this.menuId } }));
+    window.addEventListener('click', this.handleWindowClick);
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('matrixel:close-all-context-menus', this.handleOtherMenuOpen);
   }
 
   public componentWillUnmount(): void {
-    window.removeEventListener("click", this.handleWindowClick);
-    window.removeEventListener("keydown", this.handleKeyDown);
-    window.removeEventListener("matrixel:close-all-context-menus", this.handleOtherMenuOpen);
+    window.removeEventListener('click', this.handleWindowClick);
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('matrixel:close-all-context-menus', this.handleOtherMenuOpen);
   }
 
   public render(): React.ReactNode {
@@ -486,29 +610,27 @@ export class MatrixelKontextMenue extends React.Component<MatrixelKontextMenuePr
     const safeLeft = Math.max(8, Math.min(x, window.innerWidth - 252));
     const safeTop = Math.max(8, Math.min(y, window.innerHeight - 280));
     const itemBtn =
-      "w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium text-left text-[#1F1F1F] dark:text-[#F1F5F9] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer disabled:opacity-40";
+      'w-full flex items-center gap-2.5 rounded-[var(--mx-radius-btn,10px)] px-2.5 py-2 text-xs font-semibold text-left hover:bg-[var(--lumina-surface)] transition-colors cursor-pointer disabled:opacity-40';
 
     return createPortal(
       <div
-        style={{ left: safeLeft, top: safeTop }}
+        style={{ left: safeLeft, top: safeTop, zIndex: 9980 }}
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
         }}
-        className="fixed z-[260] w-[240px] rounded-2xl border border-black/12 dark:border-white/15 bg-white/95 dark:bg-[#141821]/95 backdrop-blur-xl p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.28)] select-none"
+        className="mx-ui-modal fixed w-[240px] p-1.5 select-none"
       >
         {titel && (
-          <div className="px-2.5 py-1.5 border-b border-black/8 dark:border-white/10 mb-1">
-            <div className="text-xs font-bold text-[#1F1F1F] dark:text-white truncate">{titel}</div>
-            {untertitel && (
-              <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">{untertitel}</div>
-            )}
+          <div className="px-2.5 py-1.5 border-b border-[var(--mx-divider-color)] mb-1">
+            <div className="text-xs font-extrabold truncate">{titel}</div>
+            {untertitel && <div className="text-[10px] mx-ui-muted truncate">{untertitel}</div>}
           </div>
         )}
         {eintraege.map((item) =>
           item.trennlinie ? (
-            <div key={item.id} className="my-1 border-t border-black/8 dark:border-white/10" />
+            <div key={item.id} className="my-1 border-t border-[var(--mx-divider-color)]" />
           ) : (
             <button
               key={item.id}
@@ -518,7 +640,7 @@ export class MatrixelKontextMenue extends React.Component<MatrixelKontextMenuePr
                 onClose();
                 item.onClick?.();
               }}
-              className={`${itemBtn} ${item.gefahr ? "text-rose-500 dark:text-rose-400" : ""}`}
+              className={`${itemBtn} ${item.gefahr ? 'text-rose-500' : ''}`}
             >
               {item.label}
             </button>

@@ -1,3 +1,4 @@
+import { istNotepadTextDatei, oeffneDateiImNotepadDock } from '../../apps/notepad/NotepadDockApp';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RotateCcw, ShieldAlert } from 'lucide-react';
 import {
@@ -28,17 +29,11 @@ import {
   HeimatOrdnerKopfLeiste,
   type DateiAnsichtModus,
 } from './HeimatOrdnerKopfLeiste';
+import { defaultOsLinuxWerkzeugeClient } from '../../core/os/OsLinuxWerkzeugeClient';
+import { DateiLinuxWerkzeugLeiste } from './DateiLinuxWerkzeugLeiste';
 import { isNativeAndroidApp } from './tabletHomeVaultAdapter';
 
-const KERN_HAUPTORDNER = [
-  'Dokumente',
-  'Atelier',
-  'Gemeinsam',
-  'Wechselmedien',
-  'Apps',
-  'Privat',
-  'Papierkorb',
-];
+const KERN_HAUPTORDNER = ['Gemeinsam', 'Wechselmedien', 'Apps', 'Privat', 'Papierkorb'];
 
 const ANSICHT_SPEICHER_KEY = 'mx.fm.viewMode.v1';
 
@@ -188,6 +183,10 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
       return;
     }
     if (!isNativeAndroidApp()) {
+      if (istNotepadTextDatei(item.name)) {
+        oeffneDateiImNotepadDock({ relPath: item.relPath, name: item.name });
+        return;
+      }
       const mediaKind = detectMediaKind(item.name);
       if (mediaKind) {
         const playlist: MediaTrackItem[] = (listing?.entries ?? [])
@@ -353,6 +352,15 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
             const r = await defaultFileManagerClient.sendFileToChat(it.relPath);
             if (!r.ok) showTempNotice(r.error || t('os.fm.errBlocked'));
           }}
+          onUpdatePermissions={async (it, patch) => {
+            const res = await defaultFileManagerClient.setPermissions(it.relPath, patch, currentDir);
+            if (res.ok) {
+              setListing(res);
+              if (res.lockNotice) showTempNotice(res.lockNotice);
+            } else if (res.error) {
+              showTempNotice(res.error);
+            }
+          }}
           onToggleLock={async (it) => {
             const res = await defaultFileManagerClient.toggleLock(it.relPath, currentDir);
             if (res.ok) {
@@ -383,6 +391,20 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
                 if (res.trashedItem) setLastTrashed(res.trashedItem);
               }
             }
+          }}
+          onZipItem={async (it) => {
+            const r = await defaultOsLinuxWerkzeugeClient.packeZip(it.relPath);
+            showTempNotice(r.nachricht);
+            if (r.ok) void loadDir(currentDir);
+          }}
+          onUnzipItem={async (it) => {
+            const r = await defaultOsLinuxWerkzeugeClient.entpackeArchiv(it.relPath);
+            showTempNotice(r.nachricht);
+            if (r.ok) void loadDir(currentDir);
+          }}
+          onPrintItem={async (it) => {
+            const r = await defaultOsLinuxWerkzeugeClient.druckeDatei(it.relPath);
+            showTempNotice(r.nachricht);
           }}
           onCopiedNotice={showTempNotice}
         />

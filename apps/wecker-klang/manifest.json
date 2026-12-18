@@ -1,0 +1,10 @@
+{
+  "id": "wecker-klang",
+  "titel": "Wecker, Timer & Klänge",
+  "icon": "⏰",
+  "beschreibung": "Hintergrund-Wecker, Schnell-Timer (Tee, Pasta, Fokus), Stoppuhr & 5 eigene Klangwelten.",
+  "version": "1.0.0",
+  "erlaubteSpalten": ["dock", "voll"],
+  "rechte": ["data", "audio"],
+  "mehrfachInstanz": false
+}

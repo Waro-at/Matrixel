@@ -39,6 +39,22 @@ export class SteckdosenAppEngine {
     return gross;
   }
 
+  public gibMitgelieferteAppsWurzel(): string {
+    return path.resolve(process.cwd(), 'apps');
+  }
+
+  private findeAppOrdner(appId: string): string | null {
+    const userOrdner = path.join(this.gibAppsWurzel(), appId);
+    if (fs.existsSync(userOrdner) && this.findeEinstiegsDatei(userOrdner)) {
+      return userOrdner;
+    }
+    const kernOrdner = path.join(this.gibMitgelieferteAppsWurzel(), appId);
+    if (fs.existsSync(kernOrdner) && this.findeEinstiegsDatei(kernOrdner)) {
+      return kernOrdner;
+    }
+    return null;
+  }
+
   private istGueltigeAppId(id: string): boolean {
     return /^[a-z0-9][a-z0-9_-]{0,47}$/i.test(id);
   }
@@ -54,11 +70,15 @@ export class SteckdosenAppEngine {
   }
 
   public listeAlleApps(): LaufzeitAppManifest[] {
-    const wurzel = this.gibAppsWurzel();
+    const wurzeln = [this.gibAppsWurzel(), this.gibMitgelieferteAppsWurzel()];
+    const gesehen = new Set<string>();
     const ergebnis: LaufzeitAppManifest[] = [];
-    const eintraege = fs.readdirSync(wurzel, { withFileTypes: true });
 
-    for (const eintrag of eintraege) {
+    for (const wurzel of wurzeln) {
+      if (!fs.existsSync(wurzel)) continue;
+      const eintraege = fs.readdirSync(wurzel, { withFileTypes: true });
+      for (const eintrag of eintraege) {
+        if (gesehen.has(eintrag.name)) continue;
       if (!eintrag.isDirectory() || eintrag.name.startsWith('.')) continue;
       if (!this.istGueltigeAppId(eintrag.name)) continue;
 
@@ -97,6 +117,8 @@ export class SteckdosenAppEngine {
         einstiegDatei: einstieg,
         aktualisiertAm: Math.floor(stat.mtimeMs),
       });
+        gesehen.add(eintrag.name);
+      }
     }
 
     return ergebnis.sort((a, b) => a.titel.localeCompare(b.titel, 'de'));
@@ -106,8 +128,8 @@ export class SteckdosenAppEngine {
     if (!this.istGueltigeAppId(appId)) {
       return { ok: false, error: 'Ungültige App-ID.' };
     }
-    const appOrdner = path.join(this.gibAppsWurzel(), appId);
-    if (!fs.existsSync(appOrdner)) {
+    const appOrdner = this.findeAppOrdner(appId);
+    if (!appOrdner) {
       return { ok: false, error: `App "${appId}" wurde nicht gefunden.` };
     }
     const einstieg = this.findeEinstiegsDatei(appOrdner);

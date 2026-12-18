@@ -15,6 +15,8 @@ export interface MatrixelFileItem {
   readonly fixedLock: boolean;
   readonly inheritedLock: boolean;
   readonly trashOrigin?: string;
+  readonly writable?: boolean;
+  readonly executable?: boolean;
 }
 
 export interface DirectoryListingResponse {
@@ -139,6 +141,22 @@ export class MatrixelFileManagerClient {
       method: 'POST',
       headers: this.gibHeaders(true),
       body: JSON.stringify({ parentDir, fileName: file.name, dataBase64 }),
+    });
+    const data = (await res.json()) as DirectoryListingResponse;
+    this.notifyChanged();
+    return data;
+  }
+
+
+  public async setPermissions(
+    relPath: string,
+    patch: { writable?: boolean; executable?: boolean; aiAccess?: FolderAiAccessLevel },
+    currentDir: string
+  ): Promise<DirectoryListingResponse> {
+    const res = await fetch('/api/files/permissions', {
+      method: 'POST',
+      headers: this.gibHeaders(true),
+      body: JSON.stringify({ relPath, currentDir, ...patch }),
     });
     const data = (await res.json()) as DirectoryListingResponse;
     this.notifyChanged();

@@ -63,8 +63,9 @@ export class AppFrame extends React.Component<AppFrameProps, AppFrameState> {
             className="max-w-md w-full p-6 border shadow-lg flex flex-col gap-3"
             style={{
               borderRadius: 'var(--mx-radius-card, 1rem)',
-              borderColor: 'var(--mx-border, rgba(148,163,184,0.28))',
-              background: 'var(--mx-card-bg, rgba(30,41,59,0.92))',
+              borderColor: 'rgba(251,191,36,0.45)',
+              background: '#0f172a',
+              color: '#f8fafc',
             }}
           >
             <div className="flex items-center gap-2 text-base font-semibold">

@@ -1,6 +1,12 @@
 import { translateGlobal } from '../../i18n/LanguageContext';
 import { defaultOsBenutzerDomain } from './OsBenutzerDomain';
 
+export interface OsAudioZiel {
+  id: string;
+  name: string;
+  aktiv: boolean;
+}
+
 export interface OsAudioSnapshot {
   verfuegbar: boolean;
   backend: string;
@@ -8,6 +14,30 @@ export interface OsAudioSnapshot {
   stumm: boolean;
   mikroStumm: boolean;
   ausgabeGeraet: string;
+  ausgabeZiele?: OsAudioZiel[];
+}
+
+export interface OsBluetoothGeraet {
+  mac: string;
+  name: string;
+  verbunden: boolean;
+  gekoppelt: boolean;
+  typ: 'controller' | 'audio' | 'eingabe' | 'sonstiges';
+}
+
+export interface OsBluetoothSnapshot {
+  verfuegbar: boolean;
+  adapterName: string;
+  eingeschaltet: boolean;
+  geraete: OsBluetoothGeraet[];
+  linuxGamepads: string[];
+}
+
+export interface OsWlanNetz {
+  aktiv: boolean;
+  ssid: string;
+  signal: number;
+  sicherheit: string;
 }
 
 export interface OsLaufwerkSnapshot {
@@ -44,6 +74,7 @@ export interface OsHardwareOverview {
   audio: OsAudioSnapshot;
   netzwerk: OsNetzwerkSnapshot;
   laufwerke: OsLaufwerkSnapshot[];
+  bluetooth: OsBluetoothSnapshot;
   power: {
     autoLockMinuten: number;
     bildschirmSparMinuten: number;
@@ -57,6 +88,14 @@ export interface OsHardwareOverview {
   };
 }
 
+const LEERER_BLUETOOTH: OsBluetoothSnapshot = {
+  verfuegbar: false,
+  adapterName: 'Kein BT-Adapter',
+  eingeschaltet: false,
+  geraete: [],
+  linuxGamepads: [],
+};
+
 const LEERER_ZUSTAND: OsHardwareOverview = {
   verbunden: false,
   audio: {
@@ -66,6 +105,7 @@ const LEERER_ZUSTAND: OsHardwareOverview = {
     stumm: false,
     mikroStumm: false,
     ausgabeGeraet: 'Nicht verbunden',
+    ausgabeZiele: [],
   },
   netzwerk: {
     online: typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -75,13 +115,10 @@ const LEERER_ZUSTAND: OsHardwareOverview = {
     tailscale: { installiert: false, aktiv: false, eigeneIp: null, hostname: null, peers: [] },
   },
   laufwerke: [],
+  bluetooth: LEERER_BLUETOOTH,
   power: { autoLockMinuten: 0, bildschirmSparMinuten: 30 },
 };
 
-/**
- * Reaktiver OOP-Client fuer Linux-Hardware-Steuerung (Audio, Laufwerke, Netzwerk/Tailscale)
- * sowie den Kiosk-Sperrbildschirm inkl. optionalem Leerlauf-Waechter.
- */
 export class OsHardwareClient {
   private zustand: OsHardwareOverview = LEERER_ZUSTAND;
   private gesperrt = false;
@@ -132,9 +169,7 @@ export class OsHardwareClient {
     pin?: string
   ): Promise<{ ok: boolean; fehler?: string }> {
     const erg = await defaultOsBenutzerDomain.wechsleBenutzer(userId, pin);
-    if (!erg.ok) {
-      return erg;
-    }
+    if (!erg.ok) return erg;
     this.gesperrt = false;
     this.letzteAktivitaetMs = Date.now();
     this.benachrichtige();
@@ -175,6 +210,7 @@ export class OsHardwareClient {
         audio: json.audio || this.zustand.audio,
         netzwerk: json.netzwerk || this.zustand.netzwerk,
         laufwerke: Array.isArray(json.laufwerke) ? json.laufwerke : [],
+        bluetooth: json.bluetooth || this.zustand.bluetooth || LEERER_BLUETOOTH,
         power: json.power || this.zustand.power,
         housekeeping: json.housekeeping,
       };
@@ -189,6 +225,8 @@ export class OsHardwareClient {
     volume?: number;
     mute?: boolean | 'toggle';
     micMute?: boolean | 'toggle';
+    sinkId?: string;
+    testSpeak?: string;
   }): Promise<void> {
     if (typeof aktion.volume === 'number') {
       this.zustand = {
@@ -214,9 +252,48 @@ export class OsHardwareClient {
     }
   }
 
-  public async haengeLaufwerkEin(
-    geraetPfad: string
-  ): Promise<{ ok: boolean; nachricht: string }> {
+  public async steuereBluetooth(aktion: {
+    action: 'status' | 'power' | 'scan' | 'connect' | 'disconnect';
+    power?: boolean;
+    mac?: string;
+  }): Promise<{ ok: boolean; nachricht?: string }> {
+    try {
+      const res = await fetch('/api/os/hardware/bluetooth', {
+        method: 'POST',
+        headers: defaultOsBenutzerDomain.gibAuthHeaders(true),
+        body: JSON.stringify(aktion),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        nachricht?: string;
+        bluetooth?: OsBluetoothSnapshot;
+      };
+      if (json.bluetooth) {
+        this.zustand = { ...this.zustand, bluetooth: json.bluetooth };
+        this.benachrichtige();
+      }
+      return { ok: Boolean(json.ok), nachricht: json.nachricht };
+    } catch {
+      return { ok: false, nachricht: 'Bluetooth-Dienst nicht erreichbar.' };
+    }
+  }
+
+  public async scanneWlan(): Promise<OsWlanNetz[]> {
+    try {
+      const res = await fetch('/api/os/hardware/wifi-scan', {
+        method: 'GET',
+        headers: defaultOsBenutzerDomain.gibAuthHeaders(),
+        cache: 'no-store',
+      });
+      if (!res.ok) return [];
+      const json = (await res.json()) as { ok?: boolean; netze?: OsWlanNetz[] };
+      return Array.isArray(json.netze) ? json.netze : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async haengeLaufwerkEin(geraetPfad: string): Promise<{ ok: boolean; nachricht: string }> {
     try {
       const res = await fetch('/api/os/hardware/storage/mount', {
         method: 'POST',
@@ -241,9 +318,7 @@ export class OsHardwareClient {
     }
   }
 
-  public async wirfLaufwerkAus(
-    geraetPfad: string
-  ): Promise<{ ok: boolean; nachricht: string }> {
+  public async wirfLaufwerkAus(geraetPfad: string): Promise<{ ok: boolean; nachricht: string }> {
     try {
       const res = await fetch('/api/os/hardware/storage/eject', {
         method: 'POST',

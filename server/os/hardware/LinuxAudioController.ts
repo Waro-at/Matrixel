@@ -6,6 +6,12 @@ const execFileAsync = promisify(execFile);
 
 export type AudioBackendTyp = 'wpctl' | 'pactl' | 'amixer' | 'none';
 
+export interface AudioAusgabeZiel {
+  id: string;
+  name: string;
+  aktiv: boolean;
+}
+
 export interface LinuxAudioStatus {
   verfuegbar: boolean;
   backend: AudioBackendTyp;
@@ -13,12 +19,9 @@ export interface LinuxAudioStatus {
   stumm: boolean;
   mikroStumm: boolean;
   ausgabeGeraet: string;
+  ausgabeZiele: AudioAusgabeZiel[];
 }
 
-/**
- * Steuert System-Lautstaerke und Mikrofon direkt unter Linux (PipeWire wpctl, PulseAudio pactl, ALSA amixer)
- * ohne klassischen Linux-Desktop.
- */
 export class LinuxAudioController {
   private erkanntesBackend: AudioBackendTyp | null = null;
 
@@ -52,6 +55,43 @@ export class LinuxAudioController {
     };
   }
 
+  private parseWpctlSinks(statusText: string): AudioAusgabeZiel[] {
+    const zeilen = statusText.split('\n');
+    const ziele: AudioAusgabeZiel[] = [];
+    let inAudio = false;
+    let inSinks = false;
+
+    for (const roh of zeilen) {
+      if (/^Audio\b/i.test(roh.trim())) {
+        inAudio = true;
+        continue;
+      }
+      if (inAudio && /^[A-Z]/.test(roh.trim()) && !/^Audio\b/i.test(roh.trim())) {
+        break;
+      }
+      if (!inAudio) continue;
+
+      if (/Sinks:/i.test(roh)) {
+        inSinks = true;
+        continue;
+      }
+      if (inSinks && /(Sources:|Filters:|Streams:|Settings:)/i.test(roh)) {
+        break;
+      }
+      if (!inSinks) continue;
+
+      const m = roh.match(/^[^0-9*]*(\*?)\s*(\d+)\.\s+(.+?)(\s*\[vol:.*)?$/);
+      if (m) {
+        ziele.push({
+          aktiv: m[1] === '*',
+          id: m[2],
+          name: m[3].trim(),
+        });
+      }
+    }
+    return ziele;
+  }
+
   public async leseStatus(): Promise<LinuxAudioStatus> {
     const backend = this.ermittleBackend();
     if (backend === 'none') {
@@ -62,24 +102,18 @@ export class LinuxAudioController {
         stumm: false,
         mikroStumm: false,
         ausgabeGeraet: 'Kein Audio-Mixer',
+        ausgabeZiele: [],
       };
     }
 
     try {
+      const env = this.baueAudioUmgebung();
       if (backend === 'wpctl') {
-        const [volOut, micOut, inspectOut] = await Promise.all([
-          execFileAsync('wpctl', ['get-volume', '@DEFAULT_AUDIO_SINK@'], {
-            timeout: 2000,
-            env: this.baueAudioUmgebung(),
-          }),
-          execFileAsync('wpctl', ['get-volume', '@DEFAULT_AUDIO_SOURCE@'], {
-            timeout: 2000,
-            env: this.baueAudioUmgebung(),
-          }).catch(() => ({ stdout: '' })),
-          execFileAsync('wpctl', ['inspect', '@DEFAULT_AUDIO_SINK@'], {
-            timeout: 2000,
-            env: this.baueAudioUmgebung(),
-          }).catch(() => ({ stdout: '' })),
+        const [volOut, micOut, inspectOut, statusOut] = await Promise.all([
+          execFileAsync('wpctl', ['get-volume', '@DEFAULT_AUDIO_SINK@'], { timeout: 2000, env }),
+          execFileAsync('wpctl', ['get-volume', '@DEFAULT_AUDIO_SOURCE@'], { timeout: 2000, env }).catch(() => ({ stdout: '' })),
+          execFileAsync('wpctl', ['inspect', '@DEFAULT_AUDIO_SINK@'], { timeout: 2000, env }).catch(() => ({ stdout: '' })),
+          execFileAsync('wpctl', ['status'], { timeout: 2000, env }).catch(() => ({ stdout: '' })),
         ]);
 
         const match = volOut.stdout.match(/Volume:\s*([0-9.]+)/i);
@@ -87,6 +121,8 @@ export class LinuxAudioController {
         const stumm = volOut.stdout.includes('[MUTED]');
         const mikroStumm = micOut.stdout.includes('[MUTED]');
         const descMatch = inspectOut.stdout.match(/node\.description\s*=\s*"([^"]+)"/);
+        const ziele = this.parseWpctlSinks(statusOut.stdout);
+        const aktivesZiel = ziele.find((z) => z.aktiv);
 
         return {
           verfuegbar: true,
@@ -94,21 +130,28 @@ export class LinuxAudioController {
           lautstaerkeProzent: Math.max(0, Math.min(100, Math.round(faktor * 100))),
           stumm,
           mikroStumm,
-          ausgabeGeraet: descMatch?.[1] || 'PipeWire Standard-Ausgang',
+          ausgabeGeraet: descMatch?.[1] || aktivesZiel?.name || 'PipeWire Standard-Ausgang',
+          ausgabeZiele: ziele,
         };
       }
 
       if (backend === 'pactl') {
-        const [volOut, muteOut] = await Promise.all([
-          execFileAsync('pactl', ['get-sink-volume', '@DEFAULT_SINK@'], {
-            timeout: 2000,
-            env: this.baueAudioUmgebung(),
-          }),
-          execFileAsync('pactl', ['get-sink-mute', '@DEFAULT_SINK@'], {
-            timeout: 2000,
-            env: this.baueAudioUmgebung(),
-          }),
+        const [volOut, muteOut, defOut, listOut] = await Promise.all([
+          execFileAsync('pactl', ['get-sink-volume', '@DEFAULT_SINK@'], { timeout: 2000, env }),
+          execFileAsync('pactl', ['get-sink-mute', '@DEFAULT_SINK@'], { timeout: 2000, env }),
+          execFileAsync('pactl', ['get-default-sink'], { timeout: 2000, env }).catch(() => ({ stdout: '' })),
+          execFileAsync('pactl', ['list', 'short', 'sinks'], { timeout: 2000, env }).catch(() => ({ stdout: '' })),
         ]);
+        const defName = defOut.stdout.trim();
+        const ziele: AudioAusgabeZiel[] = listOut.stdout
+          .split('\n')
+          .map((l) => l.trim().split(/\s+/))
+          .filter((parts) => parts.length >= 2)
+          .map((parts) => ({
+            id: parts[1],
+            name: parts[1],
+            aktiv: parts[1] === defName,
+          }));
         const pctMatch = volOut.stdout.match(/(\d+)%/);
         const stumm = /yes|ja/i.test(muteOut.stdout);
         return {
@@ -117,7 +160,8 @@ export class LinuxAudioController {
           lautstaerkeProzent: pctMatch ? Math.min(100, Number(pctMatch[1])) : 50,
           stumm,
           mikroStumm: false,
-          ausgabeGeraet: 'PulseAudio Ausgang',
+          ausgabeGeraet: defName || 'PulseAudio Ausgang',
+          ausgabeZiele: ziele,
         };
       }
 
@@ -131,6 +175,7 @@ export class LinuxAudioController {
         stumm,
         mikroStumm: false,
         ausgabeGeraet: 'ALSA Master',
+        ausgabeZiele: [],
       };
     } catch {
       return {
@@ -140,31 +185,42 @@ export class LinuxAudioController {
         stumm: false,
         mikroStumm: false,
         ausgabeGeraet: 'Audio-Dienst inaktiv',
+        ausgabeZiele: [],
       };
     }
+  }
+
+  public async setzeAusgabeZiel(zielId: string): Promise<LinuxAudioStatus> {
+    const clean = String(zielId || '').trim();
+    if (!clean || !/^[a-zA-Z0-9_.:-]+$/.test(clean)) return this.leseStatus();
+    const backend = this.ermittleBackend();
+    const env = this.baueAudioUmgebung();
+    try {
+      if (backend === 'wpctl' && /^\d+$/.test(clean)) {
+        await execFileAsync('wpctl', ['set-default', clean], { timeout: 2000, env });
+      } else if (backend === 'pactl') {
+        await execFileAsync('pactl', ['set-default-sink', clean], { timeout: 2000, env });
+      }
+    } catch {
+      // Ignoriere
+    }
+    return this.leseStatus();
   }
 
   public async setzeLautstaerke(prozent: number): Promise<LinuxAudioStatus> {
     const sicher = Math.max(0, Math.min(100, Math.round(Number(prozent) || 0)));
     const backend = this.ermittleBackend();
     const env = this.baueAudioUmgebung();
-
     try {
       if (backend === 'wpctl') {
-        await execFileAsync('wpctl', ['set-volume', '@DEFAULT_AUDIO_SINK@', `${sicher}%`], {
-          timeout: 2000,
-          env,
-        });
+        await execFileAsync('wpctl', ['set-volume', '@DEFAULT_AUDIO_SINK@', `${sicher}%`], { timeout: 2000, env });
       } else if (backend === 'pactl') {
-        await execFileAsync('pactl', ['set-sink-volume', '@DEFAULT_SINK@', `${sicher}%`], {
-          timeout: 2000,
-          env,
-        });
+        await execFileAsync('pactl', ['set-sink-volume', '@DEFAULT_SINK@', `${sicher}%`], { timeout: 2000, env });
       } else if (backend === 'amixer') {
         await execFileAsync('amixer', ['set', 'Master', `${sicher}%`], { timeout: 2000 });
       }
     } catch {
-      // Ignoriere Hardware-Fehler auf geraetelosen Servern
+      // Ignoriere
     }
     return this.leseStatus();
   }
@@ -173,18 +229,11 @@ export class LinuxAudioController {
     const backend = this.ermittleBackend();
     const env = this.baueAudioUmgebung();
     const arg = modus === 'toggle' ? 'toggle' : modus ? '1' : '0';
-
     try {
       if (backend === 'wpctl') {
-        await execFileAsync('wpctl', ['set-mute', '@DEFAULT_AUDIO_SINK@', arg], {
-          timeout: 2000,
-          env,
-        });
+        await execFileAsync('wpctl', ['set-mute', '@DEFAULT_AUDIO_SINK@', arg], { timeout: 2000, env });
       } else if (backend === 'pactl') {
-        await execFileAsync('pactl', ['set-sink-mute', '@DEFAULT_SINK@', arg], {
-          timeout: 2000,
-          env,
-        });
+        await execFileAsync('pactl', ['set-sink-mute', '@DEFAULT_SINK@', arg], { timeout: 2000, env });
       } else if (backend === 'amixer') {
         const amixArg = modus === 'toggle' ? 'toggle' : modus ? 'mute' : 'unmute';
         await execFileAsync('amixer', ['set', 'Master', amixArg], { timeout: 2000 });
@@ -199,23 +248,25 @@ export class LinuxAudioController {
     const backend = this.ermittleBackend();
     const env = this.baueAudioUmgebung();
     const arg = modus === 'toggle' ? 'toggle' : modus ? '1' : '0';
-
     try {
       if (backend === 'wpctl') {
-        await execFileAsync('wpctl', ['set-mute', '@DEFAULT_AUDIO_SOURCE@', arg], {
-          timeout: 2000,
-          env,
-        });
+        await execFileAsync('wpctl', ['set-mute', '@DEFAULT_AUDIO_SOURCE@', arg], { timeout: 2000, env });
       } else if (backend === 'pactl') {
-        await execFileAsync('pactl', ['set-source-mute', '@DEFAULT_SOURCE@', arg], {
-          timeout: 2000,
-          env,
-        });
+        await execFileAsync('pactl', ['set-source-mute', '@DEFAULT_SOURCE@', arg], { timeout: 2000, env });
       }
     } catch {
-      // Ignoriere falls kein Mikrofon angeschlossen
+      // Ignoriere
     }
     return this.leseStatus();
+  }
+
+  public sprichLinuxTest(text: string): void {
+    if (!this.existiertBefehl('/usr/bin/spd-say')) return;
+    const sauber = String(text || 'Matrixel Linux Ton ist bereit').slice(0, 180);
+    execFile('/usr/bin/spd-say', ['-l', 'de', sauber], {
+      timeout: 5000,
+      env: this.baueAudioUmgebung(),
+    }, () => {});
   }
 }
 

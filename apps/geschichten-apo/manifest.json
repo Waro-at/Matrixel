@@ -1,0 +1,9 @@
+{
+  "id": "geschichten-apo",
+  "titel": "Geschichten-Apo (Spende eine Geschichte!)",
+  "icon": "🧚",
+  "beschreibung": "Mutmach-Märchen zum Vorlesen (0 € offline) + Geschichten spenden + Wunsch-Märchen in jeder Muttersprache (50 Geschichten für 1 € Paten-Herz).",
+  "version": "1.0.0",
+  "erlaubteSpalten": ["voll", "spalte"],
+  "rechte": ["data", "ai", "trash"]
+}

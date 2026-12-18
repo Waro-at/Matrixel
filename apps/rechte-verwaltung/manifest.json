@@ -1,0 +1,10 @@
+{
+  "id": "rechte-verwaltung",
+  "titel": "Rechte & Sudo",
+  "icon": "🛡️",
+  "beschreibung": "Grafische Benutzer-Rollen (Admin, Mitglied, Kind, Gast), PIN-Sperre & Linux-Root-Freigabe.",
+  "version": "1.0.0",
+  "erlaubteSpalten": ["dock", "voll"],
+  "rechte": ["data"],
+  "mehrfachInstanz": false
+}

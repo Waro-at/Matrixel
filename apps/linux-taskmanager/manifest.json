@@ -1,0 +1,10 @@
+{
+  "id": "linux-taskmanager",
+  "titel": "Linux-Taskmanager",
+  "icon": "📊",
+  "beschreibung": "Echtzeit-Überwachung für CPU, Temperatur, RAM, GPU-VRAM & laufende Linux-Prozesse.",
+  "version": "1.1.0",
+  "erlaubteSpalten": ["dock", "voll"],
+  "rechte": ["data"],
+  "mehrfachInstanz": false
+}

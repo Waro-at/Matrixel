@@ -659,3 +659,19 @@ html.dark .easel-theme-scope .easel-overlay-hud span {
   background-color: color-mix(in srgb, var(--lumina-surface) 90%, transparent) !important;
   opacity: 1;
 }
+
+/* === Matrixel-OS Universal Design-Pack Classes (alle 12 Design-Welten + Hell/Dunkel) === */
+:root { --mx-ui-fg: var(--mx-card-fg, #0f172a); --mx-ui-muted-fg: color-mix(in srgb, var(--mx-ui-fg) 66%, transparent); }
+.dark { --mx-ui-fg: var(--mx-card-fg, #f1f5f9); --mx-ui-muted-fg: color-mix(in srgb, var(--mx-ui-fg) 68%, transparent); }
+.mx-ui-shell { background: var(--lumina-bg); color: var(--mx-ui-fg); border-radius: var(--mx-radius-card, 16px); }
+.mx-ui-modal { background: var(--mx-modal-bg, var(--lumina-surface-elevated)); color: var(--mx-ui-fg); border: var(--mx-modal-border, 1px solid var(--mx-card-border)); box-shadow: var(--mx-modal-shadow); border-radius: var(--mx-radius-modal, 20px); }
+.mx-ui-card { background: var(--mx-card-bg, var(--lumina-surface-elevated)); color: var(--mx-ui-fg); border: var(--mx-border-width, 1px) solid var(--mx-card-border, rgba(148,163,184,0.28)); box-shadow: var(--mx-card-shadow, none); border-radius: var(--mx-radius-card, 14px); }
+.mx-ui-subcard { background: var(--lumina-surface); color: var(--mx-ui-fg); border: 1px solid var(--mx-divider-color, rgba(148,163,184,0.22)); border-radius: var(--mx-radius-btn, 12px); }
+.mx-ui-input { background: var(--mx-input-bg, var(--lumina-surface-elevated)); color: var(--mx-ui-fg); border: 1px solid var(--mx-input-border, rgba(148,163,184,0.34)); box-shadow: var(--mx-input-shadow, none); border-radius: var(--mx-radius-input, 12px); outline: none; }
+.mx-ui-input:focus { border-color: var(--lumina-accent); }
+.mx-ui-btn { background: var(--mx-btn-soft-bg, var(--lumina-surface)); color: var(--mx-ui-fg); border: 1px solid var(--mx-btn-soft-border, var(--mx-card-border, rgba(148,163,184,0.28))); box-shadow: var(--mx-btn-soft-shadow, none); border-radius: var(--mx-radius-btn, 12px); transition: filter 120ms, border-color 120ms; }
+.mx-ui-btn:hover { border-color: var(--lumina-accent); }
+.mx-ui-btn-primary { background: var(--mx-btn-primary-bg, var(--lumina-accent)); color: var(--mx-btn-primary-fg, var(--lumina-accent-fg, #ffffff)); border: 1px solid var(--mx-btn-primary-border, transparent); box-shadow: var(--mx-btn-primary-shadow, none); border-radius: var(--mx-radius-btn, 12px); }
+.mx-ui-chip { background: var(--lumina-accent-soft); color: var(--lumina-accent-soft-fg); border-radius: var(--mx-radius-btn, 10px); }
+.mx-ui-muted { color: var(--mx-ui-muted-fg); }
+.mx-ui-danger-box { background: color-mix(in srgb, #e11d48 14%, var(--lumina-surface)); color: var(--mx-ui-fg); border: 1px solid color-mix(in srgb, #e11d48 45%, transparent); border-radius: var(--mx-radius-btn, 12px); }

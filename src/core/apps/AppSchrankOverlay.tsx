@@ -57,7 +57,7 @@ export const AppSchrankOverlay: React.FC<AppSchrankOverlayProps> = ({ onClose, e
   }, [aktualisiereListe]);
 
   const starteApp = async (app: ServerLaufzeitAppInfo) => {
-    const dockId = registriereLaufzeitAppImOs(app);
+    const dockId = registriereLaufzeitAppImOs(app, true);
     defaultOsDockAppRegistry.openApp(dockId);
   };
 

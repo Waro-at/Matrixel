@@ -21,6 +21,8 @@ export interface FileEntrySnapshot {
   fixedLock: boolean;
   inheritedLock: boolean;
   trashOrigin?: string;
+  writable?: boolean;
+  executable?: boolean;
 }
 
 const LEGACY_CONFIG_DIR = path.join(os.homedir(), '.config', 'matrixel');
@@ -218,6 +220,64 @@ export class MatrixelFileGuard {
     return { aiAccess: next };
   }
 
+
+  public setHumanPermissions(
+    relPath: string,
+    patch: { writable?: boolean; executable?: boolean; aiAccess?: FolderAiAccess },
+    userId?: string
+  ): { notice: string } {
+    const uid = this.holeEffektiveUserId(userId);
+    const { absPath, cleanRel } = this.resolveInsideHome(relPath, uid);
+    if (!cleanRel || !fs.existsSync(absPath)) {
+      throw new Error('Eintrag wurde nicht gefunden.');
+    }
+    const st = fs.statSync(absPath);
+    const isDir = st.isDirectory();
+    let mode = st.mode & 0o777;
+
+    if (typeof patch.writable === 'boolean') {
+      if (['Papierkorb', 'Apps'].includes(cleanRel)) {
+        throw new Error('System-Ordner behält seinen Standardschutz.');
+      }
+      if (patch.writable) {
+        mode |= 0o200;
+      } else {
+        mode &= ~0o222;
+        if (isDir) mode |= 0o500; // Ordner bleibt betretbar, aber schreibgeschützt
+      }
+    }
+
+    if (!isDir && typeof patch.executable === 'boolean') {
+      if (patch.executable) {
+        mode |= 0o100;
+      } else {
+        mode &= ~0o111;
+      }
+    }
+
+    fs.chmodSync(absPath, mode);
+
+    if (patch.aiAccess) {
+      const curr = this.getEffectiveAccess(cleanRel, uid);
+      if (!curr.fixedLock && !curr.inheritedLock) {
+        if (ROOM_NAME_TO_ID[cleanRel]) {
+          const rid = ROOM_NAME_TO_ID[cleanRel];
+          const wsFile = path.join(LEGACY_CONFIG_DIR, 'workspace.json');
+          const ws = loadServerWorkspaceState();
+          ws.roomLocks[rid] = patch.aiAccess;
+          ws.roomLocks.privat = 'locked';
+          osPfadArchitektur.schreibeJsonAtomar(wsFile, ws, 0o600);
+        } else {
+          const locks = this.loadItemLocks(uid);
+          locks[cleanRel] = patch.aiAccess;
+          this.saveItemLocks(locks, uid);
+        }
+      }
+    }
+
+    return { notice: '🛡️ Schutz & Rechte aktualisiert.' };
+  }
+
   public listDirectory(relDir: string = '', userId?: string) {
     const uid = this.holeEffektiveUserId(userId);
     const { root, absPath, cleanRel } = this.resolveInsideHome(relDir, uid);
@@ -238,11 +298,15 @@ export class MatrixelFileGuard {
       let isDir = ent.isDirectory();
       let sizeBytes = 0;
       let mtimeMs = 0;
+      let writable = true;
+      let executable = false;
       try {
         const st = fs.statSync(full);
         isDir = st.isDirectory();
         sizeBytes = isDir ? 0 : st.size;
         mtimeMs = st.mtimeMs;
+        writable = (st.mode & 0o200) !== 0;
+        executable = !isDir && (st.mode & 0o100) !== 0;
       } catch {
         // Toter Symlink (z. B. abgezogener USB-Stick in Wechselmedien) -> sauber ausblenden/aufraeumen
         if (cleanRel === 'Wechselmedien') {
@@ -262,6 +326,8 @@ export class MatrixelFileGuard {
         fixedLock: acc.fixedLock,
         inheritedLock: acc.inheritedLock,
         trashOrigin: inTrashRoot ? trashManifest[ent.name]?.originalRelPath : undefined,
+        writable,
+        executable,
       });
     }
 

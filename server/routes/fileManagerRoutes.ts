@@ -94,6 +94,31 @@ export function registerFileManagerRoutes(app: Express): void {
     }
   });
 
+
+  app.post('/api/files/permissions', (req: Request, res: Response) => {
+    if (!guardReq(req, res)) return;
+    try {
+      const relPath = typeof req.body?.relPath === 'string' ? req.body.relPath : '';
+      const currentDir = typeof req.body?.currentDir === 'string' ? req.body.currentDir : '';
+      const uid = reqUserId(req);
+      const r = defaultMatrixelFileGuard.setHumanPermissions(
+        relPath,
+        {
+          writable: typeof req.body?.writable === 'boolean' ? req.body.writable : undefined,
+          executable: typeof req.body?.executable === 'boolean' ? req.body.executable : undefined,
+          aiAccess: req.body?.aiAccess,
+        },
+        uid
+      );
+      res.json({
+        ...defaultMatrixelFileGuard.listDirectory(currentDir, uid),
+        lockNotice: r.notice,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   app.post('/api/files/rename', (req: Request, res: Response) => {
     if (!guardReq(req, res)) return;
     try {
@@ -102,7 +127,7 @@ export function registerFileManagerRoutes(app: Express): void {
       const cleanNewName = sanitizeFileName(String(req.body?.newName || ''));
       if (!relPath || !cleanNewName) throw new Error('Bitte einen gültigen neuen Namen eingeben.');
       const { absPath: oldAbs, cleanRel } = defaultMatrixelFileGuard.resolveInsideHome(relPath, reqUserId(req));
-      if (['Dokumente', 'Atelier', 'Privat', 'Papierkorb'].includes(cleanRel)) {
+      if (['Privat', 'Papierkorb', 'Apps', 'Gemeinsam', 'Wechselmedien'].includes(cleanRel)) {
         throw new Error('Haupt-Ordner der Matrixel-Heimat können nicht umbenannt werden.');
       }
       if (!fs.existsSync(oldAbs)) throw new Error('Eintrag wurde nicht gefunden.');

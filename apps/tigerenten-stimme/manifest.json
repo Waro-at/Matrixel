@@ -1,0 +1,9 @@
+{
+  "id": "tigerenten-stimme",
+  "titel": "Meine Stimme (Tigerenten)",
+  "icon": "🐯",
+  "beschreibung": "Große Sprech-Kacheln in 6 Muttersprachen (0 € offline) mit gleichzeitiger Deutsch-Übersetzung für Betreuer & Lebenshilfe.",
+  "version": "1.0.0",
+  "erlaubteSpalten": ["voll", "spalte"],
+  "rechte": ["data", "ai", "trash"]
+}

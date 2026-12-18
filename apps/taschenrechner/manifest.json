@@ -1,0 +1,10 @@
+{
+  "id": "taschenrechner",
+  "titel": "Taschenrechner",
+  "icon": "🧮",
+  "beschreibung": "Büro- & Technik-Taschenrechner mit Kassenbon-Streifen, MwSt.-Tasten und Mehrfach-Fenstern.",
+  "version": "1.1.0",
+  "erlaubteSpalten": ["dock", "voll"],
+  "rechte": ["data"],
+  "mehrfachInstanz": true
+}

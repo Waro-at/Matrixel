@@ -1,3 +1,5 @@
+import { BrowserDockApp } from '../../apps/browser/BrowserDockApp';
+import { NotepadDockApp } from '../../apps/notepad/NotepadDockApp';
 import { KalenderDockApp } from '../../apps/kalender/KalenderDockApp';
 import React, { useEffect, useMemo, useState } from 'react';
 import { MediaplayerDockApp } from '../../apps/mediaplayer/MediaplayerDockApp';
@@ -76,6 +78,12 @@ if (!defaultOsDockAppRegistry.get('kalender')) {
 }
 if (!defaultOsDockAppRegistry.get('papierkorb')) {
   defaultOsDockAppRegistry.register(new PapierkorbDockApp());
+}
+if (!defaultOsDockAppRegistry.get('browser')) {
+  defaultOsDockAppRegistry.register(new BrowserDockApp());
+}
+if (!defaultOsDockAppRegistry.get('notepad')) {
+  defaultOsDockAppRegistry.register(new NotepadDockApp());
 }
 if (!defaultOsDockAppRegistry.get('universal-vorschau')) {
   defaultOsDockAppRegistry.register(new UniversalVorschauDockApp());

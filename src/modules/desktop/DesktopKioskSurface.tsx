@@ -1,3 +1,6 @@
+import { dispatchOpenOsBrowser } from '../../apps/browser/BrowserDockApp';
+import { Globe } from 'lucide-react';
+import { oeffneDateiImNotepadDock } from '../../apps/notepad/NotepadDockApp';
 import { Capacitor } from '@capacitor/core';
 import {
   CalendarDays,
@@ -277,22 +280,11 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
       candidate = `${base}-${idx}.md`;
     }
     await defaultFileManagerClient.writeTextFile(candidate, '');
-    setNoteEditor({
-      origRelPath: candidate,
-      origName: candidate,
-      draftName: candidate,
-      content: '',
-    });
+    oeffneDateiImNotepadDock({ relPath: candidate, name: candidate });
   };
 
   const handleOpenRealTextNote = async (item: MatrixelFileItem) => {
-    const prev = await defaultFileManagerClient.fetchHumanPreview(item.relPath);
-    setNoteEditor({
-      origRelPath: item.relPath,
-      origName: item.name,
-      draftName: item.name,
-      content: prev.ok && typeof prev.textContent === 'string' ? prev.textContent : '',
-    });
+    oeffneDateiImNotepadDock({ relPath: item.relPath, name: item.name });
   };
 
   const handleSaveRealNote = async () => {
@@ -345,6 +337,12 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
       title: t('desktop.shortcut.todo'),
       icon: <ClipboardList className="w-5 h-5 text-[var(--lumina-accent-text)]" />,
       onClick: () => onOpenNotesTodoStage?.(),
+    },
+    {
+      id: 'shortcut-browser',
+      title: 'Browser',
+      icon: <Globe className="w-5 h-5 text-[var(--lumina-accent-text)]" />,
+      onClick: () => dispatchOpenOsBrowser(),
     },
     {
       id: 'shortcut-terminal',

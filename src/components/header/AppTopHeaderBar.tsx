@@ -1,3 +1,4 @@
+import { OsTigerentenHeaderButton } from '../os/OsTigerentenOverlay';
 import { OsGlasSnakeHeaderButton } from '../os/OsGlasSnakeOverlay';
 import { HeaderWolMenuButton } from './HeaderWolMenuButton';
 import { OllamaVramStatusBadge } from '../OllamaVramStatusBadge';
@@ -763,7 +764,6 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
             )}
 
             <OsCommandLauncherButton />
-            <OsSystemTrayButton />
             <OsHeaderUserPill onOpenUsersSettings={() => openSettings('data')} />
 
             {(() => {
@@ -797,7 +797,9 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               style={{ borderColor: 'var(--mx-divider, var(--mx-card-border))' }}
               className="shrink-0 pl-1.5 ml-0.5 border-l flex items-center"
             >
+              <OsTigerentenHeaderButton />
               <OsGlasSnakeHeaderButton />
+              <OsSystemTrayButton />
               <MxHeaderClock />
             </div>
               </div>

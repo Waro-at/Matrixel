@@ -1,3 +1,4 @@
+import { OsTigerentenOverlay } from './components/os/OsTigerentenOverlay';
 import { OsGlasSnakeOverlay } from './components/os/OsGlasSnakeOverlay';
 import { AppFrame } from './core/apps/AppFrame';
 import { skizzenRollerBruecke, type SkizzenRollerStartAuftrag } from './modules/skizzenatelier/SkizzenRollerBruecke';
@@ -2294,11 +2295,17 @@ export default function App() {
 
   useEffect(() => {
     const onOpenBackdropStage = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ stage?: 'desktop' | 'easel' | 'whiteboard' | 'notes-todo'; forceOpen?: boolean } | undefined>).detail;
+      const detail = (ev as CustomEvent<{ stage?: 'desktop' | 'easel' | 'whiteboard' | 'notes-todo'; forceOpen?: boolean; collapseChat?: boolean } | undefined>).detail;
       const stage = detail?.stage;
       const forceOpen = Boolean(detail?.forceOpen);
+      const collapseChat = Boolean(detail?.collapseChat);
       if (stage === 'desktop') {
         setActiveCenterStage('desktop');
+        if (collapseChat) {
+          setChatSheetCollapsed(true);
+        } else if (forceOpen && !chatSheetCollapsed && chatSheetHeightPct >= 80) {
+          setChatSheetHeightPct(44);
+        }
         return;
       }
       if (stage === 'easel') {
@@ -3632,6 +3639,7 @@ export default function App() {
           <UiInspectorOverlay />
       <ScreenCaptureToolModal />
           <OsGlasSnakeOverlay />
+          <OsTigerentenOverlay />
           <MxGlobalTooltip />
     </div>
   );

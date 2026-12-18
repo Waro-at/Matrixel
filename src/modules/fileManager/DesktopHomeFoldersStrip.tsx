@@ -1,3 +1,4 @@
+import { istNotepadTextDatei, oeffneDateiImNotepadDock } from '../../apps/notepad/NotepadDockApp';
 import React, { useCallback, useEffect, useState } from 'react';
 import { FileText, Folder, Image as ImageIcon, Music, Video } from 'lucide-react';
 import {
@@ -96,6 +97,10 @@ export const DesktopHomeFoldersStrip: React.FC<DesktopHomeFoldersStripProps> = (
     }
 
     if (!isNativeAndroidApp()) {
+      if (istNotepadTextDatei(entry.name)) {
+        oeffneDateiImNotepadDock({ relPath: entry.relPath, name: entry.name });
+        return;
+      }
       const mediaKind = detectMediaKind(entry.name);
       if (mediaKind) {
         const playlist: MediaTrackItem[] = entries
@@ -161,12 +166,16 @@ export const DesktopHomeFoldersStrip: React.FC<DesktopHomeFoldersStripProps> = (
           isTrashDir={false}
           isRootCore={
             ctxMenu.item.isDir &&
-            ['Dokumente', 'Atelier', 'Privat', 'Papierkorb', 'Apps'].includes(ctxMenu.item.name)
+            ['Privat', 'Papierkorb', 'Apps', 'Gemeinsam', 'Wechselmedien'].includes(ctxMenu.item.name)
           }
           onClose={() => setCtxMenu(null)}
           onOpen={(it) => handleOpenEntry(it)}
           onSendToChat={async (it) => {
             await defaultFileManagerClient.sendFileToChat(it.relPath);
+          }}
+          onUpdatePermissions={async (it, patch) => {
+            await defaultFileManagerClient.setPermissions(it.relPath, patch, '');
+            void reload();
           }}
           onToggleLock={async (it) => {
             await defaultFileManagerClient.toggleLock(it.relPath, '');

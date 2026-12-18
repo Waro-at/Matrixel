@@ -1,6 +1,8 @@
 import { defaultFileManagerClient } from '../../modules/fileManager/fileManagerClient';
 import { defaultOsZustandsClient } from '../os/storage/OsZustandsClient';
+import { translateGlobal } from '../../i18n/LanguageContext';
 import { defaultOsBenutzerDomain } from '../os/OsBenutzerDomain';
+import { defaultOsLinuxWerkzeugeClient } from '../os/OsLinuxWerkzeugeClient';
 
 export type MatrixelAppDockModus = 'spalte' | 'schublade' | 'leiste' | 'voll';
 
@@ -52,6 +54,16 @@ export interface MatrixelMiniSdk {
   readonly trash: {
     legeInPapierkorb: (eintragId: string, titel: string, daten: unknown) => Promise<void>;
   };
+
+  /** Kontakt 7: Zweisprachige OS-Übersetzung (DE/EN) für Steckdosen-Apps */
+  readonly i18n: {
+    readonly sprache: string;
+    readonly istEnglisch: boolean;
+    t: (key: string, vars?: Record<string, string | number>) => string;
+  };
+
+  /** Kontakt 8: Kopflose Linux-OS-Dienste (Taskmanager, GPU, Galerie, Laufwerke & Treiber) */
+  readonly os: typeof defaultOsLinuxWerkzeugeClient;
 }
 
 export interface ErstelleMiniSdkOptionen {
@@ -166,8 +178,11 @@ export function erstelleMatrixelMiniSdk(optionen: ErstelleMiniSdkOptionen): Matr
         }
       },
       liesVor: (text: string) => {
+        let browserHatStimme = false;
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
           try {
+            const voices = window.speechSynthesis.getVoices();
+            browserHatStimme = voices.length > 0;
             window.speechSynthesis.cancel();
             const utter = new SpeechSynthesisUtterance(text);
             utter.lang = 'de-DE';
@@ -175,6 +190,13 @@ export function erstelleMatrixelMiniSdk(optionen: ErstelleMiniSdkOptionen): Matr
           } catch {
             // ignorieren
           }
+        }
+        if (!browserHatStimme && typeof window !== 'undefined') {
+          void fetch('/api/os/hardware/audio', {
+            method: 'POST',
+            headers: defaultOsBenutzerDomain.gibAuthHeaders(true),
+            body: JSON.stringify({ testSpeak: text }),
+          }).catch(() => {});
         }
       },
     },
@@ -211,5 +233,16 @@ export function erstelleMatrixelMiniSdk(optionen: ErstelleMiniSdkOptionen): Matr
         }
       },
     },
+    i18n: {
+      get sprache() {
+        return typeof document !== 'undefined' ? document.documentElement.lang || 'de' : 'de';
+      },
+      get istEnglisch() {
+        const l = typeof document !== 'undefined' ? document.documentElement.lang || '' : '';
+        return l.toLowerCase().startsWith('en');
+      },
+      t: (key: string, vars?: Record<string, string | number>) => translateGlobal(key, vars),
+    },
+    os: defaultOsLinuxWerkzeugeClient,
   };
 }

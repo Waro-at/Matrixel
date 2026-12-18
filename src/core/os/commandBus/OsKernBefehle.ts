@@ -1,3 +1,4 @@
+import { dispatchToggleTigerenten } from '../../../components/os/OsTigerentenOverlay';
 import { synchronisiereAlleLaufzeitAppsInsOs } from '../../apps/LaufzeitDockBridge';
 import { dispatchToggleGlasSnake } from '../../../components/os/OsGlasSnakeOverlay';
 import { dispatchOpenOsKalender, dispatchOpenOsPapierkorb } from '../../../modules/osDock/osDockWorkspaceBridge';
@@ -323,6 +324,19 @@ export function initialisiereOsKernBefehle(): void {
   };
 
   synchronisiereSteckdosenApps();
+  defaultOsCommandBus.registriere({
+    id: 'os.accessibility.tigerenten',
+    kategorie: 'system',
+    icon: '🐯',
+    sicherheit: 'gruen',
+    titelKey: 'os.tigerenten.cmdTitle',
+    sprachMusterDe: ['tigerenten', 'tigerenten modus', 'einrast maus', 'verweil klick', 'kinder hilfe'],
+    sprachMusterEn: ['tigerenten', 'dwell click', 'snap mouse', 'accessibility mode'],
+    fuehreAus: () => {
+      dispatchToggleTigerenten();
+      return { ok: true, nachricht: '🐯 Tigerenten-Hilfe umgeschaltet.' };
+    },
+  });
   defaultAppRegistry.subscribe(synchronisiereSteckdosenApps);
   void synchronisiereAlleLaufzeitAppsInsOs();
 }

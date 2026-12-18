@@ -17,8 +17,8 @@ let bridgeListenerAktiv = false;
  * Registriert eine User-Space-Laufzeit-App (~/Matrixel/apps/<id>/) sowohl
  * als faltbares 2D-Raster-Grundfenster als auch im OsCommandBus (Strg+K & 0€-Sprache).
  */
-export function registriereLaufzeitAppImOs(app: ServerLaufzeitAppInfo): string {
-  const dockId = `runtime-app:${app.id}`;
+export function registriereLaufzeitAppImOs(app: ServerLaufzeitAppInfo, neueInstanz = false): string {
+  const dockId = neueInstanz && app.mehrfachInstanz ? `runtime-app:${app.id}:${Date.now().toString(36)}` : `runtime-app:${app.id}`;
 
   defaultOsDockAppRegistry.register(
     new DynamischeDockApp(
