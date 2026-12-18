@@ -1,7 +1,7 @@
 {
   "name": "matrixel",
   "private": false,
-  "version": "2.22.0",
+  "version": "2.22.1",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -12,11 +12,11 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "electron:build": "vite build && npx esbuild server.ts --bundle --platform=node --format=cjs --outfile=dist-server/electron-server.cjs --external:electron --external:vite --external:esbuild --external:\"@vitejs/*\" --external:lightningcss --external:fsevents && electron-builder --linux AppImage",
+    "electron:build": "node scripts/precompile-bundled-apps.mjs && vite build && npx esbuild server.ts --bundle --platform=node --format=cjs --outfile=dist-server/electron-server.cjs --external:electron --external:vite --external:esbuild --external:\"@vitejs/*\" --external:lightningcss --external:fsevents && electron-builder --linux AppImage",
     "i18n:check": "node scripts/check-i18n.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "update-manual": "node scripts/compile-manual.cjs",
-    "prebuild": "node scripts/compile-manual.cjs && node scripts/compile-repo-index.mjs",
+    "prebuild": "node scripts/compile-manual.cjs && node scripts/compile-repo-index.mjs && node scripts/precompile-bundled-apps.mjs",
     "build-voice": "node scripts/build-hebamme-voice.cjs && npm run build"
   },
   "dependencies": {
@@ -43,14 +43,14 @@
     "remark-gfm": "^4.0.1",
     "unpdf": "^2.2.1",
     "vite": "^8.3.0",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "esbuild": "^0.28.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
@@ -72,7 +72,8 @@
       "dist-server/**/*",
       "electron-main.cjs",
       "package.json",
-      "public/**/*"
+      "public/**/*",
+      "apps/**/*"
     ],
     "linux": {
       "target": [
@@ -81,6 +82,10 @@
       "icon": "public/matrixel.png",
       "category": "Utility",
       "artifactName": "Matrixel-Linux-x86_64.AppImage"
-    }
+    },
+    "asarUnpack": [
+      "**/node_modules/esbuild/**",
+      "**/node_modules/@esbuild/**"
+    ]
   }
 }

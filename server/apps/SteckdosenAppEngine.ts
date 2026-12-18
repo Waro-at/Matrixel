@@ -1,6 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import { transform } from 'esbuild';
 import { defaultMatrixelFileGuard } from '../core/MatrixelFileGuard.ts';
 
 export interface LaufzeitAppManifest {
@@ -40,6 +39,16 @@ export class SteckdosenAppEngine {
   }
 
   public gibMitgelieferteAppsWurzel(): string {
+    const resPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+    const kandidaten = [
+      typeof __dirname === 'string' ? path.resolve(__dirname, '..', 'apps') : '',
+      typeof __dirname === 'string' ? path.resolve(__dirname, 'apps') : '',
+      resPath ? path.resolve(resPath, 'app.asar', 'apps') : '',
+      path.resolve(process.cwd(), 'apps'),
+    ].filter(Boolean);
+    for (const k of kandidaten) {
+      if (fs.existsSync(k)) return k;
+    }
     return path.resolve(process.cwd(), 'apps');
   }
 
@@ -144,7 +153,23 @@ export class SteckdosenAppEngine {
       return { ok: true, code: gecacht.code };
     }
 
+    const vorkompiliertPfad = path.join(appOrdner, 'app.compiled.cjs');
+    if (fs.existsSync(vorkompiliertPfad)) {
+      try {
+        const compStat = fs.statSync(vorkompiliertPfad);
+        if (compStat.mtimeMs >= stat.mtimeMs - 1000) {
+          const code = fs.readFileSync(vorkompiliertPfad, 'utf8');
+          this.cache.set(appId, { mtimeMs: stat.mtimeMs, code });
+          return { ok: true, code };
+        }
+      } catch {
+        // Fallback auf Live-Transform
+      }
+    }
+
     try {
+      const esbuildMod = await import('esbuild');
+      const transform = esbuildMod.transform;
       const quellcode = fs.readFileSync(dateiPfad, 'utf8');
       const loader = einstieg.endsWith('.tsx')
         ? 'tsx'
