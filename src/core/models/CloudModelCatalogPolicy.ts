@@ -1,3 +1,6 @@
+import { defaultModelCapabilityParser, type ModelCapabilityProfile } from './ModelCapabilityParser';
+import { defaultModelCapabilityRegistry } from './ModelCapabilityRegistry';
+
 export type ExternalCloudCatalogProvider = 'openai' | 'anthropic' | 'openrouter' | 'mistral';
 
 export interface NormalizedCloudCatalogModel {
@@ -6,6 +9,7 @@ export interface NormalizedCloudCatalogModel {
   contextLength?: number;
   tags?: string[];
   priceHint?: string;
+  capabilities?: ModelCapabilityProfile;
 }
 
 const STUDIO_OPENROUTER_IMAGE_FALLBACKS: ReadonlyArray<{ id: string; name: string }> = [
@@ -119,7 +123,7 @@ export class CloudModelCatalogPolicy {
       });
     }
 
-    return list
+    const normalized = list
       .filter((m) => Boolean(m && typeof m.id === 'string' && m.id.trim()))
       .map((m): NormalizedCloudCatalogModel => {
         const idStr = String(m.id).trim();
@@ -172,6 +176,7 @@ export class CloudModelCatalogPolicy {
           priceHint = `$${pImg < 0.01 ? pImg.toFixed(4) : pImg.toFixed(3)}/img`;
         }
 
+        const caps = defaultModelCapabilityParser.parseFromExternalProviderRaw(provider, m);
         const nameStr = String(m.display_name || m.name || idStr);
         return {
           id: idStr,
@@ -179,6 +184,7 @@ export class CloudModelCatalogPolicy {
           contextLength: typeof m.context_length === 'number' ? m.context_length : undefined,
           tags,
           priceHint,
+          capabilities: caps,
         };
       })
       .sort((a, b) => {
@@ -187,5 +193,11 @@ export class CloudModelCatalogPolicy {
         if (aExp !== bExp) return aExp - bExp;
         return a.id.localeCompare(b.id);
       });
+    if (typeof window !== 'undefined') {
+      defaultModelCapabilityRegistry.registerMany(
+        normalized.map((n) => n.capabilities).filter((c): c is ModelCapabilityProfile => Boolean(c))
+      );
+    }
+    return normalized;
   }
 }

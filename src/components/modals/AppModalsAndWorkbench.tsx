@@ -110,15 +110,6 @@ import {
   subscribeModuleRegistryChange,
   type EnabledModulesState,
 } from '../../modules/moduleRegistry';
-import { getWorkbenchDbStats,
-  loadWorkbenchDb,
-  subscribeWorkbenchDbChange,
-  type WorkbenchDbStats, setActiveWorkbenchId, saveWorkbenchDb, createEmptyWorkbenchDb, MATRIXEL_CORE_WORKBENCH_ID, exportAllWorkbenchProjects, importAllWorkbenchProjects } from '../../modules/workbench/workbenchDb';
-import {
-  executeWorkbenchTask,
-  getWorkbenchAgentSettings,
-  extractDistilledRequirement,
-} from '../../modules/workbench/workbenchAgent';
 import { AppLockOverlay } from '../../components/AppLockOverlay';
 import {
   DEFAULT_USER_AVATAR,
@@ -133,9 +124,6 @@ import {
   type LocalUserProfile,
 } from '../../constants/avatars';
 
-const LazyWorkbenchPanel = React.lazy(() =>
-  import('../../modules/workbench/WorkbenchPanel').then((m) => ({ default: m.WorkbenchPanel }))
-);
 const LazyEaselPanel = React.lazy(() =>
   import('../../modules/easel/EaselPanel').then((m) => ({ default: m.EaselPanel }))
 );
@@ -154,178 +142,6 @@ const LazyMemoryInspectorModal = React.lazy(() =>
 const LazyProfileModal = React.lazy(() =>
   import('../ProfileModal').then((m) => ({ default: m.ProfileModal }))
 );
-
-export interface LazyWorkbenchPaneProps {
-  activeConvProjectId: any;
-  activeConversation: Conversation | null | undefined;
-  activeProfile: EngineProfile;
-  activeThinkingMode: any;
-  cloudHealth: CloudProvidersHealth;
-  conversationsRef: React.MutableRefObject<Conversation[]>;
-  createNewProjectForConversation: any;
-  draftWorkbenchSettings: any;
-  enabledModules: EnabledModulesState;
-  handleStopWorkbenchRun: any;
-  isWorkbenchRunning: any;
-  linkConversationToProject: any;
-  openSettings: any;
-  pendingExternalWbOrder: any;
-  profiles: EngineProfile[];
-  projectChatCounts: any;
-  resolveChatWorkbenchProfile: any;
-  setConversations: React.Dispatch<React.SetStateAction<Conversation[]>>;
-  setDraftWorkbenchId: any;
-  setIsWorkbenchRunning: any;
-  setMemoryInspectorInitialTab: any;
-  setMemoryModalOpen: any;
-  setPendingExternalWbOrder: any;
-  setWorkbenchAutoWrite: React.Dispatch<React.SetStateAction<boolean>>;
-  setWorkbenchDbStats: any;
-  setWorkbenchPanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  settings: AppSettings;
-  unlinkProjectFromConversation: any;
-  updateConversationWbSettings: any;
-  workbenchAbortRef: any;
-  workbenchAutoWrite: any;
-  workbenchModelOptions: any;
-  workbenchPanelOpen: any;
-}
-
-export function LazyWorkbenchPane({ activeConvProjectId, activeConversation, activeProfile, activeThinkingMode, cloudHealth, conversationsRef, createNewProjectForConversation, draftWorkbenchSettings, enabledModules, handleStopWorkbenchRun, isWorkbenchRunning, linkConversationToProject, openSettings, pendingExternalWbOrder, profiles, projectChatCounts, resolveChatWorkbenchProfile, setConversations, setDraftWorkbenchId, setIsWorkbenchRunning, setMemoryInspectorInitialTab, setMemoryModalOpen, setPendingExternalWbOrder, setWorkbenchAutoWrite, setWorkbenchDbStats, setWorkbenchPanelOpen, settings, unlinkProjectFromConversation, updateConversationWbSettings, workbenchAbortRef, workbenchAutoWrite, workbenchModelOptions, workbenchPanelOpen }: LazyWorkbenchPaneProps) {
-  if (!enabledModules.workbench || (!workbenchPanelOpen && !pendingExternalWbOrder)) {
-    return null;
-  }
-  return (
-    <Suspense fallback={null}>
-            <LazyWorkbenchPanel
-              isOpen={workbenchPanelOpen}
-              activeProjectId={activeConvProjectId}
-              isProjectLinked={Boolean(activeConvProjectId)}
-              projectChatCounts={projectChatCounts}
-              onLinkProject={(pid) => {
-                if (activeConversation?.id) void linkConversationToProject(activeConversation.id, pid);
-                else { setDraftWorkbenchId(pid); setActiveWorkbenchId(pid); void loadWorkbenchDb(pid).then((db) => setWorkbenchDbStats(getWorkbenchDbStats(db))); }
-              }}
-              onCreateProject={(name) => {
-                if (activeConversation?.id) void createNewProjectForConversation(activeConversation.id, name);
-                else {
-                  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'projekt';
-                  const newPid = `proj-${slug}-${Date.now().toString(36)}`;
-                  setDraftWorkbenchId(newPid);
-                  setActiveWorkbenchId(newPid);
-                  const fresh = createEmptyWorkbenchDb(name.trim() || 'Neues Projekt');
-                  void saveWorkbenchDb(fresh, { allowClear: true }).then(() => setWorkbenchDbStats(getWorkbenchDbStats(fresh)));
-                }
-              }}
-              onUnlinkProject={() => {
-                if (activeConversation?.id) unlinkProjectFromConversation(activeConversation.id);
-                else { setDraftWorkbenchId(null); setActiveWorkbenchId(null); }
-              }}
-              availableModelOptions={workbenchModelOptions}
-              chatWbSettings={activeConversation?.workbenchSettings ?? draftWorkbenchSettings}
-              defaultMaintenanceModel={settings.workbenchMaintenanceModel ?? 'auto'}
-              onUpdateChatWbSettings={(patch) => updateConversationWbSettings(activeConversation?.id, patch)}
-              assistantModelGroups={buildAllAssistantModelGroups({ profiles, settings, cloudHealth, currentValue: (activeConversation?.workbenchSettings ?? draftWorkbenchSettings)?.modelOverride })}
-              externalOrder={pendingExternalWbOrder ? { id: pendingExternalWbOrder.id, requirement: pendingExternalWbOrder.requirement } : null}
-              onExternalOrderComplete={(summaryText, explicitConvId) => {
-                const ord = pendingExternalWbOrder;
-                setPendingExternalWbOrder(null);
-                if (ord && ord.reportBack === false) return;
-                const targetConvId = ord?.conversationId || explicitConvId || activeConversation?.id;
-                if (!targetConvId || !summaryText) return;
-                const targetConv = conversationsRef.current.find((c) => c.id === targetConvId);
-                if (!targetConv) return;
-                const doneNow = Date.now();
-                const highestIdx = targetConv.messages
-                  .filter((m) => m.type !== 'system_notice')
-                  .reduce((mx, m, idx) => Math.max(mx, typeof m.msgIndex === 'number' ? m.msgIndex : idx + 1), 0);
-                const completionMsg: ChatMessage = {
-                  id: `a-wb-${doneNow}`,
-                  role: 'assistant',
-                  type: 'chat',
-                  msgIndex: highestIdx + 1,
-                  content: summaryText,
-                  modelLabel: 'Werkbank-Protokoll',
-                  modelProvider: '🛠️ Werkbank',
-                  modelName: 'Werkbank-Protokoll',
-                  senderName: '🛠️ Werkbank',
-                  createdAt: doneNow,
-                };
-                const updatedMsgs = [...targetConv.messages, completionMsg];
-                conversationsRef.current = conversationsRef.current.map((c) =>
-                  c.id === targetConv.id ? { ...c, updatedAt: doneNow, messageCount: Math.max((c.messageCount ?? 0) + 1, updatedMsgs.length), messages: updatedMsgs } : c
-                );
-                setConversations((prev) =>
-                  prev.map((c) => (c.id === targetConv.id ? { ...c, updatedAt: doneNow, messageCount: Math.max((c.messageCount ?? 0) + 1, updatedMsgs.length), messages: updatedMsgs } : c))
-                );
-                if (isCloudSyncEnabled()) {
-                  void (saveTurnMessageToCloud as any)({ conversationId: targetConv.id, message: completionMsg });
-                }
-                const isProblemReport = summaryText.trimStart().startsWith('⚠️') || summaryText.includes('🛑 Not-Aus');
-                if (isProblemReport && activeConversation?.id === targetConv.id) {
-                  window.setTimeout(() => {
-                    window.dispatchEvent(
-                      new CustomEvent('matrixel:workbench-call-director', {
-                        detail: { orderId: ord.id, conversationId: targetConv.id },
-                      })
-                    );
-                  }, 320);
-                }
-              }}
-              onClose={() => setWorkbenchPanelOpen(false)}
-              autoWrite={workbenchAutoWrite}
-              onToggleAutoWrite={() => setWorkbenchAutoWrite((prev) => !prev)}
-              isRunning={isWorkbenchRunning}
-              activeModelLabel={activeProfile.selectedModel}
-              onRunOrder={async (instruction, onProgress) => {
-                if (isWorkbenchRunning || workbenchAbortRef.current) return;
-                if (
-                  activeConversation?.id &&
-                  (!activeConversation.workbenchLinked ||
-                    !activeConversation.workbenchId ||
-                    activeConversation.workbenchId.startsWith('proj-conv-'))
-                ) {
-                  await linkConversationToProject(activeConversation.id, MATRIXEL_CORE_WORKBENCH_ID);
-                }
-                const controller = new AbortController();
-                workbenchAbortRef.current = controller;
-                setIsWorkbenchRunning(true);
-                try {
-                  const wbBudget = (activeConversation?.workbenchSettings ?? draftWorkbenchSettings)?.thinkingBudget;
-                  const thinkingLevel: ThinkingDepth = wbBudget === 'fast' ? 'LOW' : wbBudget === 'deep' ? 'HIGH' : (activeThinkingMode === 'off_min' ? 'LOW' : 'MEDIUM');
-                  const resolvedProf = resolveChatWorkbenchProfile(activeConversation);
-                  const res = await executeWorkbenchTask({
-                    requirement: instruction,
-                    sourceConversationId: activeConversation?.id,
-                    sourceConversationTitle: activeConversation?.title,
-                    profile: resolvedProf,
-                    model: resolvedProf.selectedModel,
-                    availableProfiles: profiles,
-                    validModelSpecs: Array.isArray(workbenchModelOptions)
-                      ? workbenchModelOptions.map((o: { value: string }) => o.value)
-                      : undefined,
-                    thinkingLevel,
-                    autoWrite: workbenchAutoWrite,
-                    signal: controller.signal,
-                    onProgress,
-                  } as any);
-                  setWorkbenchDbStats(getWorkbenchDbStats(res.db));
-                  return res;
-                } finally {
-                  workbenchAbortRef.current = null;
-                  setIsWorkbenchRunning(false);
-                }
-              }}
-              onStopRun={handleStopWorkbenchRun}
-              onManageModels={() => openSettings('engines')}
-              onOpenWorkbenchInspector={() => {
-                setMemoryInspectorInitialTab('workbench');
-                setMemoryModalOpen(true);
-              }}
-            />
-    </Suspense>
-  );
-}
 
 export interface AppModalsHostProps {
   activeConversation: Conversation | null | undefined;

@@ -2,6 +2,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { osBenutzerEngine } from '../os/OsBenutzerEngine.ts';
+import { osPfadArchitektur } from '../os/OsPfadArchitektur.ts';
+import { osTrashEngine } from '../os/OsTrashEngine.ts';
 import {
   loadServerWorkspaceState,
   type FolderAiAccess,
@@ -21,16 +23,17 @@ export interface FileEntrySnapshot {
   trashOrigin?: string;
 }
 
-interface TrashManifestItem {
-  trashName: string;
-  originalRelPath: string;
-  deletedAt: number;
-}
-
-const CONFIG_DIR = path.join(os.homedir(), '.config', 'matrixel');
-const LOCKS_FILE = path.join(CONFIG_DIR, 'file-locks.json');
-const TRASH_MANIFEST_FILE = path.join(CONFIG_DIR, 'trash-manifest.json');
-const CORE_ROOM_NAMES = new Set(['Dokumente', 'Atelier', 'Privat', 'Papierkorb', 'Gemeinsam', 'Apps']);
+const LEGACY_CONFIG_DIR = path.join(os.homedir(), '.config', 'matrixel');
+const LEGACY_LOCKS_FILE = path.join(LEGACY_CONFIG_DIR, 'file-locks.json');
+const CORE_ROOM_NAMES = new Set([
+  'Dokumente',
+  'Atelier',
+  'Privat',
+  'Papierkorb',
+  'Gemeinsam',
+  'Apps',
+  'Wechselmedien',
+]);
 
 const ROOM_NAME_TO_ID: Record<string, RoomId> = {
   Dokumente: 'dokumente',
@@ -40,42 +43,63 @@ const ROOM_NAME_TO_ID: Record<string, RoomId> = {
 };
 
 export class MatrixelFileGuard {
-  private loadItemLocks(): Record<string, FolderAiAccess> {
-    try {
-      if (!fs.existsSync(LOCKS_FILE)) return {};
-      const raw = JSON.parse(fs.readFileSync(LOCKS_FILE, 'utf-8'));
-      return raw && typeof raw === 'object' ? (raw as Record<string, FolderAiAccess>) : {};
-    } catch {
-      return {};
+  private migrierteLockBenutzer = new Set<string>();
+
+  private holeEffektiveUserId(userId?: string): string {
+    if (userId && userId.trim()) {
+      return osPfadArchitektur.bereinigeKennung(userId, 'walter');
     }
+    return osBenutzerEngine.holeUebersicht().aktiverBenutzerId;
   }
 
-  private saveItemLocks(locks: Record<string, FolderAiAccess>): void {
-    fs.mkdirSync(CONFIG_DIR, { recursive: true });
-    fs.writeFileSync(LOCKS_FILE, JSON.stringify(locks, null, 2), 'utf-8');
-  }
+  private holeBenutzerLockDatei(userId?: string): string {
+    const uid = this.holeEffektiveUserId(userId);
+    const stateDir = osBenutzerEngine.holeBenutzerStateOrdner(uid);
+    const lockDatei = path.join(stateDir, 'file-locks.json');
 
-  private loadTrashManifest(): Record<string, TrashManifestItem> {
-    try {
-      if (!fs.existsSync(TRASH_MANIFEST_FILE)) return {};
-      const raw = JSON.parse(fs.readFileSync(TRASH_MANIFEST_FILE, 'utf-8'));
-      return raw && typeof raw === 'object' ? (raw as Record<string, TrashManifestItem>) : {};
-    } catch {
-      return {};
+    if (!this.migrierteLockBenutzer.has(uid)) {
+      this.migrierteLockBenutzer.add(uid);
+      if (!fs.existsSync(lockDatei) && fs.existsSync(LEGACY_LOCKS_FILE)) {
+        const standardUid = osBenutzerEngine.holeStandardBenutzer().id;
+        if (uid === standardUid) {
+          try {
+            const alt = JSON.parse(fs.readFileSync(LEGACY_LOCKS_FILE, 'utf-8'));
+            if (alt && typeof alt === 'object') {
+              osPfadArchitektur.schreibeJsonAtomar(lockDatei, alt, 0o600);
+            }
+          } catch {
+            // Ignoriere korrupte Altdatei
+          }
+        }
+      }
     }
+    return lockDatei;
   }
 
-  private saveTrashManifest(manifest: Record<string, TrashManifestItem>): void {
-    fs.mkdirSync(CONFIG_DIR, { recursive: true });
-    fs.writeFileSync(TRASH_MANIFEST_FILE, JSON.stringify(manifest, null, 2), 'utf-8');
+  private loadItemLocks(userId?: string): Record<string, FolderAiAccess> {
+    return (
+      osPfadArchitektur.leseJsonSicher<Record<string, FolderAiAccess>>(
+        this.holeBenutzerLockDatei(userId)
+      ) || {}
+    );
   }
 
-  public getHomeRoot(): string {
-    return osBenutzerEngine.holeAktivenHeimatPfad();
+  private saveItemLocks(locks: Record<string, FolderAiAccess>, userId?: string): void {
+    osPfadArchitektur.schreibeJsonAtomar(this.holeBenutzerLockDatei(userId), locks, 0o600);
   }
 
-  public resolveInsideHome(relPath: string = ''): { root: string; absPath: string; cleanRel: string } {
-    const root = this.getHomeRoot();
+  public getHomeRoot(userId?: string): string {
+    const uid = this.holeEffektiveUserId(userId);
+    const home = osBenutzerEngine.sichereLinuxOrdnerFuerBenutzer(uid);
+    osPfadArchitektur.sichereOrdner(path.join(home, 'Wechselmedien'), 0o700);
+    return home;
+  }
+
+  public resolveInsideHome(
+    relPath: string = '',
+    userId?: string
+  ): { root: string; absPath: string; cleanRel: string } {
+    const root = this.getHomeRoot(userId);
     const cleaned = (relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
     const absPath = path.resolve(root, cleaned);
     if (absPath !== root && !absPath.startsWith(root + path.sep)) {
@@ -85,7 +109,10 @@ export class MatrixelFileGuard {
     return { root, absPath, cleanRel };
   }
 
-  public getEffectiveAccess(cleanRel: string): {
+  public getEffectiveAccess(
+    cleanRel: string,
+    userId?: string
+  ): {
     aiAccess: FolderAiAccess;
     fixedLock: boolean;
     inheritedLock: boolean;
@@ -111,9 +138,8 @@ export class MatrixelFileGuard {
       };
     }
 
-    const itemLocks = this.loadItemLocks();
+    const itemLocks = this.loadItemLocks(userId);
 
-    // Prüfe, ob ein übergeordneter Ordner gesperrt ist (Vererbung nach unten)
     if (parts.length > 1) {
       const topRoomId = ROOM_NAME_TO_ID[topName];
       if (topRoomId && st.roomLocks[topRoomId] === 'locked') {
@@ -128,18 +154,15 @@ export class MatrixelFileGuard {
       }
     }
 
-    // Direkte Sperre auf genau diesem Ordner / dieser Datei
     if (itemLocks[cleanRel]) {
       return { aiAccess: itemLocks[cleanRel], fixedLock: false, inheritedLock: false };
     }
 
-    // Oberster Kern-Raum (Dokumente, Atelier, Papierkorb)
     if (parts.length === 1 && ROOM_NAME_TO_ID[topName]) {
       const rid = ROOM_NAME_TO_ID[topName];
       return { aiAccess: st.roomLocks[rid], fixedLock: false, inheritedLock: false };
     }
 
-    // Unterelement in einem Kern-Raum erbt dessen Stufe
     if (ROOM_NAME_TO_ID[topName]) {
       const rid = ROOM_NAME_TO_ID[topName];
       return { aiAccess: st.roomLocks[rid], fixedLock: false, inheritedLock: false };
@@ -152,14 +175,17 @@ export class MatrixelFileGuard {
     };
   }
 
-  public cycleAccess(cleanRel: string): {
+  public cycleAccess(
+    cleanRel: string,
+    userId?: string
+  ): {
     aiAccess: FolderAiAccess;
     notice?: string;
   } {
     if (!cleanRel) {
       return { aiAccess: 'read-write' };
     }
-    const current = this.getEffectiveAccess(cleanRel);
+    const current = this.getEffectiveAccess(cleanRel, userId);
     if (current.fixedLock) {
       return {
         aiAccess: 'locked',
@@ -173,68 +199,73 @@ export class MatrixelFileGuard {
       };
     }
 
-    // 1 Klick auf Offen (read-write) knallt sofort das goldene 🔒 Schloss zu!
     const order: FolderAiAccess[] = ['read-write', 'locked', 'read-only'];
     const next = order[(order.indexOf(current.aiAccess) + 1) % order.length];
 
-    // Falls es eines der Kern-Zimmer selbst ist -> workspace.json synchron aktualisieren
     if (ROOM_NAME_TO_ID[cleanRel]) {
       const rid = ROOM_NAME_TO_ID[cleanRel];
-      const wsFile = path.join(CONFIG_DIR, 'workspace.json');
+      const wsFile = path.join(LEGACY_CONFIG_DIR, 'workspace.json');
       const st = loadServerWorkspaceState();
       st.roomLocks[rid] = next;
       st.roomLocks.privat = 'locked';
-      fs.mkdirSync(CONFIG_DIR, { recursive: true });
-      fs.writeFileSync(wsFile, JSON.stringify(st, null, 2), 'utf-8');
+      osPfadArchitektur.schreibeJsonAtomar(wsFile, st, 0o600);
       return { aiAccess: next };
     }
 
-    const locks = this.loadItemLocks();
+    const locks = this.loadItemLocks(userId);
     locks[cleanRel] = next;
-    this.saveItemLocks(locks);
+    this.saveItemLocks(locks, userId);
     return { aiAccess: next };
   }
 
-  public listDirectory(relDir: string = '') {
-    const { root, absPath, cleanRel } = this.resolveInsideHome(relDir);
+  public listDirectory(relDir: string = '', userId?: string) {
+    const uid = this.holeEffektiveUserId(userId);
+    const { root, absPath, cleanRel } = this.resolveInsideHome(relDir, uid);
     if (!fs.existsSync(absPath) || !fs.statSync(absPath).isDirectory()) {
       throw new Error('Ordner existiert nicht.');
     }
 
     const inTrashRoot = cleanRel === 'Papierkorb';
-    const trashManifest = inTrashRoot ? this.loadTrashManifest() : {};
+    const trashManifest = inTrashRoot ? osTrashEngine.ladeManifest(uid) : {};
     const rawEntries = fs
       .readdirSync(absPath, { withFileTypes: true })
       .filter((e) => !e.name.startsWith('.'));
 
-    const entries: FileEntrySnapshot[] = rawEntries.map((ent) => {
+    const entries: FileEntrySnapshot[] = [];
+    for (const ent of rawEntries) {
       const entryRel = cleanRel ? `${cleanRel}/${ent.name}` : ent.name;
       const full = path.join(absPath, ent.name);
+      let isDir = ent.isDirectory();
       let sizeBytes = 0;
       let mtimeMs = 0;
       try {
         const st = fs.statSync(full);
-        sizeBytes = ent.isDirectory() ? 0 : st.size;
+        isDir = st.isDirectory();
+        sizeBytes = isDir ? 0 : st.size;
         mtimeMs = st.mtimeMs;
       } catch {
-        // ignore stat errors
+        // Toter Symlink (z. B. abgezogener USB-Stick in Wechselmedien) -> sauber ausblenden/aufraeumen
+        if (cleanRel === 'Wechselmedien') {
+          try { fs.unlinkSync(full); } catch {}
+          continue;
+        }
       }
-      const acc = this.getEffectiveAccess(entryRel);
-      return {
+      const acc = this.getEffectiveAccess(entryRel, uid);
+      entries.push({
         name: ent.name,
         relPath: entryRel,
-        isDir: ent.isDirectory(),
+        isDir,
         sizeBytes,
         mtimeMs,
-        ext: ent.isDirectory() ? '' : path.extname(ent.name).toLowerCase(),
+        ext: isDir ? '' : path.extname(ent.name).toLowerCase(),
         aiAccess: acc.aiAccess,
         fixedLock: acc.fixedLock,
         inheritedLock: acc.inheritedLock,
         trashOrigin: inTrashRoot ? trashManifest[ent.name]?.originalRelPath : undefined,
-      };
-    });
+      });
+    }
 
-    const coreOrder = ['Dokumente', 'Atelier', 'Privat', 'Papierkorb'];
+    const coreOrder = ['Dokumente', 'Atelier', 'Gemeinsam', 'Wechselmedien', 'Apps', 'Privat', 'Papierkorb'];
     entries.sort((a, b) => {
       if (cleanRel === '') {
         const ia = coreOrder.indexOf(a.name);
@@ -247,96 +278,59 @@ export class MatrixelFileGuard {
       return a.name.localeCompare(b.name, 'de');
     });
 
-    let trashCount = 0;
-    try {
-      trashCount = fs
-        .readdirSync(path.join(root, 'Papierkorb'))
-        .filter((n) => !n.startsWith('.')).length;
-    } catch {
-      // ignore
-    }
-
+    const trashStats = osTrashEngine.listePapierkorb(uid);
     const ws = loadServerWorkspaceState();
     return {
       ok: true,
+      activeUserId: uid,
       homePathInput: ws.homePathInput,
       resolvedHomePath: root,
       defaultPolicy: ws.defaultPolicy,
       currentRelDir: cleanRel,
-      dirAccess: this.getEffectiveAccess(cleanRel),
-      trashCount,
+      dirAccess: this.getEffectiveAccess(cleanRel, uid),
+      trashCount: trashStats.count,
       entries,
     };
   }
 
-  public moveToTrash(relPath: string): { trashRelPath: string; originalRelPath: string } {
-    const { root, absPath, cleanRel } = this.resolveInsideHome(relPath);
+  public moveToTrash(
+    relPath: string,
+    userId?: string
+  ): { trashRelPath: string; originalRelPath: string } {
+    const uid = this.holeEffektiveUserId(userId);
+    const { absPath, cleanRel } = this.resolveInsideHome(relPath, uid);
     if (!cleanRel || CORE_ROOM_NAMES.has(cleanRel)) {
-      throw new Error('Die 4 Grund-Zimmer des Heimatordners können nicht gelöscht werden.');
+      throw new Error('Die Grund-Zimmer des Heimatordners können nicht gelöscht werden.');
     }
     if (!fs.existsSync(absPath)) {
       throw new Error('Datei oder Ordner nicht gefunden.');
     }
-
-    const trashDir = path.join(root, 'Papierkorb');
-    fs.mkdirSync(trashDir, { recursive: true });
-    const base = path.basename(cleanRel);
-    let trashName = base;
-    if (fs.existsSync(path.join(trashDir, trashName))) {
-      const ext = path.extname(base);
-      const stem = base.slice(0, base.length - ext.length);
-      trashName = `${stem}-${Date.now().toString().slice(-5)}${ext}`;
-    }
-
-    fs.renameSync(absPath, path.join(trashDir, trashName));
-    const manifest = this.loadTrashManifest();
-    manifest[trashName] = {
-      trashName,
-      originalRelPath: cleanRel,
-      deletedAt: Date.now(),
-    };
-    this.saveTrashManifest(manifest);
-    return { trashRelPath: `Papierkorb/${trashName}`, originalRelPath: cleanRel };
+    const erg = osTrashEngine.verschiebePfadInPapierkorb(absPath, cleanRel, uid);
+    return { trashRelPath: erg.trashRelPath, originalRelPath: erg.originalRelPath };
   }
 
-  public restoreFromTrash(trashRelPath: string): { restoredRelPath: string } {
-    const { root, absPath, cleanRel } = this.resolveInsideHome(trashRelPath);
+  public restoreFromTrash(trashRelPath: string, userId?: string): { restoredRelPath: string } {
+    const uid = this.holeEffektiveUserId(userId);
+    const { cleanRel } = this.resolveInsideHome(trashRelPath, uid);
     if (!cleanRel.startsWith('Papierkorb/')) {
       throw new Error('Element liegt nicht im Papierkorb.');
     }
-    if (!fs.existsSync(absPath)) {
-      throw new Error('Element im Papierkorb nicht gefunden.');
-    }
-    const trashName = path.basename(cleanRel);
-    const manifest = this.loadTrashManifest();
-    const targetRel = manifest[trashName]?.originalRelPath || `Dokumente/${trashName}`;
-    const { absPath: targetAbs, cleanRel: safeTargetRel } = this.resolveInsideHome(targetRel);
-
-    fs.mkdirSync(path.dirname(targetAbs), { recursive: true });
-    const finalAbs = fs.existsSync(targetAbs)
-      ? path.join(path.dirname(targetAbs), `Wiederhergestellt-${path.basename(targetAbs)}`)
-      : targetAbs;
-    fs.renameSync(absPath, finalAbs);
-    delete manifest[trashName];
-    this.saveTrashManifest(manifest);
-
-    return {
-      restoredRelPath: path.relative(root, finalAbs).replace(/\\/g, '/'),
-    };
+    const erg = osTrashEngine.stellePfadWiederHer(
+      path.basename(cleanRel),
+      (zielRel) => this.resolveInsideHome(zielRel, uid),
+      uid
+    );
+    return { restoredRelPath: erg.restoredRelPath };
   }
 
-  public emptyTrash(): number {
-    const root = this.getHomeRoot();
-    const trashDir = path.join(root, 'Papierkorb');
-    if (!fs.existsSync(trashDir)) return 0;
-    let removed = 0;
-    for (const name of fs.readdirSync(trashDir)) {
-      if (name.startsWith('.')) continue;
-      fs.rmSync(path.join(trashDir, name), { recursive: true, force: true });
-      removed++;
-    }
-    this.saveTrashManifest({});
-    return removed;
+  public bereinigeAbgelaufenePapierkoerbe(
+    maxAlterMs: number = 30 * 24 * 60 * 60 * 1000
+  ): number {
+    return osTrashEngine.bereinigeAbgelaufeneAlleBenutzer(maxAlterMs);
+  }
+
+  public emptyTrash(userId?: string): number {
+    return osTrashEngine.leerePapierkorb(this.holeEffektiveUserId(userId));
   }
 }
 
@@ -344,13 +338,29 @@ export const defaultMatrixelFileGuard = new MatrixelFileGuard();
 
 export function isAbsolutePathLockedForAi(absCandidate: string): boolean {
   try {
-    const root = defaultMatrixelFileGuard.getHomeRoot();
     const resolved = path.resolve(absCandidate);
-    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+    const basis = osBenutzerEngine.holeBasisHeimatPfad();
+    if (resolved !== basis && !resolved.startsWith(basis + path.sep)) {
       return false;
     }
-    const rel = resolved === root ? '' : path.relative(root, resolved).replace(/\\/g, '/');
-    return defaultMatrixelFileGuard.getEffectiveAccess(rel).aiAccess === 'locked';
+    const relZuBasis = path.relative(basis, resolved).replace(/\\/g, '/');
+    const teile = relZuBasis.split('/').filter(Boolean);
+
+    // Prüfe jeden isolierten Benutzer-Raum users/<uid>/...
+    if (teile[0] === 'users' && teile[1]) {
+      const uid = teile[1];
+      const userRel = teile.slice(2).join('/');
+      if (teile[2] === 'Privat') return true;
+      return defaultMatrixelFileGuard.getEffectiveAccess(userRel, uid).aiAccess === 'locked';
+    }
+
+    if (teile[0] === 'Privat') return true;
+    const activeRoot = defaultMatrixelFileGuard.getHomeRoot();
+    if (resolved === activeRoot || resolved.startsWith(activeRoot + path.sep)) {
+      const rel = resolved === activeRoot ? '' : path.relative(activeRoot, resolved).replace(/\\/g, '/');
+      return defaultMatrixelFileGuard.getEffectiveAccess(rel).aiAccess === 'locked';
+    }
+    return false;
   } catch {
     return false;
   }

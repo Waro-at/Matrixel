@@ -1,3 +1,4 @@
+import { defaultOsUniversalTrashClient } from '../core/os/trash/OsUniversalTrashClient';
 import { hydrateAllConversationsFromVaultForBackup, persistImportedConversationsToVault, hydrateMessagesMediaForLlm } from '../services/localDiskVault';
 import React, { useMemo } from 'react';
 import type {
@@ -126,10 +127,6 @@ import {
   subscribeModuleRegistryChange,
   type EnabledModulesState,
 } from '../modules/moduleRegistry';
-import { getWorkbenchDbStats,
-  loadWorkbenchDb,
-  subscribeWorkbenchDbChange,
-  type WorkbenchDbStats, setActiveWorkbenchId, saveWorkbenchDb, createEmptyWorkbenchDb, MATRIXEL_CORE_WORKBENCH_ID, exportAllWorkbenchProjects, importAllWorkbenchProjects } from '../modules/workbench/workbenchDb';
 import { exportFileCrossPlatform } from '../utils/exportFile';
 import {
   DEFAULT_USER_AVATAR,
@@ -386,7 +383,50 @@ export function useConversationManager({
     }
   };
 
+  React.useEffect(() => {
+    const onRestoreChat = (ev: Event) => {
+      const restored = (ev as CustomEvent<{ conversation?: Conversation }>).detail?.conversation;
+      if (!restored || !restored.id) return;
+      void (async () => {
+        explicitlyDeletedIdsRef.current.delete(toSafeFirestoreId(restored.id, "chat"));
+        const withoutDup = conversationsRef.current.filter((c) => c.id !== restored.id);
+        const restoredClean: Conversation = { ...restored, updatedAt: Date.now() };
+        const mergedInput = [restoredClean, ...withoutDup];
+        const ramSafeConvs = await persistImportedConversationsToVault(
+          mergedInput,
+          restoredClean.id,
+          loadGlobalMemory(),
+          settingsRef.current
+        );
+        conversationsRef.current = ramSafeConvs;
+        setConversations(ramSafeConvs);
+        setActiveConversationId(restoredClean.id);
+        if (cloudUser) {
+          const uid = cloudUser.uid;
+          enqueueCloudWrite(() =>
+            uploadLocalConversationsToCloud(uid, [restoredClean], new Set())
+          );
+        }
+      })();
+    };
+    window.addEventListener("matrixel:restore-trashed-conversation", onRestoreChat);
+    return () => window.removeEventListener("matrixel:restore-trashed-conversation", onRestoreChat);
+  }, [cloudUser]);
+
   const handleDeleteConversation = (id: string) => {
+    const existingConv = conversationsRef.current.find((c) => c.id === id);
+    if (existingConv) {
+      void (async () => {
+        let fullConv = existingConv;
+        try {
+          const hydrated = await hydrateAllConversationsFromVaultForBackup([existingConv], {
+            includeMediaBase64: true,
+          });
+          if (hydrated[0]) fullConv = hydrated[0];
+        } catch {}
+        await defaultOsUniversalTrashClient.legeChatInPapierkorb(fullConv);
+      })();
+    }
     lastExplicitDeleteAtRef.current = Date.now();
     explicitlyDeletedIdsRef.current.add(toSafeFirestoreId(id, 'chat'));
     if (p2pSync.getBoundConversationId() === id) {
@@ -1023,7 +1063,7 @@ export function useConversationManager({
   const handleExportAllJSON = async () => {
     // Sichert IMMER alle Chats (inkl. schlafender Vault-v2-Akten & ausgelagerter Bilder) + Einstellungen + Modulstatus + ALLE Projekt-Werkstätten!
     const [workbenchProjects, fullConversations] = await Promise.all([
-      exportAllWorkbenchProjects(),
+      Promise.resolve({}),
       hydrateAllConversationsFromVaultForBackup(conversationsRef.current, { includeMediaBase64: true }),
     ]);
     const payload = {
@@ -1144,7 +1184,7 @@ export function useConversationManager({
             return;
           }
           if (parsed.workbenchProjects && typeof parsed.workbenchProjects === 'object') {
-            await importAllWorkbenchProjects(parsed.workbenchProjects);
+            // Werkbank entfernt
           }
           if (Array.isArray(parsed.conversations)) {
             const imported = parsed.conversations;

@@ -76,6 +76,42 @@ fs.writeFileSync(
   'utf8'
 );
 
+// Kompaktes Inhaltsverzeichnis (REPO_INDEX.md) im Projekt-Root erzeugen
+const sortedFiles = [...files].sort((a, b) => a.path.localeCompare(b.path));
+const allRoutes = sortedFiles
+  .flatMap((f) => f.routes.map((r) => `- \`${r}\` → \`${f.path}\``))
+  .sort();
+const allClasses = sortedFiles
+  .flatMap((f) => f.classes.map((c) => `- \`class ${c}\` → \`${f.path}\` (${f.lines}Z)`))
+  .sort();
+
+const mdLines = [
+  "# Matrixel-OS Repo-Inhaltsverzeichnis (Auto-Build)",
+  "",
+  `Stand: ${new Date().toLocaleString("de-AT")} | Dateien: **${files.length}** | OOP-Dateien: **${oopDateien.length}** | Monolithen (>600Z): **${monolithen.length}**`,
+  "",
+  "## 1. Monolithen (> 600 Zeilen – Aufräum-Liste)",
+  ...monolithen.map((m) => `- \`${m.path}\` (**${m.lines} Zeilen**)`),
+  "",
+  `## 2. OOP-Klassen (${allClasses.length})`,
+  ...allClasses,
+  "",
+  `## 3. Server-API-Routen (${allRoutes.length})`,
+  ...allRoutes,
+  "",
+  "## 4. Alle Dateien, Klassen & Exporte",
+  ...sortedFiles.map((f) => {
+    const tags = [];
+    if (f.classes.length) tags.push("Klassen: " + f.classes.join(", "));
+    if (f.exports.length) tags.push("Exporte: " + f.exports.slice(0, 12).join(", "));
+    if (f.routes.length) tags.push("Routen: " + f.routes.join(", "));
+    const warn = f.overLimit ? " ⚠️>600Z" : "";
+    return `- \`${f.path}\` (${f.lines}Z${warn})${tags.length ? " — " + tags.join(" | ") : ""}`;
+  }),
+  "",
+];
+fs.writeFileSync(path.join(root, "REPO_INDEX.md"), mdLines.join("\n"), "utf8");
+
 // Automatische Radar-Karte in ueber-gedaechtnis-db.json aktualisieren
 const dbPath = path.join(tresorDir, 'ueber-gedaechtnis-db.json');
 let db = { version: 1, updatedAt: Date.now(), cards: [] };

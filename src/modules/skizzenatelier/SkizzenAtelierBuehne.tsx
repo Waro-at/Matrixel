@@ -1,3 +1,4 @@
+import { defaultOsUniversalTrashClient } from '../../core/os/trash/OsUniversalTrashClient';
 import './skizzenAtelierInsel.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
@@ -300,6 +301,17 @@ export const SkizzenAtelierBuehne: React.FC<SkizzenAtelierBuehneProps> = ({ onSe
     setRedoStack([]);
     setSelectedElId(null);
   };
+
+  useEffect(() => {
+    const onRestored = () => {
+      const reloaded = mappenVerwaltung.laden();
+      setStore(reloaded);
+      const pg = reloaded.pages.find((p) => p.id === reloaded.activePageId) || reloaded.pages[0];
+      if (pg) hydratePageState(pg);
+    };
+    window.addEventListener("matrixel:sketch-store-restored", onRestored);
+    return () => window.removeEventListener("matrixel:sketch-store-restored", onRestored);
+  }, [hydratePageState]);
 
   const handleSelectPage = (pageId: string) => {
     flushActivePageToStore(false);
@@ -1057,6 +1069,11 @@ export const SkizzenAtelierBuehne: React.FC<SkizzenAtelierBuehneProps> = ({ onSe
           }
           onDeletePage={(pid) =>
             setStore((prev) => {
+              const blattZumRetten = prev.pages.find((p) => p.id === pid);
+              if (blattZumRetten) {
+                const mappe = prev.folders.find((f) => f.id === blattZumRetten.folderId);
+                void defaultOsUniversalTrashClient.legeSkizzeInPapierkorb(blattZumRetten, mappe);
+              }
               const next = mappenVerwaltung.blattLoeschen(prev, pid);
               const nextActive = next.pages.find((p) => p.id === next.activePageId) || next.pages[0];
               if (nextActive) hydratePageState(nextActive);

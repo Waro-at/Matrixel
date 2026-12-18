@@ -50,11 +50,13 @@ export function wendeKiMemoryDbAktionenAn(rawText: string): {
       for (const cmd of befehle) {
         try {
           if (cmd.type === 'delete_card') {
-            await fetch(`/api/memory-db/card/${encodeURIComponent(cmd.id)}`, {
+            const basis = ueberGedaechtnisDbClient.gibBasisUrl();
+            await fetch(`${basis}/api/memory-db/card/${encodeURIComponent(cmd.id)}`, {
               method: 'DELETE',
             });
           } else {
-            await fetch('/api/memory-db/card', {
+            const basis = ueberGedaechtnisDbClient.gibBasisUrl();
+            await fetch(`${basis}/api/memory-db/card`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({

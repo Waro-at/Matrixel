@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { osBenutzerEngine, type OsBenutzerRolle } from '../os/OsBenutzerEngine.ts';
+import { osSessionEngine } from '../os/OsSessionEngine.ts';
 import { APP_VERSION } from '../../src/version.ts';
 
 function setzeOffeneLanCorsHeader(res: Response): void {
@@ -11,7 +12,7 @@ function setzeOffeneLanCorsHeader(res: Response): void {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, apikey, X-Matrixel-User'
+    'Content-Type, Authorization, apikey, X-Matrixel-User, X-Matrixel-Session, X-Matrixel-Client'
   );
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
 }
@@ -69,8 +70,9 @@ export function registriereOsSystemUndBenutzerRouten(app: Express): void {
     next();
   });
 
-  app.get('/api/os/users', (_req: Request, res: Response) => {
-    res.json(osBenutzerEngine.holeUebersicht());
+  app.get('/api/os/users', (req: Request, res: Response) => {
+    const kontext = osSessionEngine.loeseAnfrageKontextAuf(req);
+    res.json(osBenutzerEngine.holeUebersicht(kontext.benutzer.id));
   });
 
   app.post('/api/os/users/switch', (req: Request, res: Response) => {
@@ -79,18 +81,34 @@ export function registriereOsSystemUndBenutzerRouten(app: Express): void {
       res.status(400).json({ ok: false, fehler: 'userId fehlt.' });
       return;
     }
+    const altToken = String(req.headers['x-matrixel-session'] || '').trim();
+    const sitzungErg = osSessionEngine.erstelleSitzung(
+      userId,
+      pin,
+      String(req.headers['user-agent'] || 'Matrixel-OS')
+    );
+    if (!sitzungErg.ok || !sitzungErg.sitzung) {
+      res.status(403).json({ ok: false, fehler: sitzungErg.fehler || 'PIN falsch.' });
+      return;
+    }
     const erg = osBenutzerEngine.wechsleBenutzer(userId, pin);
     if (!erg.ok) {
       res.status(403).json(erg);
       return;
     }
-    res.json({ ...erg, uebersicht: osBenutzerEngine.holeUebersicht() });
+    if (altToken) {
+      osSessionEngine.beendeSitzung(altToken);
+    }
+    res.json({
+      ...erg,
+      sessionToken: sitzungErg.sitzung.token,
+      uebersicht: osBenutzerEngine.holeUebersicht(userId),
+    });
   });
 
   app.post('/api/os/users/upsert', (req: Request, res: Response) => {
-    const uebersicht = osBenutzerEngine.holeUebersicht();
-    const aktiver = uebersicht.benutzer.find((b) => b.id === uebersicht.aktiverBenutzerId);
-    if (aktiver && aktiver.rolle !== 'admin') {
+    const kontext = osSessionEngine.loeseAnfrageKontextAuf(req);
+    if (kontext.benutzer.rolle !== 'admin') {
       res.status(403).json({ ok: false, fehler: 'Nur Administratoren dürfen Benutzer verwalten.' });
       return;
     }
@@ -118,9 +136,8 @@ export function registriereOsSystemUndBenutzerRouten(app: Express): void {
   });
 
   app.delete('/api/os/users/:id', (req: Request, res: Response) => {
-    const uebersicht = osBenutzerEngine.holeUebersicht();
-    const aktiver = uebersicht.benutzer.find((b) => b.id === uebersicht.aktiverBenutzerId);
-    if (aktiver && aktiver.rolle !== 'admin') {
+    const kontext = osSessionEngine.loeseAnfrageKontextAuf(req);
+    if (kontext.benutzer.rolle !== 'admin') {
       res.status(403).json({ ok: false, fehler: 'Nur Administratoren dürfen Benutzer löschen.' });
       return;
     }
@@ -165,9 +182,8 @@ export function registriereOsSystemUndBenutzerRouten(app: Express): void {
   });
 
   app.post('/api/os/system/power', (req: Request, res: Response) => {
-    const uebersicht = osBenutzerEngine.holeUebersicht();
-    const aktiver = uebersicht.benutzer.find((b) => b.id === uebersicht.aktiverBenutzerId);
-    if (aktiver && aktiver.rolle !== 'admin') {
+    const kontext = osSessionEngine.loeseAnfrageKontextAuf(req);
+    if (kontext.benutzer.rolle !== 'admin') {
       res.status(403).json({ ok: false, fehler: 'Nur Administratoren dürfen Systembefehle ausführen.' });
       return;
     }

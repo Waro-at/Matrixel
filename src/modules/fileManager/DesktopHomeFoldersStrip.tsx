@@ -1,13 +1,32 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Folder, Lock } from 'lucide-react';
+import { FileText, Folder, Image as ImageIcon, Music, Video } from 'lucide-react';
+import {
+  MediaplayerDockApp,
+  detectMediaKind,
+  type MediaTrackItem,
+} from '../../apps/mediaplayer/MediaplayerDockApp';
+import { UniversalVorschauDockApp } from '../../apps/universalVorschau/UniversalVorschauDockApp';
+import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
+import { defaultOsDockAppRegistry } from '../osDock/OsDockAppRegistry';
+import { dispatchOpenOsAppSchrank, dispatchOpenOsPapierkorb } from '../osDock/osDockWorkspaceBridge';
+import { DateiKontextMenue, istBildDatei } from './DateiKontextMenue';
 import {
   defaultFileManagerClient,
   type MatrixelFileItem,
 } from './fileManagerClient';
-import { DateiKontextMenue } from './DateiKontextMenue';
+import { MxSchreibtischKachel } from './MxSchreibtischKachel';
+import { isNativeAndroidApp } from './tabletHomeVaultAdapter';
 
-export const DesktopHomeFoldersStrip: React.FC = () => {
-  const [folders, setFolders] = useState<readonly MatrixelFileItem[]>([]);
+export interface DesktopHomeFoldersStripProps {
+  onOpenTextNote?: (item: MatrixelFileItem) => void;
+}
+
+const TEXT_NOTE_EXTS = new Set(['.md', '.txt']);
+
+export const DesktopHomeFoldersStrip: React.FC<DesktopHomeFoldersStripProps> = ({
+  onOpenTextNote,
+}) => {
+  const [entries, setEntries] = useState<readonly MatrixelFileItem[]>([]);
   const [trashCount, setTrashCount] = useState(0);
   const [ctxMenu, setCtxMenu] = useState<{ item: MatrixelFileItem; x: number; y: number } | null>(null);
 
@@ -15,11 +34,11 @@ export const DesktopHomeFoldersStrip: React.FC = () => {
     try {
       const res = await defaultFileManagerClient.list('');
       if (res.ok) {
-        setFolders(res.entries.filter((e) => e.isDir));
+        setEntries(res.entries);
         setTrashCount(res.trashCount);
       }
     } catch {
-      // Server offline or restarting
+      // Server offline oder startet neu
     }
   }, []);
 
@@ -28,82 +47,109 @@ export const DesktopHomeFoldersStrip: React.FC = () => {
     const onChanged = () => void reload();
     window.addEventListener('matrixel:files-changed', onChanged);
     window.addEventListener('matrixel:workspace-config-changed', onChanged);
+    const unsubUser = defaultOsBenutzerDomain.subscribe(onChanged);
     return () => {
       window.removeEventListener('matrixel:files-changed', onChanged);
       window.removeEventListener('matrixel:workspace-config-changed', onChanged);
+      unsubUser();
     };
   }, [reload]);
 
-  const getFolderVisual = (name: string) => {
-    if (name === 'Dokumente') return <span className="text-lg">📂</span>;
-    if (name === 'Atelier') return <span className="text-lg">🎨</span>;
-    if (name === 'Privat') return <span className="text-lg">🔒</span>;
-    if (name === 'Papierkorb') return <span className="text-lg">🗑️</span>;
-    return <Folder className="w-5 h-5 text-[var(--lumina-accent-text)]" />;
+  const getEntryVisual = (entry: MatrixelFileItem) => {
+    if (entry.isDir) {
+      if (entry.name === 'Dokumente') return <span className="text-lg">📂</span>;
+      if (entry.name === 'Atelier') return <span className="text-lg">🎨</span>;
+      if (entry.name === 'Privat') return <span className="text-lg">🔒</span>;
+      if (entry.name === 'Papierkorb') return <span className="text-lg">🗑️</span>;
+      if (entry.name.trim().toLowerCase() === 'apps') return <span className="text-lg">🧩</span>;
+      return <Folder className="w-5 h-5 text-[var(--lumina-accent-text)]" />;
+    }
+    const media = detectMediaKind(entry.name);
+    if (media === 'audio') return <Music className="w-5 h-5 text-[var(--lumina-accent-text)]" />;
+    if (media === 'video') return <Video className="w-5 h-5 text-[var(--lumina-accent-text)]" />;
+    if (istBildDatei(entry)) return <ImageIcon className="w-5 h-5 text-[var(--lumina-accent-text)]" />;
+    return <FileText className="w-5 h-5 text-[var(--lumina-accent-text)]" />;
+  };
+
+  const handleOpenEntry = (entry: MatrixelFileItem) => {
+    if (entry.isDir) {
+      const clean = entry.name.trim().toLowerCase();
+      if (clean === 'apps') {
+        dispatchOpenOsAppSchrank();
+        return;
+      }
+      if (entry.name === 'Papierkorb') {
+        dispatchOpenOsPapierkorb();
+        return;
+      }
+      window.dispatchEvent(
+        new CustomEvent('matrixel:open-sidebar-files', {
+          detail: { relPath: entry.relPath },
+        })
+      );
+      return;
+    }
+
+    if (onOpenTextNote && TEXT_NOTE_EXTS.has(entry.ext.toLowerCase())) {
+      onOpenTextNote(entry);
+      return;
+    }
+
+    if (!isNativeAndroidApp()) {
+      const mediaKind = detectMediaKind(entry.name);
+      if (mediaKind) {
+        const playlist: MediaTrackItem[] = entries
+          .filter((e) => !e.isDir)
+          .map((e) => {
+            const k = detectMediaKind(e.name);
+            return k ? { relPath: e.relPath, name: e.name, kind: k } : null;
+          })
+          .filter((x): x is MediaTrackItem => x !== null);
+        const track: MediaTrackItem = { relPath: entry.relPath, name: entry.name, kind: mediaKind };
+        const instanceId = `mediaplayer::${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        defaultOsDockAppRegistry.register(new MediaplayerDockApp(instanceId, { track, playlist }));
+        defaultOsDockAppRegistry.openApp(instanceId);
+        return;
+      }
+
+      const instanceId = `universal-vorschau::${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      defaultOsDockAppRegistry.register(
+        new UniversalVorschauDockApp(instanceId, { relPath: entry.relPath, name: entry.name })
+      );
+      defaultOsDockAppRegistry.openApp(instanceId);
+      return;
+    }
+
+    window.dispatchEvent(
+      new CustomEvent('matrixel:open-sidebar-files', { detail: { relPath: '' } })
+    );
   };
 
   return (
     <>
-      {folders.map((folder) => {
-        const isLocked = folder.aiAccess === 'locked';
-        const isTrash = folder.name === 'Papierkorb';
+      {entries.map((entry) => {
+        const isLocked = entry.aiAccess === 'locked';
+        const isTrash = entry.isDir && entry.name === 'Papierkorb';
 
         return (
-          <div
-            key={`real-home-${folder.relPath}`}
+          <MxSchreibtischKachel
+            key={`real-home-${entry.relPath}`}
+            titel={entry.name}
+            icon={getEntryVisual(entry)}
+            gesperrt={isLocked}
+            zaehlerBadge={isTrash ? trashCount : 0}
+            tooltip={
+              isLocked
+                ? `~/Matrixel-Heimat/${entry.relPath} (🔒 Für jede KI gesperrt)`
+                : `~/Matrixel-Heimat/${entry.relPath}`
+            }
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              setCtxMenu({ item: folder, x: e.clientX, y: e.clientY });
+              setCtxMenu({ item: entry, x: e.clientX, y: e.clientY });
             }}
-            onClick={() => {
-              window.dispatchEvent(
-                new CustomEvent('matrixel:open-sidebar-files', {
-                  detail: { relPath: folder.relPath },
-                })
-              );
-            }}
-            title={
-              isLocked
-                ? `~/Matrixel-Heimat/${folder.relPath} (🔒 Für jede KI gesperrt)`
-                : `~/Matrixel-Heimat/${folder.relPath} öffnen`
-            }
-            className={`mx-fs-tile group relative w-full aspect-square flex flex-col items-center justify-center gap-1.5 p-2 text-center cursor-pointer transition-all hover:-translate-y-0.5 active:scale-95 text-[var(--mx-card-fg)] ${
-              isLocked ? 'ring-1 ring-amber-500/55' : ''
-            }`}
-          >
-            {isLocked && (
-              <span
-                title="🔒 KI-Schloss aktiv"
-                className="absolute top-1 right-1 inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500 text-slate-950 shadow-[0_0_10px_rgba(245,158,11,0.7)]"
-              >
-                <Lock className="w-3 h-3 stroke-[2.6]" />
-              </span>
-            )}
-
-            {isTrash && trashCount > 0 && (
-              <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--lumina-accent)] text-white text-[10px] font-bold flex items-center justify-center shadow">
-                {trashCount}
-              </span>
-            )}
-
-            <div
-              style={{
-                borderRadius: 'min(14px, var(--mx-radius-card, 14px))',
-                background: isLocked ? 'rgba(245, 158, 11, 0.18)' : 'var(--lumina-accent-soft)',
-                border: isLocked
-                  ? '1px solid rgba(245, 158, 11, 0.55)'
-                  : 'var(--mx-border-width, 1px) solid var(--mx-card-border)',
-              }}
-              className="w-11 h-11 flex items-center justify-center transition-transform group-hover:scale-105"
-            >
-              {getFolderVisual(folder.name)}
-            </div>
-
-            <span className="w-full text-[11px] sm:text-xs font-semibold leading-snug text-[var(--mx-card-fg)]  line-clamp-2 px-0.5">
-              {folder.name}
-            </span>
-          </div>
+            onClick={() => handleOpenEntry(entry)}
+          />
         );
       })}
       {ctxMenu && (
@@ -113,12 +159,14 @@ export const DesktopHomeFoldersStrip: React.FC = () => {
           y={ctxMenu.y}
           homePathLabel="~/Matrixel-Heimat"
           isTrashDir={false}
-          isRootCore={['Dokumente', 'Atelier', 'Privat', 'Papierkorb'].includes(ctxMenu.item.name)}
+          isRootCore={
+            ctxMenu.item.isDir &&
+            ['Dokumente', 'Atelier', 'Privat', 'Papierkorb', 'Apps'].includes(ctxMenu.item.name)
+          }
           onClose={() => setCtxMenu(null)}
-          onOpen={(it) => {
-            window.dispatchEvent(
-              new CustomEvent('matrixel:open-sidebar-files', { detail: { relPath: it.relPath } })
-            );
+          onOpen={(it) => handleOpenEntry(it)}
+          onSendToChat={async (it) => {
+            await defaultFileManagerClient.sendFileToChat(it.relPath);
           }}
           onToggleLock={async (it) => {
             await defaultFileManagerClient.toggleLock(it.relPath, '');

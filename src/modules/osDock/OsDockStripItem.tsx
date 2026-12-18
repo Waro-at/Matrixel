@@ -16,9 +16,20 @@ export interface OsDockStripItemProps {
   onHoverChange: (hovered: boolean) => void;
 }
 
-function renderDockIconCapsule(iconId?: OsDockIconId) {
+function renderDockIconCapsule(iconId?: OsDockIconId, customIcon?: string) {
+  if (customIcon) {
+    return (
+      <span
+        data-mx-tint="grid-ghost"
+        style={{ background: 'transparent', border: 'none', boxShadow: 'none' }}
+        className="w-6 h-6 flex items-center justify-center text-base leading-none drop-shadow-[0_1px_4px_rgba(0,0,0,0.55)] transition-transform duration-200 group-hover:scale-115"
+      >
+        {customIcon}
+      </span>
+    );
+  }
   const cls =
-    'w-4 h-4 text-[var(--lumina-accent)] drop-shadow-[0_0_8px_var(--lumina-accent)] transition-transform duration-200 group-hover:scale-110 shrink-0';
+    'w-4 h-4 text-[var(--lumina-accent)] drop-shadow-[0_0_8px_var(--lumina-accent)] transition-transform duration-200 group-hover:scale-115 shrink-0';
   let iconNode: React.ReactNode;
   switch (iconId) {
     case 'folder':
@@ -36,7 +47,11 @@ function renderDockIconCapsule(iconId?: OsDockIconId) {
       break;
   }
   return (
-    <span className="w-8 h-8 rounded-xl flex items-center justify-center bg-[var(--lumina-surface)]/85 backdrop-blur-md border border-[var(--lumina-accent)]/40 group-hover:border-[var(--lumina-accent)] shadow-[0_4px_14px_rgba(0,0,0,0.18)] transition-all duration-200">
+    <span
+      data-mx-tint="grid-ghost"
+      style={{ background: 'transparent', border: 'none', boxShadow: 'none' }}
+      className="w-6 h-6 flex items-center justify-center transition-transform duration-200 group-hover:scale-115"
+    >
       {iconNode}
     </span>
   );
@@ -82,7 +97,7 @@ export const OsDockStripItem: React.FC<OsDockStripItemProps> = ({
             </span>
           )}
         </div>
-        {renderDockIconCapsule(panel.iconId)}
+        {renderDockIconCapsule(panel.iconId, panel.icon)}
         <span className="h-[6px] w-16 group-hover:w-20 rounded-full bg-[var(--lumina-accent)]/85 group-hover:bg-[var(--lumina-accent)] shadow-[0_0_14px_var(--lumina-accent)] transition-all duration-200" />
       </button>
     );
@@ -102,7 +117,7 @@ export const OsDockStripItem: React.FC<OsDockStripItemProps> = ({
       } items-center gap-1.5 cursor-pointer py-2 focus:outline-none`}
     >
       <span className="w-[6px] h-14 group-hover:h-20 rounded-full bg-[var(--lumina-accent)]/85 group-hover:bg-[var(--lumina-accent)] shadow-[0_0_14px_var(--lumina-accent)] transition-all duration-200 shrink-0" />
-      {renderDockIconCapsule(panel.iconId)}
+      {renderDockIconCapsule(panel.iconId, panel.icon)}
       <div
         className={`mx-tooltip inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-all duration-200 ${
           isHovered

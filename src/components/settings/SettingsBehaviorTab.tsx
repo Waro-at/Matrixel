@@ -115,7 +115,6 @@ export const SettingsBehaviorTab: React.FC<SettingsBehaviorTabProps> = ({
             [
               { key: 'archive' as const, label: t('settings.behavior.warnerArchive') },
               { key: 'web' as const, label: t('settings.behavior.warnerWeb') },
-              { key: 'workbench' as const, label: t('settings.behavior.warnerWorkbench') },
               { key: 'thinking' as const, label: t('settings.behavior.warnerThinking') },
             ]
           ).map((item) => {

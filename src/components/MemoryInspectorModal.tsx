@@ -48,11 +48,6 @@ import {
   loadEnabledModules,
   subscribeModuleRegistryChange,
 } from '../modules/moduleRegistry';
-import {
-  getWorkbenchDbStats,
-  loadWorkbenchDb,
-  subscribeWorkbenchDbChange,
-} from '../modules/workbench/workbenchDb';
 import { HebammeWindowHelpButton } from '../modules/hebamme/HebammeWindowHelpButton';
 import { exportFileCrossPlatform } from '../utils/exportFile';
 import { useTranslation } from '../i18n/LanguageContext';
@@ -260,25 +255,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     }
   }, [isOpen, initialTab, workbenchModuleEnabled]);
 
-  useEffect(() => {
-    if (!isOpen || !workbenchModuleEnabled) return;
-    let cancelled = false;
-    void loadWorkbenchDb().then((db) => {
-      if (!cancelled) {
-        setWorkbenchBlockCount(getWorkbenchDbStats(db).blockCount);
-      }
-    });
-    const unsub = subscribeWorkbenchDbChange((db) => {
-      if (!cancelled) {
-        setWorkbenchBlockCount(getWorkbenchDbStats(db).blockCount);
-      }
-    });
-    return () => {
-      cancelled = true;
-      unsub();
-    };
-  }, [isOpen, workbenchModuleEnabled]);
-
+  
   useEffect(() => {
     const syncGlobal = () => {
       const fresh = loadGlobalMemory();

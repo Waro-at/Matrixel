@@ -1,5 +1,8 @@
-import { defaultTabletHomeVaultAdapter, isNativeAndroidApp } from './tabletHomeVaultAdapter';
+import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
+import { defaultOsZustandsClient } from '../../core/os/storage/OsZustandsClient';
 import type { FolderAiAccessLevel } from '../../core/settings/WorkspaceFolderDomain';
+import { translateGlobal } from '../../i18n/LanguageContext';
+import { defaultTabletHomeVaultAdapter, isNativeAndroidApp } from './tabletHomeVaultAdapter';
 
 export interface MatrixelFileItem {
   readonly name: string;
@@ -17,6 +20,7 @@ export interface MatrixelFileItem {
 export interface DirectoryListingResponse {
   readonly ok: boolean;
   readonly error?: string;
+  readonly activeUserId?: string;
   readonly homePathInput: string;
   readonly resolvedHomePath: string;
   readonly defaultPolicy: 'garden-open' | 'zero-trust';
@@ -40,11 +44,6 @@ export interface HumanFilePreviewPayload {
   readonly textContent?: string;
 }
 
-const HEADERS = {
-  'Content-Type': 'application/json',
-  'X-Requested-With': 'Matrixel',
-};
-
 export function formatHumanBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -52,6 +51,13 @@ export function formatHumanBytes(bytes: number): string {
 }
 
 export class MatrixelFileManagerClient {
+  private gibHeaders(mitJson = true): Record<string, string> {
+    return {
+      ...defaultOsBenutzerDomain.gibAuthHeaders(mitJson),
+      'X-Requested-With': 'Matrixel',
+    };
+  }
+
   private notifyChanged(): void {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('matrixel:files-changed'));
@@ -61,16 +67,21 @@ export class MatrixelFileManagerClient {
   public async list(dir: string = ''): Promise<DirectoryListingResponse> {
     if (isNativeAndroidApp()) return defaultTabletHomeVaultAdapter.list(dir);
     const res = await fetch(`/api/files/list?dir=${encodeURIComponent(dir)}`, {
-      headers: HEADERS,
+      headers: this.gibHeaders(false),
+      cache: 'no-store',
     });
     return (await res.json()) as DirectoryListingResponse;
   }
 
   public async toggleLock(relPath: string, currentDir: string): Promise<DirectoryListingResponse> {
-    if (isNativeAndroidApp()) { const r = await defaultTabletHomeVaultAdapter.toggleLock(relPath, currentDir); this.notifyChanged(); return r; }
+    if (isNativeAndroidApp()) {
+      const r = await defaultTabletHomeVaultAdapter.toggleLock(relPath, currentDir);
+      this.notifyChanged();
+      return r;
+    }
     const res = await fetch('/api/files/toggle-lock', {
       method: 'POST',
-      headers: HEADERS,
+      headers: this.gibHeaders(true),
       body: JSON.stringify({ relPath, currentDir }),
     });
     const data = (await res.json()) as DirectoryListingResponse;
@@ -79,10 +90,14 @@ export class MatrixelFileManagerClient {
   }
 
   public async createFolder(parentDir: string, name: string): Promise<DirectoryListingResponse> {
-    if (isNativeAndroidApp()) { const r = await defaultTabletHomeVaultAdapter.createFolder(parentDir, name); this.notifyChanged(); return r; }
+    if (isNativeAndroidApp()) {
+      const r = await defaultTabletHomeVaultAdapter.createFolder(parentDir, name);
+      this.notifyChanged();
+      return r;
+    }
     const res = await fetch('/api/files/mkdir', {
       method: 'POST',
-      headers: HEADERS,
+      headers: this.gibHeaders(true),
       body: JSON.stringify({ parentDir, name }),
     });
     const data = (await res.json()) as DirectoryListingResponse;
@@ -91,10 +106,14 @@ export class MatrixelFileManagerClient {
   }
 
   public async writeTextFile(relPath: string, content: string): Promise<DirectoryListingResponse> {
-    if (isNativeAndroidApp()) { const r = await defaultTabletHomeVaultAdapter.writeTextFile(relPath, content); this.notifyChanged(); return r; }
+    if (isNativeAndroidApp()) {
+      const r = await defaultTabletHomeVaultAdapter.writeTextFile(relPath, content);
+      this.notifyChanged();
+      return r;
+    }
     const res = await fetch('/api/files/write-text', {
       method: 'POST',
-      headers: HEADERS,
+      headers: this.gibHeaders(true),
       body: JSON.stringify({ relPath, content }),
     });
     const data = (await res.json()) as DirectoryListingResponse;
@@ -103,7 +122,11 @@ export class MatrixelFileManagerClient {
   }
 
   public async uploadBrowserFile(parentDir: string, file: File): Promise<DirectoryListingResponse> {
-    if (isNativeAndroidApp()) { const r = await defaultTabletHomeVaultAdapter.uploadBrowserFile(parentDir, file); this.notifyChanged(); return r; }
+    if (isNativeAndroidApp()) {
+      const r = await defaultTabletHomeVaultAdapter.uploadBrowserFile(parentDir, file);
+      this.notifyChanged();
+      return r;
+    }
     const buf = await file.arrayBuffer();
     let binary = '';
     const bytes = new Uint8Array(buf);
@@ -114,7 +137,7 @@ export class MatrixelFileManagerClient {
     const dataBase64 = window.btoa(binary);
     const res = await fetch('/api/files/upload', {
       method: 'POST',
-      headers: HEADERS,
+      headers: this.gibHeaders(true),
       body: JSON.stringify({ parentDir, fileName: file.name, dataBase64 }),
     });
     const data = (await res.json()) as DirectoryListingResponse;
@@ -134,7 +157,7 @@ export class MatrixelFileManagerClient {
     }
     const res = await fetch('/api/files/rename', {
       method: 'POST',
-      headers: HEADERS,
+      headers: this.gibHeaders(true),
       body: JSON.stringify({ relPath, newName, currentDir }),
     });
     const data = (await res.json()) as DirectoryListingResponse;
@@ -143,10 +166,14 @@ export class MatrixelFileManagerClient {
   }
 
   public async moveToTrash(relPath: string, currentDir: string): Promise<DirectoryListingResponse> {
-    if (isNativeAndroidApp()) { const r = await defaultTabletHomeVaultAdapter.moveToTrash(relPath, currentDir); this.notifyChanged(); return r; }
+    if (isNativeAndroidApp()) {
+      const r = await defaultTabletHomeVaultAdapter.moveToTrash(relPath, currentDir);
+      this.notifyChanged();
+      return r;
+    }
     const res = await fetch('/api/files/trash', {
       method: 'POST',
-      headers: HEADERS,
+      headers: this.gibHeaders(true),
       body: JSON.stringify({ relPath, currentDir }),
     });
     const data = (await res.json()) as DirectoryListingResponse;
@@ -158,10 +185,14 @@ export class MatrixelFileManagerClient {
     trashRelPath: string,
     currentDir: string
   ): Promise<DirectoryListingResponse> {
-    if (isNativeAndroidApp()) { const r = await defaultTabletHomeVaultAdapter.restoreFromTrash(trashRelPath, currentDir); this.notifyChanged(); return r; }
+    if (isNativeAndroidApp()) {
+      const r = await defaultTabletHomeVaultAdapter.restoreFromTrash(trashRelPath, currentDir);
+      this.notifyChanged();
+      return r;
+    }
     const res = await fetch('/api/files/restore', {
       method: 'POST',
-      headers: HEADERS,
+      headers: this.gibHeaders(true),
       body: JSON.stringify({ trashRelPath, currentDir }),
     });
     const data = (await res.json()) as DirectoryListingResponse;
@@ -170,10 +201,14 @@ export class MatrixelFileManagerClient {
   }
 
   public async emptyTrash(): Promise<DirectoryListingResponse> {
-    if (isNativeAndroidApp()) { const r = await defaultTabletHomeVaultAdapter.emptyTrash(); this.notifyChanged(); return r; }
+    if (isNativeAndroidApp()) {
+      const r = await defaultTabletHomeVaultAdapter.emptyTrash();
+      this.notifyChanged();
+      return r;
+    }
     const res = await fetch('/api/files/empty-trash', {
       method: 'POST',
-      headers: HEADERS,
+      headers: this.gibHeaders(true),
     });
     const data = (await res.json()) as DirectoryListingResponse;
     this.notifyChanged();
@@ -182,17 +217,16 @@ export class MatrixelFileManagerClient {
 
   public async fetchHumanPreview(relPath: string): Promise<HumanFilePreviewPayload> {
     if (isNativeAndroidApp()) return defaultTabletHomeVaultAdapter.fetchHumanPreview(relPath);
-    const res = await fetch(
-      `/api/files/human-preview?relPath=${encodeURIComponent(relPath)}`,
-      { headers: HEADERS }
-    );
+    const res = await fetch(`/api/files/human-preview?relPath=${encodeURIComponent(relPath)}`, {
+      headers: this.gibHeaders(false),
+    });
     return (await res.json()) as HumanFilePreviewPayload;
   }
 
   public async sendFileToChat(relPath: string): Promise<{ ok: boolean; error?: string }> {
     if (isNativeAndroidApp()) return defaultTabletHomeVaultAdapter.sendFileToChat(relPath);
     const res = await fetch(`/api/files/ai-attach?relPath=${encodeURIComponent(relPath)}`, {
-      headers: HEADERS,
+      headers: this.gibHeaders(false),
     });
     const payload = (await res.json()) as {
       ok?: boolean;
@@ -202,7 +236,7 @@ export class MatrixelFileManagerClient {
       dataBase64?: string;
     };
     if (!res.ok || !payload.ok || !payload.dataBase64 || !payload.fileName) {
-      return { ok: false, error: payload.error || 'Datei konnte nicht angehängt werden.' };
+      return { ok: false, error: payload.error || translateGlobal('os.fm.errAttach') };
     }
     const bin = window.atob(payload.dataBase64);
     const arr = new Uint8Array(bin.length);
@@ -212,6 +246,14 @@ export class MatrixelFileManagerClient {
     });
     window.dispatchEvent(new CustomEvent('matrixel:composer-attach-file', { detail: { file } }));
     return { ok: true };
+  }
+
+  public getStreamUrl(relPath: string): string {
+    const uid = defaultOsBenutzerDomain.gibAktivenBenutzer().id;
+    const tok = defaultOsZustandsClient.gibKontext().sessionToken;
+    const params = new URLSearchParams({ relPath, mxUser: uid });
+    if (tok) params.set('mxSession', tok);
+    return `/api/files/stream?${params.toString()}`;
   }
 }
 

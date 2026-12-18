@@ -1,4 +1,5 @@
 import type React from 'react';
+import type { OsDesktopGridRect } from './OsDesktopGridEngine';
 
 /**
  * Magnetische Andock-Zonen in Matrixel OS:
@@ -18,6 +19,7 @@ export interface OsDockPanelRegistration {
   id: string;
   title: string;
   badge?: string;
+  icon?: string;
   iconId?: OsDockIconId;
   zone: OsDockZoneId;
   /** Kontinuierliche relative Position entlang der Kante (0.0 = ganz links/oben bis 1.0 = ganz rechts/unten) */
@@ -26,6 +28,8 @@ export interface OsDockPanelRegistration {
   expandedSize: OsDockExpandedSize;
   pocketSpan?: number;
   depthStep?: OsDockDepthStep;
+  gridRect?: OsDesktopGridRect;
+  prevGridRect?: OsDesktopGridRect;
   minWidthPx?: number;
   minHeightPx?: number;
   lastOpenedAt: number;
@@ -38,6 +42,7 @@ export interface OsDockPersistedItem {
   expandedSize: OsDockExpandedSize;
   pocketSpan?: number;
   depthStep?: OsDockDepthStep;
+  gridRect?: OsDesktopGridRect;
 }
 
 export type OsDockPersistedLayout = Record<string, OsDockPersistedItem>;
@@ -442,4 +447,88 @@ export function packZonePanelsWithNeighborShrink(
   }
 
   return { nextMap, mutated };
+}
+
+export interface OsDockCapsuleDropTarget {
+  zone: OsDockZoneId;
+  ratio: number;
+}
+
+export interface OsDockCapsuleDropMap {
+  north?: OsDockCapsuleDropTarget;
+  south?: OsDockCapsuleDropTarget;
+  west?: OsDockCapsuleDropTarget;
+  east?: OsDockCapsuleDropTarget;
+}
+
+/**
+ * Dynamische Kapsel-Ausbreitung nach der Flächen-/Pad-Formel:
+ * Ausbreitung je Dimension = (Flächengröße / Anzahl Pads) * belegte Stufen - Gap.
+ * Keine starren Pixel-Obergrenzen: wächst & schrumpft nahtlos mit der Fenstergröße.
+ */
+export function computeDockBoxStyle(
+  zone: OsDockZoneId,
+  depthStep: OsDockDepthStep,
+  zoneDims: Record<OsDockZoneId, OsDockZoneDimensions>,
+  gapPx = 12
+): { width?: string; height?: string } {
+  const stageW = Math.max(
+    zoneDims['center-bottom']?.widthPx || 0,
+    zoneDims['center-top']?.widthPx || 0,
+    typeof window !== 'undefined' ? Math.round(window.innerWidth * 0.72) : 960
+  );
+  const stageH = Math.max(
+    zoneDims['center-left']?.heightPx || 0,
+    zoneDims['center-right']?.heightPx || 0,
+    typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.78) : 640
+  );
+
+  if (isHorizontalDockZone(zone)) {
+    const vertPads = Math.max(2, computePocketCount('center-left', { widthPx: stageW, heightPx: stageH }));
+    const clampedDepth = Math.min(depthStep, vertPads);
+    const cellH = stageH / vertPads;
+    const targetH = Math.max(200, Math.min(stageH - gapPx, Math.round(cellH * clampedDepth - gapPx)));
+    return { width: '100%', height: `${targetH}px` };
+  }
+
+  const horizPads = Math.max(2, computePocketCount('center-bottom', { widthPx: stageW, heightPx: stageH }));
+  const clampedDepth = Math.min(depthStep, horizPads);
+  const cellW = stageW / horizPads;
+  const targetW = Math.max(280, Math.min(stageW - gapPx, Math.round(cellW * clampedDepth - gapPx)));
+  return { width: `${targetW}px`, height: '100%' };
+}
+
+/**
+ * Berechnet die 4 magnetischen Andock-Pads direkt an einer offenen Kapsel
+ * (links/rechts/oben/unten an dieser Kapsel andocken).
+ */
+export function computeCapsuleNeighborDropMap(
+  zone: OsDockZoneId,
+  startIdx: number,
+  span: number,
+  pocketCount: number
+): OsDockCapsuleDropMap {
+  const safeCount = Math.max(1, pocketCount);
+  const endIdx = Math.min(safeCount - 1, startIdx + span - 1);
+  const prevIdx = Math.max(0, startIdx - 1);
+  const nextIdx = Math.min(safeCount - 1, endIdx + 1);
+  const selfRatio = pocketIndexToRatio(Math.round((startIdx + endIdx) / 2), safeCount);
+
+  if (isHorizontalDockZone(zone)) {
+    const opposite: OsDockZoneId = zone === 'center-bottom' ? 'center-top' : 'center-bottom';
+    return {
+      west: { zone, ratio: pocketIndexToRatio(prevIdx, safeCount) },
+      east: { zone, ratio: pocketIndexToRatio(nextIdx, safeCount) },
+      north: { zone: zone === 'center-bottom' ? opposite : zone, ratio: selfRatio },
+      south: { zone: zone === 'center-top' ? opposite : zone, ratio: selfRatio },
+    };
+  }
+
+  const opposite: OsDockZoneId = zone === 'center-left' ? 'center-right' : 'center-left';
+  return {
+    north: { zone, ratio: pocketIndexToRatio(prevIdx, safeCount) },
+    south: { zone, ratio: pocketIndexToRatio(nextIdx, safeCount) },
+    west: { zone: zone === 'center-right' ? opposite : zone, ratio: selfRatio },
+    east: { zone: zone === 'center-left' ? opposite : zone, ratio: selfRatio },
+  };
 }

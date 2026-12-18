@@ -6,6 +6,7 @@ import { syncLocalEnvFromFile } from '../envAndAuth.ts';
 import { getExternalCloudConfig, formatExternalCloudError } from '../llmServerHelpers.ts';
 import type { RequestedThinkingDepth, ChatMessageInput, ExternalCloudProvider } from '../llmServerHelpers.ts';
 import { CloudModelCatalogPolicy } from '../../src/core/models/CloudModelCatalogPolicy.ts';
+import { serverModelCatalogEngine } from '../models/ServerModelCatalogEngine.ts';
 
 export function registerExternalCloudRoutes(app: Express): void {
   const fetchLiveGeminiModels = async (apiKey: string) => {
@@ -225,6 +226,7 @@ export function registerExternalCloudRoutes(app: Express): void {
           : null;
 
       const models = CloudModelCatalogPolicy.buildNormalizedCatalog(provider, json, imgJson);
+      serverModelCatalogEngine.uebernehmeExterneNormalisierteModelle(provider, models);
       res.json({ models });
     } catch (err: unknown) {
       const msg =
@@ -242,6 +244,7 @@ export function registerExternalCloudRoutes(app: Express): void {
       systemInstruction?: string;
       temperature?: number;
       thinkingLevel?: RequestedThinkingDepth;
+      supportsThinking?: boolean;
       maxOutputTokens?: number;
       tools?: Array<Record<string, unknown>>;
     };
@@ -623,7 +626,7 @@ export function registerExternalCloudRoutes(app: Express): void {
         ...(provider === 'openrouter'
           ? {
               ...(typeof openRouterMaxTokens === 'number' ? { max_tokens: openRouterMaxTokens } : {}),
-              ...(isOpenRouterReasoning
+              ...((typeof body.supportsThinking === 'boolean' ? body.supportsThinking : isOpenRouterReasoning)
                 ? {
                     reasoning: {
                       effort:

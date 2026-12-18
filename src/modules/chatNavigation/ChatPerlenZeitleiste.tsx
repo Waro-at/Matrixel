@@ -148,24 +148,27 @@ export const ChatPerlenZeitleiste: React.FC<ChatPerlenZeitleisteProps> = ({
 
   return (
     <>
-      <div className="hidden sm:flex fixed right-1.5 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-1.5 py-2 px-1 rounded-full bg-black/25 dark:bg-black/50 backdrop-blur-md border border-white/15 shadow-lg">
+      <div
+        data-mx-tint="toc-rail"
+        className="hidden sm:flex absolute right-4 bottom-3 top-auto h-[78%] min-h-[150px] max-h-[calc(100%-24px)] z-30 flex-col items-center justify-between gap-1.5 py-2.5 px-1.5 rounded-full bg-black/20 dark:bg-black/45 backdrop-blur-md border border-white/15 shadow-lg overflow-hidden"
+      >
         <button
           type="button"
           onClick={() => setOffen((v) => !v)}
           title="Inhaltsverzeichnis & Gesprächs-Suche"
-          className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--lumina-accent-text)] hover:bg-white/15 transition"
+          className="w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[var(--lumina-accent-text)] hover:bg-white/15 transition"
         >
           <ListTree className="w-3.5 h-3.5" />
         </button>
 
-        <div className="flex flex-col items-center gap-1 py-0.5">
+        <div className="flex flex-1 min-h-0 flex-col items-center justify-evenly gap-0.5 py-0.5 overflow-hidden">
           {perlenStichprobe.map((k) => (
             <button
               key={k.id}
               type="button"
               onClick={() => springeZu(k.id, k.nummer - 1)}
               title={`#${k.nummer}: ${k.kurzTitel}`}
-              className="group relative flex items-center justify-center w-3.5 h-2.5"
+              className="group relative flex items-center justify-center w-4 min-h-[7px] flex-1"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-current opacity-45 group-hover:opacity-100 group-hover:scale-150 group-hover:bg-[var(--lumina-accent)] transition-all" />
             </button>
@@ -176,7 +179,7 @@ export const ChatPerlenZeitleiste: React.FC<ChatPerlenZeitleisteProps> = ({
           type="button"
           onClick={() => void springeZuNachrichtEins()}
           title="Ganz nach oben zu Nachricht #1"
-          className="w-5 h-5 rounded-full flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-white/15 text-[10px]"
+          className="w-5 h-5 shrink-0 rounded-full flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-white/15 text-[10px]"
         >
           <ArrowUp className="w-3 h-3" />
         </button>
@@ -184,7 +187,7 @@ export const ChatPerlenZeitleiste: React.FC<ChatPerlenZeitleisteProps> = ({
           type="button"
           onClick={springeAnsEnde}
           title="Ganz nach unten zur neuesten Nachricht"
-          className="w-5 h-5 rounded-full flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-white/15 text-[10px]"
+          className="w-5 h-5 shrink-0 rounded-full flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-white/15 text-[10px]"
         >
           <ArrowDown className="w-3 h-3" />
         </button>
@@ -193,7 +196,7 @@ export const ChatPerlenZeitleiste: React.FC<ChatPerlenZeitleisteProps> = ({
       {offen && (
         <div
           data-mx-tint="toc"
-          className="fixed right-10 top-1/2 -translate-y-1/2 z-40 w-84 max-h-[76vh] rounded-2xl border border-white/20 bg-slate-950/95 text-slate-100 shadow-2xl flex flex-col overflow-hidden backdrop-blur-xl"
+          className="absolute right-12 top-2 bottom-2 my-auto h-fit max-h-[calc(100%-16px)] z-40 w-84 rounded-2xl border border-white/20 bg-slate-950/95 text-slate-100 shadow-2xl flex flex-col overflow-hidden backdrop-blur-xl"
         >
           <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2">
             <div>

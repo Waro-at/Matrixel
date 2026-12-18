@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { useTranslation } from '../../i18n/LanguageContext';
+import { dispatchOpenOsKalender } from '../../modules/osDock/osDockWorkspaceBridge';
 
 export const MxHeaderClock: React.FC = () => {
+  const { language, t } = useTranslation();
   const isAndroidNative =
     (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') ||
     (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent));
 
   const [now, setNow] = useState<Date>(() => new Date());
-  const [showDateInline, setShowDateInline] = useState<boolean>(false);
 
   useEffect(() => {
     if (isAndroidNative) return;
@@ -27,16 +29,17 @@ export const MxHeaderClock: React.FC = () => {
 
   if (isAndroidNative) return null;
 
+  const locale = language === 'en' ? 'en-US' : 'de-AT';
   const hh = String(now.getHours()).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');
   const shortWeekday = now
-    .toLocaleDateString(undefined, { weekday: 'short' })
+    .toLocaleDateString(locale, { weekday: 'short' })
     .replace('.', '');
-  const shortDayMonth = now.toLocaleDateString(undefined, {
+  const shortDayMonth = now.toLocaleDateString(locale, {
     day: '2-digit',
     month: '2-digit',
   });
-  const fullDateStr = now.toLocaleDateString(undefined, {
+  const fullDateStr = now.toLocaleDateString(locale, {
     weekday: 'long',
     day: '2-digit',
     month: 'long',
@@ -46,22 +49,17 @@ export const MxHeaderClock: React.FC = () => {
   return (
     <button
       type="button"
-      onClick={() => setShowDateInline((v) => !v)}
-      title={fullDateStr}
+      onClick={dispatchOpenOsKalender}
+      title={t('header.clock.openCalendar', { date: fullDateStr })}
       style={{
         color: 'var(--mx-card-fg)',
         borderRadius: 'var(--mx-radius-btn, 10px)',
       }}
       className="shrink-0 inline-flex items-center gap-1.5 px-2 py-1 text-xs font-semibold tracking-tight hover:bg-black/6 dark:hover:bg-white/8 transition-colors select-none cursor-pointer"
     >
-      <span className="hidden xl:inline opacity-65 font-medium">
-        {shortWeekday} {showDateInline ? `${shortDayMonth} ·` : ''}
+      <span className="hidden xl:inline opacity-70 font-medium">
+        {shortWeekday} <span className="hidden 2xl:inline">{shortDayMonth} ·</span>
       </span>
-      {showDateInline && (
-        <span className="xl:hidden opacity-65 font-medium text-[11px]">
-          {shortDayMonth}
-        </span>
-      )}
       <span className="font-mono font-bold tabular-nums text-[12.5px]">
         {hh}:{mm}
       </span>

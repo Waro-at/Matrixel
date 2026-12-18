@@ -9,7 +9,6 @@ import { isSameDefaultAi, type DefaultAiConfig } from '../../constants/defaultAi
 import { getAllProviderKeyStatuses, isNativeApp, removeApiKey, setApiKey } from '../../services/secureKeyStore';
 import { testNativeCloudApiKey } from '../../services/nativeCloudClient';
 import { SettingsCloudModelDefaultsCard } from './SettingsCloudModelDefaultsCard';
-import { purgeDeletedModelFromWorkbench } from '../../modules/workbench/workbenchAgent';
 import { clearEaselCloudModelIfMatches } from '../../modules/easel/easelDb';
 
 export interface SettingsCloudEnginesSectionProps {
@@ -520,7 +519,6 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
     if (defaultAi && (isSameDefaultAi(defaultAi, activeProfile.id, normalized) || isSameDefaultAi(defaultAi, activeProfile.id, rawDeletedId) || parseCloudModelKey(defaultAi.model).qualifiedKey === normalized)) {
       onClearDefaultAi();
     }
-    purgeDeletedModelFromWorkbench(normalized, rawDeletedId);
     clearEaselCloudModelIfMatches(rawDeletedId, parsedDeleted.provider);
     if (nextEnabled.length === 0 || (editingModelId && parseCloudModelKey(editingModelId).qualifiedKey === normalized)) {
       setEditingModelId(null);

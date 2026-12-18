@@ -1,3 +1,5 @@
+import { defaultOsZustandsClient } from '../core/os/storage/OsZustandsClient';
+
 export interface TodoItem {
   id: string;
   text: string;
@@ -295,34 +297,137 @@ function extractBoardStateFromRaw(parsed: unknown): NotesTodoBoardState | null {
   return { categories: cleaned, updatedAt, ...(deletedKeys ? { deletedKeys } : {}) };
 }
 
+const OS_BOARD_STORE_KEY = 'notes-todo-board';
+const OS_TOMBSTONE_STORE_KEY = 'notes-todo-tombstones';
+const BOOT_MIRROR_PREFIX = 'mx.boot.notes.v2.';
+const LEGACY_MIGRATED_FLAG = 'mx.os.migrated.notes.v1';
+const TOMBSTONE_STORAGE_KEY = 'matrixel_notes_todo_tombstones_v1';
+
+let osBoardBridgeInitialized = false;
+
+function ensureOsBoardBridge(): void {
+  if (osBoardBridgeInitialized || typeof window === 'undefined') return;
+  osBoardBridgeInitialized = true;
+
+  // Einmalige verlustfreie Migration bestehender localStorage-Notizen in das aktive Benutzerkonto
+  try {
+    if (window.localStorage.getItem(LEGACY_MIGRATED_FLAG) !== '1') {
+      const legacyRaw = window.localStorage.getItem(STORAGE_KEY);
+      const legacyTombRaw = window.localStorage.getItem(TOMBSTONE_STORAGE_KEY);
+      if (legacyRaw) {
+        const extracted = extractBoardStateFromRaw(JSON.parse(legacyRaw));
+        if (extracted) {
+          defaultOsZustandsClient.schreibe(
+            'user',
+            OS_BOARD_STORE_KEY,
+            extracted,
+            extracted.updatedAt || Date.now()
+          );
+          schreibeSchlankenBootSpiegel(extracted);
+        }
+      }
+      if (legacyTombRaw) {
+        const tombParsed = JSON.parse(legacyTombRaw);
+        if (tombParsed && typeof tombParsed === 'object') {
+          defaultOsZustandsClient.schreibe('user', OS_TOMBSTONE_STORE_KEY, tombParsed, Date.now());
+        }
+      }
+      window.localStorage.setItem(LEGACY_MIGRATED_FLAG, '1');
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(TOMBSTONE_STORAGE_KEY);
+    }
+  } catch {
+    // Falls localStorage komplett voll war, Altlasten bereinigen und beim naechsten Schreibvorgang migrieren
+    defaultOsZustandsClient.bereinigeLocalStorageAltlasten();
+  }
+
+  defaultOsZustandsClient.abonniereSchluessel('user', OS_BOARD_STORE_KEY, () => {
+    const dok = defaultOsZustandsClient.leseSynchron<NotesTodoBoardState>('user', OS_BOARD_STORE_KEY);
+    const extracted = dok?.data ? extractBoardStateFromRaw(dok.data) : null;
+    if (extracted) {
+      schreibeSchlankenBootSpiegel(extracted);
+      window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: extracted.categories }));
+    } else {
+      window.dispatchEvent(
+        new CustomEvent(UPDATE_EVENT, { detail: createDefaultNotesTodoCategories() })
+      );
+    }
+  });
+  defaultOsZustandsClient.abonniereSchluessel('user', OS_TOMBSTONE_STORE_KEY, () => {});
+}
+
+function schreibeSchlankenBootSpiegel(state: NotesTodoBoardState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const userId = defaultOsZustandsClient.gibAktiveBenutzerId();
+    const text = JSON.stringify(state);
+    if (text.length <= 120_000) {
+      window.localStorage.setItem(`${BOOT_MIRROR_PREFIX}${userId}`, text);
+    }
+  } catch {
+    // Boot-Spiegel ist rein optional; primaere Wahrheit liegt auf SSD + IndexedDB!
+  }
+}
+
+function persistiereBoardZustandAufOs(
+  state: NotesTodoBoardState,
+  sendeRemoteApplyEvent = false
+): void {
+  ensureOsBoardBridge();
+  defaultOsZustandsClient.schreibe(
+    'user',
+    OS_BOARD_STORE_KEY,
+    state,
+    state.updatedAt || Date.now()
+  );
+  schreibeSchlankenBootSpiegel(state);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: state.categories }));
+    if (sendeRemoteApplyEvent) {
+      window.dispatchEvent(new CustomEvent(REMOTE_APPLY_EVENT, { detail: state }));
+    }
+  }
+}
+
 export function loadNotesTodoBoardState(): NotesTodoBoardState {
   if (typeof window === 'undefined') {
     return { categories: createDefaultNotesTodoCategories(), updatedAt: Date.now() };
   }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      const initial: NotesTodoBoardState = {
-        categories: createDefaultNotesTodoCategories(),
-        updatedAt: SEED_BASE_TS,
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-      return initial;
-    }
-    const parsed = JSON.parse(raw);
-    const extracted = extractBoardStateFromRaw(parsed);
-    if (!extracted) {
-      const initial: NotesTodoBoardState = {
-        categories: createDefaultNotesTodoCategories(),
-        updatedAt: SEED_BASE_TS,
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-      return initial;
-    }
-    return extracted;
-  } catch {
-    return { categories: createDefaultNotesTodoCategories(), updatedAt: Date.now() };
+  ensureOsBoardBridge();
+
+  const osDok = defaultOsZustandsClient.leseSynchron<NotesTodoBoardState>('user', OS_BOARD_STORE_KEY);
+  if (osDok?.data) {
+    const extracted = extractBoardStateFromRaw(osDok.data);
+    if (extracted) return extracted;
   }
+
+  try {
+    const userId = defaultOsZustandsClient.gibAktiveBenutzerId();
+    const raw =
+      window.localStorage.getItem(`${BOOT_MIRROR_PREFIX}${userId}`) ||
+      (window.localStorage.getItem(LEGACY_MIGRATED_FLAG) !== '1'
+        ? window.localStorage.getItem(STORAGE_KEY)
+        : null);
+    if (raw) {
+      const extracted = extractBoardStateFromRaw(JSON.parse(raw));
+      if (extracted) {
+        defaultOsZustandsClient.setzeNurImRamFallsLeer(
+          'user',
+          OS_BOARD_STORE_KEY,
+          extracted,
+          extracted.updatedAt || SEED_BASE_TS
+        );
+        return extracted;
+      }
+    }
+  } catch {
+    // Fallback auf sauberen Initialzustand im RAM (ohne SSD vor Hydrierung zu ueberschreiben!)
+  }
+
+  return {
+    categories: createDefaultNotesTodoCategories(),
+    updatedAt: SEED_BASE_TS,
+  };
 }
 
 export function saveNotesTodoBoardState(state: NotesTodoBoardState): void {
@@ -330,40 +435,32 @@ export function saveNotesTodoBoardState(state: NotesTodoBoardState): void {
   const nextState: NotesTodoBoardState = {
     categories: state.categories,
     updatedAt: Date.now(),
+    ...(state.deletedKeys ? { deletedKeys: state.deletedKeys } : {}),
   };
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
-    window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: nextState.categories }));
-  } catch {
-    // Ignore storage quota errors
-  }
+  persistiereBoardZustandAufOs(nextState);
 }
 
 export function loadNotesTodoCategories(): NotesTodoCategory[] {
   return loadNotesTodoBoardState().categories;
 }
 
-const TOMBSTONE_STORAGE_KEY = 'matrixel_notes_todo_tombstones_v1';
-
 export function loadBoardTombstones(): Record<string, number> {
   if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(TOMBSTONE_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
+  ensureOsBoardBridge();
+  const osDok = defaultOsZustandsClient.leseSynchron<Record<string, number>>(
+    'user',
+    OS_TOMBSTONE_STORE_KEY
+  );
+  if (osDok?.data && typeof osDok.data === 'object') {
+    return osDok.data;
   }
+  return {};
 }
 
 export function saveBoardTombstones(map: Record<string, number>): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(TOMBSTONE_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore
-  }
+  ensureOsBoardBridge();
+  defaultOsZustandsClient.schreibe('user', OS_TOMBSTONE_STORE_KEY, map, Date.now());
 }
 
 export function saveNotesTodoCategories(categories: NotesTodoCategory[]): void {
@@ -479,10 +576,9 @@ export function saveNotesTodoCategories(categories: NotesTodoCategory[]): void {
       updatedAt: now,
       deletedKeys: tombstones,
     };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: stampedCategories }));
+    persistiereBoardZustandAufOs(state);
   } catch {
-    // ignore storage quota errors
+    // Fehlerisolierung
   }
 }
 
@@ -663,13 +759,8 @@ export function mergeOrRestoreNotesTodoBoard(incoming: unknown): boolean {
     updatedAt: Math.max(Date.now(), localState.updatedAt, incomingState.updatedAt),
   };
 
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(finalState));
-    window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: finalState.categories }));
-    return true;
-  } catch {
-    return false;
-  }
+  persistiereBoardZustandAufOs(finalState);
+  return true;
 }
 
 export function subscribeNotesTodoChanges(
@@ -1494,9 +1585,7 @@ export function applyCloudNotesTodoBoardSnapshot(incoming: unknown): boolean {
       updatedAt: Math.max(incomingState.updatedAt, localState.updatedAt, Date.now()),
       deletedKeys: mergedTombstones,
     };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(finalState));
-    window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: finalState.categories }));
-    window.dispatchEvent(new CustomEvent(REMOTE_APPLY_EVENT, { detail: finalState }));
+    persistiereBoardZustandAufOs(finalState, true);
     return true;
   } catch {
     return false;

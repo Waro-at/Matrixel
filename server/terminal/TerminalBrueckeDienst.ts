@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { osPfadArchitektur } from '../os/OsPfadArchitektur.ts';
 
 export type TerminalZiel = 'local' | 'pi-ssh';
 export type RisikoStufe = 'lesend' | 'schreibend' | 'kritisch';
@@ -37,7 +38,8 @@ export interface TerminalJobEintrag {
 
 const MAX_BYTES = 220 * 1024;
 const LIVE_PREVIEW_CHARS = 24_000;
-const JOB_CACHE_PFAD = '/tmp/mx-term-jobs.json';
+const LEGACY_TMP_JOB_PFAD = '/tmp/mx-term-jobs.json';
+const MAX_RAM_DONE_JOBS = 60;
 
 export class TerminalBrueckeDienst {
   private jobs = new Map<string, TerminalJobEintrag>();
@@ -47,26 +49,58 @@ export class TerminalBrueckeDienst {
     this.ladeJobsVonPlatte();
   }
 
+  private holeJobCachePfad(): string {
+    return path.join(osPfadArchitektur.holeSystemCacheOrdner(), 'terminal-jobs.json');
+  }
+
   private ladeJobsVonPlatte(): void {
-    try {
-      if (!fs.existsSync(JOB_CACHE_PFAD)) return;
-      const liste = JSON.parse(fs.readFileSync(JOB_CACHE_PFAD, 'utf8')) as TerminalJobEintrag[];
+    const zielPfad = this.holeJobCachePfad();
+    const liste = osPfadArchitektur.leseJsonSicher<TerminalJobEintrag[]>(zielPfad);
+    if (Array.isArray(liste)) {
       for (const j of liste) {
         if (j?.jobKey && j.status === 'done') {
           this.jobs.set(j.jobKey, j);
         }
       }
-    } catch {}
+      return;
+    }
+
+    // Einmalige Migration aus altem /tmp-Pfad in geschuetzten 0600-Benutzer-Cache
+    try {
+      if (!fs.existsSync(LEGACY_TMP_JOB_PFAD)) return;
+      const alt = JSON.parse(fs.readFileSync(LEGACY_TMP_JOB_PFAD, 'utf8')) as TerminalJobEintrag[];
+      if (Array.isArray(alt)) {
+        for (const j of alt) {
+          if (j?.jobKey && j.status === 'done') {
+            this.jobs.set(j.jobKey, j);
+          }
+        }
+        this.speichereJobsAufPlatte();
+      }
+      fs.rmSync(LEGACY_TMP_JOB_PFAD, { force: true });
+    } catch {
+      // Ignoriere Migrationsfehler
+    }
   }
 
   private speichereJobsAufPlatte(): void {
     try {
-      const letzte = Array.from(this.jobs.values())
+      const erledigtSortiert = Array.from(this.jobs.values())
         .filter((j) => j.status === 'done')
-        .sort((a, b) => b.updatedAt - a.updatedAt)
-        .slice(0, 40);
-      fs.writeFileSync(JOB_CACHE_PFAD, JSON.stringify(letzte));
-    } catch {}
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+
+      // Verhindert unbegrenztes RAM-Wachstum bei monatelangem OS-Dauerbetrieb
+      if (erledigtSortiert.length > MAX_RAM_DONE_JOBS) {
+        for (const veraltet of erledigtSortiert.slice(MAX_RAM_DONE_JOBS)) {
+          this.jobs.delete(veraltet.jobKey);
+        }
+      }
+
+      const letzte = erledigtSortiert.slice(0, 40);
+      osPfadArchitektur.schreibeJsonAtomar(this.holeJobCachePfad(), letzte, 0o600);
+    } catch {
+      // Ignoriere Persistenzfehler
+    }
   }
 
   public leseJob(jobKey: string): TerminalJobEintrag | null {

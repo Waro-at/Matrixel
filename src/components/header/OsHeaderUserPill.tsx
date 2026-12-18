@@ -48,7 +48,7 @@ export const OsHeaderUserPill: React.FC<OsHeaderUserPillProps> = ({ onOpenUsersS
     try {
       const res = await fetch('/api/os/system/power', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: defaultOsBenutzerDomain.gibAuthHeaders(true),
         body: JSON.stringify({ aktion }),
       });
       const data = (await res.json()) as { nachricht?: string; fehler?: string };

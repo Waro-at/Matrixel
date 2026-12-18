@@ -1,3 +1,4 @@
+import { defaultModelCapabilityRegistry, type CapabilityProviderId } from './ModelCapabilityRegistry';
 import type { AppSettings, EngineProfile } from '../../types/chat';
 import { isEmbeddingOnlyModel } from '../../utils/modelHealth';
 import { getCloudModelCatalogItem } from '../../services/llmClient';
@@ -144,8 +145,24 @@ export class ModelRegistry {
           providerLabel: provLabel,
           source: 'local',
           capability: isEmb ? 'embedding' : 'text',
-          supportsVision: !isEmb && traits.vision,
-          supportsThinking: !isEmb && traits.thinking,
+          supportsVision:
+            !isEmb &&
+            (() => {
+              const localCaps = defaultModelCapabilityRegistry.getExact(
+                prefix === 'ollama' ? 'ollama' : 'openai-compatible',
+                c.id
+              );
+              return localCaps?.source === 'provider_api' ? localCaps.supportsVision : traits.vision;
+            })(),
+          supportsThinking:
+            !isEmb &&
+            (() => {
+              const localCaps = defaultModelCapabilityRegistry.getExact(
+                prefix === 'ollama' ? 'ollama' : 'openai-compatible',
+                c.id
+              );
+              return localCaps?.source === 'provider_api' ? localCaps.supportsThinking : traits.thinking;
+            })(),
           isExperimentalAlias: false,
         });
       }
@@ -173,12 +190,22 @@ export class ModelRegistry {
         /imagen|flux|dall-e|recraft|ideogram|sdxl|stable-diffusion|seedream|gpt-image/i.test(cleanKey);
       const rawLabel = customNames.get(cleanKey) || catalogMeta?.name || parsed.modelId;
       const isWaveAlias = CloudModelCatalogPolicy.isExperimentalWaveModel(parsed.modelId, rawLabel);
+      const resolvedCaps = defaultModelCapabilityRegistry.resolve(
+        parsed.providerId as CapabilityProviderId,
+        parsed.modelId
+      );
       const supportsVision =
         !isEmb &&
         !isImg &&
-        (/gemini|gpt-4o|gpt-4\.1|gpt-5|claude-3|claude-sonnet|claude-opus|pixtral|vl|vision|gemma-3/i.test(cleanKey));
+        (resolvedCaps.source === 'provider_api'
+          ? resolvedCaps.supportsVision
+          : Boolean(resolvedCaps.supportsVision));
       const supportsThinking =
-        !isEmb && !isImg && Boolean(catalogMeta?.supportsThinking || /thinking|reason|r1|o1|o3|o4|claude-3\.7|gemini-2\.5|gemini-3|gemini-4/i.test(cleanKey));
+        !isEmb &&
+        !isImg &&
+        (resolvedCaps.source === 'provider_api'
+          ? resolvedCaps.supportsThinking
+          : Boolean(catalogMeta?.supportsThinking || resolvedCaps.supportsThinking));
 
       next.push({
         key: cleanKey,

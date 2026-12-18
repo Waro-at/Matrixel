@@ -38,7 +38,7 @@ export const UeberGedaechtnisKartenTab: React.FC<{ isActive: boolean }> = ({ isA
 
   const ladeDaten = useCallback(async () => {
     try {
-      const res = await fetch('/api/memory-db');
+      const res = await fetch(`${ueberGedaechtnisDbClient.gibBasisUrl()}/api/memory-db`);
       if (!res.ok) return;
       const d = (await res.json()) as {
         cards?: ClientWissensKarte[];
@@ -46,7 +46,7 @@ export const UeberGedaechtnisKartenTab: React.FC<{ isActive: boolean }> = ({ isA
       };
       setKarten(Array.isArray(d.cards) ? d.cards : []);
       setReadmes(Array.isArray(d.moduleReadmes) ? d.moduleReadmes : []);
-      const tRes = await fetch('/api/memory-db/tools');
+      const tRes = await fetch(`${ueberGedaechtnisDbClient.gibBasisUrl()}/api/memory-db/tools`);
       if (tRes.ok) {
         const td = (await tRes.json()) as { tools?: WerkzeugKurzAkte[] };
         setWerkzeuge(Array.isArray(td.tools) ? td.tools : []);
@@ -61,7 +61,7 @@ export const UeberGedaechtnisKartenTab: React.FC<{ isActive: boolean }> = ({ isA
 
   const speichereKarte = async (karte: Partial<ClientWissensKarte>) => {
     if (!karte.id?.trim() || !karte.titel?.trim()) return;
-    const res = await fetch('/api/memory-db/card', {
+    const res = await fetch(`${ueberGedaechtnisDbClient.gibBasisUrl()}/api/memory-db/card`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...karte, allowLockedEdit: true }),
@@ -90,7 +90,7 @@ export const UeberGedaechtnisKartenTab: React.FC<{ isActive: boolean }> = ({ isA
       setOffeneReadme(null);
       return;
     }
-    const res = await fetch(`/api/memory-db/readme?path=${encodeURIComponent(pfad)}`);
+    const res = await fetch(`${ueberGedaechtnisDbClient.gibBasisUrl()}/api/memory-db/readme?path=${encodeURIComponent(pfad)}`);
     if (res.ok) {
       const d = (await res.json()) as { content?: string };
       setOffeneReadme({ pfad, text: d.content || '' });
@@ -310,7 +310,7 @@ export const UeberGedaechtnisKartenTab: React.FC<{ isActive: boolean }> = ({ isA
                   setAktivesWerkzeug(null);
                   return;
                 }
-                const r = await fetch(`/api/memory-db/tools/${encodeURIComponent(w.id)}`);
+                const r = await fetch(`${ueberGedaechtnisDbClient.gibBasisUrl()}/api/memory-db/tools/${encodeURIComponent(w.id)}`);
                 if (r.ok) {
                   const d = (await r.json()) as { tool?: WerkzeugDetailAkte };
                   if (d.tool) setAktivesWerkzeug(d.tool);

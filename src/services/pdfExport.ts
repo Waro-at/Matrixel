@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { Attachment, ChatMessage } from '../types/chat';
+import { saveAttachmentBlobOnAndroidNative } from '../utils/exportFile';
 
 function normalizePdfText(raw: string): string {
   return raw
@@ -629,5 +630,23 @@ export async function exportConversationToPdf(params: {
     });
   }
 
-  doc.save(`${sanitizeFilename(title)}.pdf`);
+  const fileName = `${sanitizeFilename(title)}.pdf`;
+  try {
+    const pdfBlob = doc.output("blob");
+    const savedNative = await saveAttachmentBlobOnAndroidNative(pdfBlob, fileName, "application/pdf");
+    if (savedNative) return;
+  } catch {
+    // Fallback auf Browser-Download
+  }
+  doc.save(fileName);
+}
+
+export async function exportSingleMessageToPdf(msg: ChatMessage): Promise<void> {
+  const content = (msg.content || "").trim();
+  if (!content) return;
+  const sender = msg.senderName || msg.modelLabel || "Matrixel KI";
+  await exportConversationToPdf({
+    title: `Matrixel Antwort - ${sender}`,
+    messages: [msg],
+  });
 }

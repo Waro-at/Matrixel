@@ -22,12 +22,13 @@ export const ChatRollerRestorePill: React.FC<ChatRollerRestorePillProps> = ({
           ? { bottom: 'calc(max(env(safe-area-inset-bottom, 0px), 48px) + 10px)' }
           : undefined
       }
-      className="absolute bottom-3 sm:bottom-2 left-0 right-0 z-30 flex items-center justify-center pointer-events-none"
+      className="absolute bottom-0.5 sm:bottom-0.5 left-0 right-0 z-30 flex items-center justify-center pointer-events-none"
     >
       <div
+        data-mx-tint="grid-ghost"
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        className="pointer-events-auto flex flex-col items-center justify-end px-5 pt-2.5 pb-1.5"
+        className="pointer-events-auto flex flex-col items-center justify-end"
       >
         {hovered ? (
           <button
@@ -35,9 +36,9 @@ export const ChatRollerRestorePill: React.FC<ChatRollerRestorePillProps> = ({
             onClick={onRestore}
             title={title}
             data-shape="pill"
-            className="mx-btn group flex items-center gap-2 rounded-full pl-2 pr-3.5 py-1 shadow-[0_8px_28px_rgba(0,0,0,0.5)] hover:scale-105 transition-all font-bold text-xs cursor-pointer"
+            className="mx-btn group flex items-center gap-2 rounded-full pl-2 pr-3.5 py-1 shadow-[0_8px_28px_rgba(0,0,0,0.45)] hover:scale-105 transition-all font-bold text-xs cursor-pointer"
           >
-            <span className="mx-roller-sphere w-7 h-7 flex items-center justify-center text-sm font-black transition-all">
+            <span className="mx-roller-sphere w-6 h-6 flex items-center justify-center text-xs font-black transition-all">
               ↑
             </span>
             <span>{label}</span>
@@ -45,16 +46,24 @@ export const ChatRollerRestorePill: React.FC<ChatRollerRestorePillProps> = ({
         ) : (
           <button
             type="button"
+            data-mx-tint="grid-ghost"
             onClick={onRestore}
             onFocus={() => setHovered(true)}
             title={title}
             aria-label={title}
-            className="group flex flex-col items-center gap-1 cursor-pointer py-2 px-5 rounded-full bg-black/10 dark:bg-black/25 backdrop-blur-md border border-[var(--lumina-accent)]/35 shadow-sm focus:outline-none active:scale-95 transition-transform"
+            style={{ background: 'transparent', border: 'none', boxShadow: 'none' }}
+            className="group flex flex-col items-center gap-0.5 cursor-pointer px-2 py-0.5 focus:outline-none active:scale-95 transition-transform"
           >
-            <span className="text-[10px] leading-none font-bold text-[var(--lumina-accent)]/75 select-none">
-              ⌃
+            <span className="text-[11px] leading-none drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)] select-none opacity-85 group-hover:opacity-100">
+              💬
             </span>
-            <span className="h-2 w-24 rounded-full bg-[var(--lumina-accent)]/85 shadow-[0_0_12px_var(--lumina-accent)] transition-all" />
+            <span
+              style={{
+                background: 'var(--lumina-accent)',
+                boxShadow: '0 0 12px var(--lumina-accent)',
+              }}
+              className="h-1.5 w-24 rounded-full opacity-90 group-hover:opacity-100 transition-all"
+            />
           </button>
         )}
       </div>

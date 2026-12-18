@@ -2,7 +2,6 @@ import React from 'react';
 import { MxModelSelector } from '../../core/models/MxModelSelector';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { checkVisionTargetWarning } from '../../utils/modelHealth';
-import { saveWorkbenchAgentSettings } from '../../modules/workbench/workbenchAgent';
 import type { EnabledModulesState } from '../../modules/moduleRegistry';
 import type { VisionTargetConfig } from '../../constants/visionRouter';
 import type {
@@ -52,7 +51,7 @@ export const SettingsAiRoleAssignmentsCard: React.FC<SettingsAiRoleAssignmentsCa
           🧠 KI-Rollen, Denktiefe (Thinking) & Spezial-KIs
         </div>
         <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
-          Lege fest, wie tief deine Haupt-KI nachdenkt und welche Modelle Hintergrund-, Bild-, Index- und Werkbank-Aufgaben übernehmen.
+          Lege fest, wie tief deine Haupt-KI nachdenkt und welche Modelle Hintergrund-, Bild- und Index-Aufgaben übernehmen.
         </p>
       </div>
 
@@ -189,30 +188,6 @@ export const SettingsAiRoleAssignmentsCard: React.FC<SettingsAiRoleAssignmentsCa
             Neutralisiert private Angaben vor Web-Suchen und bindet lokale Index-Modelle (🔎 Embedding) sauber ein.
           </p>
         </div>
-
-        {(enabledModules.workbench || hebammeActiveSpot === 'set-beh-wbmaint') && (
-          <div data-hebamme-spot="set-beh-wbmaint" className="space-y-1.5 pt-1">
-            <label className="block text-xs font-medium opacity-80">
-              🛠️ Werkbank-Wartung & Verdichter-Block-KI (Standard für neue Chats)
-            </label>
-            <MxModelSelector
-              compact={false}
-              fullWidth
-              value={!settings.workbenchMaintenanceModel || settings.workbenchMaintenanceModel === 'auto' ? 'auto' : settings.workbenchMaintenanceModel}
-              autoOptionLabel="Aktive Hauptchat-KI automatisch verwenden"
-              autoOptionValue="auto"
-              onChange={(val) => {
-                const next = val || 'auto';
-                saveWorkbenchAgentSettings({ maintenanceModel: next });
-                onUpdateSettings({
-                  workbenchMaintenanceModel: next,
-                  lastCustomWbMaintModel: next !== 'auto' ? next : settings.lastCustomWbMaintModel,
-                });
-              }}
-            />
-            <p className="text-[11px] opacity-75">Standard-Vorgabe für neue Chats.</p>
-          </div>
-        )}
       </div>
 
       {activeProfile.provider !== 'gemini' && renderModelDefaultsEditor('behavior-default', false)}

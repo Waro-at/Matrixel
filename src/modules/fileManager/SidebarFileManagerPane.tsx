@@ -1,30 +1,46 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { RotateCcw, ShieldAlert } from 'lucide-react';
 import {
-  Eye,
-  Lock,
-  MessageSquarePlus,
-  MoreVertical,
-  RotateCcw,
-  ShieldAlert,
-  Unlock,
-} from 'lucide-react';
+  MediaplayerDockApp,
+  detectMediaKind,
+  type MediaTrackItem,
+} from '../../apps/mediaplayer/MediaplayerDockApp';
+import { UniversalVorschauDockApp } from '../../apps/universalVorschau/UniversalVorschauDockApp';
+import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
+import { defaultOsZustandsClient } from '../../core/os/storage/OsZustandsClient';
 import { defaultWorkspaceFolderDomain } from '../../core/settings/WorkspaceFolderDomain';
+import { useTranslation } from '../../i18n/LanguageContext';
+import { defaultOsDockAppRegistry } from '../osDock/OsDockAppRegistry';
+import { DateiAnsichtenFluegel } from './DateiAnsichtenFluegel';
+import {
+  DateiKontextMenue,
+  sortiereDateiEintraege,
+  type DateiSortierModus,
+} from './DateiKontextMenue';
 import {
   defaultFileManagerClient,
-  formatHumanBytes,
   type DirectoryListingResponse,
   type HumanFilePreviewPayload,
   type MatrixelFileItem,
 } from './fileManagerClient';
 import { FilePreviewModal } from './FilePreviewModal';
 import {
-  DateiKontextMenue,
-  MiniDateiBildVorschau,
-  formatDateiDatumKurz,
-  sortiereDateiEintraege,
-  type DateiSortierModus,
-} from './DateiKontextMenue';
-import { HeimatOrdnerKopfLeiste } from './HeimatOrdnerKopfLeiste';
+  HeimatOrdnerKopfLeiste,
+  type DateiAnsichtModus,
+} from './HeimatOrdnerKopfLeiste';
+import { isNativeAndroidApp } from './tabletHomeVaultAdapter';
+
+const KERN_HAUPTORDNER = [
+  'Dokumente',
+  'Atelier',
+  'Gemeinsam',
+  'Wechselmedien',
+  'Apps',
+  'Privat',
+  'Papierkorb',
+];
+
+const ANSICHT_SPEICHER_KEY = 'mx.fm.viewMode.v1';
 
 export interface SidebarFileManagerPaneProps {
   initialRelPath?: string;
@@ -35,6 +51,7 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
   initialRelPath = '',
   onOpenWorkspaceSettings,
 }) => {
+  const { t } = useTranslation();
   const [currentDir, setCurrentDir] = useState<string>(initialRelPath);
   const [listing, setListing] = useState<DirectoryListingResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -47,6 +64,7 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
   const [draftName, setDraftName] = useState('');
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [activePreview, setActivePreview] = useState<HumanFilePreviewPayload | null>(null);
+  const [ansichtModus, setAnsichtModus] = useState<DateiAnsichtModus>('liste');
   const [sortModus, setSortModus] = useState<DateiSortierModus>('name');
   const [ctxMenu, setCtxMenu] = useState<{
     item: MatrixelFileItem;
@@ -54,38 +72,83 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
     y: number;
   } | null>(null);
 
-  const longPressTimerRef = useRef<number | null>(null);
-
-  const loadDir = useCallback(async (targetDir: string) => {
-    setLoading(true);
-    try {
-      const data = await defaultFileManagerClient.list(targetDir);
-      if (data.ok) {
-        setListing(data);
-        setCurrentDir(data.currentRelDir);
-      } else {
-        setNotice(data.error || 'Ordner konnte nicht geladen werden.');
+  const loadDir = useCallback(
+    async (targetDir: string) => {
+      setLoading(true);
+      try {
+        const data = await defaultFileManagerClient.list(targetDir);
+        if (data.ok) {
+          setListing(data);
+          setCurrentDir(data.currentRelDir);
+        } else {
+          setNotice(data.error || t('os.fm.errLoadFolder'));
+        }
+      } catch {
+        setNotice(t('os.fm.errServerBridge'));
+      } finally {
+        setLoading(false);
       }
-    } catch {
-      setNotice('Server-Brücke antwortet nicht – bitte Matrixel-Server kurz neu starten.');
-    } finally {
-      setLoading(false);
+    },
+    [t]
+  );
+
+  const ladeAnsichtModusFuerBenutzer = useCallback(async () => {
+    const paket = defaultOsZustandsClient.leseSynchron<DateiAnsichtModus>(
+      'user',
+      ANSICHT_SPEICHER_KEY
+    );
+    const modus = paket?.data;
+    if (modus === 'liste' || modus === 'kacheln' || modus === 'kompakt') {
+      setAnsichtModus(modus);
     }
   }, []);
 
   useEffect(() => {
     void loadDir(initialRelPath);
-  }, [initialRelPath, loadDir]);
+    void ladeAnsichtModusFuerBenutzer();
+  }, [initialRelPath, loadDir, ladeAnsichtModusFuerBenutzer]);
+
+  // Automatischer Wechsel des Heimatordners beim OS-Benutzerwechsel (Walter <-> Romana <-> Gast)
+  useEffect(() => {
+    let gemerkteUserId = defaultOsBenutzerDomain.gibAktivenBenutzer().id;
+    return defaultOsBenutzerDomain.subscribe(() => {
+      const neueUserId = defaultOsBenutzerDomain.gibAktivenBenutzer().id;
+      if (neueUserId !== gemerkteUserId) {
+        gemerkteUserId = neueUserId;
+        setLastTrashed(null);
+        setActivePreview(null);
+        void ladeAnsichtModusFuerBenutzer();
+        void loadDir('');
+      }
+    });
+  }, [loadDir, ladeAnsichtModusFuerBenutzer]);
 
   useEffect(() => {
     const onRefresh = () => void loadDir(currentDir);
+    const onNav = (ev: Event) => {
+      const dir = (ev as CustomEvent<{ dir?: string }>).detail?.dir ?? '';
+      void loadDir(dir);
+    };
+    window.addEventListener('matrixel:fm-navigate', onNav);
     window.addEventListener('matrixel:workspace-config-changed', onRefresh);
-    return () => window.removeEventListener('matrixel:workspace-config-changed', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    return () => {
+      window.removeEventListener('matrixel:fm-navigate', onNav);
+      window.removeEventListener('matrixel:workspace-config-changed', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+    };
   }, [currentDir, loadDir]);
 
   const showTempNotice = (msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice(null), 3200);
+  };
+
+  const handleCycleAnsicht = () => {
+    const reihenfolge: DateiAnsichtModus[] = ['liste', 'kacheln', 'kompakt'];
+    const naechste = reihenfolge[(reihenfolge.indexOf(ansichtModus) + 1) % reihenfolge.length];
+    setAnsichtModus(naechste);
+    void defaultOsZustandsClient.schreibe('user', ANSICHT_SPEICHER_KEY, naechste);
   };
 
   const handleToggleAllZeroTrust = async () => {
@@ -94,9 +157,7 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
     await defaultWorkspaceFolderDomain.applyToServer(nextCfg);
     await loadDir(currentDir);
     showTempNotice(
-      nextPolicy === 'zero-trust'
-        ? '🔒 Alle Schlösser zu! (Zero-Trust für alle Ordner aktiv)'
-        : '🌿 Gemüsegarten-Modus aktiv (🔒 Privat bleibt eisern gesperrt)'
+      nextPolicy === 'zero-trust' ? t('os.fm.noticeAllLocked') : t('os.fm.noticeGardenOpen')
     );
   };
 
@@ -106,7 +167,7 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
     if (createKind === 'folder') {
       const res = await defaultFileManagerClient.createFolder(currentDir, clean);
       if (res.ok) setListing(res);
-      else showTempNotice(res.error || 'Fehler beim Anlegen.');
+      else showTempNotice(res.error || t('os.fm.errCreate'));
     } else {
       const fileName = clean.includes('.') ? clean : `${clean}.md`;
       const rel = currentDir ? `${currentDir}/${fileName}` : fileName;
@@ -124,10 +185,41 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
   const handleOpenItem = async (item: MatrixelFileItem) => {
     if (item.isDir) {
       void loadDir(item.relPath);
-    } else {
-      const prev = await defaultFileManagerClient.fetchHumanPreview(item.relPath);
-      if (prev.ok) setActivePreview(prev);
+      return;
     }
+    if (!isNativeAndroidApp()) {
+      const mediaKind = detectMediaKind(item.name);
+      if (mediaKind) {
+        const playlist: MediaTrackItem[] = (listing?.entries ?? [])
+          .filter((e) => !e.isDir)
+          .map((e) => {
+            const k = detectMediaKind(e.name);
+            return k ? { relPath: e.relPath, name: e.name, kind: k } : null;
+          })
+          .filter((x): x is MediaTrackItem => x !== null);
+        const track: MediaTrackItem = { relPath: item.relPath, name: item.name, kind: mediaKind };
+        const instanceId = `mediaplayer::${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        defaultOsDockAppRegistry.register(new MediaplayerDockApp(instanceId, { track, playlist }));
+        window.dispatchEvent(
+          new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'desktop' } })
+        );
+        defaultOsDockAppRegistry.openApp(instanceId);
+        return;
+      }
+
+      const instanceId = `universal-vorschau::${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      defaultOsDockAppRegistry.register(
+        new UniversalVorschauDockApp(instanceId, { relPath: item.relPath, name: item.name })
+      );
+      window.dispatchEvent(
+        new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'desktop' } })
+      );
+      defaultOsDockAppRegistry.openApp(instanceId);
+      return;
+    }
+
+    const prev = await defaultFileManagerClient.fetchHumanPreview(item.relPath);
+    if (prev.ok) setActivePreview(prev);
   };
 
   const isTrashDir = currentDir === 'Papierkorb';
@@ -150,11 +242,13 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
         parentDir={parentDir}
         isTrashDir={isTrashDir}
         listing={listing}
+        ansichtModus={ansichtModus}
         sortModus={sortModus}
         createKind={createKind}
         draftName={draftName}
         confirmEmptyTrash={confirmEmptyTrash}
         onLoadDir={(dir) => void loadDir(dir)}
+        onCycleAnsicht={handleCycleAnsicht}
         onCycleSort={() =>
           setSortModus((p) => (p === 'name' ? 'datum' : p === 'datum' ? 'groesse' : 'name'))
         }
@@ -165,7 +259,7 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
         onUploadFile={async (f) => {
           const res = await defaultFileManagerClient.uploadBrowserFile(currentDir, f);
           if (res.ok) setListing(res);
-          else showTempNotice(res.error || 'Upload fehlgeschlagen.');
+          else showTempNotice(res.error || t('os.fm.errUpload'));
         }}
         onSetConfirmEmptyTrash={setConfirmEmptyTrash}
         onEmptyTrash={async () => {
@@ -184,7 +278,9 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
 
       {lastTrashed && (
         <div className="mt-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2">
-          <span className="truncate text-[#1F1F1F] dark:text-[#E2E8F0]">🗑️ Im Papierkorb</span>
+          <span className="truncate text-[#1F1F1F] dark:text-[#E2E8F0]">
+            🗑️ {t('os.fm.inTrashBanner')}
+          </span>
           <button
             type="button"
             onClick={async () => {
@@ -198,173 +294,40 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white shrink-0"
           >
             <RotateCcw className="w-2.5 h-2.5" />
-            Rückgängig
+            {t('os.fm.undo')}
           </button>
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto mt-2 space-y-1 pr-0.5">
-        {loading && !listing ? (
-          <div className="py-8 text-center text-xs text-[#64748B]">Lade Heimatordner…</div>
-        ) : sortierteEintraege.length === 0 ? (
-          <div className="py-8 px-3 text-center text-xs text-[#64748B] dark:text-[#94A3B8]">
-            {isTrashDir
-              ? 'Der Papierkorb ist blitzsauber und leer.'
-              : 'Dieser Ordner ist noch leer. Lege oben eine Notiz, einen Ordner oder eine Datei hinein.'}
-          </div>
-        ) : (
-          sortierteEintraege.map((item) => {
-            const isLocked = item.aiAccess === 'locked';
-            const isReadOnly = item.aiAccess === 'read-only';
-            const datumKurz = formatDateiDatumKurz(item.mtimeMs);
-
-            return (
-              <div
-                key={item.relPath}
-                onClick={() => void handleOpenItem(item)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setCtxMenu({ item, x: e.clientX, y: e.clientY });
-                }}
-                onTouchStart={(e) => {
-                  const t = e.touches[0];
-                  if (!t) return;
-                  if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
-                  const tx = t.clientX;
-                  const ty = t.clientY;
-                  longPressTimerRef.current = window.setTimeout(() => {
-                    setCtxMenu({ item, x: tx, y: ty });
-                  }, 460);
-                }}
-                onTouchEnd={() => {
-                  if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
-                }}
-                onTouchMove={() => {
-                  if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
-                }}
-                className={`group flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 cursor-pointer border transition-all ${
-                  isLocked
-                    ? 'border-amber-500/30 bg-amber-500/[0.06] hover:bg-amber-500/[0.11]'
-                    : 'border-transparent hover:border-black/8 dark:hover:border-white/10 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <MiniDateiBildVorschau item={item} isRoot={currentDir === ''} />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#F1F5F9] truncate">
-                      {item.name}
-                    </div>
-                    <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">
-                      {item.trashOrigin
-                        ? `aus: ${item.trashOrigin}`
-                        : item.isDir
-                          ? `${isLocked ? 'Ordner · 🔒 KI-sicher' : 'Ordner'}${datumKurz ? ` · ${datumKurz}` : ''}`
-                          : `${formatHumanBytes(item.sizeBytes)}${datumKurz ? ` · ${datumKurz}` : ''}`}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-0.5 shrink-0">
-                  {isTrashDir ? (
-                    <button
-                      type="button"
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        const res = await defaultFileManagerClient.restoreFromTrash(
-                          item.relPath,
-                          currentDir
-                        );
-                        if (res.ok) {
-                          setListing(res);
-                          showTempNotice(`✓ Wiederhergestellt: ${res.restoredRelPath}`);
-                        }
-                      }}
-                      title="Mit 1 Klick an den Ursprungsort zurücklegen"
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/18 border border-emerald-500/40 px-2 py-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-300"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Retten</span>
-                    </button>
-                  ) : (
-                    <>
-                      {!item.isDir && !isLocked && (
-                        <button
-                          type="button"
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            const r = await defaultFileManagerClient.sendFileToChat(item.relPath);
-                            if (!r.ok) showTempNotice(r.error || 'Blockiert.');
-                          }}
-                          title="Datei in den Chat legen"
-                          className="opacity-80 lg:opacity-0 lg:group-hover:opacity-100 p-1 rounded-lg hover:bg-black/8 dark:hover:bg-white/10 text-[var(--lumina-accent)] transition-opacity"
-                        >
-                          <MessageSquarePlus className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          const res = await defaultFileManagerClient.toggleLock(
-                            item.relPath,
-                            currentDir
-                          );
-                          if (res.ok) {
-                            setListing(res);
-                            if (res.lockNotice) showTempNotice(res.lockNotice);
-                          }
-                        }}
-                        title={
-                          item.fixedLock
-                            ? '🔒 Privat ist eisern für jede KI gesperrt'
-                            : isLocked
-                              ? '🔒 KI-Gesperrt! (Klicken für 👁️ Nur Lesen)'
-                              : isReadOnly
-                                ? '👁️ KI darf nur lesen (Klicken für 🔓 Offen)'
-                                : '🔓 KI erlaubt (1 Klick knallt sofort das 🔒 Schloss zu!)'
-                        }
-                        className={`inline-flex items-center justify-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold border transition-all active:scale-95 ${
-                          isLocked
-                            ? 'bg-amber-500/25 border-amber-500/70 text-amber-900 dark:text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.32)]'
-                            : isReadOnly
-                              ? 'bg-sky-500/18 border-sky-500/45 text-sky-800 dark:text-sky-300'
-                              : 'border-black/10 dark:border-white/12 bg-black/[0.03] dark:bg-white/[0.04] text-[#64748B] dark:text-[#94A3B8] hover:border-amber-500/50 hover:text-amber-600'
-                        }`}
-                      >
-                        {isLocked ? (
-                          <>
-                            <Lock className="w-3 h-3 shrink-0" />
-                            <span>🔒</span>
-                          </>
-                        ) : isReadOnly ? (
-                          <Eye className="w-3 h-3 shrink-0" />
-                        ) : (
-                          <Unlock className="w-3 h-3 shrink-0 opacity-65" />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setCtxMenu({ item, x: rect.left - 180, y: rect.bottom + 4 });
-                        }}
-                        title="Matrixel-Kontextmenü öffnen (Umbenennen, Pfad, Info, Papierkorb…)"
-                        className="p-1 rounded-lg text-[#64748B] dark:text-[#94A3B8] hover:bg-black/8 dark:hover:bg-white/10"
-                      >
-                        <MoreVertical className="w-3.5 h-3.5" />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
+      <DateiAnsichtenFluegel
+        eintraege={sortierteEintraege}
+        alleEintraege={listing?.entries ?? []}
+        ansichtModus={ansichtModus}
+        isRoot={currentDir === ''}
+        isTrashDir={isTrashDir}
+        loading={loading}
+        hasListing={Boolean(listing)}
+        onOpenItem={(it) => void handleOpenItem(it)}
+        onOpenContextMenu={(item, x, y) => setCtxMenu({ item, x, y })}
+        onToggleLock={async (item) => {
+          const res = await defaultFileManagerClient.toggleLock(item.relPath, currentDir);
+          if (res.ok) {
+            setListing(res);
+            if (res.lockNotice) showTempNotice(res.lockNotice);
+          }
+        }}
+        onSendToChat={async (item) => {
+          const r = await defaultFileManagerClient.sendFileToChat(item.relPath);
+          if (!r.ok) showTempNotice(r.error || t('os.fm.errBlocked'));
+        }}
+        onRestoreFromTrash={async (item) => {
+          const res = await defaultFileManagerClient.restoreFromTrash(item.relPath, currentDir);
+          if (res.ok) {
+            setListing(res);
+            showTempNotice(t('os.fm.noticeRestored', { path: res.restoredRelPath || item.name }));
+          }
+        }}
+      />
 
       {onOpenWorkspaceSettings && (
         <button
@@ -372,7 +335,7 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
           onClick={onOpenWorkspaceSettings}
           className="mt-2 w-full rounded-xl border border-black/8 dark:border-white/10 py-1.5 text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] hover:bg-black/5 dark:hover:bg-white/5 shrink-0"
         >
-          ⚙️ Heimat-Ordner & KI-Schloss-Regeln…
+          ⚙️ {t('os.fm.workspaceSettingsBtn')}
         </button>
       )}
 
@@ -383,15 +346,12 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
           y={ctxMenu.y}
           homePathLabel={listing?.homePathInput || '~/Matrixel-Heimat'}
           isTrashDir={isTrashDir}
-          isRootCore={
-            currentDir === '' &&
-            ['Dokumente', 'Atelier', 'Privat', 'Papierkorb'].includes(ctxMenu.item.name)
-          }
+          isRootCore={currentDir === '' && KERN_HAUPTORDNER.includes(ctxMenu.item.name)}
           onClose={() => setCtxMenu(null)}
           onOpen={(it) => void handleOpenItem(it)}
           onSendToChat={async (it) => {
             const r = await defaultFileManagerClient.sendFileToChat(it.relPath);
-            if (!r.ok) showTempNotice(r.error || 'Blockiert.');
+            if (!r.ok) showTempNotice(r.error || t('os.fm.errBlocked'));
           }}
           onToggleLock={async (it) => {
             const res = await defaultFileManagerClient.toggleLock(it.relPath, currentDir);
@@ -404,9 +364,9 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
             const res = await defaultFileManagerClient.renameItem(it.relPath, newName, currentDir);
             if (res.ok) {
               setListing(res);
-              showTempNotice(`✏️ Umbenannt in „${newName}“`);
+              showTempNotice(t('os.fm.noticeRenamed', { name: newName }));
             } else {
-              showTempNotice(res.error || 'Umbenennen fehlgeschlagen.');
+              showTempNotice(res.error || t('os.fm.errRename'));
             }
           }}
           onTrashOrRestore={async (it) => {
@@ -414,7 +374,7 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
               const res = await defaultFileManagerClient.restoreFromTrash(it.relPath, currentDir);
               if (res.ok) {
                 setListing(res);
-                showTempNotice(`✓ Wiederhergestellt: ${res.restoredRelPath}`);
+                showTempNotice(t('os.fm.noticeRestored', { path: res.restoredRelPath || it.name }));
               }
             } else {
               const res = await defaultFileManagerClient.moveToTrash(it.relPath, currentDir);
@@ -439,7 +399,7 @@ export const SidebarFileManagerPane: React.FC<SidebarFileManagerPaneProps> = ({
           onSendToChat={async (relPath) => {
             const r = await defaultFileManagerClient.sendFileToChat(relPath);
             if (r.ok) setActivePreview(null);
-            else showTempNotice(r.error || 'Blockiert.');
+            else showTempNotice(r.error || t('os.fm.errBlocked'));
           }}
           onMoveToTrash={async (relPath) => {
             const res = await defaultFileManagerClient.moveToTrash(relPath, currentDir);

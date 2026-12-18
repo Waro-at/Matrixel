@@ -6,6 +6,7 @@ import { useOsDock } from './OsDockContext';
 import { OsDockSnapFrame } from './OsDockSnapFrame';
 import { OsDockStripItem } from './OsDockStripItem';
 import {
+  computeDockBoxStyle,
   computePanelPocketSpan,
   computePocketCount,
   isHorizontalDockZone,
@@ -351,21 +352,8 @@ export const OsDockZoneHost: React.FC<OsDockZoneHostProps> = ({
             );
             const depth = resolvePanelDepthStep(panel);
 
-            const boxSizeClass = horizontal
-              ? `${span >= 2 ? 'w-full max-w-none' : 'w-full max-w-[700px]'} ${
-                  depth === 3
-                    ? 'h-[66vh] max-h-[700px] min-h-[340px]'
-                    : depth === 2
-                    ? 'h-[48vh] max-h-[480px] min-h-[280px]'
-                    : 'h-[33vh] max-h-[330px] min-h-[210px]'
-                }`
-              : `${
-                  depth === 3
-                    ? 'w-[min(760px,90vw)]'
-                    : depth === 2
-                    ? 'w-[min(580px,86vw)]'
-                    : 'w-[min(430px,82vw)]'
-                } ${span >= 2 ? 'h-full min-h-[360px]' : 'h-full max-h-[380px] min-h-[220px]'}`;
+            const boxStyle = computeDockBoxStyle(zone, depth, zoneDims);
+            const boxSizeClass = horizontal ? 'w-full min-h-[200px]' : 'h-full min-w-[260px]';
 
             return (
               <div
@@ -385,6 +373,7 @@ export const OsDockZoneHost: React.FC<OsDockZoneHostProps> = ({
                 <OsDockSnapFrame
                   panel={panel}
                   boxSizeClass={boxSizeClass}
+                  boxStyle={boxStyle}
                   isAnchorMenuOpen={openMenuPanelId === panel.id}
                   onToggleAnchorMenu={() =>
                     setOpenMenuPanelId((prev) => (prev === panel.id ? null : panel.id))

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
+import { useTranslation } from '../../i18n/LanguageContext';
 
 export interface SprachEingabeKnopfProps {
   onTextErkannt: (text: string) => void;
@@ -18,6 +19,7 @@ export const SprachEingabeKnopf: React.FC<SprachEingabeKnopfProps> = ({
   kompakt = false,
   titelStart = 'Gedanken per Mikrofon einsprechen',
 }) => {
+  const { t } = useTranslation();
   const [hoertZu, setHoertZu] = useState(false);
   const [transkribiert, setTranskribiert] = useState(false);
   const recognitionRef = useRef<any>(null);
@@ -175,9 +177,9 @@ export const SprachEingabeKnopf: React.FC<SprachEingabeKnopfProps> = ({
       }`}
       title={
         transkribiert
-          ? 'Wandle Sprache in Text um…'
+          ? t('os.cmd.voiceTranscribing')
           : hoertZu
-          ? 'Aufnahme beenden'
+          ? t('os.cmd.voiceStop')
           : titelStart
       }
       aria-pressed={hoertZu}

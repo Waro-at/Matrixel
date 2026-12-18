@@ -197,4 +197,182 @@ export function registerDownloadBridgeRoutes(app: Express): void {
 
   app.get('/api/download-bridge/:id', handleDownloadBridgeGet);
   app.get('/api/download-bridge/:id/:filename', handleDownloadBridgeGet);
+
+  const renderDownloadsPage = (_req: Request, res: Response) => {
+    const files = collectTresorDownloads();
+    const groups = new Map<string, TresorReleaseFile[]>();
+    for (const f of files) {
+      const list = groups.get(f.versionTag) ?? [];
+      list.push(f);
+      groups.set(f.versionTag, list);
+    }
+    const groupEntries = Array.from(groups.entries());
+    const badgeFor = (kind: TresorReleaseFile['kind']) =>
+      kind === 'apk'
+        ? '📱 Android APK (Tablet & Handy)'
+        : kind === 'appimage'
+        ? '🐧 Linux AppImage (PC)'
+        : kind === 'source'
+        ? '📦 Open-Source Quellcode (.tar.gz)'
+        : '📄 Datei';
+
+    const sectionsHtml =
+      groupEntries.length === 0
+        ? '<p style="opacity:.8">Noch keine Pakete in ~/Matrixel-Tresor/Downloads oder Gold-* gefunden.</p>'
+        : groupEntries
+            .map(([ver, items], idx) => {
+              const cards = items
+                .map((it) => {
+                  const dateStr = new Date(it.mtimeMs).toLocaleString('de-AT');
+                  const href = '/downloads/file/' + encodeURIComponent(it.fileName);
+                  const accent =
+                    it.kind === 'apk' ? '#10b981' : it.kind === 'appimage' ? '#3b82f6' : '#a855f7';
+                  return `<a href="${href}" style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 18px;border-radius:14px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#f8fafc;text-decoration:none;margin-top:10px;">
+                    <div>
+                      <div style="font-weight:700;font-size:1.05rem;color:${accent}">${escapeHtml(badgeFor(it.kind))}</div>
+                      <div style="font-size:.92rem;margin-top:4px;word-break:break-all;">${escapeHtml(it.fileName)}</div>
+                      <div style="font-size:.78rem;opacity:.68;margin-top:3px;">${formatMb(it.sizeBytes)} · ${escapeHtml(dateStr)}</div>
+                    </div>
+                    <span style="padding:10px 16px;border-radius:10px;background:${accent};color:#081018;font-weight:800;white-space:nowrap;">⬇ Laden</span>
+                  </a>`;
+                })
+                .join('');
+              return `<section style="margin-bottom:22px;padding:20px;border-radius:18px;background:${idx === 0 ? 'rgba(16,185,129,0.09)' : 'rgba(15,23,42,0.75)'};border:1px solid ${idx === 0 ? 'rgba(16,185,129,0.45)' : 'rgba(255,255,255,0.1)'};">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                  <h2 style="margin:0;font-size:1.25rem;">${idx === 0 ? '🌟 Neueste Version: ' : '📁 '}${escapeHtml(ver)}</h2>
+                  ${idx === 0 ? '<span style="font-size:.78rem;padding:4px 10px;border-radius:999px;background:#10b981;color:#052e16;font-weight:700;">EMPFOHLEN</span>' : ''}
+                </div>
+                ${cards}
+              </section>`;
+            })
+            .join('');
+
+    const html = `<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Matrixel Download-Zentrale</title>
+</head>
+<body style="margin:0;font-family:system-ui,-apple-system,sans-serif;background:#090d16;color:#f1f5f9;padding:24px 16px;">
+  <main style="max-width:760px;margin:0 auto;">
+    <header style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px;">
+      <div>
+        <h1 style="margin:0;font-size:1.6rem;">🍓📦 Matrixel 1-Klick Download-Zentrale</h1>
+        <p style="margin:6px 0 0;opacity:.75;font-size:.92rem;">Direkt vom 1-TB-Heimserver (lokal &amp; weltweit per Tailscale) – 100 % werbe- &amp; stickfrei.</p>
+      </div>
+      <a href="/" style="padding:10px 14px;border-radius:12px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:#e2e8f0;text-decoration:none;font-weight:600;">💬 Zu Matrixel</a>
+    </header>
+    ${sectionsHtml}
+  </main>
+</body>
+</html>`;
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send(html);
+  };
+
+  app.get('/downloads', renderDownloadsPage);
+  app.get('/downloads/', renderDownloadsPage);
+  app.get('/downloads/index.html', renderDownloadsPage);
+
+  app.get('/downloads/file/:filename', (req: Request, res: Response) => {
+    const wanted = path.basename(String(req.params.filename || ''));
+    const hit = collectTresorDownloads().find((f) => f.fileName === wanted);
+    if (!hit || !fs.existsSync(hit.fullPath)) {
+      res.status(404).type('text/plain; charset=utf-8').send('Paket nicht gefunden.');
+      return;
+    }
+    const mime = hit.kind === 'apk' ? 'application/vnd.android.package-archive' : 'application/octet-stream';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Length', String(hit.sizeBytes));
+    res.setHeader('Content-Disposition', `attachment; filename="${hit.fileName.replace(/"/g, '_')}"`);
+    fs.createReadStream(hit.fullPath).pipe(res);
+  });
+}
+
+import fs from 'fs';
+import os from 'os';
+
+interface TresorReleaseFile {
+  fileName: string;
+  fullPath: string;
+  sizeBytes: number;
+  mtimeMs: number;
+  versionTag: string;
+  kind: 'apk' | 'appimage' | 'source' | 'other';
+}
+
+function collectTresorDownloads(): TresorReleaseFile[] {
+  const homeDir = os.homedir();
+  const tresorRoot = path.join(homeDir, 'Matrixel-Tresor');
+  const found = new Map<string, TresorReleaseFile>();
+
+  const scanDir = (dirPath: string, fallbackTag: string) => {
+    if (!fs.existsSync(dirPath)) return;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (!ent.isFile()) continue;
+      if (!/\.(apk|AppImage|tar\.gz|zip)$/i.test(ent.name)) continue;
+      if (/^vor-|^GRUEN-/i.test(ent.name)) continue;
+      const fullPath = path.join(dirPath, ent.name);
+      try {
+        const st = fs.statSync(fullPath);
+        if (st.size < 1024) continue;
+        const verMatch = ent.name.match(/v(\d+\.\d+\.\d+)/i) || fallbackTag.match(/v(\d+\.\d+\.\d+)/i);
+        const versionTag = verMatch ? `v${verMatch[1]}` : fallbackTag;
+        const lower = ent.name.toLowerCase();
+        const kind: TresorReleaseFile['kind'] = lower.endsWith('.apk')
+          ? 'apk'
+          : lower.endsWith('.appimage')
+          ? 'appimage'
+          : lower.endsWith('.tar.gz') || lower.endsWith('.zip')
+          ? 'source'
+          : 'other';
+        const prev = found.get(ent.name);
+        if (!prev || st.mtimeMs > prev.mtimeMs) {
+          found.set(ent.name, {
+            fileName: ent.name,
+            fullPath,
+            sizeBytes: st.size,
+            mtimeMs: st.mtimeMs,
+            versionTag,
+            kind,
+          });
+        }
+      } catch {}
+    }
+  };
+
+  scanDir(path.join(tresorRoot, 'Downloads'), 'Aktuell');
+  if (fs.existsSync(tresorRoot)) {
+    try {
+      for (const ent of fs.readdirSync(tresorRoot, { withFileTypes: true })) {
+        if (ent.isDirectory() && /^Gold-v/i.test(ent.name)) {
+          scanDir(path.join(tresorRoot, ent.name), ent.name.replace(/^Gold-/i, ''));
+        }
+      }
+    } catch {}
+  }
+
+  return Array.from(found.values()).sort((a, b) => {
+    const cmpVer = b.versionTag.localeCompare(a.versionTag, undefined, { numeric: true, sensitivity: 'base' });
+    if (cmpVer !== 0) return cmpVer;
+    const order = { apk: 1, appimage: 2, source: 3, other: 4 };
+    return order[a.kind] - order[b.kind];
+  });
+}
+
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
 }

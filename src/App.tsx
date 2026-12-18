@@ -1,3 +1,5 @@
+import { OsGlasSnakeOverlay } from './components/os/OsGlasSnakeOverlay';
+import { AppFrame } from './core/apps/AppFrame';
 import { skizzenRollerBruecke, type SkizzenRollerStartAuftrag } from './modules/skizzenatelier/SkizzenRollerBruecke';
 import { SKIZZEN_GESPRÄCHE_ORDNER } from './modules/skizzenatelier/SkizzenModelle';
 import { compressImageFileForAi } from './utils/imageCompressor';
@@ -7,7 +9,7 @@ import { UiInspectorOverlay } from './components/UiInspectorOverlay';
 import { ScreenCaptureToolModal } from './components/ScreenCaptureToolModal';
 import { saveEnabledModules } from './modules/moduleRegistry';
 import { LazyEaselPane } from './components/modals/AppModalsAndWorkbench';
-import { WorkbenchWhiteboardStage } from './modules/workbench/WorkbenchWhiteboardStage';
+import { SkizzenAtelierBuehne as WorkbenchWhiteboardStage } from './modules/skizzenatelier/SkizzenAtelierBuehne';
 import { setModuleEnabled } from './modules/moduleRegistry';
 import { getEaselDbStats, loadEaselDb, saveEaselEngineConfig, subscribeEaselDbChange } from './modules/easel/easelDb';
 import { readLocalMediaBase64 } from './modules/easel/easelRuntimeClient';
@@ -168,10 +170,6 @@ import {
   type ConversationMessagesDelta,
 } from './services/chatSync';
 import {
-  setWorkbenchCloudSyncUid,
-  syncConversationWorkbenchLinkToCloud,
-} from './modules/workbench/workbenchCloudSync';
-import {
   hasEncryptedOrLockedPrefix,
   hydrateE2EEPersistentStorage,
   isE2EEActive,
@@ -279,7 +277,7 @@ import { DesktopKioskSurface } from './modules/desktop/DesktopKioskSurface';
 import { ChatRollerGripBar, ChatRollerRestorePill } from './components/chat/ChatRollerGripBar';
 import { NotesTodoBoardModal } from './components/NotesTodoBoardModal';
 import { ConferenceStatusBar } from './components/header/ConferenceStatusBar';
-import { AppModalsHost, LazyWorkbenchPane } from './components/modals/AppModalsAndWorkbench';
+import { AppModalsHost } from './components/modals/AppModalsAndWorkbench';
 import { useAppPersistenceAndAuth } from './hooks/useAppPersistenceAndAuth';
 import { useCloudSyncEngine } from './hooks/useCloudSyncEngine';
 import { useConferenceP2PEngine } from './hooks/useConferenceP2PEngine';
@@ -287,12 +285,11 @@ import { useMemoryAndModelActions } from './hooks/useMemoryAndModelActions';
 import { useRunGeneration } from './hooks/useRunGeneration';
 import { useChatSendAndRetry } from './hooks/useChatSendAndRetry';
 import { useConversationManager } from './hooks/useConversationManager';
-import { useWorkbenchBridge } from './hooks/useWorkbenchBridge';
 import { OsDockProvider } from './modules/osDock/OsDockContext';
 import {
   dispatchOpenOsTerminal,
   OsDockEventListener,
-  OsDockStandardZone,
+  OsDesktopGridStage,
 } from './modules/osDock/osDockWorkspaceBridge';
 
 export default function App() {
@@ -727,7 +724,23 @@ export default function App() {
   }, [isGenerating]);
   const [localWebEnabled, setLocalWebEnabled] = useState(false);
   const [webSearchDepth, setWebSearchDepth] = useState<WebSearchDepth>('fast');
-  const [lowThinkingByConv, setLowThinkingByConv] = useState<Record<string, boolean>>({});
+  const [lowThinkingByConv, setLowThinkingByConv] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem("matrixel_low_thinking_by_conv_v1");
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? (parsed as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("matrixel_low_thinking_by_conv_v1", JSON.stringify(lowThinkingByConv));
+    } catch {
+      // Speicherfehler ignorieren
+    }
+  }, [lowThinkingByConv]);
   const [allowArchiveAccess, setAllowArchiveAccess] = useState(false);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [loadingSpeechMessageId, setLoadingSpeechMessageId] = useState<string | null>(null);
@@ -938,7 +951,6 @@ export default function App() {
   settingsRef.current = settings;
   const cloudUserRef = useRef<CloudUser | null>(cloudUser);
   cloudUserRef.current = cloudUser;
-  setWorkbenchCloudSyncUid(cloudUser?.uid ?? null);
   const localWebEnabledRef = useRef(localWebEnabled);
   localWebEnabledRef.current = localWebEnabled;
   const webSearchDepthRef = useRef<WebSearchDepth>(webSearchDepth);
@@ -1916,47 +1928,17 @@ export default function App() {
 
 
 
-  const {
-    updateConversationWbSettings,
-    resolveChatWorkbenchProfile,
-    activeConvProjectId,
-    projectChatCounts,
-    markConversationWorkbenchLinked,
-    linkConversationToProject,
-    createNewProjectForConversation,
-    unlinkProjectFromConversation,
-    handleStopWorkbenchRun,
-    runWorkbenchHandoff,
-    handleExecuteInWorkbench,
-  } = useWorkbenchBridge({
-    activeConversation,
-    activeConversationId,
-    activeConversationIdRef,
-    activeProfile,
-    activeThinkingMode,
-    cloudUser,
-    conversations,
-    conversationsRef,
-    draftCategory,
-    draftWorkbenchId,
-    draftWorkbenchSettings,
-    enabledModules,
-    enqueueCloudWrite,
-    isWorkbenchRunning,
-    openSettings,
-    profiles,
-    setActiveConversationId,
-    setConversations,
-    setDraftWorkbenchSettings,
-    setIsWorkbenchRunning,
-    setPendingExternalWbOrder,
-    setWorkbenchDbStats,
-    setWorkbenchPanelOpen,
-    settingsRef,
-    t,
-    workbenchAbortRef,
-    workbenchAutoWrite,
-  });
+  const updateConversationWbSettings = (_patch: any) => {};
+  const resolveChatWorkbenchProfile = (_conv?: any) => activeProfile;
+  const activeConvProjectId: string | null = null;
+  const projectChatCounts: Record<string, number> = {};
+  const markConversationWorkbenchLinked = (_convId: string, _wbId?: string | null) => {};
+  const linkConversationToProject = (_convId: string, _wbId: string | null) => {};
+  const createNewProjectForConversation = (_convId: string, _name: string) => {};
+  const unlinkProjectFromConversation = (_convId: string) => {};
+  const handleStopWorkbenchRun = () => {};
+  const runWorkbenchHandoff = async (_order: any) => {};
+  const handleExecuteInWorkbench = async (_msg?: any) => {};
 
   const [easelPanelOpen, setEaselPanelOpen] = useState(false);
   // tabletStudioAutoCollapseEffect: Auf Tablets (< 1220px) Seitenleiste einklappen, wenn rechts ein Studio öffnet
@@ -2312,9 +2294,24 @@ export default function App() {
 
   useEffect(() => {
     const onOpenBackdropStage = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ stage?: 'whiteboard' | 'notes-todo'; forceOpen?: boolean } | undefined>).detail;
+      const detail = (ev as CustomEvent<{ stage?: 'desktop' | 'easel' | 'whiteboard' | 'notes-todo'; forceOpen?: boolean } | undefined>).detail;
       const stage = detail?.stage;
       const forceOpen = Boolean(detail?.forceOpen);
+      if (stage === 'desktop') {
+        setActiveCenterStage('desktop');
+        return;
+      }
+      if (stage === 'easel') {
+        if (!enabledModules.easel) {
+          setEnabledModules(setModuleEnabled('easel', true));
+        }
+        setEaselPanelOpen(true);
+        setEaselBackdropMode(true);
+        saveEaselEngineConfig({ workspaceLayout: 'backdrop' });
+        window.dispatchEvent(new CustomEvent('matrixel:easel-layout', { detail: 'backdrop' }));
+        setActiveCenterStage('easel');
+        return;
+      }
       if (stage !== 'whiteboard' && stage !== 'notes-todo') return;
 
       const isAlreadyFront = effectiveCenterStage === stage;
@@ -2821,29 +2818,12 @@ export default function App() {
         <OsDockEventListener />
         <div data-mx-layer="chat-roller" className="mx-chat-roller flex flex-1 min-h-0 overflow-hidden relative">
           <div className="flex flex-1 flex-col min-w-0 min-h-0 relative overflow-hidden">
-          {/* Magnet-Andock-Schiene: Alle 4 mitwandernden Bühnenkanten (unter Chat z-30, wandert mit Seitenleisten rein/raus!) */}
-          <div style={effectiveEaselBackdrop && easelPanelOpen ? { right: 'var(--mx-easel-rail-w, 390px)' } : undefined} className="pointer-events-none absolute top-0 left-0 right-0 z-[15]">
-            <OsDockStandardZone zone="center-top" />
-          </div>
-          <div style={effectiveEaselBackdrop && easelPanelOpen ? { right: 'var(--mx-easel-rail-w, 390px)' } : undefined} className="pointer-events-none absolute bottom-0 left-0 right-0 z-[15]">
-            <OsDockStandardZone zone="center-bottom" />
-          </div>
-          <div className="pointer-events-none absolute left-0 top-0 bottom-0 z-[15] flex flex-col">
-            <OsDockStandardZone zone="center-left" className="h-full" />
-          </div>
-          <div
-            style={
-              effectiveEaselBackdrop && easelPanelOpen
-                ? { right: 'var(--mx-easel-rail-w, 390px)' }
-                : undefined
-            }
-            className="pointer-events-none absolute right-0 top-0 bottom-0 z-[15] flex flex-col max-md:!right-0"
-          >
-            <OsDockStandardZone zone="center-right" className="h-full" />
-          </div>
+          {/* Überlappungsfreies 2D-Kachel-Raster am Schreibtisch (im Skizzenbrett/Atelier/Board automatisch ausgeblendet) */}
+          {effectiveCenterStage === 'desktop' && <OsDesktopGridStage />}
 
           {/* Layer 0: Permanent Matrixel OS Desktop (File Kiosk) */}
           <div className="absolute inset-0 z-0">
+            <AppFrame appId="desktop" titel="Matrixel Schreibtisch" icon="🖥️">
             <DesktopKioskSurface
               onOpenEaselStage={() => handleSelectCenterStage('easel')}
               onOpenWhiteboardStage={() => handleSelectCenterStage('whiteboard')}
@@ -2852,11 +2832,13 @@ export default function App() {
               onShowChat={() => setChatSheetCollapsed(false)}
               isChatCollapsed={chatSheetCollapsed}
             />
+            </AppFrame>
           </div>
 
           {/* Layer 1a: Studio Center Stage (positioned inside center column so Workbench never covers its 390px rail!) */}
           {effectiveEaselBackdrop && (
             <div className="absolute inset-0 z-10 flex overflow-hidden">
+              <AppFrame appId="easel" titel="Bild-Atelier" icon="🎨" onClose={() => setEaselPanelOpen(false)}>
               <LazyEaselPane
                 isOpen={easelPanelOpen}
                 enabled={Boolean(enabledModules.easel)}
@@ -2904,6 +2886,7 @@ export default function App() {
                   }
                 }}
               />
+              </AppFrame>
             </div>
           )}
 
@@ -2911,6 +2894,7 @@ export default function App() {
           {isWorkbenchBackdropActive && (
             <div className="absolute inset-0 z-10">
               {effectiveCenterStage === 'notes-todo' ? (
+                <AppFrame appId="notes-todo" titel="Notizen & To-Do" icon="📋" onClose={() => handleCloseWorkspaceStage('notes-todo')}>
                 <NotesTodoBoardModal
                   isOpen={true}
                   embeddedStage={true}
@@ -2919,13 +2903,16 @@ export default function App() {
                     handleCloseWorkspaceStage('notes-todo');
                   }}
                 />
+                </AppFrame>
               ) : (
+                <AppFrame appId="whiteboard" titel="Skizzenatelier" icon="✒️" onClose={() => handleCloseWorkspaceStage('whiteboard')}>
                 <WorkbenchWhiteboardStage
                   onSendToChatReady={() => {
                     setChatSheetCollapsed(false);
                     setChatSheetHeightPct((h) => (h < 45 ? 56 : h));
                   }}
                 />
+                </AppFrame>
               )}
             </div>
           )}
@@ -2987,7 +2974,20 @@ export default function App() {
                 }}
               />
             )}
-        {/* Scrollable Chat Viewport */}
+        {/* Scrollable Chat Viewport + mitstauchende Perlen-Leiste */}
+        <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
+        {!isEmptyChat && activeConversation && !(isEaselBackdropActive && chatSheetCollapsed) && (
+          <ChatPerlenZeitleiste
+            conversationId={activeConversation.id}
+            messages={activeConversation.messages}
+            hasMoreOlderMessages={Boolean(
+              cloudUser &&
+                activeConversation &&
+                hasUnloadedCloudHistory(activeConversation)
+            )}
+            onLoadAllOlderMessages={handleLoadAllOlderMessages}
+          />
+        )}
         <main
           ref={mainScrollRef}
           onScroll={(e) => {
@@ -3241,16 +3241,6 @@ export default function App() {
             </div>
           ) : (
             <>
-              <ChatPerlenZeitleiste
-                conversationId={activeConversation.id}
-                messages={activeConversation.messages}
-                hasMoreOlderMessages={Boolean(
-                  cloudUser &&
-                    activeConversation &&
-                    hasUnloadedCloudHistory(activeConversation)
-                )}
-                onLoadAllOlderMessages={handleLoadAllOlderMessages}
-              />
               <ChatMessageList
                 messages={activeConversation.messages}
                 isGenerating={isGenerating}
@@ -3347,6 +3337,7 @@ export default function App() {
             </>
           )}
         </main>
+        </div>
 
         {/* Sticky Floating Composer */}
         <footer className="shrink-0 bg-[var(--lumina-bg)]">
@@ -3535,43 +3526,6 @@ export default function App() {
               />
             </div>
           )}
-
-          <div className="wb-right-dock-wrap relative z-30 h-full flex shrink-0"><LazyWorkbenchPane
-            activeConvProjectId={activeConvProjectId}
-            activeConversation={activeConversation}
-            activeProfile={activeProfile}
-            activeThinkingMode={activeThinkingMode}
-            cloudHealth={cloudHealth}
-            conversationsRef={conversationsRef}
-            createNewProjectForConversation={createNewProjectForConversation}
-            draftWorkbenchSettings={draftWorkbenchSettings}
-            enabledModules={enabledModules}
-            handleStopWorkbenchRun={handleStopWorkbenchRun}
-            isWorkbenchRunning={isWorkbenchRunning}
-            linkConversationToProject={linkConversationToProject}
-            openSettings={openSettings}
-            pendingExternalWbOrder={pendingExternalWbOrder}
-            profiles={profiles}
-            projectChatCounts={projectChatCounts}
-            resolveChatWorkbenchProfile={resolveChatWorkbenchProfile}
-            setConversations={setConversations}
-            setDraftWorkbenchId={setDraftWorkbenchId}
-            setIsWorkbenchRunning={setIsWorkbenchRunning}
-            setMemoryInspectorInitialTab={setMemoryInspectorInitialTab}
-            setMemoryModalOpen={setMemoryModalOpen}
-            setPendingExternalWbOrder={setPendingExternalWbOrder}
-            setWorkbenchAutoWrite={setWorkbenchAutoWrite}
-            setWorkbenchDbStats={setWorkbenchDbStats}
-            setWorkbenchPanelOpen={setWorkbenchPanelOpen}
-            settings={settings}
-            unlinkProjectFromConversation={unlinkProjectFromConversation}
-            updateConversationWbSettings={updateConversationWbSettings}
-            workbenchAbortRef={workbenchAbortRef}
-            workbenchAutoWrite={workbenchAutoWrite}
-            workbenchModelOptions={workbenchModelOptions}
-            workbenchPanelOpen={workbenchPanelOpen}
-          />
-          </div>
         </div>
         </OsDockProvider>
       </div>
@@ -3677,6 +3631,7 @@ export default function App() {
           />
           <UiInspectorOverlay />
       <ScreenCaptureToolModal />
+          <OsGlasSnakeOverlay />
           <MxGlobalTooltip />
     </div>
   );

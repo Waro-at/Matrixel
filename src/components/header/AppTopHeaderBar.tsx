@@ -1,3 +1,4 @@
+import { OsGlasSnakeHeaderButton } from '../os/OsGlasSnakeOverlay';
 import { HeaderWolMenuButton } from './HeaderWolMenuButton';
 import { OllamaVramStatusBadge } from '../OllamaVramStatusBadge';
 import React from 'react';
@@ -54,6 +55,8 @@ import { HeaderModelPickerPopover } from './HeaderModelPickerPopover';
 import { HeaderDesignPalettePopover } from './HeaderDesignPalettePopover';
 import { MxHeaderClock } from './MxHeaderClock';
 import { OsHeaderUserPill } from './OsHeaderUserPill';
+import { OsCommandLauncherButton } from './OsCommandLauncherButton';
+import { OsSystemTrayButton } from './OsSystemTrayButton';
 import { HeaderCollapseEdgeBtn, HeaderRestoreFloatingBtn } from './HeaderCollapseToggle';
 import { HeaderOpenWorkspacesBar, type MatrixelCenterStageId } from './HeaderOpenWorkspacesBar';
 import { HebammeWindowHelpButton } from '../../modules/hebamme/HebammeWindowHelpButton';
@@ -455,7 +458,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
                     easelStageOpen={Boolean(easelStageOpen)}
                     whiteboardOpen={Boolean(whiteboardStageOpen)}
                     notesTodoOpen={Boolean(notesTodoStageOpen)}
-                    workbenchOpen={Boolean(workbenchPanelOpen && enabledModules.workbench)}
+                    workbenchOpen={false}
                     onSelectCenterStage={onSelectCenterStage}
                     onCloseStage={onCloseWorkspaceStage}
                   />
@@ -514,53 +517,6 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               >
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>{t('modal.app.e2eeBadgeShort')}</span>
-              </button>
-            )}
-            {((!simpleMode && enabledModules.workbench) || hebammeActiveSpot === 'main-hdr-wb') && (
-              <button
-                data-hebamme-spot="main-hdr-wb"
-                data-mx-hdr-btn="true"
-                data-active={workbenchPanelOpen ? 'true' : undefined}
-                type="button"
-                onClick={() =>
-                  setWorkbenchPanelOpen((prev) => {
-                    const next = !prev;
-                    if (next && easelPanelOpen) {
-                      const MIN_CHAT_STAGE_WIDTH = 420;
-                      const APPROX_DUAL_PANELS_WIDTH = 860;
-                      const APPROX_LEFT_SIDEBAR_WIDTH = 300;
-                      const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1440;
-                      if (viewportW >= 1280) {
-                        if (
-                          !desktopSidebarCollapsed &&
-                          viewportW - APPROX_DUAL_PANELS_WIDTH - APPROX_LEFT_SIDEBAR_WIDTH < MIN_CHAT_STAGE_WIDTH
-                        ) {
-                          setDesktopSidebarCollapsed(true);
-                        }
-                      } else if (setEaselPanelOpen) {
-                        setEaselPanelOpen(false);
-                      }
-                    }
-                    return next;
-                  })
-                }
-                className={`min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-2 sm:px-2.5 transition-colors ${
-                  workbenchPanelOpen || workbenchDbStats.isPopulated
-                    ? 'text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/45'
-                    : 'text-[var(--lumina-accent-text)]/45 hover:text-[var(--lumina-accent-text)] hover:bg-[var(--lumina-accent-soft)]/35'
-                }`}
-                title={
-                  t('app.wbToggleTitle')
-                }
-                aria-label={t('app.wbToggleAria')}
-                aria-pressed={Boolean(workbenchPanelOpen)}
-              >
-                <Wrench className={`w-5 h-5 shrink-0 ${isWorkbenchRunning ? 'animate-pulse' : ''}`} />
-                {Boolean(activeConvProjectId) && workbenchDbStats.blockCount > 0 && (
-                  <span className="text-[11px] font-mono font-semibold tabular-nums">
-                    {workbenchDbStats.blockCount}
-                  </span>
-                )}
               </button>
             )}
             {((!simpleMode && enabledModules.easel) || hebammeActiveSpot === 'main-hdr-easel') && setEaselPanelOpen && (
@@ -806,6 +762,8 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               </button>
             )}
 
+            <OsCommandLauncherButton />
+            <OsSystemTrayButton />
             <OsHeaderUserPill onOpenUsersSettings={() => openSettings('data')} />
 
             {(() => {
@@ -839,6 +797,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
               style={{ borderColor: 'var(--mx-divider, var(--mx-card-border))' }}
               className="shrink-0 pl-1.5 ml-0.5 border-l flex items-center"
             >
+              <OsGlasSnakeHeaderButton />
               <MxHeaderClock />
             </div>
               </div>

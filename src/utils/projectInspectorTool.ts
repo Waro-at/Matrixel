@@ -152,11 +152,9 @@ export function isProjectInspectorToolName(name: string): boolean {
 let cachedInspectorAvailable: { ok: boolean; checkedAt: number } | null = null;
 
 import { isNativeApp } from '../services/secureKeyStore';
-import { loadWorkbenchDb, MATRIXEL_CORE_WORKBENCH_ID, buildRepoMapMarkdown } from '../modules/workbench/workbenchDb';
 
 async function loadMirrorSources() {
-  const db = await loadWorkbenchDb(MATRIXEL_CORE_WORKBENCH_ID);
-  return db.sources.filter((s) => s.isLatest);
+  return [] as Array<{ filePath: string; rawCode: string; isLatest?: boolean }>;
 }
 
 export async function probeWorkbenchInspectorAvailable(): Promise<boolean> {
@@ -420,7 +418,7 @@ export async function executeProjectInspectorTool(
         const mirror = await loadMirrorSources();
         let mapSource = mirror.find(s => s.filePath === '__REPO_MAP__.md');
         if (!mapSource) {
-          const mapMd = buildRepoMapMarkdown(mirror);
+          const mapMd = '';
           mapSource = { filePath: '__REPO_MAP__.md', rawCode: mapMd } as any;
         }
         const lines = mapSource!.rawCode.split(/\r?\n/);

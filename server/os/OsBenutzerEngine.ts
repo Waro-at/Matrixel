@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { loadServerWorkspaceState } from '../routes/workspaceFolderRoutes.ts';
+import { osPfadArchitektur } from './OsPfadArchitektur.ts';
 
 export type OsBenutzerRolle = 'admin' | 'mitglied' | 'kind' | 'gast';
 
@@ -21,11 +21,25 @@ interface OsBenutzerSpeicherDatei {
   benutzer: OsBenutzerProfil[];
 }
 
-const CONFIG_DIR = path.join(os.homedir(), '.config', 'matrixel');
-const USERS_FILE = path.join(CONFIG_DIR, 'os-users.json');
 const USER_SUBROOMS = ['Dokumente', 'Atelier', 'Privat', 'Papierkorb', 'Apps'] as const;
 
 export class OsBenutzerEngine {
+  private holeBenutzerDateiPfad(): string {
+    const neuPfad = path.join(osPfadArchitektur.holeSystemDatenOrdner(), 'os-users.json');
+    if (!fs.existsSync(neuPfad)) {
+      const legacyPfad = path.join(osPfadArchitektur.holeLegacyConfigOrdner(), 'os-users.json');
+      if (fs.existsSync(legacyPfad)) {
+        try {
+          fs.copyFileSync(legacyPfad, neuPfad);
+          fs.chmodSync(neuPfad, 0o600);
+        } catch {
+          // Fallback erstellt sauberen Standardspeicher
+        }
+      }
+    }
+    return neuPfad;
+  }
+
   private hashPin(pin: string): string {
     return crypto.createHash('sha256').update(`mx-os-pin:${pin.trim()}`).digest('hex');
   }
@@ -72,34 +86,29 @@ export class OsBenutzerEngine {
   }
 
   private ladeSpeicher(): OsBenutzerSpeicherDatei {
-    try {
-      if (!fs.existsSync(USERS_FILE)) {
-        const init = this.baueStandardSpeicher();
-        this.speichereDatei(init);
-        this.sichereLinuxOrdnerFuerAlle(init.benutzer);
-        return init;
-      }
-      const raw = JSON.parse(fs.readFileSync(USERS_FILE, 'utf-8')) as Partial<OsBenutzerSpeicherDatei>;
-      const benutzer = Array.isArray(raw.benutzer) && raw.benutzer.length > 0
+    const dateiPfad = this.holeBenutzerDateiPfad();
+    const raw = osPfadArchitektur.leseJsonSicher<Partial<OsBenutzerSpeicherDatei>>(dateiPfad);
+    if (!raw) {
+      const init = this.baueStandardSpeicher();
+      this.speichereDatei(init);
+      this.sichereLinuxOrdnerFuerAlle(init.benutzer);
+      return init;
+    }
+    const benutzer =
+      Array.isArray(raw.benutzer) && raw.benutzer.length > 0
         ? raw.benutzer
         : this.baueStandardSpeicher().benutzer;
-      const aktiverBenutzerId =
-        typeof raw.aktiverBenutzerId === 'string' && benutzer.some((u) => u.id === raw.aktiverBenutzerId)
-          ? raw.aktiverBenutzerId
-          : benutzer[0].id;
-      const sauber = { aktiverBenutzerId, benutzer };
-      this.sichereLinuxOrdnerFuerAlle(benutzer);
-      return sauber;
-    } catch {
-      const fallback = this.baueStandardSpeicher();
-      this.sichereLinuxOrdnerFuerAlle(fallback.benutzer);
-      return fallback;
-    }
+    const aktiverBenutzerId =
+      typeof raw.aktiverBenutzerId === 'string' && benutzer.some((u) => u.id === raw.aktiverBenutzerId)
+        ? raw.aktiverBenutzerId
+        : benutzer[0].id;
+    const sauber = { aktiverBenutzerId, benutzer };
+    this.sichereLinuxOrdnerFuerAlle(benutzer);
+    return sauber;
   }
 
   private speichereDatei(daten: OsBenutzerSpeicherDatei): void {
-    fs.mkdirSync(CONFIG_DIR, { recursive: true });
-    fs.writeFileSync(USERS_FILE, JSON.stringify(daten, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    osPfadArchitektur.schreibeJsonAtomar(this.holeBenutzerDateiPfad(), daten, 0o600);
   }
 
   public holeBasisHeimatPfad(): string {
@@ -110,8 +119,15 @@ export class OsBenutzerEngine {
   public holeGemeinsamPfad(): string {
     const basis = this.holeBasisHeimatPfad();
     const gemeinsam = path.join(basis, 'Gemeinsam');
-    fs.mkdirSync(gemeinsam, { recursive: true, mode: 0o770 });
+    osPfadArchitektur.sichereOrdner(gemeinsam, 0o770);
+    osPfadArchitektur.sichereOrdner(path.join(gemeinsam, '.os-state'), 0o770);
     return gemeinsam;
+  }
+
+  public holeGemeinsamStateOrdner(): string {
+    const ordner = path.join(this.holeGemeinsamPfad(), '.os-state');
+    osPfadArchitektur.sichereOrdner(ordner, 0o770);
+    return ordner;
   }
 
   public sichereLinuxOrdnerFuerBenutzer(userId: string): string {
@@ -119,28 +135,21 @@ export class OsBenutzerEngine {
     const basis = this.holeBasisHeimatPfad();
     const gemeinsam = this.holeGemeinsamPfad();
     const usersRoot = path.join(basis, 'users');
-    fs.mkdirSync(usersRoot, { recursive: true, mode: 0o755 });
+    osPfadArchitektur.sichereOrdner(usersRoot, 0o755);
 
     const userHome = path.join(usersRoot, safeId);
-    fs.mkdirSync(userHome, { recursive: true, mode: 0o700 });
-    try {
-      fs.chmodSync(userHome, 0o700);
-    } catch {
-      // Ignoriere Dateisysteme ohne POSIX-chmod
-    }
+    osPfadArchitektur.sichereOrdner(userHome, 0o700);
+    osPfadArchitektur.sichereOrdner(path.join(userHome, '.os-state'), 0o700);
 
     for (const room of USER_SUBROOMS) {
       const roomDir = path.join(userHome, room);
-      fs.mkdirSync(roomDir, { recursive: true, mode: 0o700 });
+      osPfadArchitektur.sichereOrdner(roomDir, 0o700);
       if (room === 'Privat') {
-        try {
-          fs.chmodSync(roomDir, 0o700);
-        } catch {}
         const lockFile = path.join(roomDir, '.matrixel-ai-lock');
         if (!fs.existsSync(lockFile)) {
           fs.writeFileSync(
             lockFile,
-            'Dieser private Linux-Raum (chmod 700) ist physisch und für jede KI hart gesperrt.\n',
+            'Dieser private Linux-Raum (chmod 700) ist physisch und fuer jede KI hart gesperrt.\n',
             'utf-8'
           );
         }
@@ -152,12 +161,18 @@ export class OsBenutzerEngine {
       try {
         fs.symlinkSync(gemeinsam, gemeinsamLink, 'dir');
       } catch {
-        // Falls Symlink nicht möglich, Ordner anlegen
         fs.mkdirSync(gemeinsamLink, { recursive: true });
       }
     }
 
     return userHome;
+  }
+
+  public holeBenutzerStateOrdner(userId: string): string {
+    const home = this.sichereLinuxOrdnerFuerBenutzer(userId);
+    const stateDir = path.join(home, '.os-state');
+    osPfadArchitektur.sichereOrdner(stateDir, 0o700);
+    return stateDir;
   }
 
   private sichereLinuxOrdnerFuerAlle(benutzer: OsBenutzerProfil[]): void {
@@ -166,17 +181,69 @@ export class OsBenutzerEngine {
     }
   }
 
+  public holeBenutzerNachId(userId: string): OsBenutzerProfil | null {
+    const sp = this.ladeSpeicher();
+    return sp.benutzer.find((b) => b.id === userId) || null;
+  }
+
+  public holeStandardBenutzer(): OsBenutzerProfil {
+    const sp = this.ladeSpeicher();
+    return (
+      sp.benutzer.find((b) => b.id === sp.aktiverBenutzerId) ||
+      sp.benutzer[0]
+    );
+  }
+
+  public pruefeAnmeldung(
+    zielId: string,
+    pin?: string
+  ): { ok: boolean; benutzer?: OsBenutzerProfil; fehler?: string } {
+    const sp = this.ladeSpeicher();
+    const ziel = sp.benutzer.find((b) => b.id === zielId);
+    if (!ziel) return { ok: false, fehler: 'Benutzer nicht gefunden.' };
+    if (ziel.pinHash) {
+      if (!pin || this.hashPin(pin) !== ziel.pinHash) {
+        return { ok: false, fehler: 'PIN erforderlich oder falsch.' };
+      }
+    }
+    this.sichereLinuxOrdnerFuerBenutzer(ziel.id);
+    return { ok: true, benutzer: ziel };
+  }
+
+  /**
+   * Loescht beim Verlassen des Gast-Modus alle temporaeren Gast-Daten rueckstandslos.
+   */
+  public bereinigeGastSandbox(): void {
+    const sp = this.ladeSpeicher();
+    const gast = sp.benutzer.find((b) => b.rolle === 'gast' && b.id === 'gast');
+    if (!gast) return;
+    const basis = this.holeBasisHeimatPfad();
+    const gastHome = path.join(basis, 'users', 'gast');
+    try {
+      if (fs.existsSync(gastHome)) {
+        fs.rmSync(gastHome, { recursive: true, force: true });
+      }
+    } catch {
+      // Ignoriere gesperrte Einzeldateien
+    }
+    this.sichereLinuxOrdnerFuerBenutzer('gast');
+  }
+
   public holeAktivenHeimatPfad(): string {
     const sp = this.ladeSpeicher();
     return this.sichereLinuxOrdnerFuerBenutzer(sp.aktiverBenutzerId);
   }
 
-  public holeUebersicht() {
+  public holeUebersicht(ueberschreibeAktivenId?: string) {
     const sp = this.ladeSpeicher();
     const basis = this.holeBasisHeimatPfad();
+    const effektiverAktivId =
+      ueberschreibeAktivenId && sp.benutzer.some((b) => b.id === ueberschreibeAktivenId)
+        ? ueberschreibeAktivenId
+        : sp.aktiverBenutzerId;
     return {
       ok: true,
-      aktiverBenutzerId: sp.aktiverBenutzerId,
+      aktiverBenutzerId: effektiverAktivId,
       basisHeimatPfad: basis,
       gemeinsamPfad: this.holeGemeinsamPfad(),
       benutzer: sp.benutzer.map((b) => ({
@@ -193,17 +260,17 @@ export class OsBenutzerEngine {
   }
 
   public wechsleBenutzer(zielId: string, pin?: string): { ok: boolean; fehler?: string } {
-    const sp = this.ladeSpeicher();
-    const ziel = sp.benutzer.find((b) => b.id === zielId);
-    if (!ziel) return { ok: false, fehler: 'Benutzer nicht gefunden.' };
-    if (ziel.pinHash) {
-      if (!pin || this.hashPin(pin) !== ziel.pinHash) {
-        return { ok: false, fehler: 'PIN erforderlich oder falsch.' };
-      }
+    const pruefung = this.pruefeAnmeldung(zielId, pin);
+    if (!pruefung.ok || !pruefung.benutzer) {
+      return { ok: false, fehler: pruefung.fehler || 'Anmeldung fehlgeschlagen.' };
     }
-    sp.aktiverBenutzerId = ziel.id;
+    const sp = this.ladeSpeicher();
+    const vorherId = sp.aktiverBenutzerId;
+    sp.aktiverBenutzerId = pruefung.benutzer.id;
     this.speichereDatei(sp);
-    this.sichereLinuxOrdnerFuerBenutzer(ziel.id);
+    if (vorherId === 'gast' && pruefung.benutzer.id !== 'gast') {
+      this.bereinigeGastSandbox();
+    }
     return { ok: true };
   }
 
@@ -229,7 +296,7 @@ export class OsBenutzerEngine {
       .replace(/[^a-z0-9_-]/g, '')
       .slice(0, 24);
     if (id.length < 2) {
-      return { ok: false, fehler: 'Ungültige Benutzer-Kennung.' };
+      return { ok: false, fehler: 'Ungueltige Benutzer-Kennung.' };
     }
 
     const idx = sp.benutzer.findIndex((b) => b.id === id);
@@ -268,7 +335,7 @@ export class OsBenutzerEngine {
     if (!ziel) return { ok: false, fehler: 'Benutzer existiert nicht.' };
     const admins = sp.benutzer.filter((b) => b.rolle === 'admin');
     if (ziel.rolle === 'admin' && admins.length <= 1) {
-      return { ok: false, fehler: 'Der letzte Administrator kann nicht gelöscht werden.' };
+      return { ok: false, fehler: 'Der letzte Administrator kann nicht geloescht werden.' };
     }
     sp.benutzer = sp.benutzer.filter((b) => b.id !== zielId);
     if (sp.aktiverBenutzerId === zielId) {

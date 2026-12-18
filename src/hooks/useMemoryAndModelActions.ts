@@ -1,3 +1,4 @@
+import { defaultModelCapabilityHydrator } from '../core/models/ModelCapabilityHydrator';
 import { loadSingleChatFromVault } from '../services/localDiskVault';
 import { p2pSync } from '../services/p2pSync';
 import React from 'react';
@@ -999,6 +1000,7 @@ export function useMemoryAndModelActions({
 
   const handleSelectModel = (profileId: string, modelId: string) => {
     const target = profilesRef.current.find((p) => p.id === profileId);
+    void defaultModelCapabilityHydrator.ensureForModel(target, modelId);
     const defs = target
       ? getModelDefaults(target, modelId)
       : { temperature: 0.7, numCtx: 0 };

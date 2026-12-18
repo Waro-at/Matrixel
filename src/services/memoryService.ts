@@ -18,7 +18,6 @@ import {
   translateKey,
   type LanguageCode,
 } from '../i18n/translations';
-import { getCachedWorkbenchDb } from '../modules/workbench/workbenchDb';
 
 export const WORKBENCH_CONTEXT_STORAGE_KEY = 'matrixel_workbench_context_enabled';
 export const WORKBENCH_BRIDGE_STORAGE_KEY = 'matrixel_workbench_bridge_enabled';
@@ -79,36 +78,8 @@ export function setWorkbenchEmergencyCodeEnabled(enabled: boolean): void {
   } catch {}
 }
 
-function buildWorkbenchLiveContextForChat(messages: ChatMessage[]): string {
-  try {
-    if (typeof window === 'undefined' || !isWorkbenchContextEnabled()) return '';
-    const db = getCachedWorkbenchDb();
-    if (!db || !Array.isArray(db.sources) || db.sources.length === 0) return '';
-    const latest = db.sources.filter((s) => s.isLatest);
-    if (!latest.length) return '';
-    if (!isWorkbenchEmergencyCodeEnabled()) {
-      const workLogs = Array.isArray(db.stenoBlocks)
-        ? [...db.stenoBlocks].filter((b) => b.blockType === 'WORK_LOG').sort((a, b) => b.blockId - a.blockId).slice(0, 4)
-        : [];
-      const lines: string[] = [
-        '=== 🛠️ WERKBANK-ERFAHRUNGS-BRÜCKE (SPARSAM-MODUS — KEIN ROHCODE IM HAUPT-CHAT) ===',
-        `Status: Werkbank bereit (${latest.length} Dateien, ${db.stenoBlocks?.length || 0} Gedächtnisblöcke im eigenen Werkbank-Speicher).`,
-        'Regel: Halte diesen Haupt-Chat frei von Quellcode und Terminal-Befehlen. Übergib Umsetzungs-Wünsche als klares Ziel an die rechte Werkbank.',
-      ];
-      if (workLogs.length > 0) {
-        lines.push('[Letzte Erfahrungen aus der Werkbank]:');
-        for (const b of workLogs) {
-          lines.push(`• [#${b.blockId}] ${b.title}: ${(b.summary || '').replace(/\s+/g, ' ').slice(0, 190)}`);
-        }
-      }
-      return lines.join('\n');
-    }
-    const catalogLines: string[] = ['=== 🚨 NOTFALL-CODEBLICK ==='];
-    for (const src of latest) {
-      catalogLines.push(`- ${src.sourceId}: ${src.filePath} (v${src.version}, ${src.lineCount} Z.)`);
-    }
-    return catalogLines.join('\n');
-  } catch { return ''; }
+function buildWorkbenchLiveContextForChat(_messages: ChatMessage[]): string {
+  return '';
 }
 
 export const DEFAULT_MEMORY_WINDOW = 20;

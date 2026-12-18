@@ -203,10 +203,6 @@ import {
   subscribeModuleRegistryChange,
   type EnabledModulesState,
 } from '../modules/moduleRegistry';
-import { getWorkbenchDbStats,
-  loadWorkbenchDb,
-  subscribeWorkbenchDbChange,
-  type WorkbenchDbStats, setActiveWorkbenchId, saveWorkbenchDb, createEmptyWorkbenchDb, MATRIXEL_CORE_WORKBENCH_ID, exportAllWorkbenchProjects, importAllWorkbenchProjects } from '../modules/workbench/workbenchDb';
 import {
   clearDefaultAi,
   isSameDefaultAi,
@@ -664,9 +660,7 @@ export function useAppPersistenceAndAuth({
   const [enabledModules, setEnabledModules] = useState<EnabledModulesState>(() =>
     loadEnabledModules()
   );
-  const [workbenchDbStats, setWorkbenchDbStats] = useState<WorkbenchDbStats>(() =>
-    getWorkbenchDbStats(null)
-  );
+    const [workbenchDbStats, setWorkbenchDbStats] = useState<any>({ isPopulated: false, blockCount: 0, fileCount: 0, projectName: '' });
   const [workbenchPanelOpen, setWorkbenchPanelOpen] = useState(false);
   const [pendingExternalWbOrder, setPendingExternalWbOrder] = useState<{
     id: number;
@@ -717,25 +711,7 @@ export function useAppPersistenceAndAuth({
     });
   }, []);
 
-  useEffect(() => {
-    if (!enabledModules.workbench) return;
-    let cancelled = false;
-    void loadWorkbenchDb().then((db) => {
-      if (!cancelled) {
-        setWorkbenchDbStats(getWorkbenchDbStats(db));
-      }
-    });
-    const unsub = subscribeWorkbenchDbChange((db) => {
-      if (!cancelled) {
-        setWorkbenchDbStats(getWorkbenchDbStats(db));
-      }
-    });
-    return () => {
-      cancelled = true;
-      unsub();
-    };
-  }, [enabledModules.workbench]);
-
+  
   // Apply theme class & colorful palette attribute to <html>
   useEffect(() => {
     const root = document.documentElement;

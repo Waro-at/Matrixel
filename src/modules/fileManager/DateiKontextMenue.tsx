@@ -1,3 +1,4 @@
+import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -59,14 +60,16 @@ const vorschauCache = new Map<string, string>();
 export const MiniDateiBildVorschau: React.FC<{
   item: MatrixelFileItem;
   isRoot: boolean;
-}> = ({ item, isRoot }) => {
+  largeTile?: boolean;
+}> = ({ item, isRoot, largeTile = false }) => {
+  const uid = defaultOsBenutzerDomain.gibAktivenBenutzer().id;
   const [thumbUrl, setThumbUrl] = useState<string | null>(
-    () => vorschauCache.get(`${item.relPath}:${item.mtimeMs}`) || null
+    () => vorschauCache.get(`${uid}:${item.relPath}:${item.mtimeMs}`) || null
   );
 
   useEffect(() => {
     if (!istBildDatei(item) || item.sizeBytes > 4 * 1024 * 1024) return;
-    const key = `${item.relPath}:${item.mtimeMs}`;
+    const key = `${uid}:${item.relPath}:${item.mtimeMs}`;
     const cached = vorschauCache.get(key);
     if (cached) {
       setThumbUrl(cached);
@@ -82,14 +85,14 @@ export const MiniDateiBildVorschau: React.FC<{
     return () => {
       aktiv = false;
     };
-  }, [item]);
+  }, [item, uid]);
 
   if (thumbUrl) {
     return (
       <img
         src={thumbUrl}
         alt={item.name}
-        className="w-7 h-7 rounded-lg object-cover border border-black/10 dark:border-white/15 shrink-0 bg-black/5"
+        className={largeTile ? "w-full h-20 rounded-xl object-cover border border-black/10 dark:border-white/15 bg-black/5" : "w-7 h-7 rounded-lg object-cover border border-black/10 dark:border-white/15 shrink-0 bg-black/5"}
       />
     );
   }
@@ -102,6 +105,9 @@ export function renderDateiTypIcon(item: MatrixelFileItem, isRoot: boolean): Rea
     if (item.name === 'Dokumente') return <span className="text-base shrink-0">📂</span>;
     if (item.name === 'Atelier') return <span className="text-base shrink-0">🎨</span>;
     if (item.name === 'Privat') return <span className="text-base shrink-0">🔒</span>;
+    if (item.name === 'Gemeinsam') return <span className="text-base shrink-0">🏠</span>;
+    if (item.name === 'Wechselmedien') return <span className="text-base shrink-0">🔌</span>;
+    if (item.name === 'Apps') return <span className="text-base shrink-0">🧩</span>;
     if (item.name === 'Papierkorb') return <span className="text-base shrink-0">🗑️</span>;
   }
   if (item.isDir) {
@@ -402,3 +408,124 @@ export const DateiKontextMenue: React.FC<DateiKontextMenueProps> = ({
     document.body
   );
 };
+
+
+export interface MatrixelKontextMenueEintrag {
+  id: string;
+  label?: string;
+  trennlinie?: boolean;
+  deaktiviert?: boolean;
+  gefahr?: boolean;
+  onClick?: () => void;
+}
+
+export interface MatrixelKontextMenueProps {
+  x: number;
+  y: number;
+  titel?: string;
+  untertitel?: string;
+  eintraege: MatrixelKontextMenueEintrag[];
+  onClose: () => void;
+}
+
+export class MatrixelKontextMenueBauer {
+  protected eintraege: MatrixelKontextMenueEintrag[] = [];
+
+  public fuegeEintragHinzu(eintrag: MatrixelKontextMenueEintrag): this {
+    this.eintraege.push(eintrag);
+    return this;
+  }
+
+  public fuegeTrennlinieHinzu(id = `sep-${this.eintraege.length}`): this {
+    this.eintraege.push({ id, trennlinie: true });
+    return this;
+  }
+
+  public mitSchliessen(onClose: () => void, label = "✕ Schließen"): this {
+    return this.fuegeTrennlinieHinzu("sep-close").fuegeEintragHinzu({
+      id: "close",
+      label,
+      onClick: onClose,
+    });
+  }
+
+  public baue(): MatrixelKontextMenueEintrag[] {
+    return [...this.eintraege];
+  }
+}
+
+export class MatrixelKontextMenue extends React.Component<MatrixelKontextMenueProps> {
+  private readonly menuId = `mx-ctx-${Math.random().toString(36).slice(2)}`;
+
+  private readonly handleWindowClick = () => this.props.onClose();
+  private readonly handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") this.props.onClose();
+  };
+  private readonly handleOtherMenuOpen = (e: Event) => {
+    const custom = e as CustomEvent<{ menuId?: string }>;
+    if (custom.detail?.menuId && custom.detail.menuId !== this.menuId) {
+      this.props.onClose();
+    }
+  };
+
+  public componentDidMount(): void {
+    window.dispatchEvent(new CustomEvent("matrixel:close-all-context-menus", { detail: { menuId: this.menuId } }));
+    window.addEventListener("click", this.handleWindowClick);
+    window.addEventListener("keydown", this.handleKeyDown);
+    window.addEventListener("matrixel:close-all-context-menus", this.handleOtherMenuOpen);
+  }
+
+  public componentWillUnmount(): void {
+    window.removeEventListener("click", this.handleWindowClick);
+    window.removeEventListener("keydown", this.handleKeyDown);
+    window.removeEventListener("matrixel:close-all-context-menus", this.handleOtherMenuOpen);
+  }
+
+  public render(): React.ReactNode {
+    const { x, y, titel, untertitel, eintraege, onClose } = this.props;
+    const safeLeft = Math.max(8, Math.min(x, window.innerWidth - 252));
+    const safeTop = Math.max(8, Math.min(y, window.innerHeight - 280));
+    const itemBtn =
+      "w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium text-left text-[#1F1F1F] dark:text-[#F1F5F9] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer disabled:opacity-40";
+
+    return createPortal(
+      <div
+        style={{ left: safeLeft, top: safeTop }}
+        onClick={(e) => e.stopPropagation()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        className="fixed z-[260] w-[240px] rounded-2xl border border-black/12 dark:border-white/15 bg-white/95 dark:bg-[#141821]/95 backdrop-blur-xl p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.28)] select-none"
+      >
+        {titel && (
+          <div className="px-2.5 py-1.5 border-b border-black/8 dark:border-white/10 mb-1">
+            <div className="text-xs font-bold text-[#1F1F1F] dark:text-white truncate">{titel}</div>
+            {untertitel && (
+              <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">{untertitel}</div>
+            )}
+          </div>
+        )}
+        {eintraege.map((item) =>
+          item.trennlinie ? (
+            <div key={item.id} className="my-1 border-t border-black/8 dark:border-white/10" />
+          ) : (
+            <button
+              key={item.id}
+              type="button"
+              disabled={item.deaktiviert}
+              onClick={() => {
+                onClose();
+                item.onClick?.();
+              }}
+              className={`${itemBtn} ${item.gefahr ? "text-rose-500 dark:text-rose-400" : ""}`}
+            >
+              {item.label}
+            </button>
+          )
+        )}
+      </div>,
+      document.body
+    );
+  }
+}

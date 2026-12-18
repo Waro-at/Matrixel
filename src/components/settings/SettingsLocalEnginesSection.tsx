@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ExternalLink, Globe, RefreshCw, Server, Settings, Smartphone, Star, Trash2 } from 'lucide-react';
+import { ExternalLink, Eye, EyeOff, Globe, RefreshCw, Server, Settings, Smartphone, Star } from 'lucide-react';
 import { WakePcIcon } from '../WakePcIcon';
 import { EaselLocalServerCard } from './EaselLocalServerCard';
 import { useTranslation } from '../../i18n/LanguageContext';
@@ -117,32 +117,29 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
       setActiveLocalRoute(getActiveLocalRouteInfo(activeProfile.id));
     });
   }, [activeProfile.id]);
-  const handleRemoveLocalModel = (modelId: string) => {
-    const nextDiscovered = activeProfile.discoveredModels.filter((m) => m.id !== modelId);
+  const handleToggleHideLocalModel = (modelId: string) => {
     const hiddenSet = new Set(activeProfile.hiddenModels ?? []);
-    hiddenSet.add(modelId);
+    const willHide = !hiddenSet.has(modelId);
+    if (willHide) {
+      hiddenSet.add(modelId);
+    } else {
+      hiddenSet.delete(modelId);
+    }
+    const visibleModels = activeProfile.discoveredModels.filter((m) => !hiddenSet.has(m.id));
     const nextSelected =
-      activeProfile.selectedModel === modelId
-        ? nextDiscovered[0]?.id ?? ''
+      willHide && activeProfile.selectedModel === modelId
+        ? visibleModels[0]?.id ?? ''
+        : !willHide && !activeProfile.selectedModel
+        ? modelId
         : activeProfile.selectedModel;
     onUpdateProfile({
       ...activeProfile,
-      discoveredModels: nextDiscovered,
       hiddenModels: Array.from(hiddenSet),
       selectedModel: nextSelected,
     });
-    if (editingModelId === modelId) {
+    if (willHide && editingModelId === modelId) {
       setEditingModelId(null);
     }
-  };
-
-  const handleRestoreHiddenLocalModels = () => {
-    const clearedProfile: EngineProfile = {
-      ...activeProfile,
-      hiddenModels: [],
-    };
-    onUpdateProfile(clearedProfile);
-    void handleTestConnection(clearedProfile);
   };
   const handleTestConnection = async (profile: EngineProfile) => {
     setTestingId(profile.id);
@@ -155,17 +152,18 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
         resolvedUrl,
       } = await discoverLocalModels(profile, { forceProbe: true });
       const hiddenLocalSet = new Set(profile.hiddenModels ?? []);
-      const models = rawModels.filter((m) => !hiddenLocalSet.has(m.id));
+      const visibleModels = rawModels.filter((m) => !hiddenLocalSet.has(m.id));
       const nextSelected =
-        models.length > 0 && !models.some((m) => m.id === profile.selectedModel)
-          ? models[0].id
+        visibleModels.length > 0 && !visibleModels.some((m) => m.id === profile.selectedModel)
+          ? visibleModels[0].id
           : profile.selectedModel;
 
       onUpdateProfile({
         ...profile,
-        discoveredModels: models,
+        discoveredModels: rawModels,
         selectedModel: nextSelected,
       });
+      const models = rawModels;
 
       const routeTag =
         resolvedRoute === 'fallback'
@@ -513,15 +511,18 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                     {activeProfile.discoveredModels.length > 0 && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pt-1">
                         {activeProfile.discoveredModels.map((m) => {
-                          const isChosen = m.id === activeProfile.selectedModel;
-                          const isEditingThis = targetEditModelId === m.id;
+                          const isHidden = (activeProfile.hiddenModels ?? []).includes(m.id);
+                          const isChosen = !isHidden && m.id === activeProfile.selectedModel;
+                          const isEditingThis = !isHidden && targetEditModelId === m.id;
                           const customDef = activeProfile.modelDefaults?.[m.id];
                           const effectiveDef = getModelDefaults(activeProfile, m.id);
                           return (
                             <div
                               key={m.id}
                               className={`min-h-[48px] flex items-center justify-between gap-1 rounded-xl border transition-colors ${
-                                isChosen
+                                isHidden
+                                  ? 'border-black/6 dark:border-white/6 bg-black/[0.03] dark:bg-white/[0.02]'
+                                  : isChosen
                                   ? 'border-[var(--lumina-accent)] bg-white dark:bg-white/[0.11]'
                                   : isEditingThis
                                   ? 'border-[var(--lumina-accent)]/60 bg-white/90 dark:bg-white/[0.08]'
@@ -530,14 +531,18 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                             >
                               <button
                                 type="button"
+                                disabled={isHidden}
                                 onClick={() => {
+                                  if (isHidden) return;
                                   onUpdateProfile({
                                     ...activeProfile,
                                     selectedModel: m.id,
                                   });
                                   setEditingModelId(null);
                                 }}
-                                className="flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2 text-left"
+                                className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2 text-left transition-opacity ${
+                                  isHidden ? 'opacity-40 grayscale cursor-not-allowed' : ''
+                                }`}
                               >
                                 <div className="min-w-0">
                                   <div className="text-xs font-mono font-medium truncate text-[#1F1F1F] dark:text-[#E3E3E3]">
@@ -565,9 +570,12 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                               </button>
                               <button
                                 type="button"
+                                disabled={isHidden}
                                 onClick={() => openInlineModelEditor(m.id)}
                                 className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg transition-colors shrink-0 ${
-                                  isEditingThis && editingModelId !== null
+                                  isHidden
+                                    ? 'opacity-35 pointer-events-none text-[#5F6368] dark:text-[#9AA0A6]'
+                                    : isEditingThis && editingModelId !== null
                                     ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
                                     : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/6 dark:hover:bg-white/8 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
                                 }`}
@@ -581,7 +589,9 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                                 return (
                                   <button
                                     type="button"
+                                    disabled={isHidden}
                                     onClick={() => {
+                                      if (isHidden) return;
                                       if (isStdLocal) {
                                         onClearDefaultAi();
                                       } else {
@@ -589,7 +599,9 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                                       }
                                     }}
                                     className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg transition-colors shrink-0 ${
-                                      isStdLocal
+                                      isHidden
+                                        ? 'opacity-35 pointer-events-none text-[#5F6368] dark:text-[#9AA0A6]'
+                                        : isStdLocal
                                         ? 'text-amber-500 dark:text-amber-400 bg-amber-500/12'
                                         : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/6 dark:hover:bg-white/8 hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
                                     }`}
@@ -611,30 +623,25 @@ export const SettingsLocalEnginesSection: React.FC<SettingsLocalEnginesSectionPr
                               })()}
                               <button
                                 type="button"
-                                onClick={() => handleRemoveLocalModel(m.id)}
-                                className="mr-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:text-rose-500 hover:bg-rose-500/10 transition-colors shrink-0"
-                                title={t('settings.engines.removeFromList', { name: m.name })}
-                                aria-label={t('settings.engines.removeFromList', { name: m.name })}
+                                onClick={() => handleToggleHideLocalModel(m.id)}
+                                className={`mr-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg transition-colors shrink-0 ${
+                                  isHidden
+                                    ? 'text-[var(--lumina-accent-text)] bg-[var(--lumina-accent-soft)] hover:opacity-90'
+                                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] hover:bg-black/6 dark:hover:bg-white/8'
+                                }`}
+                                title={isHidden ? `${m.name} wieder einblenden` : `${m.name} in der Auswahl ausblenden`}
+                                aria-label={isHidden ? `${m.name} wieder einblenden` : `${m.name} in der Auswahl ausblenden`}
+                                aria-pressed={isHidden}
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                {isHidden ? (
+                                  <EyeOff className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5" />
+                                )}
                               </button>
                             </div>
                           );
                         })}
-                      </div>
-                    )}
-
-                    {(activeProfile.hiddenModels?.length ?? 0) > 0 && (
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={handleRestoreHiddenLocalModels}
-                          className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:text-[var(--lumina-accent-text)] underline underline-offset-2 transition-colors"
-                        >
-                          {t('settings.engines.restoreHiddenLocal', {
-                            count: activeProfile.hiddenModels?.length ?? 0,
-                          })}
-                        </button>
                       </div>
                     )}
 

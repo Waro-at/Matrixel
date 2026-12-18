@@ -1,3 +1,6 @@
+import { Capacitor } from "@capacitor/core";
+import { defaultVerbindungenNetzwerkDomain } from "../../core/settings/VerbindungenNetzwerkDomain";
+
 export interface ClientWissensKarte {
   id: string;
   titel: string;
@@ -33,9 +36,25 @@ export class UeberGedaechtnisDbClient {
     void this.aktualisiereVomServer();
   }
 
-  public async aktualisiereVomServer(basisUrl = ''): Promise<void> {
+  public gibBasisUrl(): string {
+    if (typeof window === "undefined") return "";
+    const istNativ = Capacitor.isNativePlatform() || window.location.protocol === "capacitor:" || window.location.protocol === "file:";
+    if (!istNativ) return "";
     try {
-      const res = await fetch(`${basisUrl}/api/memory-db`);
+      const aktiv = defaultVerbindungenNetzwerkDomain.gibAktiveAufgeloesteUrl();
+      if (aktiv) return aktiv.replace(/\/+$/, "");
+      const z = defaultVerbindungenNetzwerkDomain.ladeZustand();
+      const fallback = (z.heimServerUrl || z.tailscaleUrl || "").trim();
+      return fallback.replace(/\/+$/, "");
+    } catch {
+      return "";
+    }
+  }
+
+  public async aktualisiereVomServer(basisUrl?: string): Promise<void> {
+    const zielBasis = (basisUrl !== undefined ? basisUrl : this.gibBasisUrl()).replace(/\/+$/, "");
+    try {
+      const res = await fetch(`${zielBasis}/api/memory-db`);
       if (!res.ok) return;
       const data = (await res.json()) as {
         ok?: boolean;

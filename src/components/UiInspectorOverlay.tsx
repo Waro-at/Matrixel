@@ -54,14 +54,14 @@ export function detectTsxSourceForElement(el: HTMLElement | null): InspectedTarg
     tsxFile = 'src/components/ChatComposer.tsx';
     componentName = 'ChatComposer';
   } else if (fullClassAndId.includes('whiteboard') || fullClassAndId.includes('skizze') || chain.some((n) => n.tagName === 'CANVAS')) {
-    tsxFile = 'src/modules/workbench/WorkbenchWhiteboardStage.tsx';
-    componentName = 'WorkbenchWhiteboardStage';
+    tsxFile = 'src/modules/skizzenatelier/SkizzenAtelierBuehne.tsx';
+    componentName = 'SkizzenAtelierBuehne';
   } else if (fullClassAndId.includes('notes') || fullClassAndId.includes('todo') || fullClassAndId.includes('pinwand')) {
     tsxFile = 'src/components/NotesTodoBoardModal.tsx';
     componentName = 'NotesTodoBoardModal';
   } else if (fullClassAndId.includes('workbench') || fullClassAndId.includes('werkbank') || fullClassAndId.includes('trockendock')) {
-    tsxFile = 'src/modules/workbench/WorkbenchPanel.tsx';
-    componentName = 'WorkbenchPanel';
+    tsxFile = 'src/core/apps/AppSchrankOverlay.tsx';
+    componentName = 'AppSchrankOverlay';
   } else if (fullClassAndId.includes('sidebar') || chain.some((n) => n.tagName === 'ASIDE')) {
     tsxFile = 'src/components/Sidebar.tsx';
     componentName = 'Sidebar';

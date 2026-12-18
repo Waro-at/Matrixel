@@ -1,0 +1,139 @@
+import type { ChatMessage, EngineProfile } from '../../types/chat';
+import { getCurrentAppLanguage, getLanguageOption, translateKey } from '../../i18n/translations';
+import { getProviderDisplayMeta } from '../../constants/avatars';
+
+export function formatCurrentGermanDate(date = new Date()): string {
+  const lang = getCurrentAppLanguage();
+  const locale = getLanguageOption(lang).locale;
+  try {
+    return date.toLocaleDateString(locale, {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+  } catch {
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const year = date.getFullYear();
+    return `${day}.${month}.${year}`;
+  }
+}
+
+function normalizeComparableModelName(raw?: string): string {
+  const trimmed = (raw ?? '').trim();
+  const colonIdx = trimmed.indexOf(':');
+  if (
+    colonIdx > 0 &&
+    /^(gemini|openrouter|anthropic|openai|mistral):/i.test(trimmed)
+  ) {
+    return trimmed.slice(colonIdx + 1).trim().toLowerCase();
+  }
+  return trimmed.toLowerCase();
+}
+
+export function detectModelHandoff(
+  messages: ChatMessage[],
+  currentModelName: string,
+  currentProviderLabel: string
+): { switched: boolean; previousProviderLabel?: string; previousModelName?: string } {
+  const lastAssistantMsg = [...messages]
+    .reverse()
+    .find((m) => m.role === 'assistant' && !m.isError);
+  if (!lastAssistantMsg) {
+    return { switched: false };
+  }
+
+  const prevMeta = getProviderDisplayMeta(
+    lastAssistantMsg.modelProvider,
+    lastAssistantMsg.modelLabel || lastAssistantMsg.modelName || lastAssistantMsg.senderName
+  );
+  const prevRawModel = (lastAssistantMsg.modelName || lastAssistantMsg.modelLabel || '').trim();
+  const prevNorm = normalizeComparableModelName(prevRawModel);
+  const currNorm = normalizeComparableModelName(currentModelName);
+
+  const providerChanged =
+    prevMeta.label.toLowerCase() !== currentProviderLabel.toLowerCase();
+  const modelChanged = Boolean(prevNorm && currNorm && prevNorm !== currNorm);
+
+  return {
+    switched: providerChanged || modelChanged,
+    previousProviderLabel: prevMeta.label,
+    previousModelName: prevRawModel || undefined,
+  };
+}
+
+export function buildDynamicSystemPrompt(
+  basePrompt: string,
+  options: {
+    webSearchEnabled: boolean;
+    provider: ProfileProviderType;
+    localWebContext?: string;
+    currentModelName?: string;
+    currentProviderLabel?: string;
+    switchedFromOtherModel?: boolean;
+  }
+): string {
+  const lang = getCurrentAppLanguage();
+  const langOption = getLanguageOption(lang);
+  const todayStr = formatCurrentGermanDate();
+  const dateDirective = translateKey(lang, 'llm.sysDateDirective', { date: todayStr });
+  const languageDirective = translateKey(lang, 'llm.sysLanguageDirective', {
+    language: langOption.englishName,
+    nativeLanguage: langOption.label,
+  });
+
+  const webDirective = options.webSearchEnabled
+    ? translateKey(lang, 'llm.sysWebOnlineDirective')
+    : translateKey(lang, 'llm.sysWebOfflineDirective');
+
+  const conferenceDirective = translateKey(lang, 'llm.sysConferenceDirective');
+
+  const modelLabel = options.currentModelName?.trim() || 'AI';
+  const providerLabel = options.currentProviderLabel?.trim() || 'Matrixel';
+  const currentModelDisplayName =
+    providerLabel &&
+    providerLabel !== 'KI' &&
+    modelLabel.toLowerCase() !== providerLabel.toLowerCase()
+      ? `${providerLabel} • ${modelLabel}`
+      : providerLabel && providerLabel !== 'KI'
+      ? providerLabel
+      : modelLabel;
+
+  const conferenceIdentityRule = `WICHTIG (Konferenz-Modus): Deine eigene Identität ist "[KI ${currentModelDisplayName}]". Im Gesprächsverlauf können auch Antworten anderer KIs (z. B. "[KI ...]:") oder verschiedener menschlicher Teilnehmer ("[Name]:") stehen. Halte dich NIEMALS für eine andere KI aus dem Verlauf! Beginne deine Antwort nicht mit dem Namen einer anderen KI.`;
+
+  const identityDirective = options.switchedFromOtherModel
+    ? `Identity: You are currently ${modelLabel} (${providerLabel}). The user just switched to you; never adopt previous models' prefixes or identities.`
+    : `Identity: You are ${modelLabel} (${providerLabel}). Respond from your own perspective without adopting prefixes from earlier turns.`;
+
+  const noPrefixDirective = translateKey(lang, 'llm.sysNoPrefixDirective');
+
+  return [
+    basePrompt.trim(),
+    dateDirective,
+    languageDirective,
+    webDirective,
+    conferenceDirective,
+    conferenceIdentityRule,
+    identityDirective,
+    noPrefixDirective,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+type ProfileProviderType = EngineProfile['provider'];
+
+/**
+ * OOP-Bauer für dynamische System-Prompts (Datum, Modell-Übergabe & Kontext-Injection).
+ */
+export class SystemPromptBuilder {
+  public formatGermanDate(date = new Date()): string {
+    return formatCurrentGermanDate(date);
+  }
+
+  public build(...args: Parameters<typeof buildDynamicSystemPrompt>) {
+    return buildDynamicSystemPrompt(...args);
+  }
+}
+
+export const defaultSystemPromptBuilder = new SystemPromptBuilder();

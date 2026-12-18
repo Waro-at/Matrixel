@@ -6,6 +6,7 @@ import {
 } from '../../services/cryptoService';
 import { setSupabaseRoomId } from '../../supabase';
 import { defaultVerbindungenNetzwerkDomain } from '../settings/VerbindungenNetzwerkDomain';
+import { defaultOsZustandsClient } from './storage/OsZustandsClient';
 
 export type OsBenutzerRolle = 'admin' | 'mitglied' | 'kind' | 'gast';
 export type OsRaumModus = 'mein-raum' | 'gemeinsam';
@@ -83,6 +84,7 @@ export class OsBenutzerDomain {
 
   public constructor() {
     this.zustand = this.ladeLokalenZustand();
+    void defaultOsZustandsClient.setzeAktiveSitzung(this.zustand.aktiverBenutzerId);
   }
 
   private ladeLokalenZustand(): OsBenutzerZustand {
@@ -122,7 +124,31 @@ export class OsBenutzerDomain {
 
   private speichereLokal(): void {
     if (typeof window === 'undefined') return;
-    window.localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(this.zustand));
+    try {
+      window.localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(this.zustand));
+    } catch {
+      defaultOsZustandsClient.bereinigeLocalStorageAltlasten();
+    }
+  }
+
+  public gibAuthHeaders(mitJson = false): Record<string, string> {
+    return this.baueOsAuthHeaders(mitJson);
+  }
+
+  private baueOsAuthHeaders(mitJson = false): Record<string, string> {
+    const ctx = defaultOsZustandsClient.gibKontext();
+    const headers: Record<string, string> = {
+      'X-Matrixel-Client': 'os-v1',
+      'X-Matrixel-User': this.zustand.aktiverBenutzerId || 'walter',
+      'X-Matrixel-Lang': typeof document !== 'undefined' && document.documentElement.lang ? document.documentElement.lang : 'de',
+    };
+    if (ctx.sessionToken) {
+      headers['X-Matrixel-Session'] = ctx.sessionToken;
+    }
+    if (mitJson) {
+      headers['Content-Type'] = 'application/json';
+    }
+    return headers;
   }
 
   public gibZustand(): OsBenutzerZustand {
@@ -195,29 +221,38 @@ export class OsBenutzerDomain {
 
   public async ladeVomServer(): Promise<OsBenutzerZustand> {
     try {
-      const res = await fetch('/api/os/users', { cache: 'no-store' });
-      if (!res.ok) throw new Error('Kein lokaler OS-Endpunkt');
-      const data = (await res.json()) as {
+      const res = await fetch('/api/os/session/me', {
+        cache: 'no-store',
+        headers: this.baueOsAuthHeaders(),
+      });
+      if (!res.ok) throw new Error('Kein lokaler OS-Session-Endpunkt');
+      const raw = (await res.json()) as {
         ok?: boolean;
-        aktiverBenutzerId?: string;
-        basisHeimatPfad?: string;
-        gemeinsamPfad?: string;
-        benutzer?: OsClientBenutzer[];
+        sessionToken?: string | null;
+        uebersicht?: {
+          aktiverBenutzerId?: string;
+          basisHeimatPfad?: string;
+          gemeinsamPfad?: string;
+          benutzer?: OsClientBenutzer[];
+        };
       };
-      if (data.ok && Array.isArray(data.benutzer) && data.benutzer.length > 0) {
+      const data = raw.uebersicht;
+      if (raw.ok && data && Array.isArray(data.benutzer) && data.benutzer.length > 0) {
+        const naechsterId = data.aktiverBenutzerId || this.zustand.aktiverBenutzerId;
         this.zustand = {
           ...this.zustand,
-          aktiverBenutzerId: data.aktiverBenutzerId || this.zustand.aktiverBenutzerId,
+          aktiverBenutzerId: naechsterId,
           basisHeimatPfad: data.basisHeimatPfad || this.zustand.basisHeimatPfad,
           gemeinsamPfad: data.gemeinsamPfad || this.zustand.gemeinsamPfad,
           benutzer: data.benutzer,
           serverVerbunden: true,
         };
+        await defaultOsZustandsClient.setzeAktiveSitzung(naechsterId, raw.sessionToken);
         this.speichereLokal();
         this.benachrichtige();
       }
     } catch {
-      // Offline / Android-APK-Demo: Lokale OS-Benutzer laufen autark weiter!
+      // Offline / Android-APK: Lokale OS-Benutzer laufen autark ueber IndexedDB weiter
     }
     return this.zustand;
   }
@@ -227,14 +262,19 @@ export class OsBenutzerDomain {
     pin?: string,
     onProfileSync?: (name: string) => void
   ): Promise<{ ok: boolean; fehler?: string }> {
+    let empfangenesToken: string | null | undefined = undefined;
     try {
       const res = await fetch('/api/os/users/switch', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this.baueOsAuthHeaders(true),
         body: JSON.stringify({ userId, pin }),
       });
       if (res.ok) {
-        const data = (await res.json()) as { uebersicht?: Partial<OsBenutzerZustand> };
+        const data = (await res.json()) as {
+          sessionToken?: string | null;
+          uebersicht?: Partial<OsBenutzerZustand>;
+        };
+        empfangenesToken = data.sessionToken ?? null;
         if (data.uebersicht?.benutzer) {
           this.zustand = {
             ...this.zustand,
@@ -248,11 +288,12 @@ export class OsBenutzerDomain {
         return { ok: false, fehler: err.fehler || 'PIN falsch.' };
       }
     } catch {
-      // APK-Demo / Offline-Modus: Lokaler Wechsel
       const ziel = this.zustand.benutzer.find((b) => b.id === userId);
       if (!ziel) return { ok: false, fehler: 'Benutzer nicht gefunden.' };
       this.zustand = { ...this.zustand, aktiverBenutzerId: ziel.id };
     }
+
+    await defaultOsZustandsClient.setzeAktiveSitzung(this.zustand.aktiverBenutzerId, empfangenesToken);
 
     const aktiv = this.gibAktivenBenutzer();
     if (aktiv.rolle === 'gast') {
@@ -276,7 +317,7 @@ export class OsBenutzerDomain {
     try {
       const res = await fetch('/api/os/users/upsert', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this.baueOsAuthHeaders(true),
         body: JSON.stringify(eingabe),
       });
       if (res.ok) {
@@ -314,6 +355,7 @@ export class OsBenutzerDomain {
     try {
       const res = await fetch(`/api/os/users/${encodeURIComponent(userId)}`, {
         method: 'DELETE',
+        headers: this.baueOsAuthHeaders(),
       });
       if (res.ok) {
         await this.ladeVomServer();

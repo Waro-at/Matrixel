@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Cpu, HardDrive, Power, RefreshCw, RotateCcw, ShieldAlert } from 'lucide-react';
 import type { AppSettings, CloudUser } from '../../types/chat';
+import { OsLinuxMigrationCard } from './OsLinuxMigrationCard';
 import { SettingsDataVaultSection } from './SettingsDataVaultSection';
 
 interface OsHardwareStatus {
@@ -207,6 +208,8 @@ export const SystemUndSicherungStage: React.FC<SystemUndSicherungStageProps> = (
           )}
         </div>
       </div>
+
+      <OsLinuxMigrationCard cardShell={cardShell} />
 
       {/* Karte 2: Komplett-Tresor-Export (Chats + verschlüsselte Matrixel-Einstellungen) */}
       <SettingsDataVaultSection

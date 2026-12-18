@@ -1,5 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  defaultOsDesktopGridEngine,
+  type OsDesktopGridDims,
+  type OsDesktopGridRect,
+} from './OsDesktopGridEngine';
+import {
   clampPosRatio,
   computeDirectionalPanelStep,
   computePocketCount,
@@ -76,6 +81,7 @@ export interface OpenDockPanelOptions {
   id: string;
   title: string;
   badge?: string;
+  icon?: string;
   iconId?: OsDockPanelRegistration['iconId'];
   defaultZone?: OsDockZoneId;
   defaultPosRatio?: number;
@@ -87,6 +93,12 @@ export interface OsDockContextValue {
   panels: Record<string, OsDockPanelRegistration>;
   availableZones: Record<OsDockZoneId, boolean>;
   zoneDims: Record<OsDockZoneId, OsDockZoneDimensions>;
+  stageGrid: OsDesktopGridDims;
+  reportStageDimensions: (widthPx: number, heightPx: number) => void;
+  placePanelGridRect: (id: string, rect: OsDesktopGridRect) => void;
+  stepPanelGridEdge: (id: string, dir: OsDockCompassDir, mode: 'grow' | 'shrink') => void;
+  collapsePanelToZone: (id: string, zone: OsDockZoneId) => void;
+  togglePanelMaximize: (id: string) => void;
   isPhoneSimpleMode: boolean;
   draggingPanelId: string | null;
   setDraggingPanelId: (id: string | null) => void;
@@ -114,6 +126,12 @@ export const OsDockProvider: React.FC<OsDockProviderProps> = ({ availableZones, 
   const [draggingPanelId, setDraggingPanelId] = useState<string | null>(null);
   const [isPhoneSimpleMode, setIsPhoneSimpleMode] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [stageGrid, setStageGrid] = useState<OsDesktopGridDims>(() =>
+    defaultOsDesktopGridEngine.computeGridDims(
+      typeof window !== 'undefined' ? window.innerWidth * 0.78 : 1200,
+      typeof window !== 'undefined' ? window.innerHeight * 0.8 : 760
+    )
   );
   const [zoneDims, setZoneDims] = useState<Record<OsDockZoneId, OsDockZoneDimensions>>({
     'center-bottom': { widthPx: 960, heightPx: 600 },
@@ -226,6 +244,7 @@ export const OsDockProvider: React.FC<OsDockProviderProps> = ({ availableZones, 
           id: opts.id,
           title: opts.title,
           badge: opts.badge ?? existing?.badge,
+          icon: opts.icon ?? existing?.icon,
           iconId: opts.iconId ?? existing?.iconId,
           zone: preferredZone,
           posRatio,
@@ -233,17 +252,17 @@ export const OsDockProvider: React.FC<OsDockProviderProps> = ({ availableZones, 
           expandedSize,
           pocketSpan: existing?.pocketSpan ?? saved?.pocketSpan,
           depthStep: existing?.depthStep ?? saved?.depthStep,
+          gridRect: existing?.gridRect ?? saved?.gridRect ?? defaultOsDesktopGridEngine.defaultRectForZone(preferredZone, stageGrid),
           minWidthPx: opts.minWidthPx ?? existing?.minWidthPx ?? 420,
           minHeightPx: opts.minHeightPx ?? existing?.minHeightPx ?? 230,
           lastOpenedAt: Date.now(),
         };
-        const effZone = resolveEffectiveZone(preferredZone);
-        const merged = enforceZoneCapacity({ ...prev, [opts.id]: nextItem }, effZone, opts.id, zoneDims);
+        const { nextMap: merged } = defaultOsDesktopGridEngine.resolveCollisions({ ...prev, [opts.id]: nextItem }, stageGrid, opts.id);
         savePersistedDockLayout(merged);
         return merged;
       });
     },
-    [enforceZoneCapacity, persistedInit, resolveEffectiveZone, zoneDims]
+    [persistedInit, stageGrid]
   );
 
   const closePanel = useCallback((id: string) => {
@@ -269,14 +288,13 @@ export const OsDockProvider: React.FC<OsDockProviderProps> = ({ availableZones, 
         };
         let merged: Record<string, OsDockPanelRegistration> = { ...prev, [id]: updatedItem };
         if (!nextCollapsed) {
-          const effZone = resolveEffectiveZone(updatedItem.zone);
-          merged = enforceZoneCapacity(merged, effZone, id, zoneDims);
+          merged = defaultOsDesktopGridEngine.resolveCollisions(merged, stageGrid, id).nextMap;
         }
         savePersistedDockLayout(merged);
         return merged;
       });
     },
-    [enforceZoneCapacity, resolveEffectiveZone, zoneDims]
+    [stageGrid]
   );
 
   const toggleExpandedSize = useCallback(
@@ -369,11 +387,162 @@ export const OsDockProvider: React.FC<OsDockProviderProps> = ({ availableZones, 
     });
   }, []);
 
+  const reportStageDimensions = useCallback((widthPx: number, heightPx: number) => {
+    const nextGrid = defaultOsDesktopGridEngine.computeGridDims(widthPx, heightPx);
+    setStageGrid((prev) => {
+      if (prev.cols === nextGrid.cols && prev.rows === nextGrid.rows && Math.abs(prev.widthPx - nextGrid.widthPx) < 16 && Math.abs(prev.heightPx - nextGrid.heightPx) < 16) {
+        return prev;
+      }
+      return nextGrid;
+    });
+    setPanels((prev) => {
+      const { nextMap, mutated } = defaultOsDesktopGridEngine.resolveCollisions(prev, nextGrid);
+      if (!mutated) return prev;
+      return nextMap;
+    });
+  }, []);
+
+  const placePanelGridRect = useCallback(
+    (id: string, rect: OsDesktopGridRect) => {
+      setPanels((prev) => {
+        const target = prev[id];
+        if (!target) return prev;
+        const clamped = defaultOsDesktopGridEngine.clampRect(rect, stageGrid);
+        const updatedItem: OsDockPanelRegistration = {
+          ...target,
+          collapsed: false,
+          gridRect: clamped,
+          zone: defaultOsDesktopGridEngine.inferZoneFromRect(clamped, stageGrid),
+          lastOpenedAt: Date.now(),
+        };
+        const { nextMap } = defaultOsDesktopGridEngine.resolveCollisions(
+          { ...prev, [id]: updatedItem },
+          stageGrid,
+          id
+        );
+        savePersistedDockLayout(nextMap);
+        return nextMap;
+      });
+    },
+    [stageGrid]
+  );
+
+  const stepPanelGridEdge = useCallback(
+    (id: string, dir: OsDockCompassDir, mode: 'grow' | 'shrink') => {
+      setPanels((prev) => {
+        const target = prev[id];
+        if (!target) return prev;
+        const curRect =
+          target.gridRect || defaultOsDesktopGridEngine.defaultRectForZone(target.zone, stageGrid);
+        const nextRect = defaultOsDesktopGridEngine.stepEdge(curRect, dir, mode, stageGrid);
+        if (!nextRect) {
+          const wallZone = defaultOsDesktopGridEngine.zoneForDirection(dir);
+          const collapsedMap = { ...prev, [id]: { ...target, collapsed: true, zone: wallZone } };
+          savePersistedDockLayout(collapsedMap);
+          return collapsedMap;
+        }
+        const updatedItem: OsDockPanelRegistration = {
+          ...target,
+          collapsed: false,
+          gridRect: nextRect,
+          zone: defaultOsDesktopGridEngine.inferZoneFromRect(nextRect, stageGrid),
+          lastOpenedAt: Date.now(),
+        };
+        const { nextMap } = defaultOsDesktopGridEngine.resolveCollisions(
+          { ...prev, [id]: updatedItem },
+          stageGrid,
+          id
+        );
+        savePersistedDockLayout(nextMap);
+        return nextMap;
+      });
+    },
+    [stageGrid]
+  );
+
+  const collapsePanelToZone = useCallback((id: string, zone: OsDockZoneId) => {
+    setPanels((prev) => {
+      const target = prev[id];
+      if (!target) return prev;
+      const collapsedMap = { ...prev, [id]: { ...target, collapsed: true, zone } };
+      savePersistedDockLayout(collapsedMap);
+      return collapsedMap;
+    });
+  }, []);
+
+  const togglePanelMaximize = useCallback(
+    (id: string) => {
+      setPanels((prev) => {
+        const target = prev[id];
+        if (!target) return prev;
+        const current = defaultOsDesktopGridEngine.clampRect(
+          target.gridRect || defaultOsDesktopGridEngine.defaultRectForZone(target.zone, stageGrid),
+          stageGrid
+        );
+        const isAlreadyFull =
+          current.col === 0 &&
+          current.row === 0 &&
+          current.colSpan >= stageGrid.cols &&
+          current.rowSpan >= stageGrid.rows;
+
+        if (isAlreadyFull) {
+          const restoreRect = defaultOsDesktopGridEngine.clampRect(
+            target.prevGridRect || defaultOsDesktopGridEngine.defaultRectForZone(target.zone, stageGrid),
+            stageGrid
+          );
+          const restored: OsDockPanelRegistration = {
+            ...target,
+            collapsed: false,
+            gridRect: restoreRect,
+            prevGridRect: undefined,
+            zone: defaultOsDesktopGridEngine.inferZoneFromRect(restoreRect, stageGrid),
+            lastOpenedAt: Date.now(),
+          };
+          const { nextMap } = defaultOsDesktopGridEngine.resolveCollisions(
+            { ...prev, [id]: restored },
+            stageGrid,
+            id
+          );
+          savePersistedDockLayout(nextMap);
+          return nextMap;
+        }
+
+        const fullRect: OsDesktopGridRect = {
+          col: 0,
+          row: 0,
+          colSpan: stageGrid.cols,
+          rowSpan: stageGrid.rows,
+        };
+        const maximized: OsDockPanelRegistration = {
+          ...target,
+          collapsed: false,
+          prevGridRect: current,
+          gridRect: fullRect,
+          lastOpenedAt: Date.now(),
+        };
+        const { nextMap } = defaultOsDesktopGridEngine.resolveCollisions(
+          { ...prev, [id]: maximized },
+          stageGrid,
+          id
+        );
+        savePersistedDockLayout(nextMap);
+        return nextMap;
+      });
+    },
+    [stageGrid]
+  );
+
   const value = useMemo<OsDockContextValue>(
     () => ({
       panels,
       availableZones,
       zoneDims,
+      stageGrid,
+      reportStageDimensions,
+      placePanelGridRect,
+      stepPanelGridEdge,
+      collapsePanelToZone,
+      togglePanelMaximize,
       isPhoneSimpleMode,
       draggingPanelId,
       setDraggingPanelId,

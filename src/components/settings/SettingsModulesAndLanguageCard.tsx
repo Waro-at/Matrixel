@@ -4,7 +4,6 @@ import { useTranslation } from '../../i18n/LanguageContext';
 import { type LanguageCode } from '../../i18n/translations';
 import { getLocalizedDefaultSystemPrompt, isDefaultSystemPrompt } from '../../i18n/translations';
 import { MATRIXEL_MODULES, setModuleEnabled, type EnabledModulesState, type MatrixelModuleId } from '../../modules/moduleRegistry';
-import { getWorkbenchDbStats, loadWorkbenchDb, subscribeWorkbenchDbChange, type WorkbenchDbStats } from '../../modules/workbench/workbenchDb';
 import { getEaselDbStats, loadEaselDb, subscribeEaselDbChange } from '../../modules/easel/easelDb';
 import { type EaselDbStats } from '../../modules/easel/easelTypes';
 import { type AppSettings } from '../../types/chat';
@@ -29,9 +28,7 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
   const [isNarrowMobileScreen, setIsNarrowMobileScreen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
   );
-  const [workbenchDbStats, setWorkbenchDbStats] = useState<WorkbenchDbStats>(() =>
-    getWorkbenchDbStats(null)
-  );
+    const workbenchDbStats = { isPopulated: false, blockCount: 0, fileCount: 0 };
   const [easelDbStats, setEaselDbStats] = useState<EaselDbStats>(() => getEaselDbStats(null));
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -42,35 +39,6 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
-  React.useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
-    void loadWorkbenchDb().then((db) => {
-      if (!cancelled) {
-        setWorkbenchDbStats(getWorkbenchDbStats(db));
-      }
-    });
-    void loadEaselDb().then((edb) => {
-      if (!cancelled) {
-        setEaselDbStats(getEaselDbStats(edb));
-      }
-    });
-    const unsub = subscribeWorkbenchDbChange((db) => {
-      if (!cancelled) {
-        setWorkbenchDbStats(getWorkbenchDbStats(db));
-      }
-    });
-    const unsubEasel = subscribeEaselDbChange((edb) => {
-      if (!cancelled) {
-        setEaselDbStats(getEaselDbStats(edb));
-      }
-    });
-    return () => {
-      cancelled = true;
-      unsub();
-      unsubEasel();
-    };
-  }, [isOpen]);
 
   return (
     <>
@@ -122,7 +90,7 @@ export const SettingsModulesAndLanguageCard: React.FC<SettingsModulesAndLanguage
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {MATRIXEL_MODULES.map((mod) => {
+                  {MATRIXEL_MODULES.filter((mod) => mod.id !== 'workbench').map((mod) => {
                     const isEnabled = enabledModules[mod.id];
                     const isMobileLocked = isNarrowMobileScreen && mod.id === 'workbench';
                     const statusLabel =

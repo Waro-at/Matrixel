@@ -1,20 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Check,
-  Copy,
-  Lock,
-  Maximize2,
-  Minimize2,
-  Minus,
-  Play,
-  RefreshCw,
-  Send,
-  Square,
-  Terminal,
-  Trash2,
-  Unlock,
-  X,
-} from 'lucide-react';
+import { Play, Send, Square } from 'lucide-react';
+import { DesktopTerminalHeaderBar, type SystemInfoState } from './DesktopTerminalHeaderBar';
 import { useTranslation } from '../../i18n/LanguageContext';
 import {
   terminalBrueckeClient,
@@ -27,18 +13,6 @@ export interface DesktopTerminalDrawerProps {
   embeddedInDock?: boolean;
   onCollapseToStrip?: () => void;
   onBadgeChange?: (badge: string | undefined) => void;
-}
-
-interface SystemInfoState {
-  hostname: string;
-  user: string;
-  platform: string;
-  arch: string;
-  cwd: string;
-  cpuTempC: number | null;
-  memUsedGb: number;
-  memTotalGb: number;
-  uptimeMin: number;
 }
 
 interface TerminalLogEntry {
@@ -103,7 +77,14 @@ export const DesktopTerminalDrawer: React.FC<DesktopTerminalDrawerProps> = ({
   const [, setBridgeTick] = useState(0);
 
   const outputRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(140, Math.max(22, el.scrollHeight))}px`;
+  }, [commandInput]);
 
   useEffect(() => {
     return terminalBrueckeClient.abonniere(() => setBridgeTick((n) => n + 1));
@@ -271,27 +252,35 @@ export const DesktopTerminalDrawer: React.FC<DesktopTerminalDrawerProps> = ({
     } catch {}
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       executeCommand();
-    } else if (e.key === 'c' && e.ctrlKey && isRunning) {
+    } else if (e.key === "c" && e.ctrlKey && isRunning) {
       e.preventDefault();
       void handleKillRunning();
-    } else if (e.key === 'ArrowUp' && cmdHistory.length > 0) {
-      e.preventDefault();
-      const nextIdx = historyCursor === -1 ? cmdHistory.length - 1 : Math.max(0, historyCursor - 1);
-      setHistoryCursor(nextIdx);
-      setCommandInput(cmdHistory[nextIdx] || '');
-    } else if (e.key === 'ArrowDown' && historyCursor !== -1) {
-      e.preventDefault();
-      if (historyCursor >= cmdHistory.length - 1) {
-        setHistoryCursor(-1);
-        setCommandInput('');
-      } else {
-        const nextIdx = historyCursor + 1;
+    } else if (e.key === "ArrowUp" && cmdHistory.length > 0) {
+      const pos = e.currentTarget.selectionStart ?? 0;
+      const inErsterZeile = !commandInput.slice(0, pos).includes("\n");
+      if (inErsterZeile) {
+        e.preventDefault();
+        const nextIdx = historyCursor === -1 ? cmdHistory.length - 1 : Math.max(0, historyCursor - 1);
         setHistoryCursor(nextIdx);
-        setCommandInput(cmdHistory[nextIdx] || '');
+        setCommandInput(cmdHistory[nextIdx] || "");
+      }
+    } else if (e.key === "ArrowDown" && historyCursor !== -1) {
+      const pos = e.currentTarget.selectionStart ?? commandInput.length;
+      const inLetzterZeile = !commandInput.slice(pos).includes("\n");
+      if (inLetzterZeile) {
+        e.preventDefault();
+        if (historyCursor >= cmdHistory.length - 1) {
+          setHistoryCursor(-1);
+          setCommandInput("");
+        } else {
+          const nextIdx = historyCursor + 1;
+          setHistoryCursor(nextIdx);
+          setCommandInput(cmdHistory[nextIdx] || "");
+        }
       }
     }
   };
@@ -300,18 +289,6 @@ export const DesktopTerminalDrawer: React.FC<DesktopTerminalDrawerProps> = ({
 
   const ziel = terminalBrueckeClient.ziel;
   const piSsh = terminalBrueckeClient.piSsh;
-  const schlossOffen = terminalBrueckeClient.schlossOffen;
-
-  const quickCommands = [
-    { label: t('desktopTerminal.quickSystem'), cmd: 'uname -a && free -h && uptime' },
-    {
-      label: t('desktopTerminal.quickSensor'),
-      cmd: 'cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null | awk \'{printf "CPU: %.1f °C\\n", $1/1000}\' || sensors || echo "Kein Sensor"',
-    },
-    { label: t('desktopTerminal.quickStorage'), cmd: 'df -h / && lsblk -o NAME,SIZE,TYPE,MOUNTPOINT' },
-    { label: t('desktopTerminal.quickNetwork'), cmd: 'hostname -I && (tailscale ip -4 2>/dev/null || true)' },
-  ];
-
   return (
     <div
       data-mx-desktop-terminal="true"
@@ -329,162 +306,28 @@ export const DesktopTerminalDrawer: React.FC<DesktopTerminalDrawerProps> = ({
             }`
       }
     >
-      {/* Gemeinsame Kopfzeile: PC <-> Raspberry Pi + Sicherheits-Schloss + Chat-Uebergabe */}
-      <div
-        style={{
-          background: 'var(--mx-code-header-bg, var(--lumina-surface))',
-          borderBottom: 'var(--mx-border-width, 1px) solid var(--mx-divider, var(--mx-card-border))',
+      <DesktopTerminalHeaderBar
+        sysInfo={sysInfo}
+        hasEntries={entries.length > 0}
+        copied={copied}
+        isRunning={isRunning}
+        embeddedInDock={embeddedInDock}
+        expanded={expanded}
+        pendingConfirmCmd={pendingConfirmCmd}
+        onSendLastToChat={() => {
+          const letzter = entries[entries.length - 1];
+          if (letzter) terminalBrueckeClient.haengeAnChatAn(baueEintragFuerChat(letzter), false);
         }}
-        className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 shrink-0"
-      >
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          <Terminal className="w-4 h-4 shrink-0 text-[var(--lumina-accent-text,var(--lumina-accent))]" />
-          <button
-            type="button"
-            onClick={() => {
-              terminalBrueckeClient.ziel = 'local';
-            }}
-            className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold ${
-              ziel === 'local' ? 'bg-[var(--lumina-accent)] text-white' : 'mx-btn'
-            }`}
-          >
-            💻 PC
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              terminalBrueckeClient.ziel = 'pi-ssh';
-            }}
-            className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold ${
-              ziel === 'pi-ssh' ? 'bg-rose-600 text-white' : 'mx-btn'
-            }`}
-          >
-            🍓 Raspberry Pi
-          </button>
-          {ziel === 'pi-ssh' ? (
-            <input
-              type="text"
-              value={piSsh}
-              onChange={(e) => {
-                terminalBrueckeClient.piSsh = e.target.value;
-              }}
-              placeholder="pi@192.168.0.145"
-              className="rounded-lg border border-black/15 dark:border-white/15 bg-black/10 px-2 py-0.5 font-mono text-[11px] w-36"
-            />
-          ) : (
-            sysInfo && (
-              <span className="text-[11px] opacity-80 truncate">
-                {sysInfo.user}@{sysInfo.hostname} · RAM {sysInfo.memUsedGb}/{sysInfo.memTotalGb}G
-                {sysInfo.cpuTempC !== null ? ` · 🌡️${sysInfo.cpuTempC.toFixed(0)}°C` : ''}
-              </span>
-            )
-          )}
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              terminalBrueckeClient.schlossOffen = !schlossOffen;
-            }}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold border ${
-              schlossOffen
-                ? 'border-amber-500/40 bg-amber-500/15 text-amber-400'
-                : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
-            }`}
-          >
-            {schlossOffen ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-            <span>{schlossOffen ? '🔓 1-Klick' : '🔒 Schloss'}</span>
-          </button>
-          {entries.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                const letzter = entries[entries.length - 1];
-                if (letzter) terminalBrueckeClient.haengeAnChatAn(baueEintragFuerChat(letzter), false);
-              }}
-              title="Letzte Ausgabe unten an bestehenden Chat-Text anhängen"
-              className="mx-btn px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
-            >
-              📥 An Chat
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void handleCopyOutput()}
-            disabled={entries.length === 0}
-            className="mx-btn p-1 disabled:opacity-35 cursor-pointer"
-          >
-            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-          </button>
-          <button type="button" onClick={() => setEntries([])} className="mx-btn p-1 cursor-pointer">
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-          <button type="button" onClick={() => void fetchInfo()} className="mx-btn p-1 cursor-pointer">
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-          {onCollapseToStrip && !embeddedInDock && (
-            <button type="button" onClick={onCollapseToStrip} className="mx-btn p-1 cursor-pointer">
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {!embeddedInDock && (
-            <button type="button" onClick={() => setExpanded((v) => !v)} className="mx-btn p-1 cursor-pointer">
-              {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            </button>
-          )}
-          {!embeddedInDock && onClose && (
-            <button type="button" onClick={onClose} className="mx-btn p-1 hover:text-rose-500 cursor-pointer">
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Schnell-Befehle fuer Handy & Raspberry Pi */}
-      <div
-        style={{
-          background: 'var(--mx-code-header-bg, var(--lumina-surface))',
-          borderBottom: 'var(--mx-border-width, 1px) solid var(--mx-divider, var(--mx-card-border))',
-        }}
-        className="flex items-center gap-1.5 px-3 py-1.5 overflow-x-auto shrink-0"
-      >
-        {quickCommands.map((qc) => (
-          <button
-            key={qc.label}
-            type="button"
-            disabled={isRunning}
-            onClick={() => executeCommand(qc.cmd)}
-            className="mx-btn shrink-0 px-2.5 py-1 text-[11px] font-medium disabled:opacity-40 cursor-pointer"
-          >
-            {qc.label}
-          </button>
-        ))}
-      </div>
-
-      {pendingConfirmCmd && (
-        <div className="px-3 py-2 bg-amber-500/15 border-b border-amber-500/35 flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-[11px]">
-            🔒 Ausführen auf {ziel === 'pi-ssh' ? `🍓 ${piSsh}` : '💻 PC'}: <b>{pendingConfirmCmd}</b> ?
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPendingConfirmCmd(null)}
-              className="rounded-lg px-2 py-0.5 bg-white/10"
-            >
-              Abbrechen
-            </button>
-            <button
-              type="button"
-              onClick={() => void runConfirmed(pendingConfirmCmd)}
-              className="rounded-lg px-2.5 py-0.5 bg-emerald-600 text-white font-semibold"
-            >
-              ✅ Starten
-            </button>
-          </div>
-        </div>
-      )}
+        onCopyOutput={() => void handleCopyOutput()}
+        onClearEntries={() => setEntries([])}
+        onRefreshInfo={() => void fetchInfo()}
+        onCollapseToStrip={onCollapseToStrip}
+        onToggleExpanded={() => setExpanded((v) => !v)}
+        onClose={onClose}
+        onExecuteCommand={(cmd) => executeCommand(cmd)}
+        onCancelConfirm={() => setPendingConfirmCmd(null)}
+        onConfirmCommand={(cmd) => void runConfirmed(cmd)}
+      />
 
       {/* Ausgabe-Verlauf mit 1-Klick Anhaengen pro Eintrag */}
       <div ref={outputRef} className="flex-1 overflow-y-auto px-3.5 py-2.5 space-y-3 select-text">
@@ -552,17 +395,17 @@ export const DesktopTerminalDrawer: React.FC<DesktopTerminalDrawerProps> = ({
         <span className="text-[11px] text-[var(--lumina-accent-text,var(--lumina-accent))] font-semibold max-w-[34%] truncate">
           {ziel === 'pi-ssh' ? `🍓 ${piSsh}` : cwd} $
         </span>
-        <input
+        <textarea
           ref={inputRef}
-          type="text"
+          rows={1}
           data-mx-bare-input="true"
           value={commandInput}
           onChange={(e) => setCommandInput(e.target.value)}
           onKeyDown={handleKeyDown}
           autoComplete="off"
           spellCheck={false}
-          placeholder={t('desktopTerminal.inputPlaceholder')}
-          className="flex-1 min-w-0 bg-transparent text-xs text-[var(--mx-code-fg)] placeholder:opacity-55 outline-none"
+          placeholder={t("desktopTerminal.inputPlaceholder")}
+          className="flex-1 min-w-0 max-h-36 resize-none overflow-y-auto bg-transparent text-xs leading-relaxed text-[var(--mx-code-fg)] placeholder:opacity-55 outline-none"
         />
         {isRunning ? (
           <button

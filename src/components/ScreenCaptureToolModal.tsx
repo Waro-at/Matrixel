@@ -345,7 +345,7 @@ async function grabTrueHardwareFramebuffer(clientX: number, clientY: number): Pr
       dpr: String(window.devicePixelRatio || 1),
     });
     const ctrl = new AbortController();
-    const abortTimer = window.setTimeout(() => ctrl.abort(), 700);
+    const abortTimer = window.setTimeout(() => ctrl.abort(), 2500);
     const resp = await fetch(`/__matrixel_gpu_capture?${params.toString()}`, {
       method: 'GET',
       cache: 'no-store',

@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import 'dotenv/config';
 import express from 'express';
@@ -18,10 +19,38 @@ import { registerLocalAndSystemRoutes } from './server/routes/localAndSystemRout
 import { registerTerminalRoutes } from './server/routes/terminalRoutes.ts';
 import { registerWorkspaceFolderRoutes } from './server/routes/workspaceFolderRoutes.ts';
 import { registerFileManagerRoutes } from './server/routes/fileManagerRoutes.ts';
+import { registerSteckdosenAppRouten } from './server/routes/steckdosenAppRouten.ts';
 import { registriereHeimSyncUndSkizzenRouten } from './server/routes/heimSyncRouten.ts';
 import { registriereUeberGedaechtnisRouten } from './server/routes/ueberGedaechtnisRouten.ts';
 import { registriereTerminalBrueckeRouten } from './server/routes/terminalBrueckeRouten.ts';
 import { registriereOsSystemUndBenutzerRouten } from './server/routes/osSystemUndBenutzerRouten.ts';
+import { registriereOsSpeicherRouten } from './server/routes/osSpeicherRouten.ts';
+import { registriereOsModellKatalogRouten } from './server/routes/osModellKatalogRouten.ts';
+import { registriereOsHousekeepingRouten } from './server/routes/osHousekeepingRouten.ts';
+import { registriereOsHardwareRouten } from './server/routes/osHardwareRouten.ts';
+import { registriereOsTrashUndMigrationRouten } from './server/routes/osTrashUndMigrationRouten.ts';
+
+
+function baueLinuxCaptureEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (!env.DISPLAY) {
+    try {
+      const socks = fs.readdirSync("/tmp/.X11-unix").filter((n) => /^X\d+$/.test(n)).sort();
+      if (socks.length > 0) {
+        env.DISPLAY = ":" + socks[0].slice(1);
+      }
+    } catch {
+      env.DISPLAY = ":0";
+    }
+  }
+  if (!env.XAUTHORITY) {
+    const homeXauth = path.join(os.homedir(), ".Xauthority");
+    if (fs.existsSync(homeXauth)) {
+      env.XAUTHORITY = homeXauth;
+    }
+  }
+  return env;
+}
 
 async function createServer() {
   const app = express();
@@ -48,6 +77,7 @@ async function createServer() {
       if (scriptPath) {
         const payload = JSON.stringify(req.query || {});
         const proc = spawnSync('python3', [scriptPath], {
+          env: baueLinuxCaptureEnv(),
           input: payload,
           encoding: 'utf-8',
           timeout: 5000,
@@ -66,6 +96,11 @@ async function createServer() {
   });
 
   registriereOsSystemUndBenutzerRouten(app);
+  registriereOsSpeicherRouten(app);
+  registriereOsModellKatalogRouten(app);
+  registriereOsHousekeepingRouten(app);
+  registriereOsHardwareRouten(app);
+  registriereOsTrashUndMigrationRouten(app);
   registerHealthP2PAndAuthGuard(app);
   registerVaultAndConfigRoutes(app);
   registerWorkbenchRoutes(app);
@@ -77,6 +112,7 @@ async function createServer() {
   registerTerminalRoutes(app);
   registerWorkspaceFolderRoutes(app);
   registerFileManagerRoutes(app);
+  registerSteckdosenAppRouten(app);
   registriereHeimSyncUndSkizzenRouten(app);
   registriereUeberGedaechtnisRouten(app);
   registriereTerminalBrueckeRouten(app);
