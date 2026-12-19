@@ -3,9 +3,11 @@ import { Globe } from 'lucide-react';
 import { oeffneDateiImNotepadDock } from '../../apps/notepad/NotepadDockApp';
 import { Capacitor } from '@capacitor/core';
 import {
+  BookOpen,
   CalendarDays,
   Check,
   ClipboardList,
+  FolderOpen,
   Image as ImageIcon,
   Palette,
   PenTool,
@@ -25,6 +27,8 @@ import {
 import { MxSchreibtischKachel } from '../fileManager/MxSchreibtischKachel';
 import {
   dispatchOpenOsAppSchrank,
+  dispatchOpenOsBibliothekar,
+  dispatchOpenOsDateimanager,
   dispatchOpenOsKalender,
   dispatchOpenOsPapierkorb,
   dispatchOpenOsTerminal,
@@ -321,6 +325,12 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
       onClick: () => onOpenEaselStage?.(),
     },
     {
+      id: 'shortcut-filemanager',
+      title: 'Dateien',
+      icon: <FolderOpen className="w-5 h-5 text-[var(--lumina-accent-text)]" />,
+      onClick: () => dispatchOpenOsDateimanager('', false),
+    },
+    {
       id: 'shortcut-whiteboard',
       title: t('desktop.shortcut.whiteboard'),
       icon: <PenTool className="w-5 h-5 text-[var(--lumina-accent-text)]" />,
@@ -337,6 +347,12 @@ export const DesktopKioskSurface: React.FC<DesktopKioskSurfaceProps> = ({
       title: t('desktop.shortcut.todo'),
       icon: <ClipboardList className="w-5 h-5 text-[var(--lumina-accent-text)]" />,
       onClick: () => onOpenNotesTodoStage?.(),
+    },
+    {
+      id: 'shortcut-bibliothekar',
+      title: t('desktop.shortcut.bibliothekar'),
+      icon: <BookOpen className="w-5 h-5 text-[var(--lumina-accent-text)]" />,
+      onClick: dispatchOpenOsBibliothekar,
     },
     {
       id: 'shortcut-browser',

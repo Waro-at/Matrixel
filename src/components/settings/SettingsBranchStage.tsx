@@ -1,17 +1,13 @@
 import React from 'react';
-import { Cpu, DownloadCloud, Shield, Sparkles, Terminal, Wifi, Wrench } from 'lucide-react';
+import { Cpu, DownloadCloud, Shield, Sparkles, Terminal, Wifi } from 'lucide-react';
 import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
 import { defaultWorkspaceFolderDomain } from '../../core/settings/WorkspaceFolderDomain';
+import { BarrierefreiheitStage } from './BarrierefreiheitStage';
 import { BenutzerUndRaeumeStage } from './BenutzerUndRaeumeStage';
-import { EaselLocalServerCard } from './EaselLocalServerCard';
 import { MeinKontoUndSchluesselStage } from './MeinKontoUndSchluesselStage';
-import { SettingsAiRoleAssignmentsCard } from './SettingsAiRoleAssignmentsCard';
+import { MeinKiTeamStage } from './orchester/MeinKiTeamStage';
 import { SettingsAppearanceAndVoiceStage } from './SettingsAppearanceAndVoiceStage';
-import { SettingsCloudEnginesSection } from './SettingsCloudEnginesSection';
 import { SettingsConferenceTab } from './SettingsConferenceTab';
-import { SettingsEnginesOverviewHeader } from './SettingsEnginesOverviewHeader';
-import { SettingsLocalEnginesSection } from './SettingsLocalEnginesSection';
-import { SettingsLocalSetupGuideCard } from './SettingsEnginesOverviewHeader';
 import { SettingsModulesAndLanguageCard } from './SettingsModulesAndLanguageCard';
 import { SettingsWorkspaceFolderCard } from './SettingsWorkspaceFolderCard';
 import { SystemUndSicherungStage } from './SystemUndSicherungStage';
@@ -190,155 +186,13 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
       )}
 
       {/* 0x06: KI-Motoren, Rollen & Bild-Atelier-Server */}
-      {ctrl.activeBranch === 'intelligence' &&
-        (ctrl.isLivingRoom ? (
-          <div className="space-y-5">
-            <div className={livingCardShell}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-base font-semibold text-[#1F1F1F] dark:text-[#F1F5F9]">
-                    🧠 Wo soll deine KI denken?
-                  </div>
-                  <p className="text-xs sm:text-sm text-[#5F6368] dark:text-[#94A3B8] mt-0.5">
-                    Wähle mit einem Tipp zwischen lokaler Hardware (100 % daheim) oder Cloud-KIs.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => ctrl.handleSwitchDepth(false)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--lumina-accent)]/40 bg-[var(--lumina-accent-soft)]/35 px-3.5 py-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-white"
-                >
-                  <Wrench className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
-                  <span>Schlüssel, Rollen & Modelle im Cockpit</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-                {props.profiles.map((prof) => {
-                  const active = prof.id === props.settings.activeProfileId;
-                  const isLocal = prof.provider !== 'gemini';
-                  return (
-                    <button
-                      key={prof.id}
-                      type="button"
-                      onClick={() => ctrl.trackedUpdateSettings({ activeProfileId: prof.id })}
-                      className={`rounded-3xl border p-5 text-left transition-all ${
-                        active
-                          ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)]/45 shadow-sm'
-                          : 'border-black/10 dark:border-white/10 hover:bg-black/4 dark:hover:bg-white/5'
-                      }`}
-                    >
-                      <div className="text-sm sm:text-base font-semibold text-[#1F1F1F] dark:text-white">
-                        {isLocal ? '🏠 ' : '☁️ '}
-                        {prof.name}
-                      </div>
-                      <div className="text-xs text-[#5F6368] dark:text-[#94A3B8] mt-1">
-                        {isLocal
-                          ? 'Privat auf deiner eigenen Grafikkarte / Haus-Ollama'
-                          : 'Schnelle Cloud-Modelle (Gemini & OpenRouter)'}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className={livingCardShell}>
-              <SettingsAiRoleAssignmentsCard
-                settings={props.settings}
-                onUpdateSettings={ctrl.trackedUpdateSettings}
-                profiles={props.profiles}
-                cloudHealth={props.cloudHealth}
-                visionTarget={props.visionTarget}
-                onUpdateVisionTarget={props.onUpdateVisionTarget}
-                enabledModules={ctrl.enabledModules}
-                activeProfile={ctrl.activeProfile}
-                renderModelDefaultsEditor={renderModelDefaultsEditor}
-              />
-            </div>
-          </div>
-        ) : (
-          <div data-hebamme-spot="set-engines-overview" className="space-y-5">
-            <SettingsEnginesOverviewHeader
-              profiles={props.profiles}
-              activeProfile={ctrl.activeProfile}
-              settings={props.settings}
-              defaultAi={props.defaultAi}
-              onSelectProfile={(profileId) => {
-                ctrl.trackedUpdateSettings({ activeProfileId: profileId });
-                ctrl.setTestStatus(null);
-              }}
-              onSetDefaultAi={props.onSetDefaultAi}
-              onClearDefaultAi={props.onClearDefaultAi}
-            />
-            {ctrl.activeProfile.provider === 'gemini' ? (
-              <SettingsCloudEnginesSection
-                activeProfile={ctrl.activeProfile}
-                baselineCloudThinking={ctrl.baselineCloudThinking}
-                cloudHealth={props.cloudHealth}
-                copiedCmd={ctrl.copiedCmd}
-                copyCommand={ctrl.copyCommand}
-                currentModelId={ctrl.currentModelId}
-                defaultAi={props.defaultAi}
-                draftDefaults={ctrl.draftDefaults}
-                editingModelId={ctrl.editingModelId}
-                effectiveCloudThinking={ctrl.effectiveCloudThinking}
-                handleResetModelDefaultToBaseline={ctrl.handleResetModelDefaultToBaseline}
-                handleSaveModelDefaults={ctrl.handleSaveModelDefaults}
-                isDefaultsDirty={ctrl.defaultsDomain.isDirty(ctrl.draftDefaults)}
-                isOpen={props.isOpen}
-                modelDefaultsEditorRef={ctrl.modelDefaultsEditorRef}
-                onClearDefaultAi={props.onClearDefaultAi}
-                onRefreshCloudHealth={props.onRefreshCloudHealth}
-                onSetDefaultAi={props.onSetDefaultAi}
-                onUpdateProfile={props.onUpdateProfile}
-                onUpdateSettings={ctrl.trackedUpdateSettings}
-                openInlineModelEditor={ctrl.openInlineModelEditor}
-                savedCustomEntry={ctrl.savedCustomEntry}
-                savedDefaultsToast={ctrl.savedDefaultsToast}
-                savedModelDefaults={ctrl.savedModelDefaults}
-                setDraftDefaults={ctrl.setDraftDefaults}
-                setEditingModelId={ctrl.setEditingModelId}
-                settings={props.settings}
-                targetCloudMeta={ctrl.targetCloudMeta}
-                targetEditModelId={ctrl.targetEditModelId}
-              />
-            ) : (
-              <SettingsLocalEnginesSection
-                activeProfile={ctrl.activeProfile}
-                defaultAi={props.defaultAi}
-                editingModelId={ctrl.editingModelId}
-                onClearDefaultAi={props.onClearDefaultAi}
-                onSetDefaultAi={props.onSetDefaultAi}
-                onUpdateProfile={props.onUpdateProfile}
-                openInlineModelEditor={ctrl.openInlineModelEditor}
-                renderModelDefaultsEditor={renderModelDefaultsEditor}
-                setEditingModelId={ctrl.setEditingModelId}
-                setTestStatus={ctrl.setTestStatus}
-                settings={props.settings}
-                targetEditModelId={ctrl.targetEditModelId}
-                testStatus={ctrl.testStatus}
-              />
-            )}
-            <SettingsAiRoleAssignmentsCard
-              settings={props.settings}
-              onUpdateSettings={ctrl.trackedUpdateSettings}
-              profiles={props.profiles}
-              cloudHealth={props.cloudHealth}
-              visionTarget={props.visionTarget}
-              onUpdateVisionTarget={props.onUpdateVisionTarget}
-              enabledModules={ctrl.enabledModules}
-              activeProfile={ctrl.activeProfile}
-              renderModelDefaultsEditor={renderModelDefaultsEditor}
-            />
-            <EaselLocalServerCard />
-            <SettingsLocalSetupGuideCard
-              hebammeActiveSpot={ctrl.hebammeActiveSpot}
-              copiedCmd={ctrl.copiedCmd}
-              onCopyCommand={(cmd: string) => void ctrl.copyCommand(cmd)}
-            />
-          </div>
-        ))}
+      {ctrl.activeBranch === 'intelligence' && (
+        <MeinKiTeamStage
+          props={props}
+          ctrl={ctrl}
+          renderModelDefaultsEditor={renderModelDefaultsEditor}
+        />
+      )}
 
       {/* 0x07: Speicher, Mounts & 🔒 KI-Schloss */}
       {ctrl.activeBranch === 'storage' && (
@@ -409,6 +263,9 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
           onStopConference={props.onStopConference}
         />
       )}
+
+      {/* A11Y: Barrierefreiheit & Tigerenten-Assistenz */}
+      {ctrl.activeBranch === 'accessibility' && <BarrierefreiheitStage />}
     </div>
   );
 };

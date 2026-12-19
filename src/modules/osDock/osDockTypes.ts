@@ -7,6 +7,8 @@ import type { OsDesktopGridRect } from './OsDesktopGridEngine';
  */
 export type OsDockZoneId = 'center-bottom' | 'center-top' | 'center-left' | 'center-right';
 
+export type OsDockRealmId = 'grid' | 'left-column' | 'right-column' | 'full-stage';
+
 export type OsDockExpandedSize = 'half' | 'wide' | 'large';
 
 export type OsDockCompassDir = 'north' | 'south' | 'east' | 'west';
@@ -28,6 +30,8 @@ export interface OsDockPanelRegistration {
   expandedSize: OsDockExpandedSize;
   pocketSpan?: number;
   depthStep?: OsDockDepthStep;
+  realm?: OsDockRealmId;
+  prevRealm?: OsDockRealmId;
   gridRect?: OsDesktopGridRect;
   prevGridRect?: OsDesktopGridRect;
   minWidthPx?: number;
@@ -42,7 +46,10 @@ export interface OsDockPersistedItem {
   expandedSize: OsDockExpandedSize;
   pocketSpan?: number;
   depthStep?: OsDockDepthStep;
+  realm?: OsDockRealmId;
+  prevRealm?: OsDockRealmId;
   gridRect?: OsDesktopGridRect;
+  prevGridRect?: OsDesktopGridRect;
 }
 
 export type OsDockPersistedLayout = Record<string, OsDockPersistedItem>;

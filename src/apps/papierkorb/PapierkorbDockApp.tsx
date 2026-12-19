@@ -1,3 +1,4 @@
+import { dispatchOpenOsDateimanager } from '../dateimanager/DateimanagerDockApp';
 import { defaultOsUniversalTrashClient } from '../../core/os/trash/OsUniversalTrashClient';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Folder, FileText, MessageSquare, StickyNote, PenTool, Blocks, RotateCcw, Trash2, RefreshCw, FolderOpen } from 'lucide-react';
@@ -159,9 +160,7 @@ const PapierkorbInhalt: React.FC<{ dockProps: OsDockPanelRenderProps }> = ({ doc
           <button
             type="button"
             onClick={() =>
-              window.dispatchEvent(
-                new CustomEvent('matrixel:open-sidebar-files', { detail: { relPath: 'Papierkorb' } })
-              )
+              dispatchOpenOsDateimanager('Papierkorb', true)
             }
             title={t('os.trash.openInSidebar')}
             className="mx-btn p-1.5 text-xs opacity-80 hover:opacity-100 cursor-pointer"

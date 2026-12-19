@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+import { defaultMxDateiDialog } from '../fileManager/MxDateiDialog';
 import { MxSelect } from '../../core/ui/MxSelect';
 import React, { useEffect, useState } from 'react';
 import { Plus, Upload, UserCheck } from 'lucide-react';
@@ -113,10 +115,24 @@ export function EaselReferenceDrawer({ cards, selectedIds, onToggleSelect, onAdd
                   <span>Aktuelles Leinwandbild nutzen</span>
                 </label>
               )}
-              <label className="mx-btn px-2.5 py-1 rounded-lg cursor-pointer flex items-center gap-1 font-medium">
+              <button
+                type="button"
+                onClick={() => {
+                  if (Capacitor.isNativePlatform()) return;
+                  void defaultMxDateiDialog
+                    .openFile({
+                      title: 'Referenzbild aus Matrixel-Heimat wählen',
+                      initialDir: 'Atelier',
+                      acceptExtensions: ['.png', '.jpg', '.jpeg', '.webp'],
+                    })
+                    .then((r) => {
+                      if (r?.file) setFile(r.file);
+                    });
+                }}
+                className="mx-btn px-2.5 py-1 rounded-lg cursor-pointer flex items-center gap-1 font-medium"
+              >
                 <Upload className="w-3 h-3" /> {file ? file.name.slice(0, 16) : 'Eigenes Bild wählen'}
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-              </label>
+              </button>
             </div>
             <div className="flex justify-end gap-1.5">
               <button type="button" onClick={() => setOpenAdd(false)} className="mx-btn px-2.5 py-1 rounded-lg">Abbrechen</button>

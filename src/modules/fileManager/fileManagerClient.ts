@@ -266,6 +266,106 @@ export class MatrixelFileManagerClient {
     return { ok: true };
   }
 
+
+  public async readAsBrowserFile(
+    relPath: string,
+    forAi = false
+  ): Promise<{ ok: boolean; file?: File; relPath?: string; error?: string }> {
+    if (isNativeAndroidApp()) {
+      const prev = await defaultTabletHomeVaultAdapter.fetchHumanPreview(relPath);
+      if (!prev.ok) return { ok: false, error: prev.error || 'Datei konnte nicht gelesen werden.' };
+      if (forAi && prev.aiAccess === 'locked') {
+        return { ok: false, error: '🔒 KI-Schloss aktiv: Datei ist für KIs gesperrt.' };
+      }
+      if (prev.dataUrl) {
+        const r = await fetch(prev.dataUrl);
+        const b = await r.blob();
+        return { ok: true, relPath, file: new File([b], prev.name, { type: b.type || 'image/png' }) };
+      }
+      const txtBlob = new Blob([prev.textContent || ''], { type: 'text/plain;charset=utf-8' });
+      return { ok: true, relPath, file: new File([txtBlob], prev.name, { type: 'text/plain' }) };
+    }
+    const res = await fetch(
+      `/api/files/user-open?relPath=${encodeURIComponent(relPath)}&forAi=${forAi ? '1' : '0'}`,
+      { headers: this.gibHeaders(false) }
+    );
+    const payload = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      fileName?: string;
+      relPath?: string;
+      mimeType?: string;
+      dataBase64?: string;
+    };
+    if (!res.ok || !payload.ok || !payload.dataBase64 || !payload.fileName) {
+      return { ok: false, error: payload.error || 'Datei konnte nicht geöffnet werden.' };
+    }
+    const bin = window.atob(payload.dataBase64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const file = new File([arr], payload.fileName, {
+      type: payload.mimeType || 'application/octet-stream',
+    });
+    return { ok: true, file, relPath: payload.relPath || relPath };
+  }
+
+
+  public async copyOrMove(
+    srcRelPath: string,
+    destDir: string,
+    mode: 'copy' | 'move',
+    currentDir?: string
+  ): Promise<DirectoryListingResponse & { targetRelPath?: string }> {
+    const res = await fetch('/api/files/copy-or-move', {
+      method: 'POST',
+      headers: this.gibHeaders(true),
+      body: JSON.stringify({
+        srcRelPath,
+        destDir,
+        mode,
+        currentDir: currentDir ?? destDir,
+      }),
+    });
+    const data = (await res.json()) as DirectoryListingResponse & { targetRelPath?: string };
+    this.notifyChanged();
+    return data;
+  }
+
+  public async listLinuxDownloads(): Promise<{
+    ok: boolean;
+    dir?: string;
+    entries: Array<{ name: string; isDir: boolean; sizeBytes: number; mtimeMs: number; ext: string }>;
+    error?: string;
+  }> {
+    if (isNativeAndroidApp()) return { ok: true, dir: 'Downloads', entries: [] };
+    const res = await fetch('/api/files/linux-downloads', {
+      headers: this.gibHeaders(false),
+    });
+    return (await res.json()) as {
+      ok: boolean;
+      dir?: string;
+      entries: Array<{ name: string; isDir: boolean; sizeBytes: number; mtimeMs: number; ext: string }>;
+      error?: string;
+    };
+  }
+
+  public async importLinuxDownload(
+    name: string,
+    destDir: string
+  ): Promise<DirectoryListingResponse & { importedRelPath?: string; fileName?: string }> {
+    const res = await fetch('/api/files/import-linux-download', {
+      method: 'POST',
+      headers: this.gibHeaders(true),
+      body: JSON.stringify({ name, destDir }),
+    });
+    const data = (await res.json()) as DirectoryListingResponse & {
+      importedRelPath?: string;
+      fileName?: string;
+    };
+    this.notifyChanged();
+    return data;
+  }
+
   public getStreamUrl(relPath: string): string {
     const uid = defaultOsBenutzerDomain.gibAktivenBenutzer().id;
     const tok = defaultOsZustandsClient.gibKontext().sessionToken;

@@ -706,8 +706,8 @@
   "messageList.speakMessage": "Leggi ad alta voce",
   "messageList.stopSpeakMessage": "Ferma lettura",
   "messageList.stoppedBeforeOutput": "La risposta è stata interrotta prima dell’inizio dell’output.",
-  "messageList.testFlashLiteBtn": "Prova subito con Gemini 3.1 Flash Lite",
-  "messageList.testFlashLiteShort": "Prova con Flash Lite",
+  "messageList.testFlashLiteBtn": "Passa al modello veloce",
+  "messageList.testFlashLiteShort": "Modello veloce",
   "messageList.thinkDeeperBtn": "Ragiona più a fondo",
   "messageList.thinkDeeperTitle": "Rigenera questa risposta con ragionamento profondo (High Reasoning)",
   "messageList.thinkingDone": "Mostra ragionamento",
@@ -1552,5 +1552,7 @@
   "wbTab.ui.yes": "Sì",
   "wbTab.vaultDiskIdb": "Disco Caveau + IndexedDB",
   "wbTab.versions": "versioni",
-  "wbTab.wordsRawVolume": "parole • Volume grezzo:"
+  "wbTab.wordsRawVolume": "parole • Volume grezzo:",
+  "composer.rucksackPillLabel": "AI Backpack",
+  "composer.rucksackPillTitle": "Shows context budget, knowledge index & active tools in the current AI request"
 }

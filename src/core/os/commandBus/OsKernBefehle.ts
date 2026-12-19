@@ -1,7 +1,8 @@
+import { dispatchOpenOsBibliothekar } from '../../../apps/bibliothekar/BibliothekarDockApp';
 import { dispatchToggleTigerenten } from '../../../components/os/OsTigerentenOverlay';
 import { synchronisiereAlleLaufzeitAppsInsOs } from '../../apps/LaufzeitDockBridge';
 import { dispatchToggleGlasSnake } from '../../../components/os/OsGlasSnakeOverlay';
-import { dispatchOpenOsKalender, dispatchOpenOsPapierkorb } from '../../../modules/osDock/osDockWorkspaceBridge';
+import { dispatchOpenOsDateimanager, dispatchOpenOsKalender, dispatchOpenOsPapierkorb } from '../../../modules/osDock/osDockWorkspaceBridge';
 import { translateGlobal } from '../../../i18n/LanguageContext';
 import { LANGUAGE_STORAGE_KEY } from '../../../i18n/translations';
 import { defaultFileManagerClient } from '../../../modules/fileManager/fileManagerClient';
@@ -21,8 +22,7 @@ function oeffneBuehne(stage: 'desktop' | 'easel' | 'whiteboard' | 'notes-todo', 
 }
 
 function oeffneHeimatUnterordner(dir: string, labelKey: string) {
-  window.dispatchEvent(new CustomEvent('matrixel:open-sidebar-files', { detail: { dir } }));
-  window.dispatchEvent(new CustomEvent('matrixel:fm-navigate', { detail: { dir } }));
+  dispatchOpenOsDateimanager(dir, Boolean(dir));
   return {
     ok: true,
     nachricht: translateGlobal('os.cmd.done.opened', { target: translateGlobal(labelKey) }),
@@ -66,6 +66,29 @@ export function initialisiereOsKernBefehle(): void {
       sprachMusterDe: ['skizzenbrett', 'skizzenatelier', 'skizze oeffnen', 'zeichnen'],
       sprachMusterEn: ['open whiteboard', 'sketch studio', 'open sketch'],
       fuehreAus: () => oeffneBuehne('whiteboard', 'os.cmd.stage.whiteboard'),
+    },
+    {
+      id: 'apps.bibliothekar',
+      kategorie: 'apps',
+      icon: '📚',
+      sicherheit: 'gruen',
+      titelKey: 'os.cmd.apps.bibliothekar',
+      sprachMusterDe: [
+        'bibliothekar',
+        'haus bibliothekar',
+        'bibliothek oeffnen',
+        'wissen durchsuchen',
+      ],
+      sprachMusterEn: [
+        'open librarian',
+        'house librarian',
+        'open library',
+        'search knowledge',
+      ],
+      fuehreAus: () => {
+        dispatchOpenOsBibliothekar();
+        return { ok: true, nachricht: translateGlobal('os.cmd.apps.bibliothekar') };
+      },
     },
     {
       id: 'stage.notes',
@@ -128,6 +151,20 @@ export function initialisiereOsKernBefehle(): void {
       fuehreAus: () => {
         dispatchToggleGlasSnake();
         return { ok: true, nachricht: translateGlobal('os.cmd.fun.glassSnake') };
+      },
+    },
+    {
+      id: 'app.filemanager',
+      kategorie: 'dateien',
+      icon: '📁',
+      sicherheit: 'gruen',
+      titelKey: 'os.cmd.app.filemanager',
+      statischerTitel: 'Dateimanager öffnen',
+      sprachMusterDe: ['dateimanager oeffnen', 'dateien oeffnen', 'ordner oeffnen', 'heimatordner oeffnen'],
+      sprachMusterEn: ['open file manager', 'open files', 'open folders'],
+      fuehreAus: () => {
+        dispatchOpenOsDateimanager('', false);
+        return { ok: true, nachricht: '📁 Dateimanager geöffnet' };
       },
     },
     {

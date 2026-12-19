@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { OsDockAnchorMenu } from './OsDockAnchorMenu';
 import { useOsDock } from './OsDockContext';
+import { defaultOsDockAppRegistry } from './OsDockAppRegistry';
 import { OsDockSnapFrame } from './OsDockSnapFrame';
 import { OsDockStripItem } from './OsDockStripItem';
 import {
@@ -390,6 +391,16 @@ export const OsDockZoneHost: React.FC<OsDockZoneHostProps> = ({
                         setOpenMenuPanelId(null);
                       }}
                     />
+                  }
+                  onSpawnInstance={
+                    defaultOsDockAppRegistry.kannNeueInstanzSpawnen(panel.id)
+                      ? () => {
+                          defaultOsDockAppRegistry.spawneNeueInstanz(panel.id);
+                        }
+                      : undefined
+                  }
+                  onSendToChat={() =>
+                    defaultOsDockAppRegistry.sendeFensterAnChat(panel.id, panel.title, panel.icon)
                   }
                   onHeaderPointerDown={(e) => startHeaderDragOrClick(e, panel.id, false)}
                   onStepDirection={(dir) => stepPanelDirection(panel.id, dir)}

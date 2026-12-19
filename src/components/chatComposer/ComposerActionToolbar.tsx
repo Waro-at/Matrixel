@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+import { defaultMxDateiDialog } from '../../modules/fileManager/MxDateiDialog';
 import type { ComposerCloudMeta } from './ChatComposerTypes';
 import type { ComposerTranslateFn } from './ChatComposerTypes';
 import React from 'react';
@@ -133,12 +135,19 @@ export const ComposerActionToolbar: React.FC<ComposerActionToolbarProps> = ({
               <button data-hebamme-spot="main-cmp-attach"
                 type="button"
                 onClick={() => {
-                  const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
-                  if (isTouch) {
+                  const isNativeMobile = Capacitor.isNativePlatform();
+                  if (isNativeMobile) {
                     setAttachMenuOpen((prev) => !prev);
                   } else {
-                    p2pSync.enterFilePickerOrBackgroundGrace(180_000, true);
-                    fileInputRef.current?.click();
+                    void (async () => {
+                      const picked = await defaultMxDateiDialog.openFile({
+                        title: 'Datei für den Chat auswählen (🔒 Privat geschützt)',
+                        forAi: true,
+                      });
+                      if (picked?.file) {
+                        await handleFiles([picked.file]);
+                      }
+                    })();
                   }
                 }}
                 className="mx-cmp-icon min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center text-[#444746] dark:text-[#C4C7C5] hover:bg-black/6 dark:hover:bg-white/8 transition-colors"

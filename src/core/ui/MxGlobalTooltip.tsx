@@ -8,10 +8,32 @@ interface ActiveTip {
   above: boolean;
 }
 
+function absorbNativeTitle(el: Element): void {
+  const raw = el.getAttribute('title');
+  if (raw === null) return;
+  const clean = raw.trim();
+  if (clean) {
+    el.setAttribute('data-mx-tip', clean);
+    if (!el.getAttribute('aria-label')) {
+      el.setAttribute('aria-label', clean);
+    }
+  } else {
+    el.removeAttribute('data-mx-tip');
+  }
+  el.removeAttribute('title');
+}
+
+function absorbSubtreeTitles(root: ParentNode): void {
+  if (root instanceof Element && root.hasAttribute('title')) {
+    absorbNativeTitle(root);
+  }
+  root.querySelectorAll?.('[title]').forEach(absorbNativeTitle);
+}
+
 /**
  * Globale Design-Tooltip-Engine für Matrixel OS:
- * Verwandelt alle nativen [title]-Attribute automatisch in einheitliche,
- * zum aktiven Design passende Tooltips (--mx-tooltip-bg/fg/border/radius/font).
+ * Überführt alle nativen [title]-Attribute dauerhaft in data-mx-tip,
+ * sodass der Browser niemals eigene ungestylte Doppel-Tooltips darüberlegt.
  */
 export const MxGlobalTooltip: React.FC = () => {
   const [tip, setTip] = useState<ActiveTip | null>(null);
@@ -19,49 +41,58 @@ export const MxGlobalTooltip: React.FC = () => {
   const currentElRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    // Auf reinen Touch-Geräten keine schwebenden Maus-Tooltips erzwingen
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-    const restoreNativeTitle = (el: HTMLElement | null) => {
-      if (!el) return;
-      const stashed = el.getAttribute('data-mx-tip');
-      if (stashed && !el.getAttribute('title')) {
-        el.setAttribute('title', stashed);
+    absorbSubtreeTitles(document.body);
+
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.type === 'attributes' && m.attributeName === 'title' && m.target instanceof Element) {
+          absorbNativeTitle(m.target);
+        } else if (m.type === 'childList') {
+          m.addedNodes.forEach((n) => {
+            if (n instanceof Element) absorbSubtreeTitles(n);
+          });
+        }
       }
-    };
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['title'],
+    });
 
     const clearTip = () => {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
       }
-      restoreNativeTitle(currentElRef.current);
       currentElRef.current = null;
       setTip(null);
     };
 
     const handlePointerOver = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
-      const target = (e.target as HTMLElement | null)?.closest?.('[title],[data-mx-tip]') as HTMLElement | null;
+      const rawTarget = e.target as HTMLElement | null;
+      if (rawTarget) absorbSubtreeTitles(rawTarget);
+      const target = rawTarget?.closest?.('[data-mx-tip],[title]') as HTMLElement | null;
       if (!target) {
         clearTip();
         return;
       }
+      if (target.hasAttribute('title')) absorbNativeTitle(target);
       if (target === currentElRef.current) return;
 
       clearTip();
-      const rawTitle = target.getAttribute('title') || target.getAttribute('data-mx-tip') || '';
-      const clean = rawTitle.trim();
+      const clean = (target.getAttribute('data-mx-tip') || '').trim();
       if (!clean) return;
 
-      // Natives Browser-Tooltip unterdrücken & Text zwischenspeichern
-      target.setAttribute('data-mx-tip', clean);
-      target.removeAttribute('title');
       currentElRef.current = target;
-
       timerRef.current = window.setTimeout(() => {
         if (!currentElRef.current || !document.body.contains(currentElRef.current)) return;
         const rect = currentElRef.current.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) return;
         const vw = window.innerWidth;
         const vh = window.innerHeight;
         const maxW = 280;
@@ -70,19 +101,29 @@ export const MxGlobalTooltip: React.FC = () => {
         const above = rect.bottom + 54 > vh && rect.top > 54;
         const y = above ? rect.top - 8 : rect.bottom + 8;
         setTip({ text: clean, x, y, above });
-      }, 280);
+      }, 260);
+    };
+
+    const handlePointerOut = (e: PointerEvent) => {
+      if (!currentElRef.current) return;
+      const related = e.relatedTarget as Node | null;
+      if (related && currentElRef.current.contains(related)) return;
+      clearTip();
     };
 
     const handlePointerDownOrScroll = () => clearTip();
 
     document.addEventListener('pointerover', handlePointerOver, true);
+    document.addEventListener('pointerout', handlePointerOut, true);
     document.addEventListener('pointerdown', handlePointerDownOrScroll, true);
     window.addEventListener('scroll', handlePointerDownOrScroll, true);
     window.addEventListener('blur', handlePointerDownOrScroll);
 
     return () => {
       clearTip();
+      observer.disconnect();
       document.removeEventListener('pointerover', handlePointerOver, true);
+      document.removeEventListener('pointerout', handlePointerOut, true);
       document.removeEventListener('pointerdown', handlePointerDownOrScroll, true);
       window.removeEventListener('scroll', handlePointerDownOrScroll, true);
       window.removeEventListener('blur', handlePointerDownOrScroll);
@@ -99,14 +140,11 @@ export const MxGlobalTooltip: React.FC = () => {
         left: `${tip.x}px`,
         top: `${tip.y}px`,
         transform: tip.above ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
-        backgroundColor: 'var(--mx-tooltip-bg)',
-        color: 'var(--mx-tooltip-fg)',
-        borderColor: 'var(--mx-tooltip-border)',
-        borderRadius: 'var(--mx-tooltip-radius, 12px)',
-        boxShadow: 'var(--mx-tooltip-shadow)',
-        fontFamily: 'var(--mx-font-sans, inherit)',
+        zIndex: 99999,
+        maxWidth: '280px',
+        pointerEvents: 'none',
       }}
-      className="z-[9995] pointer-events-none max-w-[280px] px-2.5 py-1.5 border text-[11.5px] font-medium leading-snug text-center backdrop-blur-md break-words"
+      className="mx-tooltip px-2.5 py-1.5 text-[11.5px] font-medium leading-snug text-center break-words select-none transition-opacity duration-100"
     >
       {tip.text}
     </div>,

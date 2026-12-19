@@ -1,3 +1,5 @@
+import { NotesBoardActionReceiptBus } from '../../services/notes/NotesBoardActionReceiptBus';
+import { computeTopNoteSortOrder, computeTopTodoSortOrder } from '../../services/notesTodoStorage';
 import { defaultOsUniversalTrashClient } from '../../core/os/trash/OsUniversalTrashClient';
 import React from 'react';
 import {
@@ -8,7 +10,7 @@ import {
   type NotesTodoCategory,
   type TodoItem,
 } from '../../services/notesTodoStorage';
-import { createLocalId } from './NotesBoardHelpers';
+import { NotesBoardChatFormatter, createLocalId, detectAutoTagsFromText } from './NotesBoardHelpers';
 
 export interface UseNotesBoardTodoAndListActionsParams {
   categories: NotesTodoCategory[];
@@ -25,6 +27,8 @@ export interface UseNotesBoardTodoAndListActionsParams {
   renameListIcon: string;
   newTodoText: string;
   newTodoImportant: boolean;
+  newTodoTags?: string[];
+  setNewTodoTags?: React.Dispatch<React.SetStateAction<string[]>>;
   newTodoDueAt: number | undefined;
   editingTodoId: string | null;
   todoTitleDraft: string;
@@ -72,6 +76,8 @@ export function useNotesBoardTodoAndListActions({
   renameListIcon,
   newTodoText,
   newTodoImportant,
+  newTodoTags = [],
+  setNewTodoTags,
   newTodoDueAt,
   editingTodoId,
   todoTitleDraft,
@@ -198,10 +204,18 @@ export function useNotesBoardTodoAndListActions({
 
   const handleDeleteList = (id: string) => {
     if (categories.length <= 1) return;
+    const catToTrash = categories.find((c) => c.id === id);
+    if (catToTrash) {
+      void defaultOsUniversalTrashClient.legeKategorieInPapierkorb(catToTrash);
+    }
     const next = categories.filter((c) => c.id !== id);
     persistCategories(next);
     if (activeCategoryId === id && next[0]) setActiveCategoryId(next[0].id);
     setConfirmDeleteListId(null);
+    if (catToTrash) {
+      setBackupToast(`🗑️ Liste „${catToTrash.name}“ in den Papierkorb gelegt`);
+      window.setTimeout(() => setBackupToast(null), 2600);
+    }
   };
 
   const handleAddTodo = (e: React.FormEvent) => {
@@ -219,6 +233,7 @@ export function useNotesBoardTodoAndListActions({
       text,
       done: false,
       important: newTodoImportant,
+      ...(detectAutoTagsFromText(text, newTodoTags).length > 0 ? { tags: detectAutoTagsFromText(text, newTodoTags) } : {}),
       ...(newTodoDueAt ? { dueAt: newTodoDueAt } : {}),
       sortOrder: minOrder - 10,
       createdAt: now,
@@ -227,6 +242,7 @@ export function useNotesBoardTodoAndListActions({
     updateActiveCategory((cat) => ({ ...cat, updatedAt: now, todos: [item, ...cat.todos] }));
     setNewTodoText('');
     setNewTodoImportant(false);
+    setNewTodoTags?.([]);
     setNewTodoDueAt(undefined);
     setShowNewTodoDueMenu(false);
   };
@@ -236,7 +252,23 @@ export function useNotesBoardTodoAndListActions({
     updateActiveCategory((cat) => ({
       ...cat,
       updatedAt: now,
-      todos: cat.todos.map((t) => (t.id === todoId ? { ...t, done: !t.done, updatedAt: now } : t)),
+      todos: cat.todos.map((t) => (t.id === todoId ? { ...t, done: !t.done, aiCreated: undefined, updatedAt: now } : t)),
+    }));
+  };
+
+  const handleToggleTodoTag = (todoId: string, tagId: string) => {
+    const now = Date.now();
+    updateActiveCategory((cat) => ({
+      ...cat,
+      updatedAt: now,
+      todos: cat.todos.map((t) => {
+        if (t.id !== todoId) return t;
+        const cur = new Set(t.tags || []);
+        if (cur.has(tagId)) cur.delete(tagId);
+        else cur.add(tagId);
+        return {
+    handleToggleTodoTag, ...t, tags: Array.from(cur), updatedAt: now };
+      }),
     }));
   };
 
@@ -380,27 +412,9 @@ export function useNotesBoardTodoAndListActions({
 
   const handleSendListToChat = () => {
     if (!activeCategory) return;
-    const lines: string[] = [`📋 **${activeCategory.icon} ${activeCategory.name}**`];
-    const openTodos = activeCategory.todos.filter((t) => !t.done);
-    const doneTodos = activeCategory.todos.filter((t) => t.done);
-    if (openTodos.length > 0) {
-      lines.push('\n**Offene Aufgaben:**');
-      for (const t of openTodos) lines.push(`- [ ] ${t.important ? '⭐ ' : ''}${t.text}`);
-    }
-    if (doneTodos.length > 0 && !hideCompletedTodos) {
-      lines.push('\n**Erledigt:**');
-      for (const t of doneTodos) lines.push(`- [x] ${t.text}`);
-    }
-    const activeNotes = activeCategory.notes.filter((n) => !n.archived);
-    if (activeNotes.length > 0) {
-      lines.push('\n**Notizen:**');
-      for (const n of activeNotes) {
-        lines.push(`- ${n.pinned || n.important ? '📌 ' : ''}**${n.title}**: ${n.content.trim()}`);
-      }
-    }
     window.dispatchEvent(
       new CustomEvent('matrixel:composer-insert-text', {
-        detail: { text: lines.join('\n') },
+        detail: { text: NotesBoardChatFormatter.formatCategoryForChat(activeCategory) },
       })
     );
     setSentToast(true);
@@ -429,7 +443,141 @@ export function useNotesBoardTodoAndListActions({
   };
 
 
+
+  const handleConvertTodoToNote = (todoId: string) => {
+    if (!activeCategory) return;
+    const todo = activeCategory.todos.find((t) => t.id === todoId);
+    if (!todo) return;
+    const now = Date.now();
+    const noteCard = {
+      id: createLocalId('note'),
+      title: todo.text.slice(0, 120),
+      content: todo.description?.trim() || '',
+      pinned: Boolean(todo.important),
+      important: Boolean(todo.important),
+      sortOrder: computeTopNoteSortOrder(activeCategory.notes),
+      color: 'default' as const,
+      updatedAt: now,
+    };
+    updateActiveCategory((cat) => ({
+      ...cat,
+      updatedAt: now,
+      todos: cat.todos.filter((t) => t.id !== todoId),
+      notes: [noteCard, ...cat.notes],
+    }));
+    setBackupToast('📌 Aufgabe in Notiz-Kärtchen umgewandelt');
+    window.setTimeout(() => setBackupToast(null), 2200);
+  };
+
+  const handleConvertNoteToTodo = (noteId: string) => {
+    if (!activeCategory) return;
+    const note = activeCategory.notes.find((n) => n.id === noteId);
+    if (!note) return;
+    const now = Date.now();
+    const newTodo: TodoItem = {
+      id: createLocalId('todo'),
+      text: (note.title || 'Aufgabe aus Notiz').trim(),
+      ...(note.content?.trim() ? { description: note.content.trim() } : {}),
+      done: false,
+      important: Boolean(note.important || note.pinned),
+      sortOrder: computeTopTodoSortOrder(activeCategory.todos),
+      createdAt: now,
+      updatedAt: now,
+    };
+    updateActiveCategory((cat) => ({
+      ...cat,
+      updatedAt: now,
+      notes: cat.notes.filter((n) => n.id !== noteId),
+      todos: [newTodo, ...cat.todos],
+    }));
+    setBackupToast('☑️ Notiz als Aufgabe auf Platz 1 übernommen');
+    window.setTimeout(() => setBackupToast(null), 2200);
+  };
+
+  const handleMergeActiveCategoryInto = (targetCategoryId: string) => {
+    if (!activeCategory || activeCategory.id === targetCategoryId) return;
+    const target = categories.find((c) => c.id === targetCategoryId);
+    if (!target) return;
+    const now = Date.now();
+    void defaultOsUniversalTrashClient.legeKategorieInPapierkorb(activeCategory);
+    const baseOrder = computeTopTodoSortOrder(target.todos, Math.max(1, activeCategory.todos.length));
+    const movedTodos = activeCategory.todos.map((t, idx) => ({
+      ...t,
+      sortOrder: baseOrder + idx * 10,
+      updatedAt: now,
+    }));
+    const movedNotes = activeCategory.notes.map((n) => ({ ...n, updatedAt: now }));
+    const next = categories
+      .filter((c) => c.id !== activeCategory.id)
+      .map((c) =>
+        c.id === targetCategoryId
+          ? {
+              ...c,
+              updatedAt: now,
+              todos: [...movedTodos, ...c.todos],
+              notes: [...movedNotes, ...c.notes],
+            }
+          : c
+      );
+    persistCategories(next);
+    setActiveCategoryId(targetCategoryId);
+    setBackupToast(`⇄ Mit „${target.name}“ zusammengeführt (Kopie im Papierkorb)`);
+    window.setTimeout(() => setBackupToast(null), 2800);
+  };
+
+  const handleAttachTodoImage = async (todoId: string, file: File) => {
+    if (!activeCategory || !file.type.startsWith('image/')) return;
+    try {
+      const dataUrl = await NotesBoardActionReceiptBus.compressImageFileToWebpDataUrl(file);
+      const now = Date.now();
+      const att = {
+        id: createLocalId('att'),
+        name: (file.name || 'Screenshot').slice(0, 72),
+        dataUrl,
+        createdAt: now,
+      };
+      updateActiveCategory((cat) => ({
+        ...cat,
+        updatedAt: now,
+        todos: cat.todos.map((t) =>
+          t.id === todoId
+            ? {
+                ...t,
+                attachments: [...(t.attachments ?? []).slice(0, 5), att],
+                aiCreated: undefined,
+                updatedAt: now,
+              }
+            : t
+        ),
+      }));
+      setExpandedTodoIds((prev) => ({ ...prev, [todoId]: true }));
+      setBackupToast('🖼️ Screenshot kompakt als WebP angehängt');
+      window.setTimeout(() => setBackupToast(null), 2200);
+    } catch {
+      setBackupToast('⚠️ Bild konnte nicht angehängt werden');
+      window.setTimeout(() => setBackupToast(null), 2200);
+    }
+  };
+
+  const handleRemoveTodoAttachment = (todoId: string, attachmentId: string) => {
+    const now = Date.now();
+    updateActiveCategory((cat) => ({
+      ...cat,
+      updatedAt: now,
+      todos: cat.todos.map((t) =>
+        t.id === todoId
+          ? {
+              ...t,
+              attachments: (t.attachments ?? []).filter((a) => a.id !== attachmentId),
+              updatedAt: now,
+            }
+          : t
+      ),
+    }));
+  };
+
   return {
+    handleToggleTodoTag,
     updateTodoItem,
     handleSetTodoDue,
     handleSnoozeTodo,
@@ -452,5 +600,10 @@ export function useNotesBoardTodoAndListActions({
     handleImportBackupJson,
     handleSendListToChat,
     toggleZenBoard,
+    handleConvertTodoToNote,
+    handleConvertNoteToTodo,
+    handleMergeActiveCategoryInto,
+    handleAttachTodoImage,
+    handleRemoveTodoAttachment,
   };
 }

@@ -22,6 +22,7 @@ import type { NoteSortMode, NoteViewLayout } from './NotesBoardHelpers';
 export interface BoardNotesPinwallProps {
   activeCategory: NotesTodoCategory;
   mobileSection: 'both' | 'todos' | 'notes';
+  isCompactColumn?: boolean;
   noteSearch: string;
   noteFilterImportant: boolean;
   noteFilterColor: NoteCardColor | 'all';
@@ -46,6 +47,7 @@ export interface BoardNotesPinwallProps {
 export const BoardNotesPinwall: React.FC<BoardNotesPinwallProps> = ({
   activeCategory,
   mobileSection,
+  isCompactColumn = false,
   noteSearch,
   noteFilterImportant,
   noteFilterColor,
@@ -69,7 +71,11 @@ export const BoardNotesPinwall: React.FC<BoardNotesPinwallProps> = ({
   return (
             <section
               className={`flex flex-col gap-3.5 ${
-                mobileSection === 'todos' ? 'hidden lg:flex' : 'flex'
+                (isCompactColumn && mobileSection === 'both' ? 'todos' : mobileSection) === 'todos'
+                  ? isCompactColumn
+                    ? 'hidden'
+                    : 'hidden lg:flex'
+                  : 'flex'
               }`}
             >
               {/* Obere Pinwand-Kopfzeile: Titel, Suche & + Neues Kärtchen */}

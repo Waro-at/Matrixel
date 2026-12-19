@@ -10,6 +10,7 @@ import { isNativeApp } from '../secureKeyStore';
 import { runNativeGeminiWebResearch } from '../nativeCloudClient';
 import { formatCurrentGermanDate } from './SystemPromptBuilder';
 import { getFirebaseAuthHeaders } from '../../firebase';
+import { defaultDatenschutzZoellner } from '../../core/orchester/DatenschutzZoellnerEngine';
 import { fetchTarget, normalizeBaseUrl } from './LocalEngineRouter';
 
 export interface StreamCallbacks {
@@ -232,7 +233,23 @@ export async function runLocalWebResearch(params: {
     return { contextText: '', sources: [] };
   }
 
-  const query = queryRes.query;
+  let query = queryRes.query;
+  if (query) {
+    const zoll = defaultDatenschutzZoellner.pruefeUndAnonymisiere(query, {
+      strengFuerWebSuche: true,
+    });
+    if (zoll.hatSensibleDaten) {
+      query = zoll.anonymisierterText;
+      callbacks.onStep?.({
+        id: 'zoellner-web-guard',
+        label:
+          lang === 'de'
+            ? '🛡️ Datenschutz-Zöllner: Suchanfrage anonymisiert (' + zoll.kurzZusammenfassungDe + ')'
+            : '🛡️ Privacy Guard: Search query anonymized (' + zoll.kurzZusammenfassungEn + ')',
+        status: 'done',
+      });
+    }
+  }
   const queryDetail = query
     ? translateKey(lang, 'llm.researchStepFormulate', { query })
     : urls.length > 0

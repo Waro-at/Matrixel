@@ -63,6 +63,8 @@ export function useChatScrollWindowing({
     });
   }, [messages[0]?.id]);
 
+  const activeJumpGuardUntilRef = useRef<number>(0);
+
   useEffect(() => {
     if (!queuedJump || messages.length === 0) return;
     let targetIdx = -1;
@@ -76,27 +78,72 @@ export function useChatScrollWindowing({
       const ql = queuedJump.highlightQuery.toLowerCase();
       targetIdx = messages.findIndex((m) => m.content.toLowerCase().includes(ql));
     }
-    if (targetIdx === -1) return;
+    if (targetIdx === -1) {
+      setQueuedJump(null);
+      return;
+    }
     const neededDomCount = Math.min(messages.length, messages.length - targetIdx + 8);
     if (domVisibleCount < neededDomCount) {
-      setDomVisibleCount(Math.min(messages.length, neededDomCount));
+      activeJumpGuardUntilRef.current = Date.now() + 1800;
+      setDomVisibleCount(neededDomCount);
       return;
     }
     const targetMsg = messages[targetIdx];
-    const tmr = window.setTimeout(() => {
+    // Sofort aus der Queue nehmen, damit Streaming-Updates von messages NIEMALS erneut zurückspringen!
+    setQueuedJump(null);
+    activeJumpGuardUntilRef.current = Date.now() + 1500;
+
+    const alignToMessageTop = () => {
+      const container =
+        scrollContainerRef?.current ??
+        (listRootRef.current?.closest('.overflow-y-auto') as HTMLElement | null);
       const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(targetMsg.id) : targetMsg.id;
       const el = listRootRef.current?.querySelector('[data-mx-msg-id="' + esc + '"]') as HTMLElement | null;
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (!el) return false;
+      if (container) {
+        const cRect = container.getBoundingClientRect();
+        const eRect = el.getBoundingClientRect();
+        const nextTop = Math.max(0, container.scrollTop + (eRect.top - cRect.top) - 16);
+        container.scrollTo({ top: nextTop, behavior: 'auto' });
+        prevScrollTopRef.current = container.scrollTop;
+        prevScrollHeightRef.current = container.scrollHeight;
+        wasNearBottomBeforeCollapseRef.current =
+          container.scrollHeight - container.scrollTop - container.clientHeight < 140;
+      } else {
+        el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
+      return true;
+    };
+
+    const tmr1 = window.setTimeout(() => {
+      if (alignToMessageTop()) {
         setHighlightedMsgId(targetMsg.id);
+        window.setTimeout(() => alignToMessageTop(), 60);
         window.setTimeout(() => {
           setHighlightedMsgId((curr) => (curr === targetMsg.id ? null : curr));
         }, 2800);
-        setQueuedJump(null);
       }
-    }, 55);
+    }, 35);
+    return () => window.clearTimeout(tmr1);
+    // WICHTIG: Nicht an [messages] (Referenz bei jedem Token!) hängen, sondern nur an Länge & domVisibleCount!
+  }, [queuedJump, messages.length, domVisibleCount, scrollContainerRef]);
+
+  // Auto-DOM-Shrink: Wenn nach einem Perlen-Sprung wieder ganz unten gearbeitet wird, DOM auf 80 Nachrichten schrumpfen (0% Ruckeln!)
+  useEffect(() => {
+    if (queuedJump || domVisibleCount <= 80) return;
+    const container =
+      scrollContainerRef?.current ??
+      (listRootRef.current?.closest('.overflow-y-auto') as HTMLElement | null);
+    if (!container) return;
+    const tmr = window.setTimeout(() => {
+      if (Date.now() < activeJumpGuardUntilRef.current) return;
+      const dist = container.scrollHeight - container.scrollTop - container.clientHeight;
+      if (dist < 110 && domVisibleCount > 80) {
+        setDomVisibleCount(80);
+      }
+    }, 900);
     return () => window.clearTimeout(tmr);
-  }, [queuedJump, messages, domVisibleCount]);
+  }, [messages.length, domVisibleCount, queuedJump, scrollContainerRef]);
   const visibleMessages = React.useMemo(
     () => (hiddenOlderDomCount > 0 ? messages.slice(hiddenOlderDomCount) : messages),
     [messages, hiddenOlderDomCount]
@@ -191,6 +238,13 @@ export function useChatScrollWindowing({
       const distanceToBottom =
         container.scrollHeight - container.scrollTop - currentHeight;
       wasNearBottomBeforeCollapseRef.current = distanceToBottom < 140;
+      if (
+        distanceToBottom < 90 &&
+        domVisibleCount > 96 &&
+        Date.now() > activeJumpGuardUntilRef.current
+      ) {
+        setDomVisibleCount(80);
+      }
       setShowScrollToBottom((prev) => (prev ? distanceToBottom > 120 : distanceToBottom > 200));
       setShowScrollToMessageTop(container.scrollTop > 80);
 

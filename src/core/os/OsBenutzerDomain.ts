@@ -5,6 +5,7 @@ import {
   setE2EEPassphrase,
 } from '../../services/cryptoService';
 import { setSupabaseRoomId } from '../../supabase';
+import { defaultSyncRaumWaechter } from '../../services/heimSync/SyncRaumWaechter';
 import { defaultVerbindungenNetzwerkDomain } from '../settings/VerbindungenNetzwerkDomain';
 import { defaultOsZustandsClient } from './storage/OsZustandsClient';
 
@@ -83,7 +84,11 @@ export class OsBenutzerDomain {
   private zustand: OsBenutzerZustand;
 
   public constructor() {
+    const migriert = defaultSyncRaumWaechter.stelleGemeinsamEinmaligSicher();
     this.zustand = this.ladeLokalenZustand();
+    if (migriert) {
+      this.aktivierePassendenRaumUndSchluessel();
+    }
     void defaultOsZustandsClient.setzeAktiveSitzung(this.zustand.aktiverBenutzerId);
   }
 
@@ -164,12 +169,11 @@ export class OsBenutzerDomain {
   }
 
   public gibEffektivenSyncRaum(): string {
-    const netz = defaultVerbindungenNetzwerkDomain.ladeZustand();
-    const basis = (netz.heimRaumName || 'waro-heimat').trim() || 'waro-heimat';
-    if (this.zustand.aktiverRaumModus === 'gemeinsam') {
-      return basis;
-    }
-    return `${basis}--${this.gibAktivenBenutzer().id}`;
+    return defaultSyncRaumWaechter.berechneEffektivenHeimRaum(
+      undefined,
+      this.zustand.aktiverRaumModus,
+      this.zustand.aktiverBenutzerId
+    );
   }
 
   /**

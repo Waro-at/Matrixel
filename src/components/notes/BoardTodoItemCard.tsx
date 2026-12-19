@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { defaultMxDateiDialog } from '../../modules/fileManager/MxDateiDialog';
+import { BOARD_TODO_TAGS, detectAutoTagsFromText } from './NotesBoardHelpers';
 import React from 'react';
 import {
   ArrowRightLeft,
@@ -17,8 +20,10 @@ import {
   exportTodoToAndroidCalendar,
   formatTodoDueBadge,
   type NotesTodoCategory,
+  type TodoImageAttachment,
   type TodoItem,
 } from '../../services/notesTodoStorage';
+import { BoardTodoAttachmentsStrip } from './BoardTodoAttachmentsStrip';
 import { MxSelect } from '../../core/ui/MxSelect';
 import { TodoActionMenu } from './BoardItemActionMenu';
 
@@ -46,6 +51,7 @@ export interface BoardTodoItemCardProps {
   handleStartEditTodo: (todo: TodoItem) => void;
   handleSaveTodoEdit: (todoId: string) => void;
   handleToggleTodoImportant: (todoId: string) => void;
+  handleToggleTodoTag?: (todoId: string, tagId: string) => void;
   handleDeleteTodo: (todoId: string) => void;
   handleMoveTodo: (todoId: string, dir: -1 | 1) => void;
   handleMoveTodoToOtherCategory: (todoId: string, targetCategoryId: string) => void;
@@ -53,6 +59,10 @@ export interface BoardTodoItemCardProps {
   handleSnoozeTodo: (categoryId: string, todoId: string, minutes: number) => void;
   handleDropTodoOn: (targetTodoId: string) => void;
   requestBrowserNotificationPermission: () => void;
+  handleConvertTodoToNote?: (todoId: string) => void;
+  handleAttachTodoImage?: (todoId: string, file: File) => void;
+  handleRemoveTodoAttachment?: (todoId: string, attachmentId: string) => void;
+  onPreviewAttachment?: (att: TodoImageAttachment) => void;
 }
 
 export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
@@ -79,6 +89,7 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
   handleStartEditTodo,
   handleSaveTodoEdit,
   handleToggleTodoImportant,
+  handleToggleTodoTag,
   handleDeleteTodo,
   handleMoveTodo,
   handleMoveTodoToOtherCategory,
@@ -86,7 +97,12 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
   handleSnoozeTodo,
   handleDropTodoOn,
   requestBrowserNotificationPermission,
+  handleConvertTodoToNote,
+  handleAttachTodoImage,
+  handleRemoveTodoAttachment,
+  onPreviewAttachment,
 }) => {
+  const quickFileInputRef = React.useRef<HTMLInputElement | null>(null);
                     const hasDesc = Boolean(todo.description?.trim());
                     const isExpanded = Boolean(expandedTodoIds[todo.id]);
                     const isEditing = editingTodoId === todo.id;
@@ -152,18 +168,50 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
                           <div className="flex-1 min-w-[155px] flex flex-col gap-1">
                             <span
                               onClick={() => handleToggleExpandTodo(todo, false)}
-                              title={!isExpanded && todo.description ? todo.description : 'Antippen für Details'}
+                              title={todo.description ? `${detectAutoTagsFromText(todo.text, todo.tags || []).map((tgId) => {
+                                const meta = BOARD_TODO_TAGS.find((m) => m.id === tgId);
+                                if (!meta) return null;
+                                return (
+                                  <span
+                                    key={tgId}
+                                    title={`Tag: ${meta.label}`}
+                                    className="mr-1.5 inline-flex items-center rounded-full bg-black/[0.06] dark:bg-white/[0.1] px-1.5 py-0.2 text-[10px] font-semibold align-middle"
+                                  >
+                                    {meta.emoji} {meta.label}
+                                  </span>
+                                );
+                              })}
+                              {todo.text} — ${todo.description}` : todo.text}
                               className={`text-sm font-medium leading-snug cursor-pointer break-words ${
                                 todo.done
                                   ? 'line-through text-[var(--lumina-text-muted)]'
                                   : 'text-[var(--lumina-text)]'
                               }`}
                             >
+                              {todo.aiCreated && !todo.done && (
+                                <span
+                                  title="Neu von der KI eingetragen"
+                                  className="mr-1.5 inline-flex items-center rounded-full bg-[var(--lumina-accent-soft)] px-1.5 py-0.2 text-[10px] font-semibold text-[var(--lumina-accent-text)] align-middle"
+                                >
+                                  ✨ KI
+                                </span>
+                              )}
                               {todo.text}
                               {hasDesc && (
                                 <FileText className="w-3.5 h-3.5 inline-block ml-1.5 opacity-55 align-text-bottom" />
                               )}
                             </span>
+                            {!isExpanded && !isEditing && (todo.attachments?.length ?? 0) > 0 && (
+                              <BoardTodoAttachmentsStrip
+                                attachments={todo.attachments}
+                                onRemoveAttachment={
+                                  handleRemoveTodoAttachment
+                                    ? (attId) => handleRemoveTodoAttachment(todo.id, attId)
+                                    : undefined
+                                }
+                                onPreviewAttachment={onPreviewAttachment}
+                              />
+                            )}
                             {(() => {
                               const dueInfo = formatTodoDueBadge(todo.dueAt, todo.snoozedUntil);
                               if (!dueInfo) return null;
@@ -223,6 +271,19 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
                               />
                             </button>
 
+                            {handleAttachTodoImage && (
+                              <input
+                                ref={quickFileInputRef}
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) handleAttachTodoImage(todo.id, f);
+                                  e.currentTarget.value = '';
+                                }}
+                              />
+                            )}
                             <TodoActionMenu
                               hasDue={Boolean(todo.dueAt || todo.snoozedUntil)}
                               hasDescription={hasDesc}
@@ -235,6 +296,28 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
                               }
                               onToggleExpand={() => handleToggleExpandTodo(todo, false)}
                               onMove={(dir) => handleMoveTodo(todo.id, dir)}
+                              onConvertToNote={
+                                handleConvertTodoToNote ? () => handleConvertTodoToNote(todo.id) : undefined
+                              }
+                              onAttachImage={
+                                handleAttachTodoImage ? () => {
+                                    if (Capacitor.isNativePlatform()) {
+                                      quickFileInputRef.current?.click();
+                                      return;
+                                    }
+                                    void defaultMxDateiDialog
+                                      .openFile({
+                                        title: 'Bild an Aufgabe anhängen',
+                                        initialDir: 'Screenshots',
+                                        acceptExtensions: ['.png', '.jpg', '.jpeg', '.webp'],
+                                      })
+                                      .then((r) => {
+                                        if (r?.file && handleAttachTodoImage) {
+                                          handleAttachTodoImage(todo.id, r.file);
+                                        }
+                                      });
+                                  } : undefined
+                              }
                               onDelete={() => handleDeleteTodo(todo.id)}
                             />
                           </div>
@@ -386,7 +469,17 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
                                         handleSaveTodoEdit(todo.id);
                                       }
                                     }}
-                                    placeholder="Optionale Notizen oder Details zur Aufgabe…"
+                                    onPaste={(e) => {
+                                      if (!handleAttachTodoImage) return;
+                                      const items = Array.from(e.clipboardData?.items ?? []);
+                                      const imgItem = items.find((it) => it.type.startsWith('image/'));
+                                      const f = imgItem?.getAsFile();
+                                      if (f) {
+                                        e.preventDefault();
+                                        handleAttachTodoImage(todo.id, f);
+                                      }
+                                    }}
+                                    placeholder="Optionale Details… (Tipp: Mit Strg+V direkt Screenshot einfügen!)"
                                     rows={2}
                                     className="w-full rounded-xl bg-[var(--lumina-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--lumina-text)] placeholder:text-[var(--lumina-text-muted)] focus:outline-none border border-[var(--lumina-border)]/50 focus:border-[var(--lumina-accent)] resize-y"
                                   />
@@ -447,6 +540,19 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
                                 </div>
                               </div>
                             )}
+                            <BoardTodoAttachmentsStrip
+                              attachments={todo.attachments}
+                              showUploadButton={Boolean(handleAttachTodoImage)}
+                              onAttachFile={
+                                handleAttachTodoImage ? (f) => handleAttachTodoImage(todo.id, f) : undefined
+                              }
+                              onRemoveAttachment={
+                                handleRemoveTodoAttachment
+                                  ? (attId) => handleRemoveTodoAttachment(todo.id, attId)
+                                  : undefined
+                              }
+                              onPreviewAttachment={onPreviewAttachment}
+                            />
                           </div>
                         )}
                       </div>

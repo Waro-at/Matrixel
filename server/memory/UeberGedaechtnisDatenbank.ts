@@ -100,6 +100,26 @@ const STANDARD_KARTEN: WissensKarte[] = [
   },
 ];
 
+export interface UeberGedaechtnisSuchTreffer {
+  quelle: 'memory_db' | 'readmes';
+  id: string;
+  titel: string;
+  kategorie: string;
+  kurzEssenz: string;
+  inhalt: string;
+  gesperrt: boolean;
+  updatedAt: number;
+  score: number;
+}
+
+function normalisiereTitelSchluessel(titel: string): string {
+  return String(titel || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9äöüß]+/gi, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
 export class UeberGedaechtnisDatenbank {
   private readonly dbPfad: string;
   private readonly projektWurzel: string;
@@ -112,6 +132,83 @@ export class UeberGedaechtnisDatenbank {
     this.projektWurzel = process.cwd();
   }
 
+  private verschmelzeZweiKarten(a: WissensKarte, b: WissensKarte): WissensKarte {
+    const stdIds = new Set(STANDARD_KARTEN.map((k) => k.id));
+    const aIstStd = stdIds.has(a.id);
+    const bIstStd = stdIds.has(b.id);
+    const aNeuer = (a.updatedAt || 0) >= (b.updatedAt || 0);
+
+    const primaer = aIstStd && !bIstStd ? a : bIstStd && !aIstStd ? b : aNeuer ? a : b;
+    const sekundaer = primaer === a ? b : a;
+
+    const inhalt =
+      (primaer.inhalt || '').length >= (sekundaer.inhalt || '').length
+        ? primaer.inhalt
+        : sekundaer.inhalt;
+    const kurzEssenz =
+      (primaer.kurzEssenz || '').length >= (sekundaer.kurzEssenz || '').length
+        ? primaer.kurzEssenz
+        : sekundaer.kurzEssenz;
+
+    return {
+      id: aIstStd ? a.id : bIstStd ? b.id : a.gesperrt && !b.gesperrt ? a.id : primaer.id,
+      titel: primaer.titel || sekundaer.titel,
+      kategorie: primaer.kategorie || sekundaer.kategorie || 'notiz',
+      kurzEssenz: (kurzEssenz || '').trim(),
+      inhalt: (inhalt || '').trim(),
+      gesperrt: Boolean(a.gesperrt || b.gesperrt),
+      immerImPrompt: Boolean(a.immerImPrompt || b.immerImPrompt),
+      updatedAt: Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now()),
+    };
+  }
+
+  public bereinigeDuplikate(rohKarten: WissensKarte[]): {
+    karten: WissensKarte[];
+    entfernteDuplikate: number;
+  } {
+    const nachId = new Map<string, WissensKarte>();
+    let entfernte = 0;
+
+    for (const k of rohKarten) {
+      if (!k || typeof k.id !== 'string' || typeof k.titel !== 'string') continue;
+      const saubereId = k.id.trim();
+      const saubererTitel = k.titel.trim();
+      if (!saubereId || !saubererTitel) continue;
+      const normKarte: WissensKarte = {
+        ...k,
+        id: saubereId,
+        titel: saubererTitel,
+        kategorie: k.kategorie || 'notiz',
+        kurzEssenz: String(k.kurzEssenz || '').trim(),
+        inhalt: String(k.inhalt || '').trim(),
+        gesperrt: Boolean(k.gesperrt),
+        immerImPrompt: k.immerImPrompt ?? true,
+        updatedAt: Number(k.updatedAt) || Date.now(),
+      };
+      const existierend = nachId.get(saubereId);
+      if (existierend) {
+        nachId.set(saubereId, this.verschmelzeZweiKarten(existierend, normKarte));
+        entfernte += 1;
+      } else {
+        nachId.set(saubereId, normKarte);
+      }
+    }
+
+    const nachTitel = new Map<string, WissensKarte>();
+    for (const k of nachId.values()) {
+      const titelKey = k.kategorie + '::' + normalisiereTitelSchluessel(k.titel);
+      const existierend = nachTitel.get(titelKey);
+      if (existierend && normalisiereTitelSchluessel(k.titel).length >= 6) {
+        nachTitel.set(titelKey, this.verschmelzeZweiKarten(existierend, k));
+        entfernte += 1;
+      } else {
+        nachTitel.set(titelKey, k);
+      }
+    }
+
+    return { karten: Array.from(nachTitel.values()), entfernteDuplikate: entfernte };
+  }
+
   public ladeKarten(): WissensKarte[] {
     try {
       if (!fs.existsSync(this.dbPfad)) {
@@ -119,17 +216,20 @@ export class UeberGedaechtnisDatenbank {
         return [...STANDARD_KARTEN];
       }
       const raw = JSON.parse(fs.readFileSync(this.dbPfad, 'utf8')) as DatenbankDatei;
-      const karten = Array.isArray(raw.cards) ? raw.cards : [];
-      const vorhandeneIds = new Set(karten.map((k) => k.id));
+      const rohKarten = Array.isArray(raw.cards) ? [...raw.cards] : [];
+      const vorhandeneIds = new Set(rohKarten.map((k) => k?.id));
       let geaendert = false;
       for (const std of STANDARD_KARTEN) {
         if (!vorhandeneIds.has(std.id)) {
-          karten.push(std);
+          rohKarten.push(std);
           geaendert = true;
         }
       }
-      if (geaendert) this.speichereKarten(karten);
-      return karten;
+      const bereinigt = this.bereinigeDuplikate(rohKarten);
+      if (geaendert || bereinigt.entfernteDuplikate > 0) {
+        this.speichereKarten(bereinigt.karten);
+      }
+      return bereinigt.karten;
     } catch {
       return [...STANDARD_KARTEN];
     }
@@ -169,7 +269,7 @@ export class UeberGedaechtnisDatenbank {
     const daten = this.leseRohDatei();
     const alle = daten.toolNotes || {};
     const liste = Array.isArray(alle[werkzeugId]) ? alle[werkzeugId] : [];
-    const eintrag = `[${new Date().toLocaleDateString('de-AT')}] ${notiz.trim()}`;
+    const eintrag = '[' + new Date().toLocaleDateString('de-AT') + '] ' + notiz.trim();
     if (!liste.includes(eintrag)) liste.unshift(eintrag);
     alle[werkzeugId] = liste.slice(0, 20);
     this.speichereKarten(this.ladeKarten(), alle);
@@ -181,12 +281,22 @@ export class UeberGedaechtnisDatenbank {
     erlaubeGesperrteAenderung = false
   ): { ok: boolean; error?: string; card?: WissensKarte } {
     const karten = this.ladeKarten();
-    const idx = karten.findIndex((k) => k.id === eingabe.id);
+    const zielTitelNorm = normalisiereTitelSchluessel(eingabe.titel);
+    const zielKat = eingabe.kategorie;
+    let idx = karten.findIndex((k) => k.id === eingabe.id.trim());
+    if (idx === -1 && zielTitelNorm.length >= 6) {
+      idx = karten.findIndex(
+        (k) =>
+          normalisiereTitelSchluessel(k.titel) === zielTitelNorm &&
+          (!zielKat || k.kategorie === zielKat)
+      );
+    }
     if (idx !== -1 && karten[idx].gesperrt && !erlaubeGesperrteAenderung) {
       return { ok: false, error: 'Karte ist schreibgeschützt (🔒).' };
     }
+    const effektiveId = idx !== -1 ? karten[idx].id : eingabe.id.trim();
     const neu: WissensKarte = {
-      id: eingabe.id.trim(),
+      id: effektiveId,
       titel: eingabe.titel.trim(),
       kategorie: eingabe.kategorie || karten[idx]?.kategorie || 'notiz',
       kurzEssenz: (eingabe.kurzEssenz ?? karten[idx]?.kurzEssenz ?? '').trim(),
@@ -197,7 +307,8 @@ export class UeberGedaechtnisDatenbank {
     };
     if (idx === -1) karten.push(neu);
     else karten[idx] = neu;
-    this.speichereKarten(karten);
+    const bereinigt = this.bereinigeDuplikate(karten);
+    this.speichereKarten(bereinigt.karten);
     return { ok: true, card: neu };
   }
 
@@ -223,9 +334,9 @@ export class UeberGedaechtnisDatenbank {
         lokal.set(fk.id, fk);
       }
     }
-    const ergebnis = Array.from(lokal.values());
-    this.speichereKarten(ergebnis);
-    return ergebnis;
+    const bereinigt = this.bereinigeDuplikate(Array.from(lokal.values()));
+    this.speichereKarten(bereinigt.karten);
+    return bereinigt.karten;
   }
 
   public scanneModulReadmes(): ModulReadmeInfo[] {
@@ -258,19 +369,94 @@ export class UeberGedaechtnisDatenbank {
     return funde;
   }
 
+  public leseModulReadmeVolltext(modulPfad: string): string {
+    try {
+      const sicherRel = modulPfad.replace(/\\/g, '/').replace(/^\/+/, '');
+      const voll = path.resolve(this.projektWurzel, sicherRel);
+      if (!voll.startsWith(this.projektWurzel + path.sep) || !voll.endsWith('README.md')) {
+        return '';
+      }
+      return fs.existsSync(voll) ? fs.readFileSync(voll, 'utf8').trim() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  public sucheKartenUndReadmes(suchbegriff: string, limit = 12): UeberGedaechtnisSuchTreffer[] {
+    const woerter = String(suchbegriff || '')
+      .toLowerCase()
+      .split(/\s+/)
+      .map((w) => w.trim())
+      .filter((w) => w.length >= 2 && w !== '*');
+
+    const treffer: UeberGedaechtnisSuchTreffer[] = [];
+    for (const k of this.ladeKarten()) {
+      const heuhaufen = (k.id + ' ' + k.titel + ' ' + k.kategorie + ' ' + k.kurzEssenz + ' ' + k.inhalt).toLowerCase();
+      let score = woerter.length === 0 ? 1 : 0;
+      for (const w of woerter) {
+        if (k.titel.toLowerCase().includes(w) || k.id.toLowerCase().includes(w)) score += 5;
+        else if (k.kurzEssenz.toLowerCase().includes(w)) score += 3;
+        else if (heuhaufen.includes(w)) score += 1;
+      }
+      if (score > 0) {
+        treffer.push({
+          quelle: 'memory_db',
+          id: k.id,
+          titel: k.titel,
+          kategorie: k.kategorie,
+          kurzEssenz: k.kurzEssenz,
+          inhalt: k.inhalt,
+          gesperrt: Boolean(k.gesperrt),
+          updatedAt: k.updatedAt || 0,
+          score,
+        });
+      }
+    }
+
+    for (const r of this.scanneModulReadmes()) {
+      const volltext = this.leseModulReadmeVolltext(r.modulPfad);
+      const heuhaufen = (r.modulPfad + ' ' + r.titel + ' ' + r.zusammenfassung + ' ' + volltext).toLowerCase();
+      let score = woerter.length === 0 ? 1 : 0;
+      for (const w of woerter) {
+        if (r.modulPfad.toLowerCase().includes(w) || r.titel.toLowerCase().includes(w)) score += 5;
+        else if (heuhaufen.includes(w)) score += 2;
+      }
+      if (score > 0) {
+        treffer.push({
+          quelle: 'readmes',
+          id: r.modulPfad,
+          titel: '📖 ' + r.titel,
+          kategorie: 'modul-readme',
+          kurzEssenz: r.zusammenfassung,
+          inhalt: volltext.slice(0, 3500),
+          gesperrt: true,
+          updatedAt: r.updatedAt,
+          score,
+        });
+      }
+    }
+
+    return treffer
+      .sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt)
+      .slice(0, Math.max(1, Math.min(40, limit)));
+  }
+
   public baueKompaktenPromptIndex(): string {
     const karten = this.ladeKarten().filter((k) => k.immerImPrompt);
     const readmes = this.scanneModulReadmes();
     const zeilen: string[] = [
       '[🗄️ Über-Gedächtnis Wissens-Datenbank (Server-Tresor, Token-Spar-Index)]',
+      'Hinweis: Hier stehen nur 1-Zeilen-Essenzen. Für ausführliche Details, Pfade, Rezepte, Modul-READMEs, freigegebene Notizen/To-Dos oder Heimat-Dateien rufe bei Bedarf das Tool "lookup_knowledge" auf!',
     ];
     for (const k of karten) {
-      zeilen.push(`• ${k.titel}${k.gesperrt ? ' [🔒]' : ''}: ${k.kurzEssenz}`);
+      zeilen.push('• ' + k.titel + (k.gesperrt ? ' [🔒]' : '') + ': ' + k.kurzEssenz);
     }
     if (readmes.length > 0) {
       zeilen.push(
-        `• Modul-READMEs (${readmes.length}): ` +
-          readmes.map((r) => `${r.modulPfad} (${r.titel})`).join(' | ')
+        '• Modul-READMEs (' +
+          readmes.length +
+          '): ' +
+          readmes.map((r) => r.modulPfad + ' (' + r.titel + ')').join(' | ')
       );
     }
     return zeilen.join('\n');

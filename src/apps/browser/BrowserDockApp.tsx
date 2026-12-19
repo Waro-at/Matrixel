@@ -387,6 +387,9 @@ const BrowserSurface: React.FC<{ startUrl?: string; onUpdateTitle?: (t: string) 
 };
 
 export class BrowserDockApp extends MatrixelDockApp {
+  public override erzeugeNeueInstanz(neueId: string): MatrixelDockApp {
+    return new BrowserDockApp(neueId, this.startUrl);
+  }
   private readonly startUrl?: string;
 
   public constructor(id = 'browser', startUrl?: string) {

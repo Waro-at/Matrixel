@@ -1,4 +1,6 @@
 import { defaultOsZustandsClient } from '../os/storage/OsZustandsClient';
+import { ALL_CURATED_CLOUD_MODELS } from '../../services/llm/cloudModelCatalogData';
+import { defaultKiAuswahlSpeicher } from './KiAuswahlSpeicher';
 import {
   defaultModelCapabilityParser,
   type CapabilityProviderId,
@@ -241,6 +243,70 @@ export class ModelCapabilityRegistry {
     const exact = this.getExact(provider, modelId);
     if (exact) return exact;
     return defaultModelCapabilityParser.buildHeuristicFallback(provider, modelId);
+  }
+
+  /**
+   * Zentrale, konstantenfreie Prüfung über Katalog-Metadaten & Provider-Capabilities,
+   * ob ein Modell ein dediziertes Bildgenerierungs-Modell ist.
+   */
+  public isImageGenerationModel(
+    rawModelId?: string | null,
+    providerHint?: CapabilityProviderId
+  ): boolean {
+    const clean = String(rawModelId ?? '').trim();
+    if (!clean) return false;
+    const colonIdx = clean.indexOf(':');
+    let inferredProvider: CapabilityProviderId = providerHint ?? 'gemini';
+    let plainId = clean;
+    if (
+      colonIdx > 0 &&
+      /^(gemini|openrouter|openai|anthropic|mistral|ollama|openai-compatible)$/.test(
+        clean.slice(0, colonIdx)
+      )
+    ) {
+      inferredProvider = clean.slice(0, colonIdx) as CapabilityProviderId;
+      plainId = clean.slice(colonIdx + 1);
+    }
+    const catalogHit = ALL_CURATED_CLOUD_MODELS.find(
+      (m) => m.id === plainId || m.id === clean
+    );
+    if (catalogHit?.category === 'image') return true;
+
+    const exact =
+      this.getExact(inferredProvider, plainId) ?? this.getExact(inferredProvider, clean);
+    if (exact) {
+      const outMods = exact.outputModalities ?? [];
+      if (outMods.includes('image') && !outMods.includes('text')) return true;
+      if (exact.supportsImageGen && !exact.supportsTools && !exact.supportsThinking) return true;
+    }
+
+    const fallback = defaultModelCapabilityParser.buildHeuristicFallback(
+      inferredProvider,
+      plainId
+    );
+    const fOut = fallback.outputModalities ?? [];
+    return Boolean(fOut.includes('image') && !fOut.includes('text'));
+  }
+
+  /**
+   * Liefert dynamisch das bevorzugte Bildgenerierungs-Modell aus Benutzerauswahl (Orts-Speicher)
+   * oder dem Modell-Katalog – ohne hartcodierte Modellnamen in Hooks/Komponenten.
+   */
+  public resolvePreferredImageGenModel(currentModelId?: string | null): string {
+    if (currentModelId && this.isImageGenerationModel(currentModelId)) {
+      return currentModelId;
+    }
+    const savedEasel = defaultKiAuswahlSpeicher.gibOrtAuswahl('easel');
+    if (savedEasel && this.isImageGenerationModel(savedEasel)) {
+      const colonIdx = savedEasel.indexOf(':');
+      return colonIdx > 0 ? savedEasel.slice(colonIdx + 1) : savedEasel;
+    }
+    const firstCatalogImage = ALL_CURATED_CLOUD_MODELS.find(
+      (m) => m.provider === 'gemini' && m.category === 'image'
+    );
+    if (firstCatalogImage) return firstCatalogImage.id;
+    const anyCatalogImage = ALL_CURATED_CLOUD_MODELS.find((m) => m.category === 'image');
+    return anyCatalogImage?.id ?? '';
   }
 }
 

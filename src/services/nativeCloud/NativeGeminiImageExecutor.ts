@@ -3,12 +3,12 @@ import type { Attachment } from '../../types/chat';
 import { nativeFetch } from '../nativeHttp';
 import {
   ALLOWED_ASPECT_RATIOS,
-  DIRECT_IMAGE_MODELS,
+  isDirectGeminiImageModel,
   GEMINI_REST_BASE,
   type NativePayloadAttachment,
   type NativeStreamCallbacks,
 } from './nativeCloudTypes';
-import { formatGeminiErrorMessage } from './NativeCloudHelpers';
+import { formatGeminiErrorMessage, resolveNativeLiveGeminiCandidates } from './NativeCloudHelpers';
 import { buildZeroThinkingConfig } from './NativeToolCallParser';
 
 export interface GeminiImageExecutorContext {
@@ -29,9 +29,12 @@ export class NativeGeminiImageExecutor {
   async generateImageDirect(
     promptText: string,
     aspectRatioRaw: string | undefined,
-    imageModelId = 'gemini-3.1-flash-lite-image'
+    imageModelId?: string
   ): Promise<{ images: Attachment[]; text: string }> {
     const { apiKey, currentImageAttachments, hasCurrentImages, hasCurrentPdf, signal } = this.ctx;
+    const liveImgs = await resolveNativeLiveGeminiCandidates(apiKey, 'image', imageModelId);
+    const resolvedImgModel = (imageModelId && isDirectGeminiImageModel(imageModelId) ? imageModelId : liveImgs[0]) || '';
+    if (!resolvedImgModel) throw new Error('Kein aktives Gemini-Bildmodell für diesen API-Schlüssel gefunden.');
     const aspectRatio =
       aspectRatioRaw && ALLOWED_ASPECT_RATIOS.has(aspectRatioRaw) ? aspectRatioRaw : '1:1';
     const imgParts: Array<Record<string, unknown>> = [];
@@ -45,7 +48,7 @@ export class NativeGeminiImageExecutor {
     }
     imgParts.push({ text: promptText });
 
-    const imgRes = await nativeFetch(`${GEMINI_REST_BASE}/${imageModelId}:generateContent`, {
+    const imgRes = await nativeFetch(`${GEMINI_REST_BASE}/${resolvedImgModel}:generateContent`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -66,7 +69,7 @@ export class NativeGeminiImageExecutor {
         formatGeminiErrorMessage(new Error(`HTTP ${imgRes.status}: ${errText}`), {
           hasCurrentPdf,
           isImageRequest: true,
-          requestedModel: imageModelId,
+          requestedModel: resolvedImgModel,
         })
       );
     }
@@ -137,7 +140,8 @@ export class NativeGeminiImageExecutor {
     };
     const lastUserMessage = { content: rawPromptText };
     const generateImageDirect = this.generateImageDirect.bind(this);
-    const targetImageModel = DIRECT_IMAGE_MODELS.has(model) ? model : 'gemini-3.1-flash-lite-image';
+    const liveImgList = await resolveNativeLiveGeminiCandidates(this.ctx.apiKey, 'image', model);
+    const targetImageModel = (isDirectGeminiImageModel(model) ? model : liveImgList[0]) || model;
     const promptText = lastUserMessage?.content?.trim() || 'Erstelle ein ansprechendes Bild.';
     callbacks.onModelChange?.(targetImageModel);
     callbacks.onStatus?.(`Bild wird direkt mit ${targetImageModel} generiert…`);

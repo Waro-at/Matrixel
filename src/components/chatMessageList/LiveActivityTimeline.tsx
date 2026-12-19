@@ -1,12 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronUp, Loader2, Zap } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, Music2, Zap } from 'lucide-react';
 import type { ActivityStep, ChatMessage } from '../../types/chat';
 import { LuminaMark, type MarkAnimationState } from '../LuminaMark';
 import { useTranslation } from '../../i18n/LanguageContext';
 import type { TranslationKey } from '../../i18n/translations';
-import { isImageModelId } from './ChatMessageExportHelper';
 
 export type ActiveGenerationPhase = Exclude<MarkAnimationState, 'idle'>;
+
+const LANGSAM_SCHWELLE_SEK = 9.0;
+
+function istOrchesterSchritt(step: ActivityStep): boolean {
+  return (
+    step.id.startsWith('orchester-') ||
+    step.id.startsWith('zoellner-') ||
+    step.id.startsWith('bibliothekar-') ||
+    step.id === 'auto-route' ||
+    /^[🎻🛡️📚🛠️🧠⚡]/.test(step.label)
+  );
+}
 
 export function deriveGenerationState(
   msg: ChatMessage,
@@ -34,7 +45,7 @@ export function deriveGenerationState(
       .filter(Boolean);
     const lastLine = lines[lines.length - 1];
     if (lastLine) {
-      thoughtPreview = lastLine.length > 110 ? `…${lastLine.slice(-110)}` : lastLine;
+      thoughtPreview = lastLine.length > 110 ? '…' + lastLine.slice(-110) : lastLine;
     }
   }
 
@@ -52,8 +63,10 @@ export function deriveGenerationState(
   }
 
   const hasVisibleOutput =
-    msg.content.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/<think>[\s\S]*$/, '').trim()
-      .length > 0;
+    msg.content
+      .replace(/<think>[\s\S]*?<\/think>/g, '')
+      .replace(/<think>[\s\S]*$/, '')
+      .trim().length > 0;
 
   if (
     activeStep?.id === 'writing' ||
@@ -104,20 +117,24 @@ export const LiveActivityTimeline: React.FC<{
   }, [startedAt]);
 
   const elapsedSec = elapsedMs / 1000;
-  const showFastSwitchHint = !compact && modelLabel === 'gemini-4-hydrogen' && elapsedSec >= 7.5;
   const visibleSteps = steps && steps.length > 0 ? steps : [];
+  const istSchweresDenkModell = Boolean(
+    modelLabel && /pro|carbon|opus|reasoner|thinking/i.test(modelLabel) && !/lite|flash/i.test(modelLabel)
+  );
+  const showFastSwitchHint =
+    !compact && phase !== 'writing' && istSchweresDenkModell && elapsedSec >= LANGSAM_SCHWELLE_SEK;
 
   return (
-    <div className="mx-card rounded-2xl border border-black/8 dark:border-white/10 bg-[var(--lumina-surface)] px-4 py-3 space-y-2.5">
+    <div className="mx-card px-4 py-3 space-y-2.5 text-[var(--mx-card-fg)]">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <LuminaMark size={16} state={phase} className="shrink-0" />
-          <span className="text-xs sm:text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+          <span className="text-xs sm:text-sm font-medium truncate">
             {statusText || t('messageList.connectingDefault')}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0 text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
-          <span className="text-[var(--lumina-accent-text)] font-sans font-medium">
+        <div className="flex items-center gap-1.5 shrink-0 text-[11px] font-mono tabular-nums opacity-75">
+          <span className="text-[var(--lumina-accent-text)] font-sans font-semibold">
             {phaseLabel}
           </span>
           {modelLabel && (
@@ -132,60 +149,52 @@ export const LiveActivityTimeline: React.FC<{
       </div>
 
       {thoughtPreview && (
-        <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6] italic truncate border-t border-black/6 dark:border-white/6 pt-2">
+        <div className="text-xs opacity-75 italic truncate border-t border-[var(--mx-card-border,rgba(128,128,128,0.18))] pt-2">
           {thoughtPreview}
         </div>
       )}
 
       {visibleSteps.length > 0 && (
-        <ul className="space-y-1.5 border-t border-black/6 dark:border-white/6 pt-2">
-          {visibleSteps.map((step) => (
-            <li
-              key={step.id}
-              className="flex items-center justify-between gap-2 text-xs text-[#444746] dark:text-[#C4C7C5]"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                {step.status === 'done' ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                ) : step.status === 'error' ? (
-                  <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                ) : (
-                  <Loader2 className="w-3.5 h-3.5 text-[var(--lumina-accent-text)] animate-spin shrink-0" />
+        <ul className="space-y-1.5 border-t border-[var(--mx-card-border,rgba(128,128,128,0.18))] pt-2">
+          {visibleSteps.map((step) => {
+            const orchester = istOrchesterSchritt(step);
+            return (
+              <li
+                key={step.id}
+                className="flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {step.status === 'done' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--lumina-accent-text)] shrink-0" />
+                  ) : step.status === 'error' ? (
+                    <AlertCircle className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                  ) : (
+                    <Loader2 className="w-3.5 h-3.5 text-[var(--lumina-accent-text)] animate-spin shrink-0" />
+                  )}
+                  <span
+                    className={
+                      'truncate ' + (step.status === 'active' ? 'font-semibold' : 'opacity-80')
+                    }
+                  >
+                    {step.label}
+                  </span>
+                </div>
+                {step.detail && (
+                  <span
+                    className={
+                      orchester
+                        ? 'mx-pill inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono tabular-nums shrink-0'
+                        : 'text-[11px] font-mono tabular-nums opacity-70 shrink-0'
+                    }
+                  >
+                    {orchester && <Music2 className="w-2.5 h-2.5 text-[var(--lumina-accent-text)]" />}
+                    <span>{step.detail}</span>
+                  </span>
                 )}
-                <span
-                  className={`truncate ${
-                    step.status === 'active'
-                      ? 'font-medium text-[#1F1F1F] dark:text-[#E3E3E3]'
-                      : 'text-[#5F6368] dark:text-[#9AA0A6]'
-                  }`}
-                >
-                  {step.label}
-                </span>
-              </div>
-              {step.detail && (
-                <span className="text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6] shrink-0">
-                  {step.detail}
-                </span>
-              )}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
-      )}
-
-      {showFastSwitchHint && (
-        <div className="pt-2 border-t border-black/8 dark:border-white/8 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-            {t('messageList.slowModelHint', { model: modelLabel || '' })}
-          </span>
-          <button
-            type="button"
-            onClick={onSwitchToFastGemini}
-            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg)] px-3 py-1.5 text-xs font-medium hover:opacity-90 transition-opacity"
-          >
-            <Zap className="w-3.5 h-3.5" />
-            <span>{t('messageList.testFlashLiteBtn')}</span>
-          </button>
-        </div>
       )}
     </div>
   );

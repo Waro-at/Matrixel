@@ -1,3 +1,5 @@
+import { defaultMxDateiDialog } from '../modules/fileManager/MxDateiDialog';
+import { defaultOsSpeicherortSpeicher } from '../core/os/storage/OsSpeicherortSpeicher';
 import { defaultTabletHomeVaultAdapter, isNativeAndroidApp } from '../modules/fileManager/tabletHomeVaultAdapter';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { getFirebaseAuthHeaders } from '../firebase';
@@ -108,7 +110,7 @@ async function tryServerExportFallback(
  * falling back cleanly to the server export endpoint (/api/local-vault/export-file) + Blob download.
  */
 
-export type MatrixelHomeSaveRoom = "Dokumente" | "Atelier" | "Screenshots";
+export type MatrixelHomeSaveRoom = string;
 
 function showMatrixelHomeSavedToast(relPath: string): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
@@ -189,7 +191,8 @@ export async function exportFileCrossPlatform(
   // 0a. Auf Android-Tablet (>= 768px) zusätzlich automatisch ins passende Matrixel-Heimat-Zimmer spiegeln
   try {
     if (isNativeAndroidApp() && typeof window !== 'undefined' && window.innerWidth >= 768) {
-      await defaultTabletHomeVaultAdapter.saveBinaryOrTextToRoom(targetRoom, filename, { content, mimeType });
+      const tabletRoom = targetRoom.startsWith('Atelier') ? 'Atelier' : targetRoom.startsWith('Screenshots') ? 'Screenshots' : 'Dokumente';
+      await defaultTabletHomeVaultAdapter.saveBinaryOrTextToRoom(tabletRoom, filename, { content, mimeType });
     }
   } catch {}
 
@@ -269,8 +272,16 @@ export async function exportFileCrossPlatform(
     }
   }
 
-  // 3. Matrixel-OS Heimatordner (direkt nach ~/Matrixel-Heimat/<Zimmer>)
-  const homeSaved = await saveTextToMatrixelHome(content, filename, targetRoom);
+  // 3. Matrixel-OS Dateimanager „Speichern unter…“ (0 weiße GTK-Systemfenster!)
+  const saveChoice = await defaultMxDateiDialog.saveFile({
+    title: 'Im Matrixel-Dateimanager speichern unter…',
+    initialDir: targetRoom || 'Dokumente',
+    defaultFileName: filename,
+  });
+  if (!saveChoice) {
+    return { ok: false, cancelled: true, method: 'server-bridge' };
+  }
+  const homeSaved = await saveTextToMatrixelHome(content, saveChoice.fileName, saveChoice.dir);
   if (homeSaved.ok) {
     return { ok: true, method: 'server-bridge', savedOnDisk: true };
   }
@@ -381,7 +392,10 @@ export async function saveImageCrossPlatform(
     const res = await fetch(source);
     if (!res.ok) throw new Error(`HTTP_${res.status}`);
     const blob = await res.blob();
-    const homeSaved = await saveBlobToMatrixelHome(blob, safeFilename, 'Atelier');
+    const dynamicDir = safeFilename.toLowerCase().includes('screenshot')
+      ? defaultOsSpeicherortSpeicher.gibOrdner('screenshots')
+      : defaultOsSpeicherortSpeicher.gibOrdner('atelier');
+    const homeSaved = await saveBlobToMatrixelHome(blob, safeFilename, dynamicDir);
     if (homeSaved.ok) return true;
     triggerClassicBlobDownload(safeFilename, blob, blob.type || 'image/png');
     return true;

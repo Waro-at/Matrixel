@@ -1,13 +1,18 @@
+import { MxSelect } from '../../../core/ui/MxSelect';
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Volume2, VolumeX } from 'lucide-react';
 import { defaultOsHardwareClient, type OsAudioSnapshot } from '../../../core/os/OsHardwareClient';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 interface Props {
   audio: OsAudioSnapshot;
-  istEn: boolean;
+  istEn?: boolean;
 }
 
-export const OsTrayAudioPanel: React.FC<Props> = ({ audio, istEn }) => {
+export const OsTrayAudioPanel: React.FC<Props> = ({ audio }) => {
+  const { t, language } = useTranslation();
+  const istEn = (language || 'de').toLowerCase().startsWith('en');
+
   const [aktiverTest, setAktiverTest] = useState<string | null>(null);
   const [mikroTestAktiv, setMikroTestAktiv] = useState(false);
   const [mikroPegel, setMikroPegel] = useState(0);
@@ -23,7 +28,7 @@ export const OsTrayAudioPanel: React.FC<Props> = ({ audio, istEn }) => {
       micRafRef.current = null;
     }
     if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((t) => t.stop());
+      micStreamRef.current.getTracks().forEach((tr) => tr.stop());
       micStreamRef.current = null;
     }
     setMikroTestAktiv(false);
@@ -39,16 +44,18 @@ export const OsTrayAudioPanel: React.FC<Props> = ({ audio, istEn }) => {
     };
   }, []);
 
-  // Spielt kristallklaren Stereo-Prüfklang auf Links (-1), Mitte (0) oder Rechts (+1)
   const spieleStereoTest = (pan: -1 | 0 | 1, label: string) => {
     setAktiverTest(label);
     try {
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!audioCtxRef.current) audioCtxRef.current = new Ctx();
       const ctx = audioCtxRef.current;
       if (ctx.state === 'suspended') void ctx.resume();
 
-      const noten = pan === -1 ? [440, 554.37] : pan === 1 ? [523.25, 659.25] : [440, 554.37, 659.25];
+      const noten =
+        pan === -1 ? [440, 554.37] : pan === 1 ? [523.25, 659.25] : [440, 554.37, 659.25];
       noten.forEach((hz, i) => {
         const start = ctx.currentTime + i * 0.18;
         const osc = ctx.createOscillator();
@@ -81,9 +88,7 @@ export const OsTrayAudioPanel: React.FC<Props> = ({ audio, istEn }) => {
   };
 
   const spieleStimmTest = () => {
-    const spruch = istEn
-      ? 'Matrixel Linux sound system left and right ready.'
-      : 'Matrixel Linux Tonsystem ist klar und deutlich bereit.';
+    const spruch = t('os.tray.cockpit.speechTestPhrase');
     setAktiverTest('stimme');
     void defaultOsHardwareClient.setzeAudio({ testSpeak: spruch });
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -108,7 +113,9 @@ export const OsTrayAudioPanel: React.FC<Props> = ({ audio, istEn }) => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micStreamRef.current = stream;
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!audioCtxRef.current) audioCtxRef.current = new Ctx();
       const ctx = audioCtxRef.current;
       if (ctx.state === 'suspended') void ctx.resume();
@@ -130,7 +137,7 @@ export const OsTrayAudioPanel: React.FC<Props> = ({ audio, istEn }) => {
       };
       micRafRef.current = window.requestAnimationFrame(messe);
     } catch {
-      setMikroFehler(istEn ? 'No microphone detected.' : 'Kein Mikrofon erkannt oder gesperrt.');
+      setMikroFehler(t('os.tray.cockpit.micError'));
     }
   };
 
@@ -139,13 +146,13 @@ export const OsTrayAudioPanel: React.FC<Props> = ({ audio, istEn }) => {
   return (
     <div className="space-y-3">
       {/* Aktiver Ausgang + Stumm-Schalter */}
-      <div className="rounded-xl border border-slate-700/80 bg-slate-900/90 p-3 space-y-2.5">
+      <div className="mx-card rounded-xl p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[10px] uppercase tracking-wider text-sky-400 font-bold">
-              {istEn ? 'Linux Audio Output' : 'Linux Ton-Ausgang'} ({audio.backend})
+            <div className="text-[10px] uppercase tracking-wider text-[var(--lumina-accent-text,var(--lumina-accent))] font-bold">
+              {t('os.tray.cockpit.audioOutputTitle')} ({audio.backend})
             </div>
-            <div className="font-bold text-sm text-slate-100 truncate" title={audio.ausgabeGeraet}>
+            <div className="font-bold text-sm truncate" title={audio.ausgabeGeraet}>
               🔊 {audio.ausgabeGeraet}
             </div>
           </div>
@@ -153,24 +160,34 @@ export const OsTrayAudioPanel: React.FC<Props> = ({ audio, istEn }) => {
             <button
               type="button"
               onClick={() => void defaultOsHardwareClient.setzeAudio({ mute: 'toggle' })}
-              className={`p-2 rounded-xl border cursor-pointer transition ${
+              className={
+                'p-2 rounded-xl border cursor-pointer transition ' +
+                (audio.stumm
+                  ? 'border-rose-500/60 bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                  : 'mx-btn')
+              }
+              title={
                 audio.stumm
-                  ? 'border-rose-500/70 bg-rose-500/20 text-rose-300'
-                  : 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
-              }`}
-              title={audio.stumm ? 'Ton einschalten' : 'Stummschalten'}
+                  ? t('os.tray.cockpit.unmuteTooltip')
+                  : t('os.tray.cockpit.muteTooltip')
+              }
             >
               {audio.stumm ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
             <button
               type="button"
               onClick={() => void defaultOsHardwareClient.setzeAudio({ micMute: 'toggle' })}
-              className={`p-2 rounded-xl border cursor-pointer transition ${
+              className={
+                'p-2 rounded-xl border cursor-pointer transition ' +
+                (audio.mikroStumm
+                  ? 'border-rose-500/60 bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                  : 'mx-btn')
+              }
+              title={
                 audio.mikroStumm
-                  ? 'border-rose-500/70 bg-rose-500/20 text-rose-300'
-                  : 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
-              }`}
-              title={audio.mikroStumm ? 'Mikrofon aktivieren' : 'Mikrofon stumm'}
+                  ? t('os.tray.cockpit.unmuteMicTooltip')
+                  : t('os.tray.cockpit.muteMicTooltip')
+              }
             >
               {audio.mikroStumm ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
             </button>
@@ -180,45 +197,49 @@ export const OsTrayAudioPanel: React.FC<Props> = ({ audio, istEn }) => {
         {/* Ausgang-Wähler (HDMI / Boxen / Kopfhörer) */}
         {ziele.length > 1 && (
           <div className="space-y-1">
-            <label className="text-[11px] text-slate-300 font-semibold block">
-              {istEn ? 'Switch Output Device:' : 'Ausgabegerät wechseln:'}
+            <label className="text-[11px] opacity-80 font-semibold block">
+              {t('os.tray.cockpit.switchOutputLabel')}
             </label>
-            <select
-              value={ziele.find((z) => z.aktiv)?.id || ziele[0]?.id}
-              onChange={(e) => void defaultOsHardwareClient.setzeAudio({ sinkId: e.target.value })}
-              style={{ backgroundColor: '#020617', color: '#f8fafc' }}
-              className="w-full rounded-lg border border-slate-600 px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-sky-400"
-            >
-              {ziele.map((z) => (
-                <option key={z.id} value={z.id} style={{ backgroundColor: '#020617', color: '#f8fafc' }}>
-                  {z.aktiv ? '✓ ' : ''}{z.name}
-                </option>
-              ))}
-            </select>
+            <MxSelect
+              value={ziele.find((z) => z.aktiv)?.id || ziele[0]?.id || ''}
+              onChange={(sinkId) => void defaultOsHardwareClient.setzeAudio({ sinkId })}
+              width="anchor"
+              options={ziele.map((z) => ({
+                value: z.id,
+                label: (z.aktiv ? '✓ ' : '') + z.name,
+              }))}
+            />
           </div>
         )}
 
         {/* Lautstärke-Regler + Schnellstufen */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-300 font-semibold">{istEn ? 'Master Volume' : 'Gesamtlautstärke'}</span>
-            <span className="font-extrabold text-amber-300 tabular-nums">{audio.lautstaerkeProzent}%</span>
+            <span className="opacity-85 font-semibold">{t('os.tray.cockpit.masterVolume')}</span>
+            <span className="font-extrabold text-[var(--lumina-accent-text,var(--lumina-accent))] tabular-nums">
+              {audio.lautstaerkeProzent}%
+            </span>
           </div>
           <input
             type="range"
             min={0}
             max={100}
             value={audio.lautstaerkeProzent}
-            onChange={(e) => void defaultOsHardwareClient.setzeAudio({ volume: Number(e.target.value) })}
-            className="w-full accent-amber-400 cursor-pointer"
+            onChange={(e) =>
+              void defaultOsHardwareClient.setzeAudio({ volume: Number(e.target.value) })
+            }
+            className="w-full accent-[var(--lumina-accent)] cursor-pointer"
           />
           <div className="grid grid-cols-4 gap-1.5 pt-0.5">
             {[25, 50, 75, 100].map((pct) => (
               <button
                 key={pct}
                 type="button"
-                onClick={() => void defaultOsHardwareClient.setzeAudio({ volume: pct, mute: false })}
-                className="rounded-lg border border-slate-700 bg-slate-800/90 hover:bg-slate-700 py-1 text-[11px] font-bold text-slate-200 cursor-pointer"
+                data-active={audio.lautstaerkeProzent === pct ? 'true' : 'false'}
+                onClick={() =>
+                  void defaultOsHardwareClient.setzeAudio({ volume: pct, mute: false })
+                }
+                className="mx-choice rounded-lg py-1 text-[11px] font-bold cursor-pointer"
               >
                 {pct}%
               </button>
@@ -228,86 +249,85 @@ export const OsTrayAudioPanel: React.FC<Props> = ({ audio, istEn }) => {
       </div>
 
       {/* Stereo-Lautsprechertest */}
-      <div className="rounded-xl border border-slate-700/80 bg-slate-900/90 p-3 space-y-2">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-          🔔 {istEn ? 'Speaker & Stereo Test' : 'Lautsprecher- & Stereo-Test'}
+      <div className="mx-card rounded-xl p-3 space-y-2">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--lumina-accent-text,var(--lumina-accent))]">
+          🔔 {t('os.tray.cockpit.stereoTestTitle')}
         </div>
         <div className="grid grid-cols-3 gap-1.5">
           <button
             type="button"
+            data-active={aktiverTest === 'links' ? 'true' : 'false'}
             onClick={() => spieleStereoTest(-1, 'links')}
-            className={`rounded-xl border py-2 px-2 text-xs font-extrabold cursor-pointer transition ${
-              aktiverTest === 'links'
-                ? 'border-amber-400 bg-amber-400 text-slate-950'
-                : 'border-slate-600 bg-slate-800 text-slate-100 hover:border-amber-400/60'
-            }`}
+            className="mx-choice rounded-xl py-2 px-2 text-xs font-extrabold cursor-pointer"
           >
-            ◀ {istEn ? 'Left' : 'Links'}
+            ◀ {t('os.tray.cockpit.left')}
           </button>
           <button
             type="button"
+            data-active={aktiverTest === 'beide' ? 'true' : 'false'}
             onClick={() => spieleStereoTest(0, 'beide')}
-            className={`rounded-xl border py-2 px-2 text-xs font-extrabold cursor-pointer transition ${
-              aktiverTest === 'beide'
-                ? 'border-amber-400 bg-amber-400 text-slate-950'
-                : 'border-slate-600 bg-slate-800 text-slate-100 hover:border-amber-400/60'
-            }`}
+            className="mx-choice rounded-xl py-2 px-2 text-xs font-extrabold cursor-pointer"
           >
-            🔊 {istEn ? 'Both' : 'Beide'}
+            🔊 {t('os.tray.cockpit.both')}
           </button>
           <button
             type="button"
+            data-active={aktiverTest === 'rechts' ? 'true' : 'false'}
             onClick={() => spieleStereoTest(1, 'rechts')}
-            className={`rounded-xl border py-2 px-2 text-xs font-extrabold cursor-pointer transition ${
-              aktiverTest === 'rechts'
-                ? 'border-amber-400 bg-amber-400 text-slate-950'
-                : 'border-slate-600 bg-slate-800 text-slate-100 hover:border-amber-400/60'
-            }`}
+            className="mx-choice rounded-xl py-2 px-2 text-xs font-extrabold cursor-pointer"
           >
-            {istEn ? 'Right' : 'Rechts'} ▶
+            {t('os.tray.cockpit.right')} ▶
           </button>
         </div>
         <button
           type="button"
           onClick={spieleStimmTest}
-          className="w-full rounded-xl border border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25 py-2 text-xs font-bold text-emerald-200 cursor-pointer"
+          className="mx-btn w-full rounded-xl py-2 text-xs font-bold cursor-pointer"
+          data-variant={aktiverTest === 'stimme' ? 'primary' : undefined}
         >
-          🗣️ {istEn ? 'Test Linux Speech Output' : 'Linux-Sprachausgabe testen'}
+          🗣️ {t('os.tray.cockpit.speechTestBtn')}
         </button>
       </div>
 
       {/* Live Mikrofon-Pegel-Tester */}
-      <div className="rounded-xl border border-slate-700/80 bg-slate-900/90 p-3 space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-            🎙️ {istEn ? 'Microphone Level Check' : 'Mikrofon-Pegeltest'}
+      <div className="mx-card rounded-xl p-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--lumina-accent-text,var(--lumina-accent))]">
+            🎙️ {t('os.tray.cockpit.micCheckTitle')}
           </span>
           <button
             type="button"
             onClick={() => void schalteMikroTest()}
-            className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold cursor-pointer ${
-              mikroTestAktiv
-                ? 'bg-rose-500 text-white'
-                : 'bg-slate-800 border border-slate-600 text-slate-100 hover:bg-slate-700'
-            }`}
+            className={
+              'rounded-lg px-2.5 py-1 text-[11px] font-extrabold cursor-pointer ' +
+              (mikroTestAktiv ? 'bg-rose-500 text-white' : 'mx-btn')
+            }
           >
-            {mikroTestAktiv ? (istEn ? 'Stop' : 'Stoppen') : (istEn ? 'Test Mic' : 'Mikro testen')}
+            {mikroTestAktiv
+              ? t('os.tray.cockpit.micTestStop')
+              : t('os.tray.cockpit.micTestStart')}
           </button>
         </div>
         <div className="grid grid-cols-16 gap-1 h-2.5">
           {Array.from({ length: 16 }).map((_, idx) => {
             const schwelle = ((idx + 1) / 16) * 100;
             const an = mikroTestAktiv && mikroPegel >= schwelle;
-            const farbe = idx >= 13 ? 'bg-rose-400' : idx >= 9 ? 'bg-amber-400' : 'bg-emerald-400';
+            const farbe =
+              idx >= 13 ? 'bg-rose-500' : idx >= 9 ? 'bg-amber-500' : 'bg-emerald-500';
             return (
               <div
                 key={idx}
-                className={`rounded-sm transition-colors ${an ? farbe : 'bg-slate-800'}`}
+                className={
+                  'rounded-sm transition-colors ' +
+                  (an ? farbe : 'bg-black/10 dark:bg-white/10')
+                }
               />
             );
           })}
         </div>
-        {mikroFehler && <div className="text-[11px] text-rose-300">{mikroFehler}</div>}
+        {mikroFehler && (
+          <div className="text-[11px] text-rose-600 dark:text-rose-300">{mikroFehler}</div>
+        )}
       </div>
     </div>
   );

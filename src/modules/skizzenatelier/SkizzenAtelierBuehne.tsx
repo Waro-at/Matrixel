@@ -1,3 +1,8 @@
+import { MATRIXEL_FILE_DND_MIME } from '../../apps/universalVorschau/UniversalVorschauDockApp';
+import { defaultFileManagerClient } from '../fileManager/fileManagerClient';
+import { defaultMxDateiDialog } from '../fileManager/MxDateiDialog';
+import { defaultOsSpeicherortSpeicher } from '../../core/os/storage/OsSpeicherortSpeicher';
+import { skizzenUebergabePuffer } from './SkizzenUebergabePuffer';
 import { defaultOsUniversalTrashClient } from '../../core/os/trash/OsUniversalTrashClient';
 import './skizzenAtelierInsel.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -276,12 +281,31 @@ export const SkizzenAtelierBuehne: React.FC<SkizzenAtelierBuehneProps> = ({ onSe
     [elements, bgDataUrl, bgLayout, paperMood, paperPattern, modus, linkedConversationId, myThoughts, aiReflection]
   );
 
+  const flushActivePageRef = useRef(flushActivePageToStore);
   useEffect(() => {
-    const tmr = window.setTimeout(() => flushActivePageToStore(false), 400);
+    flushActivePageRef.current = flushActivePageToStore;
+  }, [flushActivePageToStore]);
+
+  useEffect(() => {
+    const tmr = window.setTimeout(() => flushActivePageToStore(false), 320);
     return () => window.clearTimeout(tmr);
   }, [flushActivePageToStore]);
 
-  const hydratePageState = (target: SkizzenMappenSpeicher['pages'][number]) => {
+  // Synchroner Sicherungs-Flush beim Bühnenwechsel / Unmount -> niemals leeres Blatt beim Zurückkehren!
+  useEffect(() => {
+    const onVisibilityHide = () => {
+      if (document.visibilityState === 'hidden') {
+        flushActivePageRef.current(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityHide);
+      flushActivePageRef.current(false);
+    };
+  }, []);
+
+  const hydratePageState = useCallback((target: SkizzenMappenSpeicher['pages'][number]) => {
     const zielModus = target.modus || 'philosoph';
     const def = skizzenModusKatalog.holeModus(zielModus);
     bgLayoutRef.current = target.bgLayout || null;
@@ -300,7 +324,7 @@ export const SkizzenAtelierBuehne: React.FC<SkizzenAtelierBuehneProps> = ({ onSe
     setPanOffset({ x: 0, y: 0 });
     setRedoStack([]);
     setSelectedElId(null);
-  };
+  }, []);
 
   useEffect(() => {
     const onRestored = () => {
@@ -396,9 +420,13 @@ export const SkizzenAtelierBuehne: React.FC<SkizzenAtelierBuehneProps> = ({ onSe
       const f = (ev as CustomEvent<{ file?: File | Blob }>).detail?.file;
       if (f) loadImageFromBlob(f);
     };
+    const unsubPuffer = skizzenUebergabePuffer.abonniereUndHoleWartendeDatei((datei) => {
+      loadImageFromBlob(datei);
+    });
     window.addEventListener('paste', onPaste);
     window.addEventListener('matrixel:whiteboard-load-file', onExternalLoadFile);
     return () => {
+      unsubPuffer();
       window.removeEventListener('paste', onPaste);
       window.removeEventListener('matrixel:whiteboard-load-file', onExternalLoadFile);
     };
@@ -650,8 +678,9 @@ export const SkizzenAtelierBuehne: React.FC<SkizzenAtelierBuehneProps> = ({ onSe
       bgImage,
       bgLayout: bgLayout || bgLayoutRef.current,
       paperMood,
+      currentPanOffset: panOffset,
     });
-  }, [elements, bgImage, bgLayout, paperMood]);
+  }, [elements, bgImage, bgLayout, paperMood, panOffset]);
 
   const handleSendBoardToCurrentChat = () => {
     const expCanvas = buildExportCanvas();
@@ -699,7 +728,7 @@ export const SkizzenAtelierBuehne: React.FC<SkizzenAtelierBuehneProps> = ({ onSe
       void (async () => {
         const fileName = `${safe}.png`;
         try { if (await saveImageBlobOnAndroidNative(blob, fileName)) return; } catch {}
-        const home = await saveBlobToMatrixelHome(blob, fileName, 'Atelier');
+        const home = await saveBlobToMatrixelHome(blob, fileName, defaultOsSpeicherortSpeicher.gibOrdner('atelier'));
         if (home.ok) return;
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -722,6 +751,17 @@ export const SkizzenAtelierBuehne: React.FC<SkizzenAtelierBuehneProps> = ({ onSe
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
+        if (e.dataTransfer?.types.includes(MATRIXEL_FILE_DND_MIME)) {
+          try {
+            const parsed = JSON.parse(e.dataTransfer.getData(MATRIXEL_FILE_DND_MIME)) as { relPath?: string };
+            if (parsed?.relPath) {
+              void defaultFileManagerClient.readAsBrowserFile(parsed.relPath, false).then((r) => {
+                if (r.ok && r.file && r.file.type.startsWith('image/')) loadImageFromBlob(r.file);
+              });
+            }
+          } catch {}
+          return;
+        }
         const f = e.dataTransfer?.files?.[0];
         if (f && f.type.startsWith('image/')) loadImageFromBlob(f);
       }}
@@ -832,7 +872,17 @@ export const SkizzenAtelierBuehne: React.FC<SkizzenAtelierBuehneProps> = ({ onSe
           onQuickNewPage={() => handleQuickNewPage(store.activeFolderId)}
           thoughtsOpen={thoughtsOpen}
           onToggleThoughts={() => setThoughtsOpen((v) => !v)}
-          onTriggerImageUpload={() => fileInputRef.current?.click()}
+          onTriggerImageUpload={() => (Capacitor.isNativePlatform()
+      ? fileInputRef.current?.click()
+      : void defaultMxDateiDialog
+          .openFile({
+            title: 'Bild ins Skizzenatelier laden',
+            initialDir: 'Atelier',
+            acceptExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.svg'],
+          })
+          .then((r) => {
+            if (r?.file) loadImageFromBlob(r.file);
+          }))}
           savedBadge={savedBadge}
           onSaveExplicit={() => flushActivePageToStore(true)}
           onDownloadPng={handleDownloadPng}

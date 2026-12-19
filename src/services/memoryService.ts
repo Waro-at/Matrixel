@@ -1,3 +1,4 @@
+import { defaultKiChatOsSchreibBruecke } from '../modules/chatNavigation/KiChatOsSchreibBruecke';
 import { baueKiSchreibAnleitungFuerMemoryDb } from '../modules/ueberGedaechtnis/UeberGedaechtnisSchreibBruecke';
 import { ueberGedaechtnisDbClient } from '../modules/ueberGedaechtnis/UeberGedaechtnisDbClient';
 import type {
@@ -346,6 +347,7 @@ export function buildGlobalMemoryPromptSection(
     lines.push(dbIndex);
     lines.push(baueKiSchreibAnleitungFuerMemoryDb());
   }
+  lines.push(defaultKiChatOsSchreibBruecke.bauePromptAnleitung());
 
   if (core) {
     lines.push(`[Übergreifende Essenz & Langzeit-Kern]\n${core}`);
@@ -2010,7 +2012,7 @@ export function mapTierToThinkingDepth(
     return 'LOW';
   }
   if (tier === 'medium') return 'MEDIUM';
-  if (useXHigh && (modelId === 'gemini-4-hydrogen' || modelId === 'gemini-4-neon')) {
+  if (useXHigh && modelId.toLowerCase().startsWith('gemini-4')) {
     return 'XHIGH';
   }
   return 'HIGH';

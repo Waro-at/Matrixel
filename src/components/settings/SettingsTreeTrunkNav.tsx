@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Accessibility,
   Blocks,
   Cpu,
   FolderHeart,
@@ -17,10 +18,12 @@ import {
   type SettingsBranchId,
   type SettingsBranchNode,
 } from '../../core/settings/SettingsGovernanceRegistry';
+import { useTranslation } from '../../i18n/LanguageContext';
 
 export interface SettingsTreeTrunkNavProps {
   activeBranch: SettingsBranchId;
   isLivingRoom: boolean;
+  prioritizeAccessibility: boolean;
   conferenceEnabled: boolean;
   connectedPeersCount: number;
   branchSummaries: Record<SettingsBranchId, string>;
@@ -49,29 +52,43 @@ export function getSettingsBranchIcon(id: SettingsBranchId) {
       return <Blocks className="w-4 h-4 shrink-0" />;
     case 'conference':
       return <Users className="w-4 h-4 shrink-0" />;
+    case 'accessibility':
+      return <Accessibility className="w-4 h-4 shrink-0" />;
   }
 }
 
 export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
   activeBranch,
   isLivingRoom,
+  prioritizeAccessibility,
   conferenceEnabled,
   connectedPeersCount,
   branchSummaries,
   onSelectBranch,
 }) => {
+  const { t } = useTranslation();
   const [, setTick] = useState(0);
-  useEffect(() => defaultOsBenutzerDomain.subscribe(() => setTick((t) => t + 1)), []);
+  useEffect(() => defaultOsBenutzerDomain.subscribe(() => setTick((tk) => tk + 1)), []);
   const activeOsUser = defaultOsBenutzerDomain.gibAktivenBenutzer();
   const isRestrictedRole = activeOsUser.rolle === 'kind' || activeOsUser.rolle === 'gast';
 
-  const personalBranches = defaultSettingsRegistry.getBranches('personal');
-  const machineBranches = defaultSettingsRegistry
-    .getBranches('machine')
-    .filter((b) => (!isRestrictedRole ? true : b.id === 'users'));
-  const programBranches = defaultSettingsRegistry
-    .getBranches('programs')
-    .filter((b) => (b.id === 'conference' ? conferenceEnabled : true));
+  const orderedSections = defaultSettingsRegistry.getOrderedSections({
+    isRestrictedRole,
+    conferenceEnabled,
+    prioritizeAccessibility,
+  });
+
+  const resolveSectionTitle = (id: string, hackerHeading: string): string => {
+    if (!isLivingRoom) return hackerHeading;
+    if (id === 'personal') {
+      return t('settings.trunk.sectionPersonal') + ' (' + activeOsUser.emoji + ' ' + activeOsUser.name + ')';
+    }
+    if (id === 'machine') return t('settings.trunk.sectionMachine');
+    if (id === 'programs') return t('settings.trunk.sectionPrograms');
+    return prioritizeAccessibility
+      ? t('settings.trunk.sectionAccessibilityTop')
+      : t('settings.trunk.sectionAccessibilityBottom');
+  };
 
   const renderBranchButton = (node: SettingsBranchNode) => {
     const active = activeBranch === node.id;
@@ -83,11 +100,12 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
           key={node.id}
           type="button"
           onClick={() => onSelectBranch(node.id)}
-          className={`group relative w-full flex items-center gap-3 pl-9 pr-3.5 py-3 rounded-[22px] text-left transition-all duration-200 ${
-            active
+          className={
+            'group relative w-full flex items-center gap-3 pl-9 pr-3.5 py-3 rounded-[var(--mx-radius-card,22px)] text-left transition-all duration-200 cursor-pointer ' +
+            (active
               ? 'bg-white/85 dark:bg-white/[0.11] shadow-[0_10px_28px_rgba(15,23,42,0.08)] text-[#1F1F1F] dark:text-white'
-              : 'hover:bg-white/45 dark:hover:bg-white/[0.05] text-[#475569] dark:text-[#CBD5E1]'
-          }`}
+              : 'hover:bg-white/45 dark:hover:bg-white/[0.05] text-[#475569] dark:text-[#CBD5E1]')
+          }
         >
           <svg
             viewBox="0 0 36 44"
@@ -111,11 +129,12 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
           </svg>
 
           <span
-            className={`p-2 rounded-2xl transition-colors ${
-              active
+            className={
+              'p-2 rounded-2xl transition-colors ' +
+              (active
                 ? 'bg-[var(--lumina-accent-soft)]/65 text-[var(--lumina-accent)]'
-                : 'bg-black/[0.04] dark:bg-white/[0.06] text-[#64748B] dark:text-[#94A3B8]'
-            }`}
+                : 'bg-black/[0.04] dark:bg-white/[0.06] text-[#64748B] dark:text-[#94A3B8]')
+            }
           >
             {getSettingsBranchIcon(node.id)}
           </span>
@@ -142,11 +161,12 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
         key={node.id}
         type="button"
         onClick={() => onSelectBranch(node.id)}
-        className={`group relative w-full flex items-center gap-3 pl-10 pr-3.5 py-2.5 rounded-xl text-left font-mono transition-all ${
-          active
+        className={
+          'group relative w-full flex items-center gap-3 pl-10 pr-3.5 py-2.5 rounded-[var(--mx-radius-btn,12px)] text-left font-mono transition-all cursor-pointer ' +
+          (active
             ? 'bg-[var(--lumina-accent)]/16 border border-[var(--lumina-accent)]/60 shadow-xs text-[#1F1F1F] dark:text-white'
-            : 'border border-transparent hover:border-black/10 dark:hover:border-white/12 hover:bg-black/[0.04] dark:hover:bg-white/[0.04] text-[#475569] dark:text-[#94A3B8]'
-        }`}
+            : 'border border-transparent hover:border-black/10 dark:hover:border-white/12 hover:bg-black/[0.04] dark:hover:bg-white/[0.04] text-[#475569] dark:text-[#94A3B8]')
+        }
       >
         <svg
           viewBox="0 0 38 40"
@@ -177,7 +197,9 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
           <div className="text-[10px] tracking-wider text-[var(--lumina-accent)] opacity-85">
             {node.hackerCode}
           </div>
-          <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#F1F5F9] truncate">{node.livingTitle}</div>
+          <div className="text-xs font-semibold text-[#1F1F1F] dark:text-[#F1F5F9] truncate">
+            {node.livingTitle}
+          </div>
           <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">{summary}</div>
         </div>
       </button>
@@ -187,36 +209,40 @@ export const SettingsTreeTrunkNav: React.FC<SettingsTreeTrunkNavProps> = ({
   return (
     <nav
       aria-label="Matrixel-OS Stamm"
-      className={`w-full lg:w-[305px] xl:w-[340px] shrink-0 p-4 sm:p-5 overflow-y-auto ${
-        isLivingRoom
+      className={
+        'w-full lg:w-[305px] xl:w-[340px] shrink-0 p-4 sm:p-5 overflow-y-auto ' +
+        (isLivingRoom
           ? 'border-b lg:border-b-0 lg:border-r border-white/55 dark:border-white/10'
-          : 'border-b lg:border-b-0 lg:border-r border-[var(--lumina-accent)]/25 bg-white/35 dark:bg-black/25'
-      }`}
+          : 'border-b lg:border-b-0 lg:border-r border-[var(--lumina-accent)]/25 bg-white/35 dark:bg-black/25')
+      }
     >
       <div className="relative space-y-1">
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute left-[13px] top-3 bottom-3 ${
-            isLivingRoom
+          className={
+            'pointer-events-none absolute left-[13px] top-3 bottom-3 ' +
+            (isLivingRoom
               ? 'w-[2.5px] rounded-full bg-gradient-to-b from-[var(--lumina-accent)]/65 via-[var(--lumina-accent)]/25 to-transparent'
-              : 'w-[2px] bg-gradient-to-b from-[var(--lumina-accent)]/80 via-cyan-500/35 to-transparent'
-          }`}
+              : 'w-[2px] bg-gradient-to-b from-[var(--lumina-accent)]/80 via-cyan-500/35 to-transparent')
+          }
         />
 
-        <div className="pl-7 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
-          {isLivingRoom ? `👤 Ich & Meine Welt (${activeOsUser.emoji} ${activeOsUser.name})` : '👤 0x01–03 // MY ACCOUNT'}
-        </div>
-        {personalBranches.map(renderBranchButton)}
-
-        <div className="pl-7 pt-3.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
-          {isLivingRoom ? '🏠 Haus, Netz & Maschine' : '⚡ 0x04–08 // HOUSE & LINUX OS'}
-        </div>
-        {machineBranches.map(renderBranchButton)}
-
-        <div className="pl-7 pt-3.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
-          {isLivingRoom ? '🧩 Wachsende Äste (Werkzeuge)' : '🧩 MOD // TOOLS & .MXAPP'}
-        </div>
-        {programBranches.map(renderBranchButton)}
+        {orderedSections.map((sec, idx) =>
+          sec.branches.length === 0 ? null : (
+            <React.Fragment key={sec.id}>
+              <div
+                className={
+                  'pl-7 ' +
+                  (idx === 0 ? 'pb-1' : 'pt-3.5 pb-1') +
+                  ' text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]'
+                }
+              >
+                {resolveSectionTitle(sec.id, sec.hackerHeading)}
+              </div>
+              {sec.branches.map(renderBranchButton)}
+            </React.Fragment>
+          )
+        )}
       </div>
     </nav>
   );

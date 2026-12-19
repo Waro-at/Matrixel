@@ -451,7 +451,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       </div>
 
       {(showScrollToMessageTop || showScrollToBottom) && (
-        <div className="sticky bottom-3 z-20 h-0 overflow-visible max-w-3xl mx-auto px-2 sm:px-4 flex justify-end items-end pointer-events-none">
+        <div className="sticky bottom-2 sm:bottom-3 z-20 h-0 overflow-visible max-w-3xl mx-auto pl-2 pr-11 sm:px-4 flex justify-end items-end pointer-events-none">
           <div className="pointer-events-auto flex flex-col items-center gap-1.5 pb-1">
             {showScrollToMessageTop && (
               <button data-hebamme-spot="main-msg-scrolltop"

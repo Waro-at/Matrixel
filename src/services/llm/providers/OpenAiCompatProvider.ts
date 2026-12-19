@@ -1,5 +1,7 @@
 import { type OpenAiToolCall } from '../../nativeCloudClient';
 import { resolveArchiveRecallRequest } from '../../memoryService';
+import { LOOKUP_KNOWLEDGE_OPENAI_TOOL, executeKnowledgeLookupTool, isKnowledgeLookupToolName } from '../../../utils/knowledgeLookupTool';
+import { DELEGATE_MUSICIAN_OPENAI_TOOL, executeMusicianDelegationTool, isMusicianDelegationToolName } from '../../../utils/musicianDelegationTool';
 import { PROJECT_INSPECTOR_OPENAI_TOOLS, PROJECT_INSPECTOR_SYSTEM_HINT, executeProjectInspectorTool, isProjectInspectorToolName, probeWorkbenchInspectorAvailable } from '../../../utils/projectInspectorTool';
 import { fetchTarget, normalizeBaseUrl } from '../LocalEngineRouter';
 import { buildTextWithFileAttachments, RECALL_CHAT_HISTORY_OPENAI_TOOL } from './LlmAttachmentHelper';
@@ -109,7 +111,7 @@ export class OpenAiCompatProvider implements ILlmStreamProvider {
     const localRecallEnabled =
       allowArchiveAccess !== false &&
       (mutableArchivedMessages.length > 0 || Boolean(onLoadArchiveMessages));
-    let localToolsEnabled = localRecallEnabled || compatInspectorAvailable;
+    let localToolsEnabled = true;
     const maxCompatRounds = 4;
     let tokenApprox = 0;
     let startedOpenAiWriting = false;
@@ -117,6 +119,8 @@ export class OpenAiCompatProvider implements ILlmStreamProvider {
 
     for (let round = 0; round < maxCompatRounds; round++) {
       const activeToolDefs = [
+        LOOKUP_KNOWLEDGE_OPENAI_TOOL,
+        DELEGATE_MUSICIAN_OPENAI_TOOL,
         ...(localRecallEnabled ? [RECALL_CHAT_HISTORY_OPENAI_TOOL] : []),
         ...(compatInspectorAvailable ? PROJECT_INSPECTOR_OPENAI_TOOLS : []),
       ];
@@ -343,6 +347,28 @@ export class OpenAiCompatProvider implements ILlmStreamProvider {
               tool_call_id: tc.id,
               name: tc.function.name,
               content: recallRes.transcript,
+            });
+          } else if (isMusicianDelegationToolName(tc.function.name)) {
+            const musOut = await executeMusicianDelegationTool(parsedArgs, {
+              onStatus: callbacks.onStatus,
+              onStep: callbacks.onStep,
+            });
+            openAiMessages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              name: tc.function.name,
+              content: musOut,
+            });
+          } else if (isKnowledgeLookupToolName(tc.function.name)) {
+            const bibOut = await executeKnowledgeLookupTool(parsedArgs, {
+              onStatus: callbacks.onStatus,
+              onStep: callbacks.onStep,
+            });
+            openAiMessages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              name: tc.function.name,
+              content: bibOut,
             });
           } else if (isProjectInspectorToolName(tc.function.name)) {
             const inspectorOut = await executeProjectInspectorTool(tc.function.name, parsedArgs, {

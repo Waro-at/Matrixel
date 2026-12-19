@@ -1,3 +1,5 @@
+import { defaultKiOrchesterRegistry } from '../core/orchester/KiOrchesterRegistry';
+import { defaultModelCapabilityRegistry } from '../core/models/ModelCapabilityRegistry';
 import {
   getConferencePersonaDisplayMeta,
   hasExplicitCallForOtherTarget as hasExplicitCallForOtherFromDirector,
@@ -461,7 +463,7 @@ export function useChatSendAndRetry({
     }
 
     const assistantTargetModel = options?.forceImage
-      ? 'gemini-3.1-flash-lite-image'
+      ? defaultModelCapabilityRegistry.resolvePreferredImageGenModel(requestProfile.selectedModel)
       : requestProfile.selectedModel;
     const assistantSenderInfo = resolveAssistantSenderInfo(
       requestProfile,
@@ -526,10 +528,10 @@ export function useChatSendAndRetry({
         title: targetTitle,
         updatedAt: now,
         messages: [userMessage, assistantMessage],
-        profileId: activeProfile.id,
-        modelOverride: activeProfile.selectedModel,
-        temperatureOverride: activeProfile.temperature,
-        numCtxOverride: activeProfile.numCtx,
+        profileId: requestProfile.id,
+        modelOverride: requestProfile.selectedModel,
+        temperatureOverride: requestProfile.temperature,
+        numCtxOverride: requestProfile.numCtx,
         thinkingMode: effectiveMode,
         memory: initialMemory,
         ...(draftWorkbenchId ? { workbenchLinked: true, workbenchId: draftWorkbenchId } : {}),
@@ -594,10 +596,10 @@ export function useChatSendAndRetry({
         ...activeConversation,
         title: isFirst ? targetTitle : activeConversation.title,
         updatedAt: now,
-        profileId: activeConversation.profileId ?? activeProfile.id,
-        modelOverride: activeConversation.modelOverride ?? activeProfile.selectedModel,
-        temperatureOverride: activeConversation.temperatureOverride ?? activeProfile.temperature,
-        numCtxOverride: activeConversation.numCtxOverride ?? activeProfile.numCtx,
+        profileId: options?.oneTimeProfile ? requestProfile.id : (activeConversation.profileId ?? requestProfile.id),
+        modelOverride: options?.oneTimeProfile ? requestProfile.selectedModel : (activeConversation.modelOverride ?? requestProfile.selectedModel),
+        temperatureOverride: options?.oneTimeProfile ? requestProfile.temperature : (activeConversation.temperatureOverride ?? requestProfile.temperature),
+        numCtxOverride: options?.oneTimeProfile ? requestProfile.numCtx : (activeConversation.numCtxOverride ?? requestProfile.numCtx),
         thinkingMode: activeConversation.thinkingMode ?? effectiveMode,
         memory: activeConversation.memory ?? initialMemory,
         messageCount: nextMessageCount,
@@ -618,10 +620,10 @@ export function useChatSendAndRetry({
           ...c,
           title: isFirst ? targetTitle : c.title,
           updatedAt: now,
-          profileId: c.profileId ?? activeProfile.id,
-          modelOverride: c.modelOverride ?? activeProfile.selectedModel,
-          temperatureOverride: c.temperatureOverride ?? activeProfile.temperature,
-          numCtxOverride: c.numCtxOverride ?? activeProfile.numCtx,
+          profileId: options?.oneTimeProfile ? requestProfile.id : (c.profileId ?? requestProfile.id),
+          modelOverride: options?.oneTimeProfile ? requestProfile.selectedModel : (c.modelOverride ?? requestProfile.selectedModel),
+          temperatureOverride: options?.oneTimeProfile ? requestProfile.temperature : (c.temperatureOverride ?? requestProfile.temperature),
+          numCtxOverride: options?.oneTimeProfile ? requestProfile.numCtx : (c.numCtxOverride ?? requestProfile.numCtx),
           thinkingMode: c.thinkingMode ?? effectiveMode,
           memory: c.memory ?? initialMemory,
           messageCount: Math.max((c.messageCount ?? 0) + 2, nextConvMsgs.length),
@@ -750,10 +752,9 @@ export function useChatSendAndRetry({
       const explicitForMe = isExplicitCallForPersonaFromDirector(triggerMsg.content || '', myPersona);
       if (hasExplicitCallForOtherFromDirector(triggerMsg.content || '', myPersona) && !explicitForMe) return;
       if (myPersona.visibility === 'on_call' && !explicitForMe) return;
-      const isPureImageActive =
-        activeProfile.selectedModel === 'gemini-nano-banana-2.1' ||
-        activeProfile.selectedModel === 'gemini-3.1-flash-lite-image' ||
-        /flux|imagen|dall-e|stable-diffusion/i.test(activeProfile.selectedModel || '');
+      const isPureImageActive = defaultModelCapabilityRegistry.isImageGenerationModel(
+        activeProfile.selectedModel
+      );
       if (isPureImageActive && !explicitForMe) return;
       answeredGuestMsgsRef.current.add(trigId);
 
@@ -1095,12 +1096,33 @@ export function useChatSendAndRetry({
     abortControllerRef.current = null;
     activeStreamingMsgIdRef.current = null;
     activeTurnRef.current = null;
-    const geminiProfile = profiles.find((p) => p.id === 'gemini-cloud');
-    if (!geminiProfile) return;
-    const defs = getModelDefaults(geminiProfile, 'gemini-3.1-flash-lite');
+    let targetBaseProfile: EngineProfile | undefined;
+    let targetFastModel = '';
+    for (const pultId of ['hb.hausgeist', 'hb.gedaechtnis']) {
+      const raw = (defaultKiOrchesterRegistry.gibEffektivesModell(pultId) || '').trim();
+      if (!raw) continue;
+      const colon = raw.indexOf(':');
+      const prov = colon > 0 ? raw.slice(0, colon) : activeProfile.provider;
+      const mod = colon > 0 ? raw.slice(colon + 1) : raw;
+      if (mod && mod !== activeProfile.selectedModel) {
+        targetBaseProfile = profiles.find((p) => p.provider === prov) ?? activeProfile;
+        targetFastModel = mod;
+        break;
+      }
+    }
+    if (!targetFastModel) {
+      const disc = (activeProfile.discoveredModels || []).map((d) => d.name).filter(Boolean);
+      const alt = disc.find((m) => m !== activeProfile.selectedModel);
+      if (alt) {
+        targetBaseProfile = activeProfile;
+        targetFastModel = alt;
+      }
+    }
+    if (!targetBaseProfile || !targetFastModel) return;
+    const defs = getModelDefaults(targetBaseProfile, targetFastModel);
     const fastProfile: EngineProfile = {
-      ...geminiProfile,
-      selectedModel: 'gemini-3.1-flash-lite',
+      ...targetBaseProfile,
+      selectedModel: targetFastModel,
       temperature: defs.temperature,
       numCtx: defs.numCtx,
     };

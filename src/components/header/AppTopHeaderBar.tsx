@@ -342,18 +342,7 @@ export function AppTopHeaderBar({ activeConvProjectId, activeConversation, activ
           >
             <div className="flex items-center gap-1 sm:gap-1.5 min-w-full w-max px-1">
             {/* Quick Model & Engine Switcher (fest außerhalb des Icon-Scrollers -> 0 Überlappung & Popover frei!) */}
-            {simpleMode ? (
-              <div className="min-h-[42px] flex items-center gap-2.5 px-2 min-w-0">
-                <img
-                  src={MATRIXEL_LOGO_PATH}
-                  alt={t('modal.app.logoAlt')}
-                  className="w-8 h-8 rounded-full object-cover border-2 border-amber-400/70 shadow-sm shrink-0 bg-[#0f172a]"
-                />
-                <span className="font-display text-base font-semibold text-[var(--mx-card-fg)] truncate">
-                  {t('modal.app.brandName')}
-                </span>
-              </div>
-            ) : (
+            {false ? null : (
             <div className="sm:relative flex shrink-0 items-center gap-1 min-w-0" ref={modelPickerRef}>
               <HeaderModelBadgeButton
                 activeProfile={activeProfile}

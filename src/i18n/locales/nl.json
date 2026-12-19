@@ -706,8 +706,8 @@
   "messageList.speakMessage": "Voorlezen",
   "messageList.stopSpeakMessage": "Voorlezen stoppen",
   "messageList.stoppedBeforeOutput": "Antwoord is gestopt of onderbroken voordat de uitvoer begon.",
-  "messageList.testFlashLiteBtn": "Direct testen met Gemini 3.1 Flash Lite",
-  "messageList.testFlashLiteShort": "Test met Flash Lite",
+  "messageList.testFlashLiteBtn": "Wissel naar snel model",
+  "messageList.testFlashLiteShort": "Snel model",
   "messageList.thinkDeeperBtn": "Dieper nadenken",
   "messageList.thinkDeeperTitle": "Dit antwoord opnieuw genereren met High Reasoning",
   "messageList.thinkingDone": "Denkproces tonen",
@@ -1552,5 +1552,7 @@
   "wbTab.ui.yes": "Ja",
   "wbTab.vaultDiskIdb": "Kluis-schijf + IndexedDB",
   "wbTab.versions": "versies",
-  "wbTab.wordsRawVolume": "woorden • Ruwe omvang:"
+  "wbTab.wordsRawVolume": "woorden • Ruwe omvang:",
+  "composer.rucksackPillLabel": "AI Backpack",
+  "composer.rucksackPillTitle": "Shows context budget, knowledge index & active tools in the current AI request"
 }

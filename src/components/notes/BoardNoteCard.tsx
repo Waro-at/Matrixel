@@ -55,6 +55,7 @@ export interface BoardNoteCardProps {
   handleMoveNoteInSection: (section: NoteCard[], noteId: string, dir: -1 | 1 | 'top') => void;
   handleMoveNoteToOtherCategory: (noteId: string, targetCategoryId: string) => void;
   handleDropNoteOn: (targetNote: NoteCard) => void;
+  handleConvertNoteToTodo?: (noteId: string) => void;
 }
 
 export const BoardNoteCard: React.FC<BoardNoteCardProps> = ({
@@ -90,6 +91,7 @@ export const BoardNoteCard: React.FC<BoardNoteCardProps> = ({
   handleMoveNoteInSection,
   handleMoveNoteToOtherCategory,
   handleDropNoteOn,
+  handleConvertNoteToTodo,
 }) => {
   const renderNoteContentWithCheckboxes = (note: NoteCard) => {
     if (!note.content.trim()) {
@@ -306,8 +308,16 @@ export const BoardNoteCard: React.FC<BoardNoteCardProps> = ({
                       : handleStartEditNote(note)
                   }
                   className="text-sm sm:text-base font-semibold text-[var(--lumina-text)] cursor-pointer truncate flex-1"
-                  title={note.title}
+                  title={note.content?.trim() ? `${note.title} — ${note.content.trim().slice(0, 220)}` : note.title}
                 >
+                  {note.aiCreated && (
+                    <span
+                      title="Neu von der KI angelegt"
+                      className="mr-1.5 inline-flex items-center rounded-full bg-[var(--lumina-accent-soft)] px-1.5 py-0.2 text-[10px] font-semibold text-[var(--lumina-accent-text)] align-middle"
+                    >
+                      ✨ KI
+                    </span>
+                  )}
                   {note.title}
                 </h4>
               </div>
@@ -341,6 +351,9 @@ export const BoardNoteCard: React.FC<BoardNoteCardProps> = ({
                   onToggleCollapse={() => handleToggleCollapseNote(note.id)}
                   onMove={(dir) => handleMoveNoteInSection(sectionList, note.id, dir)}
                   onToggleArchive={() => handleToggleArchiveNote(note.id)}
+                  onConvertToTodo={
+                    handleConvertNoteToTodo ? () => handleConvertNoteToTodo(note.id) : undefined
+                  }
                   onDelete={() => handleDeleteNote(note.id)}
                 />
               </div>

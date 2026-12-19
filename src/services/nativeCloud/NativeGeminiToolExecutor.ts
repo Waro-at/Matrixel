@@ -1,4 +1,6 @@
 // Matrixel Native Cloud — Gemini Tool-Runden-Ausführung (Inspector, Archiv-Recall, Bild & Dokument)
+import { executeKnowledgeLookupTool, isKnowledgeLookupToolName } from '../../utils/knowledgeLookupTool';
+import { executeMusicianDelegationTool, isMusicianDelegationToolName } from '../../utils/musicianDelegationTool';
 import { executeProjectInspectorTool, isProjectInspectorToolName } from '../../utils/projectInspectorTool';
 import { generateDocumentAttachment } from '../../utils/documentTool';
 import type {
@@ -73,6 +75,12 @@ export class NativeGeminiToolExecutor {
     let followUpInstructionOverride: string | undefined;
 
     const recallCalls = detectedFunctionCalls.filter((c) => c.name === 'recall_chat_history');
+    const knowledgeCalls = detectedFunctionCalls.filter((c) =>
+      isKnowledgeLookupToolName(c.name)
+    );
+    const musicianCalls = detectedFunctionCalls.filter((c) =>
+      isMusicianDelegationToolName(c.name)
+    );
     const inspectorCalls = detectedFunctionCalls.filter((c) =>
       isProjectInspectorToolName(c.name || '')
     );
@@ -80,6 +88,8 @@ export class NativeGeminiToolExecutor {
     const documentCalls = detectedFunctionCalls.filter((c) => c.name === 'create_document');
     const totalImageRequests = imageCalls.length + syntheticImageCalls.length;
     const hadAnyTools =
+      musicianCalls.length > 0 ||
+      knowledgeCalls.length > 0 ||
       recallCalls.length > 0 ||
       inspectorCalls.length > 0 ||
       totalImageRequests > 0 ||
@@ -100,6 +110,34 @@ export class NativeGeminiToolExecutor {
     const functionResponseParts: Array<Record<string, unknown>> = [];
     const extraMultimodalParts: Array<Record<string, unknown>> = [];
     let generatedInRound = 0;
+
+        for (const call of musicianCalls) {
+          const outText = await executeMusicianDelegationTool(call.args ?? {}, {
+            onStatus: callbacks.onStatus,
+            onStep: callbacks.onStep,
+          });
+          functionResponseParts.push({
+            functionResponse: {
+              ...(call.id ? { id: call.id } : {}),
+              name: 'delegate_to_musician',
+              response: { result: outText },
+            },
+          });
+        }
+
+        for (const call of knowledgeCalls) {
+          const outText = await executeKnowledgeLookupTool(call.args ?? {}, {
+            onStatus: callbacks.onStatus,
+            onStep: callbacks.onStep,
+          });
+          functionResponseParts.push({
+            functionResponse: {
+              ...(call.id ? { id: call.id } : {}),
+              name: 'lookup_knowledge',
+              response: { result: outText },
+            },
+          });
+        }
 
         for (const call of inspectorCalls) {
           const toolName = call.name || '';
@@ -167,7 +205,7 @@ export class NativeGeminiToolExecutor {
             typeof call.args?.aspectRatio === 'string' ? call.args.aspectRatio : '1:1';
           callbacks.onStep?.({
             id: 'image-gen',
-            label: 'Bild wird mit gemini-3.1-flash-lite-image generiert',
+            label: 'Bild wird mit Gemini Bild-KI generiert',
             detail: aspectArg,
             status: 'active',
           });
@@ -204,7 +242,7 @@ export class NativeGeminiToolExecutor {
             const errMsg = formatGeminiErrorMessage(imgErr, {
               hasCurrentPdf,
               isImageRequest: true,
-              requestedModel: 'gemini-3.1-flash-lite-image',
+              requestedModel: 'gemini-image',
             });
             callbacks.onStep?.({
               id: 'image-gen',
@@ -224,7 +262,7 @@ export class NativeGeminiToolExecutor {
         for (const synCall of syntheticImageCalls) {
           callbacks.onStep?.({
             id: 'image-gen',
-            label: 'Bild wird mit gemini-3.1-flash-lite-image generiert',
+            label: 'Bild wird mit Gemini Bild-KI generiert',
             detail: synCall.aspectRatio,
             status: 'active',
           });

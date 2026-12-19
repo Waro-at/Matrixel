@@ -12,15 +12,6 @@ export interface NormalizedCloudCatalogModel {
   capabilities?: ModelCapabilityProfile;
 }
 
-const STUDIO_OPENROUTER_IMAGE_FALLBACKS: ReadonlyArray<{ id: string; name: string }> = [
-  { id: 'black-forest-labs/flux.2-pro', name: 'Black Forest Labs: FLUX.2 Pro' },
-  { id: 'black-forest-labs/flux.2-flex', name: 'Black Forest Labs: FLUX.2 Flex' },
-  { id: 'black-forest-labs/flux.2-klein-4b', name: 'Black Forest Labs: FLUX.2 Klein 4B' },
-  { id: 'black-forest-labs/flux.2-max', name: 'Black Forest Labs: FLUX.2 Max' },
-  { id: 'google/gemini-2.5-flash-image-preview', name: 'Google: Gemini 2.5 Flash Image Preview' },
-  { id: 'bytedance-seed/seedream-4.5', name: 'ByteDance: Seedream 4.5' },
-];
-
 export class CloudModelCatalogPolicy {
   public static readonly OPENROUTER_AUTH_KEY_URL = 'https://openrouter.ai/api/v1/auth/key';
   public static readonly OPENROUTER_IMAGE_MODELS_URL = 'https://openrouter.ai/api/v1/models?output_modalities=image';
@@ -79,16 +70,6 @@ export class CloudModelCatalogPolicy {
               },
             });
           }
-        }
-      }
-
-      for (const fb of STUDIO_OPENROUTER_IMAGE_FALLBACKS) {
-        if (!byId.has(fb.id)) {
-          byId.set(fb.id, {
-            id: fb.id,
-            name: fb.name,
-            architecture: { modality: 'text->image', output_modalities: ['image'] },
-          });
         }
       }
 

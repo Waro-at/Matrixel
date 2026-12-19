@@ -145,9 +145,27 @@ export const OsTigerentenOverlay: React.FC = () => {
 
   useEffect(() => {
     void ladeFuerAktuellenBenutzer();
-    return defaultOsBenutzerDomain.subscribe(() => {
+    const unsubUser = defaultOsBenutzerDomain.subscribe(() => {
       void ladeFuerAktuellenBenutzer();
     });
+    const unsubStore = defaultOsZustandsClient.abonniereSchluessel(
+      'user',
+      TIGERENTEN_SSD_KEY,
+      () => {
+        const basis = basisSettingsFuerAktivenBenutzer();
+        const frisch = defaultOsZustandsClient.leseSynchron<Partial<TigerentenSettings>>(
+          'user',
+          TIGERENTEN_SSD_KEY
+        );
+        if (frisch?.data) {
+          setSettings({ ...basis, ...frisch.data });
+        }
+      }
+    );
+    return () => {
+      unsubUser();
+      unsubStore();
+    };
   }, [ladeFuerAktuellenBenutzer]);
 
   const speichereSettings = useCallback((patch: Partial<TigerentenSettings>) => {

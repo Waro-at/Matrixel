@@ -19,6 +19,7 @@ import { defaultOsBenutzerDomain } from '../OsBenutzerDomain';
 export type UniversalTrashSubType =
   | 'todo'
   | 'pinNote'
+  | 'todoCategory'
   | 'calendarEvent'
   | 'sketchPage'
   | 'conversation';
@@ -30,6 +31,7 @@ export interface UniversalTrashEnvelope {
   categoryIcon?: string;
   todo?: TodoItem;
   note?: NoteCard;
+  todoCategory?: NotesTodoCategory;
   calendarEvent?: KalenderTermin;
   sketchPage?: SkizzenBlatt;
   sketchFolder?: SkizzenMappe;
@@ -77,6 +79,21 @@ export class OsUniversalTrashClient {
       categoryIcon: category.icon,
       todo,
     });
+  }
+
+  public async legeKategorieInPapierkorb(category: NotesTodoCategory): Promise<void> {
+    await this.sendeAnServer(
+      'note',
+      category.id,
+      `📋 Liste: ${category.icon} ${category.name} (${category.todos.length} Aufgaben · ${category.notes.length} Notizen)`,
+      {
+        subType: 'todoCategory',
+        categoryId: category.id,
+        categoryName: category.name,
+        categoryIcon: category.icon,
+        todoCategory: category,
+      }
+    );
   }
 
   public async legePinwandNotizInPapierkorb(
@@ -131,6 +148,23 @@ export class OsUniversalTrashClient {
   public verarbeiteWiederhergestelltesObjekt(rawPayload: unknown): boolean {
     if (!rawPayload || typeof rawPayload !== 'object') return false;
     const env = rawPayload as Partial<UniversalTrashEnvelope>;
+
+    if (env.subType === 'todoCategory' && env.todoCategory) {
+      const tomb = loadBoardTombstones();
+      delete tomb[`cat_id:${env.todoCategory.id}`];
+      const normName = String(env.todoCategory.name || '').replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+      if (normName) delete tomb[`cat_name:${normName}`];
+      saveBoardTombstones(tomb);
+
+      const categories = loadNotesTodoCategories();
+      const exists = categories.find((c) => c.id === env.todoCategory!.id);
+      const restored = { ...env.todoCategory, updatedAt: Date.now() };
+      const next = exists
+        ? categories.map((c) => (c.id === restored.id ? restored : c))
+        : [...categories, restored];
+      saveNotesTodoCategories(next);
+      return true;
+    }
 
     if (env.subType === 'todo' && env.todo) {
       const tomb = loadBoardTombstones();

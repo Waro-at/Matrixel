@@ -1,7 +1,7 @@
 import { defaultModelCapabilityRegistry, type CapabilityProviderId } from './ModelCapabilityRegistry';
-import type { AppSettings, EngineProfile } from '../../types/chat';
+import type { AppSettings, CloudProviderId, CloudProvidersHealth, EngineProfile } from '../../types/chat';
 import { isEmbeddingOnlyModel } from '../../utils/modelHealth';
-import { getCloudModelCatalogItem } from '../../services/llmClient';
+import { getCloudModelCatalogItem, isCloudProviderConfigured } from '../../services/llmClient';
 import { CloudModelCatalogPolicy } from './CloudModelCatalogPolicy';
 
 export type MxModelSource = 'local' | 'cloud';
@@ -113,8 +113,8 @@ export class ModelRegistry {
     };
   }
 
-  public syncSnapshot(params: { profiles: EngineProfile[]; settings?: AppSettings }): void {
-    const { profiles, settings } = params;
+  public syncSnapshot(params: { profiles: EngineProfile[]; settings?: AppSettings; cloudHealth?: CloudProvidersHealth | null }): void {
+    const { profiles, settings, cloudHealth } = params;
     const next: MxModelEntry[] = [];
     const seen = new Set<string>();
 
@@ -170,25 +170,44 @@ export class ModelRegistry {
 
     // 2. Freigeschaltete Cloud-Modelle
     const cloudProfileId = (profiles || []).find((p) => p.provider === 'gemini')?.id || 'gemini-cloud';
+    const ghostGeminiRe = /^(gemini-1\.|gemini-2\.0|gemini-pro$|gemini-nano-banana-2\.1$|gemini-3\.1-flash-lite-image$|gemini-3\.8-)/i;
+    const hiddenCloudSet = new Set(
+      (settings?.hiddenCloudModels ?? []).map((h) => String(h || '').trim())
+    );
     const customNames = new Map<string, string>();
     for (const cm of settings?.customCloudModels ?? []) {
       const k = cm.provider === 'gemini' ? cm.modelId : `${cm.provider}:${cm.modelId}`;
-      const disp = (cm as { label?: string; displayName?: string }).label || (cm as { displayName?: string }).displayName;
+      const disp =
+        cm.name ||
+        (cm as { label?: string; displayName?: string }).label ||
+        (cm as { displayName?: string }).displayName;
       if (disp) customNames.set(k, disp);
     }
 
     for (const raw of settings?.enabledCloudModels ?? []) {
       const cleanKey = (typeof raw === 'string' ? raw : String((raw as { id?: string })?.id || '')).trim();
-      if (!cleanKey || seen.has(cleanKey)) continue;
-      seen.add(cleanKey);
+      if (!cleanKey || hiddenCloudSet.has(cleanKey) || seen.has(cleanKey)) continue;
 
       const parsed = ModelRegistry.parseCloudProvider(cleanKey);
+      if (parsed.providerId === 'gemini' && ghostGeminiRe.test(parsed.modelId)) continue;
+      if (
+        cloudHealth &&
+        !isCloudProviderConfigured(cloudHealth, parsed.providerId as CloudProviderId)
+      ) {
+        continue;
+      }
+      seen.add(cleanKey);
+
       const catalogMeta = getCloudModelCatalogItem(cleanKey, settings?.customCloudModels);
+      const rawLabel = customNames.get(cleanKey) || catalogMeta?.name || parsed.modelId;
       const isEmb = isEmbeddingOnlyModel(cleanKey);
       const isImg =
         catalogMeta?.category === 'image' ||
-        /imagen|flux|dall-e|recraft|ideogram|sdxl|stable-diffusion|seedream|gpt-image/i.test(cleanKey);
-      const rawLabel = customNames.get(cleanKey) || catalogMeta?.name || parsed.modelId;
+        defaultModelCapabilityRegistry.isImageGenerationModel(
+          parsed.modelId,
+          parsed.providerId as CapabilityProviderId
+        ) ||
+        /nano banana/i.test(rawLabel);
       const isWaveAlias = CloudModelCatalogPolicy.isExperimentalWaveModel(parsed.modelId, rawLabel);
       const resolvedCaps = defaultModelCapabilityRegistry.resolve(
         parsed.providerId as CapabilityProviderId,
@@ -235,8 +254,8 @@ export class ModelRegistry {
       return a.displayName.localeCompare(b.displayName);
     });
 
-    const prevSig = this.entries.map((e) => `${e.key}|${e.displayName}`).join('\n');
-    const nextSig = next.map((e) => `${e.key}|${e.displayName}`).join('\n');
+    const prevSig = this.entries.map((e) => `${e.key}|${e.displayName}|${e.capability}|${e.supportsVision}|${e.supportsThinking}`).join('\n');
+    const nextSig = next.map((e) => `${e.key}|${e.displayName}|${e.capability}|${e.supportsVision}|${e.supportsThinking}`).join('\n');
 
     this.entries = next;
     this.entryMap.clear();

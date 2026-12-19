@@ -1,3 +1,7 @@
+import { defaultKiChatOsSchreibBruecke } from '../modules/chatNavigation/KiChatOsSchreibBruecke';
+import { defaultModelCapabilityRegistry } from '../core/models/ModelCapabilityRegistry';
+import { defaultDatenschutzZoellner } from '../core/orchester/DatenschutzZoellnerEngine';
+import { defaultKiDirigentenGesetz } from '../core/orchester/KiDirigentenGesetzEngine';
 import { wendeKiMemoryDbAktionenAn } from '../modules/ueberGedaechtnis/UeberGedaechtnisSchreibBruecke';
 import { loadEnabledModules } from '../modules/moduleRegistry';
 import {
@@ -283,7 +287,7 @@ export function useRunGeneration({
     const targetProfile = options?.profileOverride ?? activeProfile;
     const forceImage = options?.forceImage;
     let activeUsedModel = forceImage
-      ? 'gemini-3.1-flash-lite-image'
+      ? defaultModelCapabilityRegistry.resolvePreferredImageGenModel(targetProfile.selectedModel)
       : targetProfile.selectedModel;
     if (
       targetProfile.provider === 'none' ||
@@ -301,8 +305,7 @@ export function useRunGeneration({
     }
     const isImageModel =
       Boolean(forceImage) ||
-      activeUsedModel === 'gemini-3.1-flash-lite-image' ||
-      activeUsedModel === 'gemini-nano-banana-2.1';
+      defaultModelCapabilityRegistry.isImageGenerationModel(activeUsedModel);
 
     const parsedCloudTarget =
       targetProfile.provider === 'gemini' ? parseCloudModelKey(activeUsedModel) : null;
@@ -373,13 +376,29 @@ export function useRunGeneration({
       : '';
 
     const { buildActiveNotesTodoPromptBlock, applyAiBoardActionsFromResponse } = await import('../services/notesTodoStorage');
-    const activeNotesTodoBlock = buildActiveNotesTodoPromptBlock();
+    const activeNotesTodoBlock = buildActiveNotesTodoPromptBlock({
+      userPrompt: latestUserPromptForManual,
+      modelSupportsTools:
+        targetProfile.provider === 'gemini' || targetProfile.provider === 'openai-compatible',
+    });
+    defaultKiDirigentenGesetz.synchronisiereAbAppStart(settingsRef.current, [targetProfile, activeProfile]);
+    const istCloudLauf =
+      targetProfile.provider === 'gemini' ||
+      (targetProfile.provider === 'openai-compatible' &&
+        !/localhost|127\.0\.0\.1|192\.168\.|100\./i.test(targetProfile.baseUrl || ''));
+    const dirigentenBlock = options?.isVisionHelper
+      ? ''
+      : defaultKiDirigentenGesetz.baueDirigentenPromptBlock(istCloudLauf);
+
     const baseSystemParts = [settingsRef.current.systemPrompt];
     if (manualInspection.triggered) {
       baseSystemParts.push(getSystemManualBasePrompt());
     }
     if (activeNotesTodoBlock) {
       baseSystemParts.push(activeNotesTodoBlock);
+    }
+    if (dirigentenBlock) {
+      baseSystemParts.push(dirigentenBlock);
     }
     const baseSystemPromptWithNotes = baseSystemParts.filter(Boolean).join('\n\n');
     let {
@@ -673,6 +692,28 @@ export function useRunGeneration({
       return cloned;
     })();
 
+    if (istCloudLauf && !options?.isVisionHelper && latestUserPromptForManual) {
+      const zollCheck = defaultDatenschutzZoellner.pruefeUndAnonymisiere(latestUserPromptForManual);
+      if (zollCheck.hatSensibleDaten) {
+        const zollText =
+          language === 'de'
+            ? '🛡️ Datenschutz-Zöllner: Sensible Angaben erkannt (' + zollCheck.kurzZusammenfassungDe + ')'
+            : '🛡️ Privacy Guard: Sensitive data detected (' + zollCheck.kurzZusammenfassungEn + ')';
+        updateMsgState((m) => ({
+          ...m,
+          activitySteps: [
+            ...(m.activitySteps ?? []),
+            {
+              id: 'zoellner-cloud-hint',
+              label: zollText,
+              detail: language === 'de' ? 'Cloud-Versand' : 'Cloud dispatch',
+              status: 'done',
+            },
+          ],
+        }));
+      }
+    }
+
     await streamChatCompletion({
       profile: targetProfile,
       model: activeUsedModel,
@@ -884,20 +925,17 @@ export function useRunGeneration({
             return;
           }
 
-          const memDbActionResult = wendeKiMemoryDbAktionenAn(rawFinalText);
+          const osActionResult = defaultKiChatOsSchreibBruecke.wendeAntwortAktionenAn(rawFinalText);
+          const memDbActionResult = wendeKiMemoryDbAktionenAn(osActionResult.cleanedText);
           const boardActionResult = applyAiBoardActionsFromResponse(memDbActionResult.cleanedText);
           const hadBoardTags = boardActionResult.cleanedText !== rawFinalText;
-          const textAfterBoardActions =
+          const baseCleanBoardText =
             hadBoardTags || boardActionResult.appliedCount > 0
-              ? boardActionResult.cleanedText ||
-                (boardActionResult.appliedCount > 0
-                  ? `✅ ${boardActionResult.appliedCount} ${
-                      boardActionResult.appliedCount === 1
-                        ? 'Board-Eintrag aktualisiert'
-                        : 'Board-Einträge aktualisiert'
-                    }`
-                  : '')
+              ? boardActionResult.cleanedText
               : rawFinalText;
+          const textAfterBoardActions = boardActionResult.receiptTag
+            ? (baseCleanBoardText ? `${baseCleanBoardText}\n\n${boardActionResult.receiptTag}` : boardActionResult.receiptTag)
+            : baseCleanBoardText;
 
           const opens = (textAfterBoardActions.match(/<think>/g) ?? []).length;
           const closes = (textAfterBoardActions.match(/<\/think>/g) ?? []).length;

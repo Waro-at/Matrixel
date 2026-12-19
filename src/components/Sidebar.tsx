@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { dispatchOpenOsDateimanager } from '../apps/dateimanager/DateimanagerDockApp';
+import { defaultMxDateiDialog } from '../modules/fileManager/MxDateiDialog';
 import { SeitenleisteSuchtreffer } from '../modules/chatNavigation/SeitenleisteSuchtreffer';
 import { chatSprungBus, type TresorNachrichtenTreffer } from '../modules/chatNavigation/ChatSprungBus';
 import { SidebarFileManagerPane } from "../modules/fileManager/SidebarFileManagerPane";
@@ -240,13 +243,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   useEffect(() => {
     const onOpenFiles = (ev: Event) => {
-      const rel = (ev as CustomEvent<{ relPath?: string }>).detail?.relPath ?? '';
-      setFileManagerJumpDir(rel);
-      setFileJumpSeq((n) => n + 1);
-      setSidebarViewMode('files');
-      if (isDesktopCollapsed) {
-        onToggleDesktopCollapse();
-      }
+      const detail = (ev as CustomEvent<{ relPath?: string; dir?: string }>).detail;
+      const rel = detail?.relPath ?? detail?.dir ?? '';
+      onCloseMobile();
+      dispatchOpenOsDateimanager(rel, Boolean(rel));
     };
     window.addEventListener('matrixel:open-sidebar-files', onOpenFiles);
     return () => window.removeEventListener('matrixel:open-sidebar-files', onOpenFiles);
@@ -815,7 +815,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 if (e.key === 'Escape') setEditingId(null);
               }}
               autoFocus
-              style={{ backgroundColor: "var(--mx-input-bg, var(--mx-card-bg))", color: "var(--mx-input-fg, var(--mx-card-fg))", borderColor: "var(--lumina-accent)" }} className="mx-input flex-1 min-w-0 rounded-xl border px-2.5 py-1 text-sm focus:outline-none"
+              data-mx-bare-input="true" style={{ backgroundColor: "var(--mx-input-bg, var(--lumina-surface-elevated, #ffffff))", color: "var(--mx-input-fg, #111827)", caretColor: "var(--mx-input-fg, #111827)", border: "1.5px solid var(--lumina-accent)", borderRadius: "var(--mx-radius-input, 10px)" }} className="flex-1 min-w-0 px-2.5 py-1 text-sm font-medium focus:outline-none dark:!text-[#F3F4F6] dark:!bg-[#111827]"
             />
             <button
               type="button"
@@ -1009,38 +1009,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <X className="w-5 h-5" />
         </button>
       </div>
-
-      {/* Doppel-Herz: [ 💬 Chats | 📁 Dateien ] — nur auf Tablet/PC/Pi (>= 768px), Handy bleibt schlank! */}
-      <div className="hidden md:block px-3 pt-1.5 pb-1 shrink-0">
-        <div className="grid grid-cols-2 rounded-2xl p-1 bg-black/[0.045] dark:bg-white/[0.06] border border-black/6 dark:border-white/8">
-          <button
-            type="button"
-            onClick={() => setSidebarViewMode('chats')}
-            className={`py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
-              sidebarViewMode === 'chats'
-                ? 'bg-[var(--lumina-surface,#ffffff)] text-[#1F1F1F] dark:text-white shadow-xs'
-                : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-white'
-            }`}
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Chats</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSidebarViewMode('files')}
-            className={`py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
-              sidebarViewMode === 'files'
-                ? 'bg-[var(--lumina-surface,#ffffff)] text-[#1F1F1F] dark:text-white shadow-xs'
-                : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-white'
-            }`}
-          >
-            <Folder className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
-            <span>Dateien</span>
-          </button>
-        </div>
-      </div>
-
-      {sidebarViewMode === 'files' ? (
+{sidebarViewMode === 'files' ? (
         <SidebarFileManagerPane
           key={`fm-${fileJumpSeq}`} initialRelPath={fileManagerJumpDir}
           onOpenWorkspaceSettings={() => {
@@ -1317,7 +1286,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 }}
                                 maxLength={48}
                                 autoFocus
-                                className="flex-1 min-w-0 rounded-lg bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] border border-[var(--lumina-accent)] px-2 py-1 text-xs focus:outline-none"
+                                data-mx-bare-input="true" style={{ backgroundColor: "var(--mx-input-bg, var(--lumina-surface-elevated, #ffffff))", color: "var(--mx-input-fg, #111827)", caretColor: "var(--mx-input-fg, #111827)", border: "1.5px solid var(--lumina-accent)", borderRadius: "var(--mx-radius-input, 8px)" }} className="flex-1 min-w-0 px-2 py-1 text-xs font-medium focus:outline-none dark:!text-[#F3F4F6] dark:!bg-[#111827]"
                               />
                               <button
                                 type="button"

@@ -706,8 +706,8 @@
   "messageList.speakMessage": "朗读",
   "messageList.stopSpeakMessage": "停止朗读",
   "messageList.stoppedBeforeOutput": "输出开始前回答已停止。",
-  "messageList.testFlashLiteBtn": "立即使用 Gemini 3.1 Flash Lite 试试",
-  "messageList.testFlashLiteShort": "用 Flash Lite 试试",
+  "messageList.testFlashLiteBtn": "切换到快速模型",
+  "messageList.testFlashLiteShort": "快速模型",
   "messageList.thinkDeeperBtn": "深度思考重试",
   "messageList.thinkDeeperTitle": "使用深度思考（High Reasoning）重新生成此回答",
   "messageList.thinkingDone": "查看思考过程",
@@ -1552,5 +1552,7 @@
   "wbTab.ui.yes": "是",
   "wbTab.vaultDiskIdb": "本地保险库磁盘 + IndexedDB",
   "wbTab.versions": "个版本",
-  "wbTab.wordsRawVolume": "词 • 原始规模:"
+  "wbTab.wordsRawVolume": "词 • 原始规模:",
+  "composer.rucksackPillLabel": "AI Backpack",
+  "composer.rucksackPillTitle": "Shows context budget, knowledge index & active tools in the current AI request"
 }

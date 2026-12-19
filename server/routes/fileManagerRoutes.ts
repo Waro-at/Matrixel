@@ -370,9 +370,14 @@ export function registerFileManagerRoutes(app: Express): void {
   app.post("/api/files/save-to-room", (req: Request, res: Response) => {
     if (!guardReq(req, res)) return;
     try {
-      const allowedRooms = new Set(["Dokumente", "Atelier", "Screenshots"]);
       const rawRoom = typeof req.body?.room === "string" ? req.body.room.trim() : "Dokumente";
-      const room = allowedRooms.has(rawRoom) ? rawRoom : "Dokumente";
+      const cleanedSegs = rawRoom
+        .replace(/\\/g, "/")
+        .split("/")
+        .map((s: string) => s.trim())
+        .filter((s: string) => s.length > 0 && s !== "." && s !== ".." && !s.startsWith(".trash"));
+      const room = cleanedSegs.length > 0 ? cleanedSegs.join("/") : "Dokumente";
+      const overwrite = Boolean(req.body?.overwrite);
       const cleanName = sanitizeFileName(String(req.body?.fileName || "Matrixel-Datei.txt"));
       if (!cleanName) throw new Error("Ungültiger Dateiname.");
 
@@ -383,7 +388,7 @@ export function registerFileManagerRoutes(app: Express): void {
       const stem = cleanName.slice(0, cleanName.length - ext.length) || "Datei";
       let finalName = cleanName;
       let counter = 2;
-      while (fs.existsSync(path.join(roomAbs, finalName))) {
+      while (!overwrite && fs.existsSync(path.join(roomAbs, finalName))) {
         finalName = `${stem}-${counter}${ext}`;
         counter++;
       }
@@ -398,6 +403,174 @@ export function registerFileManagerRoutes(app: Express): void {
 
       const relPath = `${room}/${finalName}`;
       res.json({ ok: true, room, fileName: finalName, relPath, absPath: finalAbs });
+    } catch (err: unknown) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+
+  app.get("/api/files/user-open", (req: Request, res: Response) => {
+    if (!guardReq(req, res)) return;
+    try {
+      const relPath = typeof req.query.relPath === "string" ? req.query.relPath : "";
+      const forAi = req.query.forAi === "1" || req.query.forAi === "true";
+      const { absPath, cleanRel } = defaultMatrixelFileGuard.resolveInsideHome(relPath, reqUserId(req));
+      const access = defaultMatrixelFileGuard.getEffectiveAccess(cleanRel, reqUserId(req));
+      if (forAi && access.aiAccess === "locked") {
+        res.status(403).json({
+          ok: false,
+          error: "🔒 KI-Schloss aktiv: Gesperrte Dateien werden niemals an eine KI übergeben.",
+        });
+        return;
+      }
+      const stat = fs.statSync(absPath);
+      if (!stat.isFile() || stat.size > 30 * 1024 * 1024) {
+        throw new Error("Datei zu groß oder kein reguläres Dokument (max. 30 MB).");
+      }
+      const ext = path.extname(absPath).toLowerCase();
+      const mimeType =
+        IMAGE_MIME[ext] ||
+        (ext === ".pdf" ? "application/pdf" : TEXT_EXTENSIONS.has(ext) ? "text/plain" : "application/octet-stream");
+      res.json({
+        ok: true,
+        fileName: path.basename(absPath),
+        relPath: cleanRel,
+        aiAccess: access.aiAccess,
+        mimeType,
+        dataBase64: fs.readFileSync(absPath).toString("base64"),
+      });
+    } catch (err: unknown) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+
+  // Kopieren & Verschieben innerhalb von Matrixel-Heimat (für Split-View, Multi-Instanz-Drag&Drop & Strg+C/X/V)
+  app.post("/api/files/copy-or-move", (req: Request, res: Response) => {
+    if (!guardReq(req, res)) return;
+    try {
+      const uid = reqUserId(req);
+      const srcRelPath = typeof req.body?.srcRelPath === "string" ? req.body.srcRelPath : "";
+      const destDir = typeof req.body?.destDir === "string" ? req.body.destDir : "";
+      const mode = req.body?.mode === "move" ? "move" : "copy";
+      const currentDir = typeof req.body?.currentDir === "string" ? req.body.currentDir : destDir;
+      if (!srcRelPath.trim()) throw new Error("Quelldatei fehlt.");
+
+      const src = defaultMatrixelFileGuard.resolveInsideHome(srcRelPath, uid);
+      const dstFolder = defaultMatrixelFileGuard.resolveInsideHome(destDir, uid);
+      if (!fs.existsSync(src.absPath)) throw new Error("Quelle existiert nicht mehr.");
+      fs.mkdirSync(dstFolder.absPath, { recursive: true });
+
+      const baseName = sanitizeFileName(path.basename(src.absPath)) || "Datei";
+      const ext = path.extname(baseName);
+      const stem = baseName.slice(0, baseName.length - ext.length) || "Eintrag";
+      let targetAbs = path.join(dstFolder.absPath, baseName);
+
+      if (path.resolve(src.absPath) === path.resolve(targetAbs)) {
+        if (mode === "move") {
+          res.json(defaultMatrixelFileGuard.listDirectory(currentDir, uid));
+          return;
+        }
+      }
+
+      if (src.absPath !== targetAbs && targetAbs.startsWith(src.absPath + path.sep)) {
+        throw new Error("Ein Ordner kann nicht in sich selbst gelegt werden.");
+      }
+
+      let counter = 2;
+      while (fs.existsSync(targetAbs)) {
+        targetAbs = path.join(dstFolder.absPath, `${stem}-Kopie${counter > 2 ? "-" + counter : ""}${ext}`);
+        counter++;
+      }
+
+      if (mode === "move") {
+        fs.renameSync(src.absPath, targetAbs);
+      } else {
+        fs.cpSync(src.absPath, targetAbs, { recursive: true });
+      }
+
+      res.json({
+        ...defaultMatrixelFileGuard.listDirectory(currentDir, uid),
+        targetRelPath: path.relative(src.root, targetAbs).replace(/\\/g, "/"),
+      });
+    } catch (err: unknown) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Sichere Einbahn-Brücke zu ~/Downloads des Linux-Benutzers (damit Browser-/KDE-Connect-Downloads ohne GTK-Dialog erreichbar sind!)
+  app.get("/api/files/linux-downloads", (req: Request, res: Response) => {
+    if (!guardReq(req, res)) return;
+    try {
+      const osMod = require("os") as typeof import("os");
+      const dlDir = path.join(osMod.homedir(), "Downloads");
+      if (!fs.existsSync(dlDir)) {
+        res.json({ ok: true, dir: dlDir, entries: [] });
+        return;
+      }
+      const dirents = fs.readdirSync(dlDir, { withFileTypes: true });
+      const entries = dirents
+        .filter((d) => !d.name.startsWith(".") && (d.isFile() || d.isDirectory()))
+        .map((d) => {
+          const full = path.join(dlDir, d.name);
+          let sizeBytes = 0;
+          let mtimeMs = 0;
+          try {
+            const st = fs.statSync(full);
+            sizeBytes = st.isFile() ? st.size : 0;
+            mtimeMs = st.mtimeMs;
+          } catch {}
+          return {
+            name: d.name,
+            isDir: d.isDirectory(),
+            sizeBytes,
+            mtimeMs,
+            ext: d.isDirectory() ? "" : path.extname(d.name).toLowerCase(),
+          };
+        })
+        .sort((a, b) => b.mtimeMs - a.mtimeMs)
+        .slice(0, 200);
+      res.json({ ok: true, dir: "~/Downloads", entries });
+    } catch (err: unknown) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post("/api/files/import-linux-download", (req: Request, res: Response) => {
+    if (!guardReq(req, res)) return;
+    try {
+      const osMod = require("os") as typeof import("os");
+      const dlDir = path.resolve(osMod.homedir(), "Downloads");
+      const rawName = typeof req.body?.name === "string" ? path.basename(req.body.name) : "";
+      const destDir = typeof req.body?.destDir === "string" ? req.body.destDir : "Dokumente";
+      if (!rawName || rawName.startsWith(".")) throw new Error("Ungültiger Dateiname.");
+
+      const srcAbs = path.resolve(dlDir, rawName);
+      if (path.dirname(srcAbs) !== dlDir || !fs.existsSync(srcAbs)) {
+        throw new Error("Datei in ~/Downloads nicht gefunden.");
+      }
+
+      const uid = reqUserId(req);
+      const dstFolder = defaultMatrixelFileGuard.resolveInsideHome(destDir || "Dokumente", uid);
+      fs.mkdirSync(dstFolder.absPath, { recursive: true });
+
+      const cleanBase = sanitizeFileName(rawName) || "Download";
+      const ext = path.extname(cleanBase);
+      const stem = cleanBase.slice(0, cleanBase.length - ext.length) || "Download";
+      let targetAbs = path.join(dstFolder.absPath, cleanBase);
+      let counter = 2;
+      while (fs.existsSync(targetAbs)) {
+        targetAbs = path.join(dstFolder.absPath, `${stem}-${counter}${ext}`);
+        counter++;
+      }
+
+      fs.cpSync(srcAbs, targetAbs, { recursive: true });
+      const targetRelPath = path.relative(dstFolder.root, targetAbs).replace(/\\/g, "/");
+      res.json({
+        ...defaultMatrixelFileGuard.listDirectory(destDir, uid),
+        importedRelPath: targetRelPath,
+        fileName: path.basename(targetAbs),
+      });
     } catch (err: unknown) {
       res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }

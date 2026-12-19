@@ -4,7 +4,7 @@ export type SettingsDepthTier = 'living-room' | 'machine-room';
 export type SettingsTrustPolicy = 'human-only' | 'ai-guided' | 'ai-reversible';
 export type SettingsPresentationDock = 'panorama-rollo' | 'center';
 export type SettingsSectionTab = 'engines' | 'behavior' | 'data' | 'conference';
-export type SettingsBranchGroup = 'personal' | 'machine' | 'programs';
+export type SettingsBranchGroup = 'personal' | 'machine' | 'programs' | 'accessibility';
 
 export type SettingsBranchId =
   | 'account'
@@ -16,7 +16,8 @@ export type SettingsBranchId =
   | 'storage'
   | 'system'
   | 'modules'
-  | 'conference';
+  | 'conference'
+  | 'accessibility';
 
 export interface SettingsBranchNode {
   readonly id: SettingsBranchId;
@@ -131,10 +132,69 @@ export class SettingsGovernanceRegistry {
     const card = this.findBySettingKey(key);
     return card ? card.trustPolicy === 'ai-reversible' : false;
   }
+
+  public getOrderedSections(opts: {
+    isRestrictedRole: boolean;
+    conferenceEnabled: boolean;
+    prioritizeAccessibility: boolean;
+  }): Array<{
+    id: SettingsBranchGroup;
+    hackerHeading: string;
+    branches: SettingsBranchNode[];
+  }> {
+    const personal = this.getBranches('personal').filter((b) =>
+      !opts.isRestrictedRole ? true : !b.adminOnly
+    );
+    const machine = this.getBranches('machine').filter((b) =>
+      !opts.isRestrictedRole ? true : b.id === 'users'
+    );
+    const programs = this.getBranches('programs').filter((b) =>
+      b.id === 'conference' ? opts.conferenceEnabled : true
+    );
+    const accessibility = this.getBranches('accessibility');
+
+    const a11ySection = {
+      id: 'accessibility' as const,
+      hackerHeading: opts.prioritizeAccessibility
+        ? '🐯 #1 // ACCESSIBILITY (ACTIVE)'
+        : '🐯 A11Y // TIGERENTE & AID',
+      branches: accessibility,
+    };
+
+    const coreSections = [
+      {
+        id: 'personal' as const,
+        hackerHeading: '🧠 0x01–04 // AI TEAM & MY ACCOUNT',
+        branches: personal,
+      },
+      {
+        id: 'machine' as const,
+        hackerHeading: '⚡ 0x05–08 // HOUSE & LINUX OS',
+        branches: machine,
+      },
+      {
+        id: 'programs' as const,
+        hackerHeading: '🧩 MOD // TOOLS & .MXAPP',
+        branches: programs,
+      },
+    ];
+
+    return opts.prioritizeAccessibility
+      ? [a11ySection, ...coreSections]
+      : [...coreSections, a11ySection];
+  }
 }
 
 export const CORE_SETTINGS_BRANCHES: readonly SettingsBranchNode[] = [
-  // BEREICH 1: ICH & MEINE WELT (Persönlich)
+  // BEREICH 1: MEIN KI-TEAM (#1) & MEINE WELT
+  {
+    id: 'intelligence',
+    group: 'personal',
+    livingTitle: 'Mein KI-Team',
+    hackerCode: '0x01 // AI TEAM',
+    hackerTitle: 'MY AI TEAM, ROLES & ENGINES',
+    subtitle: 'KI-Rollen, Favoriten, lokale GPU-Modelle & Cloud-Schlüssel',
+  },
   {
     id: 'account',
     group: 'personal',
@@ -180,15 +240,6 @@ export const CORE_SETTINGS_BRANCHES: readonly SettingsBranchNode[] = [
     subtitle: '🍓 Heim-Server, 🌍 Tailscale, SSH, Kopplung & Cloud',
   },
   {
-    id: 'intelligence',
-    group: 'machine',
-    adminOnly: true,
-    livingTitle: 'KI-Motoren & Rollen',
-    hackerCode: '0x06 // CORES',
-    hackerTitle: 'OLLAMA GPU, CLOUD KEYS & ROLES',
-    subtitle: 'Lokale GPU-KIs, API-Keys, Bild-Atelier & Rollen',
-  },
-  {
     id: 'storage',
     group: 'machine',
     adminOnly: true,
@@ -224,9 +275,29 @@ export const CORE_SETTINGS_BRANCHES: readonly SettingsBranchNode[] = [
     hackerTitle: 'LIVE P2P & MULTI-AI ROOM',
     subtitle: 'Gemeinsamer Live-Raum für Menschen & KIs',
   },
+
+  // BEREICH 4: BARRIEREFREIHEIT (Standard ganz unten · im Modus Barrierefrei auf Platz #1!)
+  {
+    id: 'accessibility',
+    group: 'accessibility',
+    livingTitle: 'Barrierefreiheit',
+    hackerCode: 'A11Y // TIGERENTE',
+    hackerTitle: 'ACCESSIBILITY, DWELL & TREMOR AID',
+    subtitle: '⚠️ Experimentell · Verweil-Klick, Zitter-Schutz, 1-Taster & Sprache',
+  },
 ];
 
 export const CORE_SETTINGS_CARDS: readonly SettingsCardDescriptor[] = [
+  {
+    id: 'a11y.tigerenten_overview',
+    title: '🐯 Barrierefreiheit & Tigerenten-Assistenz (⚠️ Experimentell)',
+    summary: 'Magnetischer Verweil-Klick, Zitter-Ruhepolster, 1-Taster-Wanderlicht & Tester-Kontakt info@matrixel.org',
+    tier: 'living-room',
+    trustPolicy: 'human-only',
+    tab: 'engines',
+    branchId: 'accessibility',
+    keywords: ['barrierefrei', 'barrierefreiheit', 'tigerente', 'tremor', 'zittern', 'verweilklick', 'taster', 'lebenshilfe'],
+  },
   {
     id: 'account.e2ee_keys',
     title: 'E2EE- & P2P-Tresor-Passwort (2-Schlüssel-Schutz)',
@@ -353,17 +424,22 @@ export const defaultSettingsRegistry = new SettingsGovernanceRegistry(
   CORE_SETTINGS_CARDS
 );
 
-export function mapLegacyTabToBranch(tab: SettingsSectionTab): SettingsBranchId {
+export function mapLegacyTabToBranch(
+  tab: SettingsSectionTab,
+  prioritizeAccessibility = false
+): SettingsBranchId {
+  if (prioritizeAccessibility && (tab === 'engines' || tab === 'behavior')) {
+    return 'accessibility';
+  }
   switch (tab) {
     case 'engines':
-      return 'intelligence';
     case 'behavior':
-      return 'appearance';
+      return 'intelligence';
     case 'data':
       return 'network';
     case 'conference':
       return 'conference';
     default:
-      return 'account';
+      return 'intelligence';
   }
 }

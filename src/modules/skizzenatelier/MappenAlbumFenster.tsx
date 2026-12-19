@@ -1,3 +1,4 @@
+import { MxSelect } from '../../core/ui/MxSelect';
 import React, { useMemo, useState } from 'react';
 import { Copy, FolderPlus, MessageSquare, Plus, Search, Trash2, X } from 'lucide-react';
 import {
@@ -314,19 +315,16 @@ export const MappenAlbumFenster: React.FC<MappenAlbumFensterProps> = ({
                     )}
 
                     <div className="flex items-center justify-between gap-1.5 pt-0.5">
-                      <select
+                      <MxSelect
                         value={pg.folderId}
-                        onChange={(e) => onMovePageToFolder(pg.id, e.target.value)}
-                        title="Skizze in andere Mappe verschieben"
-                        style={{ backgroundColor: '#F8FAFC', color: '#0F172A' }}
-                        className="rounded-lg border border-stone-300 px-1.5 py-1 text-[10px] font-bold max-w-[150px] truncate outline-none"
-                      >
-                        {store.folders.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            ↪ {f.name}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(nextFolderId) => onMovePageToFolder(pg.id, nextFolderId)}
+                        triggerTooltip="Skizze in andere Mappe verschieben"
+                        className="max-w-[155px]"
+                        options={store.folders.map((f) => ({
+                          value: f.id,
+                          label: `↪ ${f.name}`,
+                        }))}
+                      />
 
                       <div className="flex items-center gap-1">
                         <button

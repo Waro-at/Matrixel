@@ -1,3 +1,4 @@
+import { defaultOsZustandsClient } from '../../core/os/storage/OsZustandsClient';
 import {
   MAPPEN_SPEICHER_SCHLUESSEL,
   type PapierLineaturId,
@@ -73,12 +74,14 @@ export class MappenVerwaltung {
         aiReflection: p.aiReflection ?? '',
       }));
       const aktivesBlatt = pages.find((p) => p.id === parsed.activePageId) || pages[0];
-      return {
+      const geladenerSpeicher: SkizzenMappenSpeicher = {
         folders,
         pages,
         activeFolderId: aktivesBlatt.folderId,
         activePageId: aktivesBlatt.id,
       };
+      this.spiegeleGedankenIndexAufOs(geladenerSpeicher);
+      return geladenerSpeicher;
     } catch {
       return this.erstelleStartSpeicher();
     }
@@ -98,7 +101,28 @@ export class MappenVerwaltung {
         window.localStorage.setItem(this.speicherSchluessel, JSON.stringify(kompakt));
       } catch {}
     }
+    this.spiegeleGedankenIndexAufOs(store);
     return store;
+  }
+
+  private spiegeleGedankenIndexAufOs(store: SkizzenMappenSpeicher): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const schlank = {
+        folders: store.folders.map((f) => ({ id: f.id, name: f.name })),
+        pages: store.pages.map((p) => ({
+          id: p.id,
+          title: p.title,
+          folderId: p.folderId,
+          updatedAt: p.updatedAt,
+          modus: p.modus,
+          linkedConversationId: p.linkedConversationId,
+          myThoughts: p.myThoughts || '',
+          aiReflection: p.aiReflection || '',
+        })),
+      };
+      defaultOsZustandsClient.schreibe('user', 'skizzen-gedanken-index', schlank, Date.now());
+    } catch {}
   }
 
   public blattAktualisieren(

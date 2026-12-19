@@ -706,8 +706,8 @@
   "messageList.speakMessage": "Sesli oku",
   "messageList.stopSpeakMessage": "Okumayı durdur",
   "messageList.stoppedBeforeOutput": "Çıktı başlamadan önce yanıt durduruldu.",
-  "messageList.testFlashLiteBtn": "Gemini 3.1 Flash Lite ile hemen dene",
-  "messageList.testFlashLiteShort": "Flash Lite ile dene",
+  "messageList.testFlashLiteBtn": "Hızlı modele geç",
+  "messageList.testFlashLiteShort": "Hızlı model",
   "messageList.thinkDeeperBtn": "Daha derin düşün",
   "messageList.thinkDeeperTitle": "Bu yanıtı derin düşünme (High Reasoning) ile yeniden oluştur",
   "messageList.thinkingDone": "Düşünme sürecini göster",
@@ -1552,5 +1552,7 @@
   "wbTab.ui.yes": "Evet",
   "wbTab.vaultDiskIdb": "Kasa Diski + IndexedDB",
   "wbTab.versions": "sürüm",
-  "wbTab.wordsRawVolume": "kelime • Ham hacim:"
+  "wbTab.wordsRawVolume": "kelime • Ham hacim:",
+  "composer.rucksackPillLabel": "AI Backpack",
+  "composer.rucksackPillTitle": "Shows context budget, knowledge index & active tools in the current AI request"
 }

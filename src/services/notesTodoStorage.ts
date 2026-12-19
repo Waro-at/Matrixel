@@ -1,4 +1,18 @@
+import {
+  NotesBoardActionReceiptBus,
+  defaultNotesBoardActionReceiptBus,
+  type BoardActionReceiptPayload,
+} from './notes/NotesBoardActionReceiptBus';
 import { defaultOsZustandsClient } from '../core/os/storage/OsZustandsClient';
+import { baueAktivenNotesTodoPromptBlock, type NotesTodoPromptBuildOptions } from './notesTodoPromptIndex';
+export type { NotesTodoPromptBuildOptions };
+
+export interface TodoImageAttachment {
+  id: string;
+  name: string;
+  dataUrl: string;
+  createdAt: number;
+}
 
 export interface TodoItem {
   id: string;
@@ -10,6 +24,9 @@ export interface TodoItem {
   notifiedAt?: number;
   snoozedUntil?: number;
   sortOrder?: number;
+  aiCreated?: boolean;
+  tags?: string[];
+  attachments?: TodoImageAttachment[];
   createdAt: number;
   updatedAt?: number;
 }
@@ -24,6 +41,7 @@ export interface NoteCard {
   important?: boolean;
   archived?: boolean;
   collapsed?: boolean;
+  aiCreated?: boolean;
   sortOrder?: number;
   color?: NoteCardColor;
   updatedAt: number;
@@ -199,6 +217,34 @@ function sanitizeCategory(raw: unknown): NotesTodoCategory | null {
             ...(typeof item.notifiedAt === 'number' && Number.isFinite(item.notifiedAt) ? { notifiedAt: item.notifiedAt } : {}),
             ...(typeof item.snoozedUntil === 'number' && Number.isFinite(item.snoozedUntil) ? { snoozedUntil: item.snoozedUntil } : {}),
             ...(typeof item.sortOrder === 'number' && Number.isFinite(item.sortOrder) ? { sortOrder: item.sortOrder } : {}),
+            ...(item.aiCreated ? { aiCreated: true } : {}),
+            ...(Array.isArray(item.tags)
+              ? {
+                  tags: item.tags
+                    .filter((tg): tg is string => typeof tg === 'string' && Boolean(tg.trim()))
+                    .map((tg) => tg.trim().slice(0, 32))
+                    .slice(0, 6),
+                }
+              : {}),
+            ...(Array.isArray(item.attachments)
+              ? {
+                  attachments: item.attachments
+                    .filter(
+                      (att): att is Record<string, unknown> =>
+                        Boolean(att && typeof att === 'object' && typeof (att as any).dataUrl === 'string')
+                    )
+                    .slice(0, 6)
+                    .map((att) => ({
+                      id: typeof att.id === 'string' && att.id ? att.id : makeId('att'),
+                      name: typeof att.name === 'string' && att.name.trim() ? att.name.trim().slice(0, 80) : 'Screenshot',
+                      dataUrl: String(att.dataUrl),
+                      createdAt:
+                        typeof att.createdAt === 'number' && Number.isFinite(att.createdAt)
+                          ? att.createdAt
+                          : SEED_BASE_TS,
+                    })),
+                }
+              : {}),
             createdAt,
             ...(itemUpdatedAt !== undefined ? { updatedAt: itemUpdatedAt } : {}),
           };
@@ -225,6 +271,7 @@ function sanitizeCategory(raw: unknown): NotesTodoCategory | null {
             ...(card.important ? { important: true } : {}),
             ...(card.archived ? { archived: true } : {}),
             ...(card.collapsed ? { collapsed: true } : {}),
+            ...(card.aiCreated ? { aiCreated: true } : {}),
             ...(typeof card.sortOrder === 'number' && Number.isFinite(card.sortOrder) ? { sortOrder: card.sortOrder } : {}),
             color,
             updatedAt:
@@ -805,64 +852,48 @@ export function getOpenTodoStats(categories?: NotesTodoCategory[]): {
   return { openTotal, openImportant, aiVisibleLists };
 }
 
-export function buildActiveNotesTodoPromptBlock(): string {
-  const categories = loadNotesTodoCategories();
-  const visible = categories.filter((c) => c.aiVisible);
-  if (visible.length === 0) return '';
-
-  const sections: string[] = [];
-  for (const cat of visible) {
-    const openTodos = cat.todos.filter((t) => !t.done);
-    const doneTodos = cat.todos.filter((t) => t.done);
-    const sortedNotes = [...cat.notes].sort((a, b) => {
-      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-      return b.updatedAt - a.updatedAt;
-    });
-
-    if (openTodos.length === 0 && doneTodos.length === 0 && sortedNotes.length === 0) {
-      sections.push(`### ${cat.icon} ${cat.name}\n(Aktuell leer)`);
-      continue;
-    }
-
-    const lines: string[] = [`### ${cat.icon} ${cat.name}`];
-    if (openTodos.length > 0) {
-      lines.push('Offene Aufgaben (To-Dos):');
-      for (const t of openTodos) {
-        const dueLabel = t.dueAt ? ` ⏰ [Termin: ${new Date(t.dueAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}]` : '';
-        lines.push(`- [ ] ${t.important ? '⭐ ' : ''}${t.text}${dueLabel}${t.description ? ` — [Kurzbeschreibung: ${t.description}]` : ''}`);
-      }
-    }
-    if (doneTodos.length > 0) {
-      lines.push(`Erledigte Aufgaben (${doneTodos.length}):`);
-      for (const t of doneTodos.slice(0, 15)) {
-        lines.push(`- [x] ${t.text}`);
-      }
-      if (doneTodos.length > 15) {
-        lines.push(`- ... (+${doneTodos.length - 15} weitere erledigt)`);
-      }
-    }
-    if (sortedNotes.length > 0) {
-      lines.push('Notizen auf der Pinwand:');
-      for (const n of sortedNotes) {
-        const cleanBody = n.content.trim().replace(/\n{3,}/g, '\n\n');
-        lines.push(`- ${n.pinned ? '📌 ' : ''}**${n.title}**: ${cleanBody}`);
-      }
-    }
-    sections.push(lines.join('\n'));
-  }
-
-  if (sections.length === 0) return '';
-
-  return [
-    '=== AKTIVES NOTIZ- & TO-DO-BOARD (LIVE-KONTEXT DES NUTZERS) ===',
-    'Die folgenden Listen wurden vom Nutzer ausdrücklich mit „🧠 Für KI im Chat sichtbar“ freigegeben. Beziehe sie bei Rückfragen zu Aufgaben, Plänen, Roadmap-Punkten oder Notizen direkt mit ein:',
-    '',
-    sections.join('\n\n'),
-    '[KI-SCHREIB-ZUGRIFF AUF FREIGEGEBENE LISTEN:]\nWenn der Nutzer dich ausdrücklich bittet, in einer der oben sichtbaren Listen Aufgaben zu ergänzen, zu ändern, zu verschieben, zu löschen oder Notizen zu speichern, gib am Ende deiner Antwort für jede Änderung genau EINEN Tag im folgenden Format aus (ACHTUNG: Gib exakt den gewünschten Listennamen in "categoryName" an! Verwechsle niemals persönliche Listen wie "Romanas Notizen & To-Dos" mit Projekt-Listen wie "Romanas Matrixel-Ideen & Funde" oder "Matrixel Master-To-Do"!):\n<board_action>{"type":"update_todo","categoryName":"Matrixel Master-To-Do","matchText":"1A:","description":"Kurzbeschreibung"}</board_action>\nUnterstützte Typen:\n- "add_todo" (categoryName, text, description?, important?, dueAt? als ISO-String)\n- "update_todo" (categoryName, matchText, text?, description?, done?, important?, dueAt?)\n- "delete_todo" (categoryName, matchText)\n- "move_todo" (fromCategoryName, toCategoryName, matchText)\n- "add_note" (categoryName, title, content, color?)\n- "delete_note" (categoryName, matchTitle)\n=== ENDE NOTIZ- & TO-DO-BOARD ===',
-  ].join('\n');
+export function buildActiveNotesTodoPromptBlock(
+  options?: NotesTodoPromptBuildOptions
+): string {
+  return baueAktivenNotesTodoPromptBlock(loadNotesTodoCategories(), options);
 }
 
 export const buildActiveNotesTodoContext = buildActiveNotesTodoPromptBlock;
+
+
+export function computeTopTodoSortOrder(todos: TodoItem[], count = 1): number {
+  const minOrder = todos.reduce(
+    (min, t, idx) => Math.min(min, typeof t.sortOrder === 'number' ? t.sortOrder : idx * 10),
+    0
+  );
+  return minOrder - count * 10;
+}
+
+export function computeTopNoteSortOrder(notes: NoteCard[]): number {
+  const minOrder = notes.reduce(
+    (min, n, idx) => Math.min(min, typeof n.sortOrder === 'number' ? n.sortOrder : idx * 10),
+    0
+  );
+  return minOrder - 10;
+}
+
+export function matchesBoardTextSmart(candidate: string, needleRaw: string): boolean {
+  const candLow = (candidate || '').toLowerCase().trim();
+  const needleLow = (needleRaw || '').toLowerCase().trim();
+  if (!candLow || !needleLow) return false;
+  if (candLow.includes(needleLow)) return true;
+  const candNorm = normBoardText(candLow);
+  const needleNorm = normBoardText(needleLow);
+  if (!candNorm || !needleNorm) return false;
+  return candNorm.includes(needleNorm) || (needleNorm.length >= 12 && needleNorm.includes(candNorm));
+}
+
+export function undoAiBoardActionReceipt(receiptId: string): boolean {
+  const restored = defaultNotesBoardActionReceiptBus.consumeUndoCategories(receiptId);
+  if (!restored) return false;
+  saveNotesTodoCategories(restored);
+  return true;
+}
 
 export function quickAddToNotesTodoBoard(detail: NotesTodoQuickAddDetail): void {
   if (!detail) return;
@@ -891,16 +922,20 @@ export function quickAddToNotesTodoBoard(detail: NotesTodoQuickAddDetail): void 
   const target = categories[idx];
   const now = Date.now();
 
-  const addedTodos: TodoItem[] = (detail.todos ?? [])
+  const cleanTodoTexts = (detail.todos ?? [])
     .map((txt) => (typeof txt === 'string' ? txt.trim() : ''))
-    .filter(Boolean)
-    .map((text, i) => ({
-      id: makeId('todo'),
-      text,
-      done: false,
-      important: false,
-      createdAt: now + i,
-    }));
+    .filter(Boolean);
+  const baseTopOrder = computeTopTodoSortOrder(target.todos, Math.max(1, cleanTodoTexts.length));
+  const addedTodos: TodoItem[] = cleanTodoTexts.map((text, i) => ({
+    id: makeId('todo'),
+    text,
+    done: false,
+    important: false,
+    aiCreated: true,
+    sortOrder: baseTopOrder + i * 10,
+    createdAt: now + i,
+    updatedAt: now + i,
+  }));
 
   const hasNote =
     (typeof detail.noteTitle === 'string' && detail.noteTitle.trim().length > 0) ||
@@ -912,6 +947,8 @@ export function quickAddToNotesTodoBoard(detail: NotesTodoQuickAddDetail): void 
         title: (detail.noteTitle || '').trim() || 'Notiz aus Chat',
         content: (detail.noteContent || '').trim(),
         pinned: false,
+        aiCreated: true,
+        sortOrder: computeTopNoteSortOrder(target.notes),
         color: detail.noteColor ?? 'default',
         updatedAt: now,
       }
@@ -1006,13 +1043,20 @@ ensureNotesTodoQuickAddListener();
 export function applyAiBoardActionsFromResponse(rawText: string): {
   cleanedText: string;
   appliedCount: number;
+  receipt?: BoardActionReceiptPayload;
+  receiptTag?: string;
 } {
   if (!rawText || !rawText.includes('<board_action>')) {
     return { cleanedText: rawText, appliedCount: 0 };
   }
   const regex = /^\s*<board_action>\s*(\{[^\n]*?\})\s*<\/board_action>\s*$/gim;
-  const categories = loadNotesTodoCategories();
+  const categoriesBefore = loadNotesTodoCategories();
+  const categories: NotesTodoCategory[] = JSON.parse(JSON.stringify(categoriesBefore));
   let appliedCount = 0;
+  const summaries: string[] = [];
+  const touchedCatNames: string[] = [];
+  const trashedTodos: Array<{ todo: TodoItem; cat: NotesTodoCategory }> = [];
+  const trashedNotes: Array<{ note: NoteCard; cat: NotesTodoCategory }> = [];
 
   const cleanedText = rawText.replace(regex, (_full, jsonStr) => {
     try {
@@ -1034,73 +1078,153 @@ export function applyAiBoardActionsFromResponse(rawText: string): {
         color?: NoteCardColor;
       };
 
-      const findCategorySmart = (nameOrId?: string) => {
+      const matchesLockedCategory = (nameOrId?: string): boolean => {
+        if (!nameOrId) return false;
+        const q = nameOrId.toLowerCase().trim();
+        const qNorm = normBoardText(q);
+        return categories.some(
+          (c) =>
+            !c.aiVisible &&
+            (c.id === nameOrId ||
+              c.name.toLowerCase().trim() === q ||
+              (Boolean(qNorm) && normBoardText(c.name) === qNorm))
+        );
+      };
+
+      const findCategorySmart = (nameOrId?: string): NotesTodoCategory | undefined => {
         if (!nameOrId) return undefined;
         const q = nameOrId.toLowerCase().trim();
         const qNorm = normBoardText(q);
-        // 1. Exakter Treffer
-        const exact = categories.find((c) => c.aiVisible && (c.id === nameOrId || c.name.toLowerCase().trim() === q || normBoardText(c.name) === qNorm));
+        const exact = categories.find(
+          (c) =>
+            c.aiVisible &&
+            (c.id === nameOrId ||
+              c.name.toLowerCase().trim() === q ||
+              (Boolean(qNorm) && normBoardText(c.name) === qNorm))
+        );
         if (exact) return exact;
-        // 2. Spezifischer Treffer (z.B. "ideen" oder "funde" darf nicht auf "Romanas Notizen & To-Dos" matchen, nur weil beide "Romana" enthalten!)
         if (q.includes('idee') || q.includes('fund')) {
-          const ideasCat = categories.find((c) => c.aiVisible && (c.name.toLowerCase().includes('idee') || c.name.toLowerCase().includes('fund')));
+          const ideasCat = categories.find(
+            (c) => c.aiVisible && (c.name.toLowerCase().includes('idee') || c.name.toLowerCase().includes('fund'))
+          );
           if (ideasCat) return ideasCat;
         }
         if (q.includes('master')) {
           const masterCat = categories.find((c) => c.aiVisible && c.name.toLowerCase().includes('master'));
           if (masterCat) return masterCat;
         }
-        return categories.find((c) => c.aiVisible && (c.name.toLowerCase().includes(q) || q.includes(c.name.toLowerCase())));
+        return categories.find(
+          (c) =>
+            c.aiVisible &&
+            (c.name.toLowerCase().includes(q) ||
+              q.includes(c.name.toLowerCase()) ||
+              (qNorm.length >= 5 && normBoardText(c.name).includes(qNorm)))
+        );
+      };
+
+      const ensureOrCreateTargetCategory = (requestedName?: string, allowCreate = false): NotesTodoCategory | undefined => {
+        if (requestedName && matchesLockedCategory(requestedName)) {
+          // 🔒 Gesperrte Liste NIEMALS klonen oder beschreiben!
+          return undefined;
+        }
+        const found = findCategorySmart(requestedName);
+        if (found) return found;
+        const cleanReq = (requestedName || '').trim();
+        if (allowCreate && cleanReq && !cleanReq.startsWith('cat_') && cleanReq.length >= 2) {
+          const created: NotesTodoCategory = {
+            id: makeId('cat'),
+            name: cleanReq.slice(0, 64),
+            icon: '📋',
+            aiVisible: true,
+            todos: [],
+            notes: [],
+            updatedAt: Date.now(),
+          };
+          categories.push(created);
+          summaries.push(`Neue Liste „${created.name}“ angelegt`);
+          return created;
+        }
+        return undefined;
       };
 
       if (action.type === 'move_todo' && action.matchText) {
-        const needle = action.matchText.toLowerCase().trim();
-        const fromCat = findCategorySmart(action.fromCategoryName || action.categoryName) || categories.find((c) => c.aiVisible && c.todos.some((t) => t.text.toLowerCase().includes(needle)));
-        const toCat = findCategorySmart(action.toCategoryName);
+        const needle = action.matchText;
+        const fromCat =
+          findCategorySmart(action.fromCategoryName || action.categoryName) ||
+          categories.find((c) => c.aiVisible && c.todos.some((t) => matchesBoardTextSmart(t.text, needle)));
+        const toCat = ensureOrCreateTargetCategory(action.toCategoryName, true);
         if (fromCat && toCat && fromCat.id !== toCat.id) {
-          const idx = fromCat.todos.findIndex((t) => t.text.toLowerCase().includes(needle));
+          const idx = fromCat.todos.findIndex((t) => matchesBoardTextSmart(t.text, needle));
           if (idx >= 0) {
+            const now = Date.now();
             const [moved] = fromCat.todos.splice(idx, 1);
+            fromCat.updatedAt = now;
             if (!toCat.todos.some((t) => normBoardText(t.text) === normBoardText(moved.text))) {
-              toCat.todos.unshift(moved);
+              toCat.todos.unshift({
+                ...moved,
+                sortOrder: computeTopTodoSortOrder(toCat.todos),
+                updatedAt: now,
+              });
+              toCat.updatedAt = now;
             }
             appliedCount++;
+            touchedCatNames.push(toCat.name);
+            summaries.push(`Verschoben nach „${toCat.name}“: ${moved.text.slice(0, 48)}`);
           }
         }
         return '';
       }
 
+      const explicitCatRef = action.categoryId || action.categoryName;
+      if (explicitCatRef && matchesLockedCategory(explicitCatRef)) {
+        return '';
+      }
+
+      const allowCreateList = action.type === 'add_todo' || action.type === 'add_note';
       const targetCat =
-        findCategorySmart(action.categoryId || action.categoryName) ||
+        ensureOrCreateTargetCategory(explicitCatRef, allowCreateList) ||
         (action.matchText
-          ? categories.find((c) => c.aiVisible && c.todos.some((t) => t.text.toLowerCase().includes(action.matchText!.toLowerCase().trim())))
+          ? categories.find((c) => c.aiVisible && c.todos.some((t) => matchesBoardTextSmart(t.text, action.matchText!)))
+          : undefined) ||
+        (action.matchTitle
+          ? categories.find((c) => c.aiVisible && c.notes.some((n) => matchesBoardTextSmart(n.title, action.matchTitle!)))
           : undefined) ||
         categories.find((c) => c.aiVisible);
 
       if (!targetCat) return '';
 
       if (action.type === 'delete_todo' && action.matchText) {
-        const needle = action.matchText.toLowerCase().trim();
-        const beforeLen = targetCat.todos.length;
-        targetCat.todos = targetCat.todos.filter((t) => !t.text.toLowerCase().includes(needle));
-        if (targetCat.todos.length < beforeLen) appliedCount++;
+        const needle = action.matchText;
+        const removed = targetCat.todos.filter((t) => matchesBoardTextSmart(t.text, needle));
+        if (removed.length > 0) {
+          for (const r of removed) trashedTodos.push({ todo: r, cat: targetCat });
+          targetCat.todos = targetCat.todos.filter((t) => !matchesBoardTextSmart(t.text, needle));
+          targetCat.updatedAt = Date.now();
+          appliedCount += removed.length;
+          touchedCatNames.push(targetCat.name);
+          summaries.push(`In Papierkorb verschoben (${targetCat.name}): ${removed[0].text.slice(0, 44)}`);
+        }
         return '';
       }
 
       if (action.type === 'delete_note' && (action.matchTitle || action.matchText)) {
-        const needle = (action.matchTitle || action.matchText || '').toLowerCase().trim();
-        const beforeLen = targetCat.notes.length;
-        targetCat.notes = targetCat.notes.filter((n) => !n.title.toLowerCase().includes(needle));
-        if (targetCat.notes.length < beforeLen) appliedCount++;
+        const needle = action.matchTitle || action.matchText || '';
+        const removed = targetCat.notes.filter((n) => matchesBoardTextSmart(n.title, needle));
+        if (removed.length > 0) {
+          for (const r of removed) trashedNotes.push({ note: r, cat: targetCat });
+          targetCat.notes = targetCat.notes.filter((n) => !matchesBoardTextSmart(n.title, needle));
+          targetCat.updatedAt = Date.now();
+          appliedCount += removed.length;
+          touchedCatNames.push(targetCat.name);
+          summaries.push(`Notiz in Papierkorb (${targetCat.name}): ${removed[0].title.slice(0, 44)}`);
+        }
         return '';
       }
 
       if (action.type === 'update_todo' && action.matchText) {
-        const needle = action.matchText.toLowerCase().trim();
-        const todo = targetCat.todos.find((t) =>
-          t.text.toLowerCase().includes(needle)
-        );
+        const todo = targetCat.todos.find((t) => matchesBoardTextSmart(t.text, action.matchText!));
         if (todo) {
+          const now = Date.now();
           if (typeof action.text === 'string' && action.text.trim()) {
             todo.text = action.text.trim();
           }
@@ -1127,47 +1251,74 @@ export function applyAiBoardActionsFromResponse(rawText: string): {
               }
             }
           }
+          todo.updatedAt = now;
+          targetCat.updatedAt = now;
           appliedCount++;
+          touchedCatNames.push(targetCat.name);
+          summaries.push(
+            `${action.done === true ? 'Erledigt' : 'Aktualisiert'} (${targetCat.name}): ${todo.text.slice(0, 48)}`
+          );
         }
       } else if (action.type === 'add_todo' && action.text) {
+        const now = Date.now();
         const cleanText = action.text.trim();
         const existingTodo = targetCat.todos.find((t) => normBoardText(t.text) === normBoardText(cleanText));
         if (existingTodo) {
           if (action.description?.trim()) existingTodo.description = action.description.trim();
           if (typeof action.important === 'boolean') existingTodo.important = action.important;
+          existingTodo.updatedAt = now;
+          targetCat.updatedAt = now;
           appliedCount++;
+          touchedCatNames.push(targetCat.name);
+          summaries.push(`Ergänzt (${targetCat.name}): ${existingTodo.text.slice(0, 48)}`);
           return '';
         }
         targetCat.todos.unshift({
-          id: 'todo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-          text: action.text.trim(),
+          id: 'todo_' + now + '_' + Math.random().toString(36).slice(2, 7),
+          text: cleanText,
           description: action.description?.trim() || undefined,
           done: false,
           important: Boolean(action.important),
-          ...(action.dueAt && Number.isFinite(typeof action.dueAt === 'number' ? action.dueAt : Date.parse(String(action.dueAt)))
+          aiCreated: true,
+          sortOrder: computeTopTodoSortOrder(targetCat.todos),
+          ...(action.dueAt &&
+          Number.isFinite(typeof action.dueAt === 'number' ? action.dueAt : Date.parse(String(action.dueAt)))
             ? { dueAt: typeof action.dueAt === 'number' ? action.dueAt : Date.parse(String(action.dueAt)) }
             : {}),
-          createdAt: Date.now(),
+          createdAt: now,
+          updatedAt: now,
         });
+        targetCat.updatedAt = now;
         appliedCount++;
+        touchedCatNames.push(targetCat.name);
+        summaries.push(`Neu in „${targetCat.name}“: ${cleanText.slice(0, 48)}`);
       } else if (action.type === 'add_note' && (action.title || action.content)) {
+        const now = Date.now();
         const cleanTitle = (action.title || 'Notiz').trim();
         const existingNote = targetCat.notes.find((n) => normBoardText(n.title) === normBoardText(cleanTitle));
         if (existingNote) {
           if (action.content?.trim()) existingNote.content = action.content.trim();
-          existingNote.updatedAt = Date.now();
+          existingNote.updatedAt = now;
+          targetCat.updatedAt = now;
           appliedCount++;
+          touchedCatNames.push(targetCat.name);
+          summaries.push(`Notiz aktualisiert (${targetCat.name}): ${cleanTitle.slice(0, 48)}`);
           return '';
         }
         targetCat.notes.unshift({
-          id: 'note_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-          title: (action.title || 'Notiz').trim(),
+          id: 'note_' + now + '_' + Math.random().toString(36).slice(2, 7),
+          title: cleanTitle,
           content: (action.content || '').trim(),
           pinned: false,
+          aiCreated: true,
+          sortOrder: computeTopNoteSortOrder(targetCat.notes),
           color: action.color || 'default',
-          updatedAt: Date.now(),
+          updatedAt: now,
         });
+        targetCat.updatedAt = now;
         appliedCount++;
+        touchedCatNames.push(targetCat.name);
+        summaries.push(`Neue Notiz in „${targetCat.name}“: ${cleanTitle.slice(0, 48)}`);
       }
     } catch (err) {
       console.warn('Failed to parse <board_action>:', err);
@@ -1177,8 +1328,26 @@ export function applyAiBoardActionsFromResponse(rawText: string): {
 
   if (appliedCount > 0) {
     saveNotesTodoCategories(categories);
+    if (trashedTodos.length > 0 || trashedNotes.length > 0) {
+      void import('../core/os/trash/OsUniversalTrashClient').then(({ defaultOsUniversalTrashClient }) => {
+        for (const item of trashedTodos) {
+          void defaultOsUniversalTrashClient.legeTodoInPapierkorb(item.todo, item.cat);
+        }
+        for (const item of trashedNotes) {
+          void defaultOsUniversalTrashClient.legePinwandNotizInPapierkorb(item.note, item.cat);
+        }
+      });
+    }
+    const receipt = defaultNotesBoardActionReceiptBus.registerSnapshot(
+      categoriesBefore,
+      appliedCount,
+      summaries,
+      touchedCatNames
+    );
+    const receiptTag = NotesBoardActionReceiptBus.serializeReceiptTag(receipt);
+    return { cleanedText, appliedCount, receipt, receiptTag };
   }
-  return { cleanedText, appliedCount };
+  return { cleanedText, appliedCount: 0 };
 }
 
 

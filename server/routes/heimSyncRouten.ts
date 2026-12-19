@@ -1,10 +1,12 @@
 import type { Express, Request, Response } from 'express';
+import { heimSyncEchtzeitHub } from '../sync/HeimSyncEchtzeitHub.ts';
 import {
   heimSyncTresorEngine,
   type HeimSyncAbfrageOptionen,
   type HeimSyncTabelle,
 } from '../sync/HeimSyncTresorEngine.ts';
 import { getGeminiClient } from '../llmServerHelpers.ts';
+import { defaultOsKiStimmbuchDateiDienst } from '../orchester/OsKiStimmbuchDateiDienst.ts';
 
 function lesePostgrestParameter(req: Request): HeimSyncAbfrageOptionen {
   const filters: HeimSyncAbfrageOptionen['filters'] = [];
@@ -77,7 +79,8 @@ export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
 
     const expectedToken = (process.env.MATRIXEL_HOME_SYNC_KEY || '').trim();
     if (expectedToken) {
-      const provided = String(req.headers.apikey || req.headers.authorization || '')
+      const queryKey = typeof req.query.apikey === 'string' ? req.query.apikey : '';
+      const provided = String(req.headers.apikey || req.headers.authorization || queryKey || '')
         .replace(/^Bearer\s+/i, '')
         .trim();
       if (provided !== expectedToken) {
@@ -90,6 +93,15 @@ export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
 
   app.get('/api/home-sync/status', (_req: Request, res: Response) => {
     res.json(heimSyncTresorEngine.holeStatus());
+  });
+
+  app.post('/api/home-sync/reload', (_req: Request, res: Response) => {
+    heimSyncTresorEngine.ladeSpeicherNeu();
+    res.json(heimSyncTresorEngine.holeStatus());
+  });
+
+  app.get('/rest/v1/events', (req: Request, res: Response) => {
+    heimSyncEchtzeitHub.verbindeClient(req, res);
   });
 
   const registriereTabelle = (table: HeimSyncTabelle) => {
@@ -116,18 +128,21 @@ export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
 
     app.post(`/rest/v1/${table}`, (req: Request, res: Response) => {
       const written = heimSyncTresorEngine.speichernOderAktualisieren(table, req.body);
+      heimSyncEchtzeitHub.sendeZeilenImpulse(table, 'UPSERT', written);
       res.status(201).json(written);
     });
 
     app.patch(`/rest/v1/${table}`, (req: Request, res: Response) => {
       const opts = lesePostgrestParameter(req);
       const updated = heimSyncTresorEngine.aendern(table, req.body || {}, opts.filters);
+      heimSyncEchtzeitHub.sendeZeilenImpulse(table, 'UPSERT', updated);
       res.json(updated);
     });
 
     app.delete(`/rest/v1/${table}`, (req: Request, res: Response) => {
       const opts = lesePostgrestParameter(req);
-      heimSyncTresorEngine.loeschen(table, opts.filters);
+      const deleted = heimSyncTresorEngine.loeschen(table, opts.filters);
+      heimSyncEchtzeitHub.sendeZeilenImpulse(table, 'DELETE', deleted);
       res.json([]);
     });
   };
@@ -150,7 +165,12 @@ export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
       res.status(400).json({ ok: false, error: 'Bild oder Prompt fehlt.' });
       return;
     }
-    const candidates = ['gemini-2.5-flash', 'gemini-3.1-flash-lite'];
+    const liveModelle = await defaultOsKiStimmbuchDateiDienst.ladeLiveGeminiInventar();
+    const candidates = liveModelle.filter((m) => !m.isImage && !m.isTts && !m.isSpecialNonChat).map((m) => m.id).slice(0, 3);
+    if (candidates.length === 0) {
+      res.status(503).json({ ok: false, error: 'Keine aktiven Gemini-Modelle verfügbar.' });
+      return;
+    }
     let lastErr = '';
     for (const model of candidates) {
       try {

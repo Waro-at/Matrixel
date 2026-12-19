@@ -1,3 +1,4 @@
+import { defaultMxDateiDialog, MxSpeicherortPille } from '../fileManager/MxDateiDialog';
 import React, { useRef, useState } from 'react';
 import { MxSelect } from '../../core/ui/MxSelect';
 import { MxPortalPopover } from '../../core/ui/MxPortalPopover';
@@ -120,19 +121,21 @@ export function EaselPortfolioHeaderBar(p: Props) {
             >
               <Pencil className="w-3 h-3" /> Skizze
             </button>
-            <label className="px-2 py-0.5 rounded-md border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-black/5 dark:hover:bg-white/5 font-medium inline-flex items-center gap-1 text-[11px] cursor-pointer">
+            <button
+              type="button"
+              onClick={async () => {
+                const picked = await defaultMxDateiDialog.openFile({
+                  title: 'Foto aus Matrixel-Heimat ins Atelier laden',
+                  initialDir: 'Atelier',
+                  acceptExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'],
+                });
+                if (picked?.file) p.onUploadPhoto(picked.file);
+              }}
+              className="px-2 py-0.5 rounded-md border border-black/10 dark:border-white/10 text-[#444746] dark:text-[#C4C7C5] hover:bg-black/5 dark:hover:bg-white/5 font-medium inline-flex items-center gap-1 text-[11px] cursor-pointer"
+            >
               <Upload className="w-3 h-3" /> Foto
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) p.onUploadPhoto(f);
-                  e.target.value = '';
-                }}
-              />
-            </label>
+            </button>
+            <MxSpeicherortPille typ="atelier" compact />
             {p.threads.some((t) => t.versions.length > 0) && (
               <button
                 type="button"

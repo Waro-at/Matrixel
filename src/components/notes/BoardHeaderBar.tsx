@@ -4,9 +4,11 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  PanelRightOpen,
   Sparkles,
   X,
 } from 'lucide-react';
+import { dispatchOpenOsNotesTodo } from '../../modules/osDock/osDockWorkspaceBridge';
 import {
   requestImmediateNotesTodoSync,
   type NotesTodoCategory,
@@ -17,6 +19,7 @@ import { LIST_ICON_CHOICES, formatSyncTimeShort } from './NotesBoardHelpers';
 
 export interface BoardHeaderBarProps {
   embeddedStage?: boolean;
+  isCompactColumn?: boolean;
   onClose: () => void;
   onRequestChatSheet?: (mode: 'full' | 'mid' | 'min') => void;
   activeCategory: NotesTodoCategory | undefined;
@@ -42,6 +45,7 @@ export interface BoardHeaderBarProps {
 
 export const BoardHeaderBar: React.FC<BoardHeaderBarProps> = ({
   embeddedStage,
+  isCompactColumn = false,
   onClose,
   onRequestChatSheet,
   activeCategory,
@@ -76,20 +80,47 @@ export const BoardHeaderBar: React.FC<BoardHeaderBarProps> = ({
           }}
         >
           <div className="flex items-center gap-2 w-max pr-2">
-            {categories.map((cat) => {
-              const isActive = activeCategory?.id === cat.id;
-              const openInCat = cat.todos.filter((t) => !t.done).length;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  data-active={isActive ? 'true' : undefined}
-                  onClick={() => {
-                    setActiveCategoryId(cat.id);
+            {isCompactColumn && !creatingList && activeCategory ? (
+              <div
+                className="inline-flex items-center gap-1.5"
+                title={`Aktive Liste: ${activeCategory.icon} ${activeCategory.name} (${activeCategory.todos.filter((t) => !t.done).length} offene Aufgaben · ${activeCategory.notes.filter((n) => !n.archived).length} Notizen)`}
+              >
+                <MxSelect
+                  value={activeCategory.id}
+                  onChange={(nextId) => {
+                    setActiveCategoryId(nextId);
                     setEditingNoteId(null);
                     setEditingTodoId(null);
                     setConfirmDeleteListId(null);
                   }}
+                  options={categories.map((c) => {
+                    const openCnt = c.todos.filter((t) => !t.done).length;
+                    const noteCnt = c.notes.filter((n) => !n.archived).length;
+                    return {
+                      value: c.id,
+                      label: `${c.icon} ${c.name} (${openCnt}/${noteCnt})`,
+                    };
+                  })}
+                  width={235}
+                />
+              </div>
+            ) : (
+              categories.map((cat) => {
+                const isActive = activeCategory?.id === cat.id;
+                const openInCat = cat.todos.filter((t) => !t.done).length;
+                const notesInCat = cat.notes.filter((n) => !n.archived).length;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    data-active={isActive ? 'true' : undefined}
+                    title={`${cat.icon} ${cat.name} — ${openInCat} offene Aufgaben · ${notesInCat} Notizen (${cat.aiVisible ? '✨ KI hat Zugriff' : '🔒 Privat'})`}
+                    onClick={() => {
+                      setActiveCategoryId(cat.id);
+                      setEditingNoteId(null);
+                      setEditingTodoId(null);
+                      setConfirmDeleteListId(null);
+                    }}
                   className={`mx-btn inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium transition-all shrink-0 ${
                     isActive
                       ? 'bg-[var(--lumina-accent)] text-white shadow-sm'
@@ -111,19 +142,21 @@ export const BoardHeaderBar: React.FC<BoardHeaderBarProps> = ({
                   )}
                 </button>
               );
-            })}
+            })
+            )}
 
             {!creatingList ? (
               <button
                 type="button"
+                title="Neue Aufgaben- & Notizliste anlegen"
                 onClick={() => {
                   setCreatingList(true);
                   setRenamingListId(null);
                 }}
-                className="mx-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium bg-[var(--lumina-surface)]/80 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors shrink-0"
+                className="mx-btn inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs sm:text-sm font-medium bg-[var(--lumina-surface)]/80 text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] shadow-sm transition-colors shrink-0"
               >
                 <Plus className="w-4 h-4" />
-                <span>Neue Liste</span>
+                {!isCompactColumn && <span>Neue Liste</span>}
               </button>
             ) : (
               <form
@@ -243,6 +276,21 @@ export const BoardHeaderBar: React.FC<BoardHeaderBarProps> = ({
                   <span>KI ohne Zugriff</span>
                 </>
               )}
+            </button>
+          )}
+
+          {!embeddedStage && (
+            <button
+              type="button"
+              onClick={() => {
+                dispatchOpenOsNotesTodo(false);
+                onClose();
+              }}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs sm:text-sm font-medium bg-[var(--lumina-surface)] text-[var(--lumina-text)] hover:bg-[var(--lumina-accent-soft)] shadow-sm transition-colors cursor-pointer"
+              title="Notizen & To-Do als schmale Seitenspalte rechts neben dem Chat andocken"
+            >
+              <PanelRightOpen className="w-3.5 h-3.5" />
+              <span>Rechts andocken</span>
             </button>
           )}
 

@@ -1,3 +1,4 @@
+import { dispatchOpenOsDateimanager } from '../../apps/dateimanager/DateimanagerDockApp';
 import { registriereLaufzeitAppImOs } from './LaufzeitDockBridge';
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { X, RefreshCw } from 'lucide-react';
@@ -109,7 +110,7 @@ export const AppSchrankOverlay: React.FC<AppSchrankOverlayProps> = ({ onClose, e
   };
 
   const oeffneImDateimanager = () => {
-    window.dispatchEvent(new CustomEvent("matrixel:open-sidebar-files", { detail: { path: appsRoot } }));
+    dispatchOpenOsDateimanager('Apps', true);
     onClose();
   };
 

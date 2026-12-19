@@ -28,8 +28,7 @@ import { formatMessageTimestamp } from './ChatMessageExportHelper';
 import { estimateMessageCost, formatCostBadgeText } from '../../utils/costEstimator';
 import { formatResolvedThinkingShort } from '../../services/memoryService';
 
-const isImageModelId = (label?: string): boolean =>
-  Boolean(label && /imagen|image|flux|dall-e|stable-diffusion|midjourney|banana/i.test(label));
+import { isImageModelId } from './ChatMessageExportHelper';
 
 interface ChatAssistantActionBarProps {
   msg: ChatMessage;

@@ -1,3 +1,4 @@
+import { defaultSyncRaumWaechter } from '../services/heimSync/SyncRaumWaechter';
 import { loadSingleChatFromVault, hydrateMessagesMediaForLlm } from '../services/localDiskVault';
 import { p2pSync } from '../services/p2pSync';
 import {
@@ -474,6 +475,9 @@ export function useCloudSyncEngine({
       const localOnly = conversationsRef.current.filter((c) => {
         const safeId = toSafeFirestoreId(c.id, 'chat');
         if (existingCloudIds.has(safeId) || explicitlyDeletedIdsRef.current.has(safeId)) {
+          return false;
+        }
+        if (!defaultSyncRaumWaechter.darfInZielRaumHochladen(c, uid)) {
           return false;
         }
         return (
@@ -1804,7 +1808,7 @@ export function useCloudSyncEngine({
       unsubBoard();
       unsubP2PBoard();
     };
-  }, [authReady, cloudUser, syncProvider, cloudSyncEnabled]);
+  }, [authReady, cloudUser, syncProvider, cloudSyncEnabled, supabaseConfigVersion, e2eeConfigVersion]);
 
   return {
     ensureProtectedTurnMessagesForConv,

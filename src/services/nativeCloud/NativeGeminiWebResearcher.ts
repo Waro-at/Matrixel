@@ -1,15 +1,31 @@
+import { defaultKiOrchesterRegistry } from '../../core/orchester/KiOrchesterRegistry';
 // Matrixel Native Cloud — Gemini Web-Recherche (Google Search Grounding)
 import { getApiKey } from '../secureKeyStore';
 import { nativeFetch } from '../nativeHttp';
 import { GEMINI_REST_BASE, type NativeWebSourceRef } from './nativeCloudTypes';
 import { buildZeroThinkingConfig } from './NativeToolCallParser';
 
+function resolveNativeGeminiResearchModel(preferred?: string): string {
+  const cleanPref = (preferred || '').trim().replace(/^gemini:/i, '').replace(/^models\//i, '');
+  if (cleanPref) return cleanPref;
+  for (const pultId of ['hb.gedaechtnis', 'hb.hausgeist', 'hb.dirigent']) {
+    const raw = (defaultKiOrchesterRegistry.gibEffektivesModell(pultId) || '').trim();
+    if (!raw) continue;
+    if (raw.startsWith('gemini:')) return raw.slice('gemini:'.length).replace(/^models\//i, '');
+    if (!raw.includes(':') && /^gemini-/i.test(raw)) return raw;
+  }
+  return '';
+}
+
 export async function runNativeGeminiWebResearch(params: {
   urls: string[];
   query?: string;
   signal?: AbortSignal;
+  modelId?: string;
 }): Promise<{ contextText: string; sources: NativeWebSourceRef[] }> {
   const apiKey = await getApiKey('gemini');
+  const researchModel = resolveNativeGeminiResearchModel(params.modelId);
+  if (!researchModel) return { contextText: '', sources: [] };
   const contextSections: string[] = [];
   const sourceMap = new Map<string, string>();
 
@@ -63,7 +79,7 @@ export async function runNativeGeminiWebResearch(params: {
 
     if (apiKey) {
       try {
-        const res = await nativeFetch(`${GEMINI_REST_BASE}/gemini-3.1-flash-lite:generateContent`, {
+        const res = await nativeFetch(`${GEMINI_REST_BASE}/${researchModel}:generateContent`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -81,7 +97,7 @@ export async function runNativeGeminiWebResearch(params: {
               },
             ],
             generationConfig: {
-              thinkingConfig: buildZeroThinkingConfig('gemini-3.1-flash-lite'),
+              thinkingConfig: buildZeroThinkingConfig(researchModel),
             },
             tools: [{ urlContext: {} }],
           }),
@@ -109,7 +125,7 @@ export async function runNativeGeminiWebResearch(params: {
   const cleanQuery = (params.query || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   if (cleanQuery && cleanQuery.toUpperCase() !== 'NONE' && apiKey) {
     try {
-      const res = await nativeFetch(`${GEMINI_REST_BASE}/gemini-3.1-flash-lite:generateContent`, {
+      const res = await nativeFetch(`${GEMINI_REST_BASE}/${researchModel}:generateContent`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -127,7 +143,7 @@ export async function runNativeGeminiWebResearch(params: {
             },
           ],
           generationConfig: {
-            thinkingConfig: buildZeroThinkingConfig('gemini-3.1-flash-lite'),
+            thinkingConfig: buildZeroThinkingConfig(researchModel),
           },
           tools: [{ googleSearch: {} }],
         }),

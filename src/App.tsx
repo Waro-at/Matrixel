@@ -1,3 +1,7 @@
+import { defaultChatSendScrollLotse } from './modules/chatNavigation/ChatSendScrollLotse';
+import { MxDateiDialogHost } from './modules/fileManager/MxDateiDialog';
+import { MxGlobalerRechtsklickSchutz } from './modules/fileManager/MxGlobalerRechtsklickSchutz';
+import { loadSingleChatFromVault, hydrateMessagesMediaForLlm } from './services/localDiskVault';
 import { OsTigerentenOverlay } from './components/os/OsTigerentenOverlay';
 import { OsGlasSnakeOverlay } from './components/os/OsGlasSnakeOverlay';
 import { AppFrame } from './core/apps/AppFrame';
@@ -6,6 +10,7 @@ import { SKIZZEN_GESPRÄCHE_ORDNER } from './modules/skizzenatelier/SkizzenModel
 import { compressImageFileForAi } from './utils/imageCompressor';
 import { MxGlobalTooltip } from './core/ui/MxGlobalTooltip';
 import { modelRegistry } from './core/models/ModelRegistry';
+import { defaultKiStimmbuchClient } from './core/orchester/KiStimmbuchClient';
 import { UiInspectorOverlay } from './components/UiInspectorOverlay';
 import { ScreenCaptureToolModal } from './components/ScreenCaptureToolModal';
 import { saveEnabledModules } from './modules/moduleRegistry';
@@ -231,6 +236,7 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { ChatMessageList } from './components/ChatMessageList';
 import { ChatPerlenZeitleiste } from './modules/chatNavigation/ChatPerlenZeitleiste';
+import { ChatAbspaltungsHost } from './modules/chatNavigation/ChatAbspaltungsHost';
 import {
   ChatComposer,
   type ComposerThinkingSelection,
@@ -290,8 +296,10 @@ import { OsDockProvider } from './modules/osDock/OsDockContext';
 import {
   dispatchOpenOsTerminal,
   OsDockEventListener,
-  OsDesktopGridStage,
+  OsDesktopGridStage, OsDockSideColumn, dispatchOpenOsNotesTodo,
 } from './modules/osDock/osDockWorkspaceBridge';
+import { OsFensterDragOverlay } from './modules/osDock/OsFensterDragOverlay';
+import { MATRIXEL_WINDOW_TO_CHAT_EVENT, defaultOsFensterKiKontextSammler, type IOsFensterKiKontext } from './modules/osDock/OsFensterKiKontext';
 
 export default function App() {
   const { language, locale, t } = useTranslation();
@@ -396,7 +404,12 @@ export default function App() {
     }
     return loaded.map((p) => {
       if (p.id === 'gemini-cloud') {
-        return { ...p, name: 'Cloud KI', discoveredModels: GEMINI_CLOUD_MODELS };
+        const ghostRe = /^(gemini-1\.|gemini-2\.0|gemini-pro$|gemini-4-(hydrogen|argon|neon|carbon)$|gemini-nano-banana-2\.1$|gemini-3\.1-flash-lite-image$|gemini-3\.8-)/i;
+        const cleanDiscovered = Array.isArray(p.discoveredModels)
+          ? p.discoveredModels.filter((m) => typeof m?.id === 'string' && !ghostRe.test(m.id))
+          : [];
+        const cleanSelected = typeof p.selectedModel === 'string' && ghostRe.test(p.selectedModel) ? '' : p.selectedModel;
+        return { ...p, name: 'Cloud KI', discoveredModels: cleanDiscovered, selectedModel: cleanSelected };
       }
       if (p.id === 'ollama-local') {
         const nextNumCtx = shouldMigrateNumCtx && p.numCtx === 8192 ? 0 : p.numCtx;
@@ -1413,17 +1426,26 @@ export default function App() {
   );
 
   const scrollContainerToBottom = (behavior: ScrollBehavior = 'auto') => {
-    const container = mainScrollRef.current;
-    if (!container) {
-      messagesEndRef.current?.scrollIntoView({ behavior, block: 'end' });
-      return;
-    }
-    if (behavior === 'auto') {
-      container.scrollTop = container.scrollHeight;
-    } else {
-      messagesEndRef.current?.scrollIntoView({ behavior, block: 'end' });
-    }
+    defaultChatSendScrollLotse.scrolleAnsEnde(
+      mainScrollRef.current,
+      messagesEndRef.current,
+      behavior
+    );
   };
+
+  const lastAssistantMsg = useMemo(() => {
+    const msgs = activeConversation?.messages;
+    if (!msgs || msgs.length === 0) return null;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].role === 'assistant' && msgs[i].type !== 'system_notice') return msgs[i];
+      if (msgs[i].role === 'user') break;
+    }
+    return null;
+  }, [activeConversation?.messages]);
+
+  const streamingGrowthSignature = isGenerating
+    ? `${lastAssistantMsg?.id ?? ''}:${lastAssistantMsg?.content?.length ?? 0}:${lastAssistantMsg?.thinking?.length ?? 0}`
+    : `idle:${lastAssistantMsg?.id ?? ''}`;
 
   useEffect(() => {
     const msgCount = activeConversation?.messages.length ?? 0;
@@ -1433,7 +1455,9 @@ export default function App() {
       if (msgCount > 0) {
         lastScrolledConvIdRef.current = convId;
         isNearBottomRef.current = true;
-        window.requestAnimationFrame(() => scrollContainerToBottom('auto'));
+        window.requestAnimationFrame(() => {
+          defaultChatSendScrollLotse.beimChatWechsel(mainScrollRef.current, messagesEndRef.current);
+        });
       }
       return;
     }
@@ -1441,19 +1465,17 @@ export default function App() {
     if (pendingUserActionScrollRef.current) {
       pendingUserActionScrollRef.current = false;
       isNearBottomRef.current = true;
-      scrollContainerToBottom('smooth');
+      defaultChatSendScrollLotse.beimSendenStarten(mainScrollRef.current, messagesEndRef.current);
       return;
     }
 
-    if (isGenerating && isNearBottomRef.current) {
-      scrollContainerToBottom('auto');
-      return;
-    }
-
-    if (isNearBottomRef.current && msgCount > 0) {
-      scrollContainerToBottom('auto');
-    }
-  }, [activeConversation?.id, activeConversation?.messages.length, isGenerating]);
+    defaultChatSendScrollLotse.synchronisiereAntwortWachstum(
+      mainScrollRef.current,
+      messagesEndRef.current,
+      lastAssistantMsg?.id ?? null,
+      isGenerating
+    );
+  }, [activeConversation?.id, activeConversation?.messages.length, isGenerating, streamingGrowthSignature, lastAssistantMsg?.id]);
 
   const stopSpeech = () => {
     ttsControllerRef.current?.stop();
@@ -1636,11 +1658,26 @@ export default function App() {
   };
 
   const resolveConversationMessages = async (conv: Conversation): Promise<ChatMessage[]> => {
-    if (conv.messages.length > 0) return conv.messages;
-    if (cloudUser && (conv.messageCount ?? 0) > 0) {
-      return fetchConversationMessagesOnce(cloudUser.uid, conv.id);
+    let best: ChatMessage[] = Array.isArray(conv.messages) ? conv.messages : [];
+    try {
+      const vaultConv = await loadSingleChatFromVault(conv.id);
+      if (vaultConv && Array.isArray(vaultConv.messages) && vaultConv.messages.length > best.length) {
+        best = await hydrateMessagesMediaForLlm(vaultConv.messages);
+      }
+    } catch {
+      // Fallback auf RAM / Cloud
     }
-    return [];
+    if (cloudUser && (conv.messageCount ?? 0) > best.length) {
+      try {
+        const cloudMsgs = await fetchConversationMessagesOnce(cloudUser.uid, conv.id);
+        if (Array.isArray(cloudMsgs) && cloudMsgs.length > best.length) {
+          best = cloudMsgs;
+        }
+      } catch {
+        // behalte best
+      }
+    }
+    return best;
   };
 
   const isLoadingCloudMessages = Boolean(
@@ -1876,6 +1913,7 @@ export default function App() {
     handleDeleteMessages,
     handleDeleteMessage,
     handleBranchFromMessage,
+    persistSplitConversation,
     handleRegenerateFromMessage,
     workbenchModelOptions,
     handleExportAllJSON,
@@ -1967,8 +2005,9 @@ export default function App() {
   // Schreibtisch-Kachel -> Datei-Seitenleiste garantiert aufklappen (Mobil & Desktop)
   useEffect(() => {
     const onOpenFilesEnsureSidebar = () => {
-      setMobileMenuOpen(true);
-      setDesktopSidebarCollapsed(false);
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setMobileMenuOpen(true);
+      }
     };
     window.addEventListener('matrixel:open-sidebar-files', onOpenFilesEnsureSidebar);
     return () => window.removeEventListener('matrixel:open-sidebar-files', onOpenFilesEnsureSidebar);
@@ -1981,9 +2020,9 @@ export default function App() {
   } | null>(null);
   const activeSkizzenWatchRef = useRef<{ pageId: string; convId: string } | null>(null);
 
-  const wendeSkizzenKiModellAn = (rawKey: string) => {
+  const wendeSkizzenKiModellAn = (rawKey: string): EngineProfile | undefined => {
       const mKey = (rawKey || '').trim();
-      if (!mKey || mKey === 'auto') return;
+      if (!mKey || mKey === 'auto') return undefined;
       if (
         mKey.startsWith('ollama::') ||
         mKey.startsWith('lmstudio::') ||
@@ -1996,13 +2035,17 @@ export default function App() {
         );
         if (targetProf && modelId) {
           applyActiveChatConfigChange({ profileId: targetProf.id, model: modelId });
+          return { ...targetProf, selectedModel: modelId };
         }
-      } else {
-        const cloudProf = profiles.find((p) => p.provider === 'gemini');
-        if (cloudProf) {
-          applyActiveChatConfigChange({ profileId: cloudProf.id, model: mKey });
-        }
+        return undefined;
       }
+      const cleanCloudKey = mKey.startsWith('gemini::') ? mKey.slice('gemini::'.length) : mKey;
+      const cloudProf = profiles.find((p) => p.provider === 'gemini');
+      if (cloudProf && cleanCloudKey) {
+        applyActiveChatConfigChange({ profileId: cloudProf.id, model: cleanCloudKey });
+        return { ...cloudProf, selectedModel: cleanCloudKey };
+      }
+      return undefined;
   };
 
   useEffect(() => {
@@ -2064,7 +2107,7 @@ export default function App() {
     const auftrag = pending.auftrag;
     pendingSkizzenRollerRef.current = null;
 
-    wendeSkizzenKiModellAn(auftrag.selectedModelKey);
+    const skizzenZielProfil = wendeSkizzenKiModellAn(auftrag.selectedModelKey);
 
     void (async () => {
       try {
@@ -2088,7 +2131,7 @@ export default function App() {
           pageId: auftrag.pageId,
           convId: activeConversationId || '',
         };
-        await handleSend(auftrag.prompt, [att as any]);
+        await handleSend(auftrag.prompt, [att as any], skizzenZielProfil ? { oneTimeProfile: skizzenZielProfil } : undefined);
       } catch {}
     })();
   }, [activeConversationId, draftCategory, isGenerating, handleSend, profiles, applyActiveChatConfigChange]);
@@ -2243,10 +2286,8 @@ export default function App() {
       return;
     }
     if (stage === 'notes-todo') {
-      setOpenStages((prev) => ({ ...prev, notesTodo: true }));
-      setActiveBackdropStage('notes-todo');
-      setIsNotesOpen(true);
-      setActiveCenterStage('notes-todo');
+      dispatchOpenOsNotesTodo(false);
+      return;
     }
   };
 
@@ -2319,7 +2360,11 @@ export default function App() {
         setActiveCenterStage('easel');
         return;
       }
-      if (stage !== 'whiteboard' && stage !== 'notes-todo') return;
+      if (stage === 'notes-todo') {
+        dispatchOpenOsNotesTodo(!forceOpen);
+        return;
+      }
+      if (stage !== 'whiteboard') return;
 
       const isAlreadyFront = effectiveCenterStage === stage;
       if (!forceOpen && isAlreadyFront) {
@@ -2327,8 +2372,7 @@ export default function App() {
       } else {
         setOpenStages((prev) => ({
           ...prev,
-          whiteboard: stage === 'whiteboard' ? true : prev.whiteboard,
-          notesTodo: stage === 'notes-todo' ? true : prev.notesTodo,
+          whiteboard: true,
         }));
         setActiveBackdropStage(stage);
         setIsNotesOpen(true);
@@ -2338,8 +2382,26 @@ export default function App() {
         }
       }
     };
+    const onWindowDroppedToChat = (ev: Event) => {
+      const kontext = (ev as CustomEvent<IOsFensterKiKontext>).detail;
+      if (!kontext) return;
+      const formatted = defaultOsFensterKiKontextSammler.formatiereFuerChatEingabe(kontext);
+      setChatSheetCollapsed(false);
+      setChatSheetHeightPct((h) => (h < 42 ? 58 : h > 85 ? 64 : h));
+      setQuoteInsert({ id: Date.now(), text: formatted });
+    };
+    const onRequestShowChat = () => {
+      setChatSheetCollapsed(false);
+      setChatSheetHeightPct((h) => (h < 42 ? 58 : h));
+    };
     window.addEventListener('matrixel:open-backdrop-stage', onOpenBackdropStage);
-    return () => window.removeEventListener('matrixel:open-backdrop-stage', onOpenBackdropStage);
+    window.addEventListener(MATRIXEL_WINDOW_TO_CHAT_EVENT, onWindowDroppedToChat);
+    window.addEventListener('matrixel:request-show-chat', onRequestShowChat);
+    return () => {
+      window.removeEventListener('matrixel:open-backdrop-stage', onOpenBackdropStage);
+      window.removeEventListener(MATRIXEL_WINDOW_TO_CHAT_EVENT, onWindowDroppedToChat);
+      window.removeEventListener('matrixel:request-show-chat', onRequestShowChat);
+    };
   }, [effectiveCenterStage, chatSheetCollapsed, chatSheetHeightPct]);
 
   const liveZenStateRef = useRef({
@@ -2619,7 +2681,119 @@ export default function App() {
     };
   }, [profiles, enabledModules, setEnabledModules, handleSend, runHebammeSpokenIntro, isGenerating]);
 
-  useEffect(() => { modelRegistry.syncSnapshot({ profiles, settings }); }, [profiles, settings]);
+  useEffect(() => {
+    modelRegistry.syncSnapshot({ profiles, settings, cloudHealth });
+  }, [profiles, settings, cloudHealth]);
+
+  useEffect(() => {
+    void defaultKiStimmbuchClient.ladeVomServer();
+  }, []);
+
+  useEffect(() => {
+    if (!cloudHealth?.geminiConfigured) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/gemini/models');
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          models?: Array<{ id: string; name: string; tags?: string[] }>;
+        };
+        const liveList = Array.isArray(data.models) ? data.models : [];
+        if (liveList.length === 0 || cancelled) return;
+        const liveIdSet = new Set(liveList.map((m) => m.id));
+        const liveCatalogItems = liveList.map((lm) =>
+          getCloudModelCatalogItem(lm.id, [
+            ...(settings.customCloudModels ?? []),
+            { provider: 'gemini', modelId: lm.id, name: lm.name },
+          ])
+        );
+
+        const coreLiveGemini = liveList
+          .filter((m) => {
+            const l = m.id.toLowerCase();
+            if (!l.startsWith('gemini-')) return false;
+            if (l.includes('tts') || l.includes('robotics') || l.includes('computer-use') || l.includes('transcribe')) return false;
+            return (
+              l === 'gemini-2.5-flash' ||
+              l === 'gemini-2.5-pro' ||
+              l === 'gemini-2.5-flash-lite' ||
+              l === 'gemini-3-flash-preview' ||
+              l === 'gemini-3-pro-preview' ||
+              l === 'gemini-3.1-pro-preview' ||
+              l === 'gemini-2.5-flash-image' ||
+              l === 'gemini-3.1-flash-image'
+            );
+          })
+          .map((m) => m.id);
+        const fallbackFirstChat =
+          coreLiveGemini.find((id) => !id.includes('image')) ||
+          liveList.find((m) => m.id.startsWith('gemini-') && !(m.tags || []).includes('image') && !m.id.includes('tts'))?.id ||
+          liveList[0].id;
+
+        setSettings((prev) => {
+          const prevEnabled = prev.enabledCloudModels ?? [];
+          const keptEnabled = prevEnabled.filter((k) => {
+            if (k.includes(':')) return true;
+            return liveIdSet.has(k);
+          });
+          const hasAnyLiveGemini = keptEnabled.some((k) => !k.includes(':') && liveIdSet.has(k));
+          const seeds = coreLiveGemini.length > 0 ? coreLiveGemini : [fallbackFirstChat];
+          const nextEnabled = hasAnyLiveGemini
+            ? keptEnabled
+            : [...keptEnabled, ...seeds.filter((id) => !keptEnabled.includes(id))];
+
+          const existingCustom = prev.customCloudModels ?? [];
+          const customMap = new Map(existingCustom.map((c) => [c.provider + ':' + c.modelId, c]));
+          for (const id of nextEnabled) {
+            if (!id.includes(':')) {
+              const lm = liveList.find((x) => x.id === id);
+              if (lm && !customMap.has('gemini:' + id)) {
+                customMap.set('gemini:' + id, { provider: 'gemini', modelId: id, name: lm.name });
+              }
+            }
+          }
+          const nextCustom = Array.from(customMap.values());
+          const nextUtil =
+            prev.utilityModel && !prev.utilityModel.includes(':') && prev.utilityModel !== 'auto' && !liveIdSet.has(prev.utilityModel)
+              ? 'auto'
+              : prev.utilityModel;
+
+          if (
+            nextEnabled.length === prevEnabled.length &&
+            nextEnabled.every((v, idx) => v === prevEnabled[idx]) &&
+            nextCustom.length === existingCustom.length &&
+            nextUtil === prev.utilityModel
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            enabledCloudModels: nextEnabled,
+            customCloudModels: nextCustom,
+            utilityModel: nextUtil,
+          };
+        });
+
+        setProfiles((prev) =>
+          prev.map((p) => {
+            if (p.id !== 'gemini-cloud') return p;
+            const curSel = (p.selectedModel || '').trim();
+            const selValid =
+              curSel.includes(':') || (curSel.length > 0 && liveIdSet.has(curSel));
+            return {
+              ...p,
+              discoveredModels: liveCatalogItems,
+              selectedModel: selValid ? curSel : fallbackFirstChat,
+            };
+          })
+        );
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [cloudHealth?.geminiConfigured]);
   return (
     <div className="mx-left-wing flex h-[100dvh] w-full overflow-hidden bg-[var(--lumina-bg)] text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors duration-200">
       <OfflineIndicator />
@@ -2824,7 +2998,9 @@ export default function App() {
         >
         <OsDockEventListener />
         <div data-mx-layer="chat-roller" className="mx-chat-roller flex flex-1 min-h-0 overflow-hidden relative">
+          <OsDockSideColumn side="left" />
           <div className="flex flex-1 flex-col min-w-0 min-h-0 relative overflow-hidden">
+          <OsFensterDragOverlay />
           {/* Überlappungsfreies 2D-Kachel-Raster am Schreibtisch (im Skizzenbrett/Atelier/Board automatisch ausgeblendet) */}
           {effectiveCenterStage === 'desktop' && <OsDesktopGridStage />}
 
@@ -2983,6 +3159,12 @@ export default function App() {
             )}
         {/* Scrollable Chat Viewport + mitstauchende Perlen-Leiste */}
         <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
+        <ChatAbspaltungsHost
+          activeConversation={activeConversation}
+          activeProfile={activeProfile}
+          resolveConversationMessages={resolveConversationMessages}
+          onPersistSplitConversation={persistSplitConversation}
+        />
         {!isEmptyChat && activeConversation && !(isEaselBackdropActive && chatSheetCollapsed) && (
           <ChatPerlenZeitleiste
             conversationId={activeConversation.id}
@@ -2997,11 +3179,32 @@ export default function App() {
         )}
         <main
           ref={mainScrollRef}
+          onWheel={(e) => {
+            if (e.deltaY < -2) {
+              defaultChatSendScrollLotse.brichFokusDurchNutzerAb();
+              isNearBottomRef.current = false;
+            }
+          }}
+          onTouchStart={(e) => {
+            if (e.touches.length > 0) {
+              defaultChatSendScrollLotse.merkeTouchStart(e.touches[0].clientY);
+            }
+          }}
+          onTouchMove={(e) => {
+            if (e.touches.length > 0 && defaultChatSendScrollLotse.pruefeTouchMove(e.touches[0].clientY)) {
+              isNearBottomRef.current = false;
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
+              defaultChatSendScrollLotse.brichFokusDurchNutzerAb();
+              isNearBottomRef.current = false;
+            }
+          }}
           onScroll={(e) => {
             const el = e.currentTarget;
             if (el.clientHeight < 120) return;
-            const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-            isNearBottomRef.current = distanceToBottom < 140;
+            isNearBottomRef.current = defaultChatSendScrollLotse.verarbeiteContainerScroll(el, isGenerating);
           }}
           className="flex-1 overflow-y-auto relative"
         >
@@ -3261,6 +3464,7 @@ export default function App() {
                 scrollContainerRef={mainScrollRef}
                 onScrollToBottom={() => {
                   isNearBottomRef.current = true;
+                  defaultChatSendScrollLotse.aktiviereSendeFokus(700);
                   scrollContainerToBottom('smooth');
                 }}
                 onToggleSpeak={speakText}
@@ -3340,7 +3544,7 @@ export default function App() {
                   });
                 }}
               />
-              <div ref={messagesEndRef} className="h-4" />
+              <div ref={messagesEndRef} className="shrink-0 pointer-events-none" style={{ height: "32px" }} />
             </>
           )}
         </main>
@@ -3481,6 +3685,8 @@ export default function App() {
           </div>
           </div>
           </div>
+
+          <OsDockSideColumn side="right" />
 
           {!effectiveEaselBackdrop && (
             <div className="relative h-full flex shrink-0">
@@ -3640,6 +3846,8 @@ export default function App() {
       <ScreenCaptureToolModal />
           <OsGlasSnakeOverlay />
           <OsTigerentenOverlay />
+          <MxDateiDialogHost />
+          <MxGlobalerRechtsklickSchutz />
           <MxGlobalTooltip />
     </div>
   );

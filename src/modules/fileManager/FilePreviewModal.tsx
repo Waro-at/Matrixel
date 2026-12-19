@@ -1,12 +1,26 @@
-import React, { useState } from 'react';
-import { Check, Lock, MessageSquarePlus, Trash2, Unlock, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  MessageSquarePlus,
+  Trash2,
+  Unlock,
+  X,
+} from 'lucide-react';
+import {
+  defaultFileManagerClient,
   formatHumanBytes,
   type HumanFilePreviewPayload,
 } from './fileManagerClient';
 
 export interface FilePreviewModalProps {
   preview: HumanFilePreviewPayload;
+  hasPrev?: boolean;
+  hasNext?: boolean;
+  onStepSibling?: (delta: -1 | 1) => void;
   onClose: () => void;
   onSaveText: (relPath: string, content: string) => Promise<void>;
   onSendToChat: (relPath: string) => Promise<void>;
@@ -15,6 +29,9 @@ export interface FilePreviewModalProps {
 
 export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   preview,
+  hasPrev = false,
+  hasNext = false,
+  onStepSibling,
   onClose,
   onSaveText,
   onSendToChat,
@@ -24,46 +41,99 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
 
-  const isLocked = preview.aiAccess === 'locked';
+  useEffect(() => {
+    setDraft(preview.textContent ?? '');
+  }, [preview.relPath, preview.textContent]);
 
-  return (
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT') {
+        if (e.key === 'Escape') onClose();
+        return;
+      }
+      if (e.key === 'Escape' || e.key === ' ') {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'ArrowLeft' && hasPrev && onStepSibling) {
+        e.preventDefault();
+        onStepSibling(-1);
+      } else if (e.key === 'ArrowRight' && hasNext && onStepSibling) {
+        e.preventDefault();
+        onStepSibling(1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, hasPrev, hasNext, onStepSibling]);
+
+  const isLocked = preview.aiAccess === 'locked';
+  const lower = preview.name.toLowerCase();
+  const streamUrl = defaultFileManagerClient.getStreamUrl(preview.relPath);
+  const isPdf = lower.endsWith('.pdf');
+  const isVideo = /\.(mp4|webm|mov|mkv|m4v|ogv)$/i.test(lower);
+  const isAudio = /\.(mp3|wav|ogg|flac|m4a|aac|opus)$/i.test(lower);
+
+  return createPortal(
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
     >
-      <div className="w-full max-w-2xl max-h-[86vh] flex flex-col rounded-3xl bg-[color-mix(in_srgb,var(--lumina-surface,#ffffff)_94%,transparent)] backdrop-blur-2xl border border-black/10 dark:border-white/15 shadow-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-black/8 dark:border-white/10 flex items-center justify-between gap-3">
+      <div className="mx-ui-modal w-full max-w-3xl max-h-[88vh] flex flex-col rounded-3xl shadow-2xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[var(--mx-divider-color,rgba(128,128,128,0.2))] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-[#1F1F1F] dark:text-white truncate">
-                {preview.name}
-              </span>
+              <span className="text-sm font-bold truncate">{preview.name}</span>
               {isLocked ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-500/55 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300 shrink-0">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-500/55 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
                   <Lock className="w-3 h-3" />
-                  🔒 KI-Gesperrt (Nur deine Augen)
+                  🔒 KI-Gesperrt
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
                   <Unlock className="w-3 h-3" />
                   KI erlaubt
                 </span>
               )}
             </div>
-            <div className="text-[11px] font-mono text-[#64748B] dark:text-[#94A3B8] truncate mt-0.5">
-              ~/Matrixel-Heimat/{preview.relPath} · {formatHumanBytes(preview.sizeBytes)}
+            <div className="text-[11px] font-mono mx-ui-muted truncate mt-0.5">
+              ~/Matrixel-Heimat/{preview.relPath} · {formatHumanBytes(preview.sizeBytes)} · QuickLook (Leertaste / ◀ ▶)
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/8 dark:hover:bg-white/10 text-[#475569] dark:text-[#CBD5E1]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onStepSibling && (
+              <>
+                <button
+                  type="button"
+                  disabled={!hasPrev}
+                  onClick={() => onStepSibling(-1)}
+                  title="Vorherige Datei (◀)"
+                  className="mx-ui-btn w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasNext}
+                  onClick={() => onStepSibling(1)}
+                  title="Nächste Datei (▶)"
+                  className="mx-ui-btn w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="mx-ui-btn w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5">
@@ -72,28 +142,46 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
               <img
                 src={preview.dataUrl}
                 alt={preview.name}
-                className="max-h-[55vh] rounded-xl object-contain"
+                className="max-h-[60vh] rounded-xl object-contain"
               />
             </div>
           ) : preview.kind === 'text' ? (
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              rows={14}
-              className="w-full rounded-2xl border border-black/10 dark:border-white/12 bg-white/80 dark:bg-black/35 p-4 text-xs sm:text-sm font-mono text-[#1F1F1F] dark:text-[#F1F5F9] outline-none focus:border-[var(--lumina-accent)]"
+              rows={15}
+              className="mx-ui-input w-full rounded-2xl p-4 text-xs sm:text-sm font-mono outline-none"
             />
+          ) : isPdf ? (
+            <iframe
+              src={streamUrl}
+              title={preview.name}
+              className="w-full h-[60vh] rounded-2xl border border-[var(--mx-divider-color)] bg-white"
+            />
+          ) : isVideo ? (
+            <video
+              src={streamUrl}
+              controls
+              autoPlay
+              className="w-full max-h-[60vh] rounded-2xl bg-black"
+            />
+          ) : isAudio ? (
+            <div className="py-10 flex flex-col items-center gap-3">
+              <div className="text-3xl">🎵</div>
+              <audio src={streamUrl} controls autoPlay className="w-full max-w-md" />
+            </div>
           ) : (
-            <div className="py-10 text-center text-xs text-[#64748B] dark:text-[#94A3B8]">
+            <div className="py-10 text-center text-xs mx-ui-muted">
               Binärdatei ({formatHumanBytes(preview.sizeBytes)}) – bereit in deinem Heimatordner.
             </div>
           )}
         </div>
 
-        <div className="px-5 py-3 border-t border-black/8 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-5 py-3 border-t border-[var(--mx-divider-color,rgba(128,128,128,0.2))] flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => void onMoveToTrash(preview.relPath)}
-            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-rose-500 hover:bg-rose-500/12 transition-colors cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>In Papierkorb</span>
@@ -104,9 +192,9 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
               <button
                 type="button"
                 onClick={() => void onSendToChat(preview.relPath)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--lumina-accent)]/40 bg-[var(--lumina-accent-soft)]/50 px-3.5 py-1.5 text-xs font-semibold text-[var(--lumina-accent-text,var(--lumina-accent))] hover:opacity-90"
+                className="mx-ui-btn inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
               >
-                <MessageSquarePlus className="w-3.5 h-3.5" />
+                <MessageSquarePlus className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
                 <span>In den Chat legen</span>
               </button>
             )}
@@ -122,7 +210,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                   setSavedToast(true);
                   window.setTimeout(() => setSavedToast(false), 1600);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--lumina-accent)] px-4 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+                className="mx-ui-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>{savedToast ? 'Gespeichert!' : 'Speichern'}</span>
@@ -131,6 +219,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

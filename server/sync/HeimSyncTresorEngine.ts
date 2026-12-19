@@ -23,6 +23,11 @@ export class HeimSyncTresorEngine {
     this.backupOrdner = path.join(base, 'backups');
   }
 
+  private baueVerbundSchluessel(ownerId: unknown, id: string): string {
+    const owner = typeof ownerId === 'string' && ownerId.trim() ? ownerId.trim() : '__global__';
+    return `${owner}::${id}`;
+  }
+
   private ladeSpeicher(): Record<HeimSyncTabelle, Map<string, Record<string, unknown>>> {
     if (this.cache) return this.cache;
     fs.mkdirSync(this.tresorOrdner, { recursive: true });
@@ -37,7 +42,8 @@ export class HeimSyncTresorEngine {
         if (Array.isArray(parsed)) {
           for (const row of parsed) {
             if (row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string') {
-              map.set((row as { id: string }).id, row as Record<string, unknown>);
+              const rec = row as Record<string, unknown> & { id: string };
+              map.set(this.baueVerbundSchluessel(rec.owner_id, rec.id), rec);
             }
           }
         }
@@ -50,6 +56,11 @@ export class HeimSyncTresorEngine {
       messages: ladeTabelle('messages'),
     };
     return this.cache;
+  }
+
+  public ladeSpeicherNeu(): void {
+    this.cache = null;
+    this.ladeSpeicher();
   }
 
   private schreibeTabelle(table: HeimSyncTabelle): void {
@@ -178,9 +189,14 @@ export class HeimSyncTresorEngine {
         typeof item.id === 'string' && item.id
           ? item.id
           : `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const prev = db[table].get(id) || {};
-      const merged = { ...prev, ...item, id };
-      db[table].set(id, merged);
+      const compKey = this.baueVerbundSchluessel(item.owner_id, id);
+      const prev = db[table].get(compKey) || {};
+      const merged: Record<string, unknown> = { ...prev, ...item, id };
+      const finalKey = this.baueVerbundSchluessel(merged.owner_id, id);
+      if (finalKey !== compKey) {
+        db[table].delete(compKey);
+      }
+      db[table].set(finalKey, merged);
       written.push(merged);
     }
     this.schreibeTabelle(table);
@@ -194,10 +210,15 @@ export class HeimSyncTresorEngine {
   ): Record<string, unknown>[] {
     const db = this.ladeSpeicher();
     const updated: Record<string, unknown>[] = [];
-    for (const [id, row] of db[table].entries()) {
+    for (const [compKey, row] of Array.from(db[table].entries())) {
       if (this.passtZuFiltern(row, filters)) {
-        const next = { ...row, ...patch, id };
-        db[table].set(id, next);
+        const rowId = String(row.id || '');
+        const next: Record<string, unknown> = { ...row, ...patch, id: rowId };
+        const nextKey = this.baueVerbundSchluessel(next.owner_id, rowId);
+        if (nextKey !== compKey) {
+          db[table].delete(compKey);
+        }
+        db[table].set(nextKey, next);
         updated.push(next);
       }
     }
@@ -208,17 +229,17 @@ export class HeimSyncTresorEngine {
   public loeschen(
     table: HeimSyncTabelle,
     filters: HeimSyncAbfrageOptionen['filters']
-  ): number {
+  ): Record<string, unknown>[] {
     const db = this.ladeSpeicher();
-    let count = 0;
-    for (const [id, row] of db[table].entries()) {
+    const deleted: Record<string, unknown>[] = [];
+    for (const [compKey, row] of Array.from(db[table].entries())) {
       if (this.passtZuFiltern(row, filters)) {
-        db[table].delete(id);
-        count++;
+        db[table].delete(compKey);
+        deleted.push(row);
       }
     }
-    if (count > 0) this.schreibeTabelle(table);
-    return count;
+    if (deleted.length > 0) this.schreibeTabelle(table);
+    return deleted;
   }
 
   public holeStatus() {

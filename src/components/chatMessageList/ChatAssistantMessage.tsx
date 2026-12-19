@@ -259,16 +259,6 @@ export const ChatAssistantMessage: React.FC<ChatAssistantMessageProps> = ({
                             <span>{t('messageList.retryBtn')}</span>
                           </button>
                         )}
-                        {isLast && msg.modelLabel === 'gemini-4-hydrogen' && (
-                          <button
-                            type="button"
-                            onClick={onSwitchToFastGemini}
-                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] px-3 py-1.5 text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
-                          >
-                            <Zap className="w-3.5 h-3.5" />
-                            <span>{t('messageList.testFlashLiteShort')}</span>
-                          </button>
-                        )}
                       </div>
                       <button
                         type="button"

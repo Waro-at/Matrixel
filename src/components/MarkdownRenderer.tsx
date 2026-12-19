@@ -17,7 +17,14 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { useTranslation } from '../i18n/LanguageContext';
-import { applyAiBoardActionsFromResponse } from '../services/notesTodoStorage';
+import {
+  applyAiBoardActionsFromResponse,
+  undoAiBoardActionReceipt,
+} from '../services/notesTodoStorage';
+import {
+  defaultNotesBoardActionReceiptBus,
+  type BoardActionReceiptPayload,
+} from '../services/notes/NotesBoardActionReceiptBus';
 
 interface MarkdownRendererProps {
   content: string;
@@ -128,14 +135,35 @@ function extractDisplayAndBoardActions(rawText: string): {
   cleanContent: string;
   closedActionCount: number;
   hasOpenBoardActionTail: boolean;
+  receipts: BoardActionReceiptPayload[];
 } {
-  if (!rawText || (!/<board_action/i.test(rawText) && !/<memory_db_action/i.test(rawText))) {
-    return { cleanContent: rawText, closedActionCount: 0, hasOpenBoardActionTail: false };
+  if (
+    !rawText ||
+    (!/<board_action/i.test(rawText) &&
+      !/<board_receipt/i.test(rawText) &&
+      !/<memory_db_action/i.test(rawText) &&
+      !/<os_action/i.test(rawText))
+  ) {
+    return { cleanContent: rawText, closedActionCount: 0, hasOpenBoardActionTail: false, receipts: [] };
   }
 
+  const receipts: BoardActionReceiptPayload[] = [];
   let closedActionCount = 0;
   let working = rawText.replace(
-    /^\s*<(?:board_action|memory_db_action)>\s*(\{[^\n]*?\})\s*<\/(?:board_action|memory_db_action)>\s*$/gim,
+    /^\s*<board_receipt>\s*(\{[^\n]*?\})\s*<\/board_receipt>\s*$/gim,
+    (_m, jsonStr) => {
+      try {
+        const parsed = JSON.parse(String(jsonStr)) as BoardActionReceiptPayload;
+        if (parsed && typeof parsed.id === 'string') receipts.push(parsed);
+      } catch {
+        /* ignore */
+      }
+      return '';
+    }
+  );
+
+  working = working.replace(
+    /^\s*<(?:board_action|memory_db_action|os_action)>\s*(\{[^\n]*?\})\s*<\/(?:board_action|memory_db_action|os_action)>\s*$/gim,
     () => {
       closedActionCount += 1;
       return '';
@@ -143,10 +171,10 @@ function extractDisplayAndBoardActions(rawText: string): {
   );
 
   let hasOpenBoardActionTail = false;
-  const openIdx = working.search(/(?:^|\n)\s*<(?:board_action|memory_db_action)\b[^\n`]*$/i);
+  const openIdx = working.search(/(?:^|\n)\s*<(?:board_action|board_receipt|memory_db_action|os_action)\b[^\n`]*$/i);
   if (openIdx >= 0) {
     const tail = working.slice(openIdx);
-    if (!/<\/(?:board_action|memory_db_action)>/i.test(tail)) {
+    if (!/<\/(?:board_action|board_receipt|memory_db_action|os_action)>/i.test(tail)) {
       hasOpenBoardActionTail = true;
       working = working.slice(0, openIdx);
     }
@@ -156,6 +184,7 @@ function extractDisplayAndBoardActions(rawText: string): {
     cleanContent: working.replace(/\n{3,}/g, '\n\n').trim(),
     closedActionCount,
     hasOpenBoardActionTail,
+    receipts,
   };
 }
 
@@ -520,7 +549,13 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   );
   const [expanded, setExpanded] = useState(false);
   const [manualAuditOpen, setManualAuditOpen] = useState(false);
+  const [, setReceiptTick] = useState(0);
   const appliedSignatureRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (boardExtraction.receipts.length === 0) return;
+    return defaultNotesBoardActionReceiptBus.subscribe(() => setReceiptTick((v) => v + 1));
+  }, [boardExtraction.receipts.length]);
 
   useEffect(() => {
     if (
@@ -538,7 +573,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   ]);
 
   const hasBoardBadge =
-    boardExtraction.closedActionCount > 0 || boardExtraction.hasOpenBoardActionTail;
+    boardExtraction.receipts.length > 0 ||
+    boardExtraction.closedActionCount > 0 ||
+    boardExtraction.hasOpenBoardActionTail;
   const onlyThinkingWithoutAnswer =
     !isStreaming && Boolean(parsed.thinking) && !parsed.answer.trim() && !hasBoardBadge;
   const isCloudModel = Boolean(
@@ -652,17 +689,49 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       )}
 
       {hasBoardBadge && (
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-          <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            {boardExtraction.hasOpenBoardActionTail
-              ? 'Aktualisiere Notiz- & To-Do-Board …'
-              : `${boardExtraction.closedActionCount} ${
-                  boardExtraction.closedActionCount === 1
-                    ? 'Board-Eintrag aktualisiert'
-                    : 'Board-Einträge aktualisiert'
-                }`}
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {boardExtraction.receipts.length > 0 ? (
+            boardExtraction.receipts.map((rc) => {
+              const undone = defaultNotesBoardActionReceiptBus.isUndone(rc.id);
+              const canUndo = defaultNotesBoardActionReceiptBus.canUndo(rc.id);
+              return (
+                <div
+                  key={rc.id}
+                  className={`inline-flex flex-wrap items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                    undone
+                      ? 'border-[var(--lumina-border)] bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)]'
+                      : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>{undone ? `↩️ Rückgängig gemacht: ${rc.summary}` : `📋 ${rc.summary}`}</span>
+                  {canUndo && (
+                    <button
+                      type="button"
+                      onClick={() => undoAiBoardActionReceipt(rc.id)}
+                      title="Diese KI-Änderung am To-Do-Board mit 1 Klick rückgängig machen"
+                      className="ml-0.5 inline-flex items-center gap-1 rounded-full bg-white/80 dark:bg-black/30 px-2 py-0.5 text-[11px] font-semibold text-[var(--lumina-text)] hover:bg-[var(--lumina-accent)] hover:text-white transition-colors cursor-pointer"
+                    >
+                      <span>⏪ Rückgängig</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })
+          ) : (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {boardExtraction.hasOpenBoardActionTail
+                  ? 'Aktualisiere Notiz- & To-Do-Board …'
+                  : `${boardExtraction.closedActionCount} ${
+                      boardExtraction.closedActionCount === 1
+                        ? 'Board-Eintrag aktualisiert'
+                        : 'Board-Einträge aktualisiert'
+                    }`}
+              </span>
+            </div>
+          )}
         </div>
       )}
 

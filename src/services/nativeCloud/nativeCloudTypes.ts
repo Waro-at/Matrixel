@@ -65,22 +65,27 @@ export interface NativeArchivedMessageInput extends NativeChatMessageInput {
 }
 
 export const GEMINI_REST_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-export const DIRECT_IMAGE_MODELS = new Set([
-  'gemini-3.1-flash-lite-image',
-  'gemini-nano-banana-2.1',
-]);
-export const GEMINI_4_THINKING_MODELS = new Set([
-  'gemini-4-hydrogen',
-  'gemini-4-argon',
-  'gemini-4-neon',
-  'gemini-4-carbon',
-]);
 export const ALLOWED_ASPECT_RATIOS = new Set(['1:1', '3:4', '4:3', '9:16', '16:9']);
-export const ALLOWED_UTILITY_MODELS = new Set([
-  'gemini-3.1-flash-lite',
-  'gemini-2.5-flash-lite',
-  'gemini-2.5-flash',
-]);
+
+const DEAD_INTERNAL_GEMINI_IDS = /^(gemini-1\.|gemini-2\.0|gemini-pro$|gemini-4-(hydrogen|argon|neon|carbon)$|gemini-nano-banana-2\.1$|gemini-3\.1-flash-lite-image$|gemini-3\.8-)/i;
+
+export function isDirectGeminiImageModel(rawModel: unknown): boolean {
+  if (typeof rawModel !== 'string') return false;
+  const low = rawModel.trim().toLowerCase();
+  if (!low || low.includes('tts')) return false;
+  return (
+    low.includes('imagen') ||
+    low.includes('-image') ||
+    low.includes('image-generation') ||
+    low.includes('nano-banana')
+  );
+}
+
+export function isRetiredGhostGeminiId(rawModel: unknown): boolean {
+  if (typeof rawModel !== 'string') return true;
+  const clean = rawModel.trim().replace(/^gemini:/i, '').replace(/^models\//i, '');
+  return !clean || DEAD_INTERNAL_GEMINI_IDS.test(clean);
+}
 
 export function getExternalProviderMeta(provider: Exclude<CloudProviderId, 'gemini'>): {
   label: string;

@@ -1,3 +1,4 @@
+import { defaultModelCapabilityRegistry } from '../../../core/models/ModelCapabilityRegistry';
 import type { ChatMessage, RecalledRangeMetadata } from '../../../types/chat';
 import { getFirebaseAuthHeaders } from '../../../firebase';
 import { streamNativeGeminiChat } from '../../nativeCloudClient';
@@ -62,8 +63,7 @@ export class GeminiDirectProvider implements ILlmStreamProvider {
 
       const isDirectImage =
         Boolean(forceImage) ||
-        model === 'gemini-3.1-flash-lite-image' ||
-        model === 'gemini-nano-banana-2.1';
+        defaultModelCapabilityRegistry.isImageGenerationModel(model, 'gemini');
       const effectiveGeminiSystemPrompt = isDirectImage
         ? systemPrompt
         : buildDynamicSystemPrompt(systemPrompt, {
@@ -329,8 +329,7 @@ export class GeminiDirectProvider implements ILlmStreamProvider {
         if (accumulated.trim().length > 0 && isStreamDrop) {
           // Preserve partial answer instead of discarding it on tail stream close
         } else if (isStreamDrop && !accumulated.trim()) {
-          const retryModel =
-            model === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : model;
+          const retryModel = model;
           if (retryModel !== model) {
             callbacks.onModelChange?.(retryModel);
             callbacks.onStatus?.(

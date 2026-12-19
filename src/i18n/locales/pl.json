@@ -706,8 +706,8 @@
   "messageList.speakMessage": "Czytaj na głos",
   "messageList.stopSpeakMessage": "Zatrzymaj czytanie",
   "messageList.stoppedBeforeOutput": "Odpowiedź została zatrzymana przed rozpoczęciem generowania.",
-  "messageList.testFlashLiteBtn": "Przetestuj od razu z Gemini 3.1 Flash Lite",
-  "messageList.testFlashLiteShort": "Testuj z Flash Lite",
+  "messageList.testFlashLiteBtn": "Przełącz na szybki model",
+  "messageList.testFlashLiteShort": "Szybki model",
   "messageList.thinkDeeperBtn": "Pomyśl głębiej",
   "messageList.thinkDeeperTitle": "Wygeneruj ponownie z głębokim rozumowaniem (High Reasoning)",
   "messageList.thinkingDone": "Pokaż tok myślenia",
@@ -1552,5 +1552,7 @@
   "wbTab.ui.yes": "Tak",
   "wbTab.vaultDiskIdb": "Dysk Skarbca + IndexedDB",
   "wbTab.versions": "wersji",
-  "wbTab.wordsRawVolume": "słów • Surowa objętość:"
+  "wbTab.wordsRawVolume": "słów • Surowa objętość:",
+  "composer.rucksackPillLabel": "AI Backpack",
+  "composer.rucksackPillTitle": "Shows context budget, knowledge index & active tools in the current AI request"
 }

@@ -1,3 +1,4 @@
+import { defaultKiOrchesterRegistry } from '../orchester/KiOrchesterRegistry';
 import { defaultFileManagerClient } from '../../modules/fileManager/fileManagerClient';
 import { defaultOsZustandsClient } from '../os/storage/OsZustandsClient';
 import { translateGlobal } from '../../i18n/LanguageContext';
@@ -39,6 +40,7 @@ export interface MatrixelMiniSdk {
   readonly ai: {
     sendeAnChat: (text: string) => void;
     liesVor: (text: string) => void;
+    gibZugewiesenesModell: () => string;
   };
 
   /** Kontakt 5: Dateizugriff über den Matrixel-Dateimanager (mit serverseitigem 🔒 KI-Schloss) */
@@ -170,6 +172,7 @@ export function erstelleMatrixelMiniSdk(optionen: ErstelleMiniSdkOptionen): Matr
       },
     },
     ai: {
+      gibZugewiesenesModell: () => defaultKiOrchesterRegistry.gibEffektivesModell('app:' + appId),
       sendeAnChat: (text: string) => {
         if (typeof window !== 'undefined') {
           window.dispatchEvent(

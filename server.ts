@@ -26,6 +26,7 @@ import { registriereTerminalBrueckeRouten } from './server/routes/terminalBrueck
 import { registriereOsSystemUndBenutzerRouten } from './server/routes/osSystemUndBenutzerRouten.ts';
 import { registriereOsSpeicherRouten } from './server/routes/osSpeicherRouten.ts';
 import { registriereOsModellKatalogRouten } from './server/routes/osModellKatalogRouten.ts';
+import { registriereOsKiOrchesterRouten } from './server/routes/osKiOrchesterRouten.ts';
 import { registriereOsHousekeepingRouten } from './server/routes/osHousekeepingRouten.ts';
 import { registriereOsHardwareRouten } from './server/routes/osHardwareRouten.ts';
 import { registriereOsLinuxWerkzeugeRouten } from './server/routes/osLinuxWerkzeugeRouten.ts';
@@ -99,6 +100,7 @@ async function createServer() {
   registriereOsSystemUndBenutzerRouten(app);
   registriereOsSpeicherRouten(app);
   registriereOsModellKatalogRouten(app);
+  registriereOsKiOrchesterRouten(app);
   registriereOsHousekeepingRouten(app);
   registriereOsHardwareRouten(app);
   registriereOsLinuxWerkzeugeRouten(app);

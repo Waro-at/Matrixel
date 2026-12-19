@@ -706,8 +706,8 @@
   "messageList.speakMessage": "読み上げ",
   "messageList.stopSpeakMessage": "読み上げを停止",
   "messageList.stoppedBeforeOutput": "出力が始まる前に応答が停止されました。",
-  "messageList.testFlashLiteBtn": "Gemini 3.1 Flash Lite で今すぐ試す",
-  "messageList.testFlashLiteShort": "Flash Lite で試す",
+  "messageList.testFlashLiteBtn": "高速モデルに切り替え",
+  "messageList.testFlashLiteShort": "高速モデル",
   "messageList.thinkDeeperBtn": "さらに深く考える",
   "messageList.thinkDeeperTitle": "深い思考（High Reasoning）でこの回答を再生成",
   "messageList.thinkingDone": "思考プロセスを表示",
@@ -1552,5 +1552,7 @@
   "wbTab.ui.yes": "はい",
   "wbTab.vaultDiskIdb": "ローカル保管庫ディスク + IndexedDB",
   "wbTab.versions": "バージョン",
-  "wbTab.wordsRawVolume": "語 • 生トークン量:"
+  "wbTab.wordsRawVolume": "語 • 生トークン量:",
+  "composer.rucksackPillLabel": "AI Backpack",
+  "composer.rucksackPillTitle": "Shows context budget, knowledge index & active tools in the current AI request"
 }

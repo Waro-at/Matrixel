@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "denkRouter": {
+    "maxNutzerZeichen": 2500,
+    "maxAntwortZeichen": 1200,
+    "maxAusgabeTokens": 10,
+    "promptVorlage": "Klassifiziere streng sparsam den nötigen Denkaufwand für die nächste Antwort.\nAntworte mit EXAKT EINEM Label (ohne Erklärung):\n- OFF_OR_MIN : Standardwissen, Smalltalk, kurze Fragen, einfache Textarbeit, Übersetzung\n- MEDIUM : Abwägung, Strukturierung, Planung, mehrteilige Vergleiche\n- HIGH : Komplexe Logik, Mathematik, Beweise, Architektur, kniffliges Code-Debugging"
+  },
+  "gedaechtnisVerdichter": {
+    "maxNachrichtZeichen": 2200,
+    "maxAnhangAuszugZeichen": 400,
+    "maxProfilZeichen": 2000,
+    "temperatur": 0.2,
+    "einleitungAbschnitt": "Erstelle für den Chat-Abschnitt [Msg {{firstIdx}}-{{lastIdx}}] eine extrem kompakte, faktenvollständige Verdichter-Logbuch-Zusammenfassung.",
+    "einleitungKapitelFusion": "Verschmelze die folgenden aufeinanderfolgenden Logbuch-Blöcke aus [Msg {{firstIdx}}-{{lastIdx}}] zu EINEM einzigen, informationsdichten Kapitel-Block.",
+    "regelZusammenfassungAbschnitt": "1. summaryText: Fasse ausschließlich tatsächlich in diesen Nachrichten vorkommende konkrete Fakten, technische Angaben, Werte, Codewörter, Namen, Entscheidungen und Präferenzen als kompakte Stichpunkte zusammen (max. ~170 Wörter). Wenn Dateien, PDFs oder Bilder hochgeladen wurden, notiere zwingend deren exakten Dateinamen, Typ und Msg-Nummer (z. B. Datei „bericht.pdf“ (Msg 4): Thema/Kerninhalt oder Bild „screenshot.png“ (Msg 6)), damit sie bei Bedarf im Original wiedergefunden werden können.",
+    "regelZusammenfassungFusion": "1. summaryText: Bewahre ZWINGEND alle konkreten Dateipfade, Funktionsnamen, Versionsstände, getroffenen Architektur-Entscheidungen, Regeln sowie alle Bild-/PDF-/Datei-Verweise samt Msg-Nummer (z. B. Bild „x.png“ (Msg 54)). Streiche nur doppelte Zwischenschritte, Wiederholungen und überholte Sackgassen. Strukturiere als dichte, glasklare Stichpunkte (ca. 180–320 Wörter).",
+    "regelProfilNormal": "2. updatedStyleAndFacts (Selbstschärfendes Resonanz-Gedächtnis / HTK-Bus Kontrast-Verstärkung): Pflege das Beziehungs- & Stil-Profil mit Fokus auf synaptische Verstärkung und hohes Signal-zu-Rausch-Verhältnis: Themen, Personen, Symbole, Codewörter, Vorlieben und Denkmodelle, die über mehrere Abschnitte wiederkehren oder aktiv aus dem Archiv abgerufen wurden, erhalten oberste Priorität und werden schärfer/präziser herausgearbeitet. Einmalige Nebensächlichkeiten ohne Relevanz dürfen allmählich verblassen/entfallen, während der wesentliche Kern und dauerhafte Fakten erhalten bleiben (max. ~180–200 Wörter).",
+    "regelProfilNachschaerfung": "2. updatedStyleAndFacts (Selbstschärfendes Resonanz-Gedächtnis / HTK-Bus Kontrast-Verstärkung): Übernimm alle echten vorhandenen Fakten/Vorlieben aus dem bisherigen Profil, ergänze neue konkrete Fakten aus diesem Abschnitt und entferne Platzhalter wie „unbekannt“. Wende gezielte Signal-zu-Rausch-Schärfung an: Themen, Personen, Symbole, Codewörter und Denkmodelle, die über mehrere Abschnitte wiederkehren oder aktiv aus dem Archiv abgerufen wurden, erhalten oberste Priorität und werden präziser geschärft. Einmalige Nebensächlichkeiten ohne Wiederkehr dürfen verblassen/entfallen, damit nur der wesentliche Kern glasklar bleibt (max. ~180–200 Wörter).",
+    "regelVerboten": "3. VERBOTEN: Schreibe NIEMALS darüber, was NICHT genannt wurde oder „aktuell unbekannt“ sei (keine Sätze wie „unbekannt“, „keine weiteren Details“, „nicht definiert“ oder „nicht genannt“).",
+    "jsonNachsatzExtern": "WICHTIG: Antworte AUSSCHLIESSLICH mit einem gültigen JSON-Objekt {\"summaryText\": \"...\", \"updatedStyleAndFacts\": \"...\"} ohne Markdown-Codeblöcke! WICHTIG: Halte summaryText NICHT zu knapp — schreibe lieber ein paar klare Sätze mehr inkl. sichtbarer UI-Details (Buttons, Schildchen, Hinweise), Entscheidungen, Dateinamen und Begründungen!"
+  },
+  "audioTranskription": {
+    "stilleMarkierung": "[SILENT]",
+    "prompt": "Transkribiere ausschließlich tatsächlich gesprochene Wörter in dieser Audioaufnahme wortgenau in der tatsächlich gesprochenen Originalsprache (ohne Anführungszeichen, Zeitstempel, Übersetzung oder Erklärungen). Rate und erfinde niemals Text. Wenn nur Stille, Hintergrundgeräusche oder keine verständliche Sprache zu hören sind, gib exakt und ausschließlich [SILENT] zurück."
+  },
+  "vorleseStimme": {
+    "maxZeichen": 3200,
+    "standardStimme": "Kore",
+    "erlaubteStimmen": [
+      "Puck",
+      "Charon",
+      "Kore",
+      "Fenrir",
+      "Zephyr"
+    ],
+    "sprechStil": "Clear, natural narrator reading the response aloud in its original language"
+  },
+  "webRecherche": {
+    "maxUrls": 3,
+    "maxSuchZeichen": 160,
+    "minDirektTextZeichen": 120,
+    "urlZusammenfassungsPrompt": "Fasse die zentralen Fakten und Daten dieser Seite sachlich und kompakt zusammen (in der Sprache der Anfrage): {{url}}",
+    "suchZusammenfassungsPrompt": "Recherchiere kurz und sachlich folgende Suchanfrage und fasse aktuelle Fakten, Daten und Eckwerte kompakt ohne Floskeln zusammen (in der Sprache der Anfrage): {{query}}"
+  }
+}

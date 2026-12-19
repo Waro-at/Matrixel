@@ -1,3 +1,4 @@
+import { MxSelect } from '../../core/ui/MxSelect';
 import React, { useEffect, useState } from 'react';
 import { FolderLock, Home, Plus, Shield, Trash2, UserCheck, Users } from 'lucide-react';
 import {
@@ -279,16 +280,17 @@ export const BenutzerUndRaeumeStage: React.FC<BenutzerUndRaeumeStageProps> = ({
             required
             className="rounded-xl px-3 py-2 text-xs bg-white/85 dark:bg-black/40 border border-black/12 dark:border-white/15 text-[#1F1F1F] dark:text-white"
           />
-          <select
+          <MxSelect
             value={neueRolle}
-            onChange={(e) => setNeueRolle(e.target.value as OsBenutzerRolle)}
-            className="rounded-xl px-3 py-2 text-xs bg-white/85 dark:bg-black/40 border border-black/12 dark:border-white/15 text-[#1F1F1F] dark:text-white"
-          >
-            <option value="admin">👑 Admin</option>
-            <option value="mitglied">🏠 Mitglied</option>
-            <option value="kind">🌱 Kind / Junior</option>
-            <option value="gast">👋 Gast</option>
-          </select>
+            onChange={(val) => setNeueRolle(val as OsBenutzerRolle)}
+            width="anchor"
+            options={[
+              { value: 'admin', label: '👑 Admin' },
+              { value: 'mitglied', label: '🏠 Mitglied' },
+              { value: 'kind', label: '🌱 Kind / Junior' },
+              { value: 'gast', label: '👋 Gast' },
+            ]}
+          />
           <input
             type="password"
             value={neuePin}
@@ -299,7 +301,7 @@ export const BenutzerUndRaeumeStage: React.FC<BenutzerUndRaeumeStageProps> = ({
         </div>
         <button
           type="submit"
-          className="rounded-xl bg-[var(--lumina-accent)] text-white px-4 py-2 text-xs font-semibold"
+          style={{ borderRadius: "var(--mx-radius-btn, 12px)" }} className="mx-btn-primary bg-[var(--lumina-accent)] text-[var(--mx-btn-primary-fg,var(--lumina-accent-fg,#ffffff))] px-4 py-2 text-xs font-semibold cursor-pointer"
         >
           Benutzer + chmod-700-Raum erstellen
         </button>

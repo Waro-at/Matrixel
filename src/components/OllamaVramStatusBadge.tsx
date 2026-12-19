@@ -61,7 +61,7 @@ export const OllamaVramStatusBadge: React.FC<{ baseUrl?: string }> = ({ baseUrl 
           void fetchPs();
           setOpen((p) => !p);
         }}
-        className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-[var(--lumina-accent-text)] px-2.5 py-1 text-xs font-bold transition"
+        style={{ borderRadius: "var(--mx-radius-btn, 9999px)" }} className="inline-flex items-center gap-1.5 bg-[var(--lumina-accent-soft)] border border-[var(--lumina-accent)]/40 text-[var(--lumina-accent-soft-fg,var(--lumina-accent-text))] px-2.5 py-1 text-xs font-bold transition cursor-pointer"
         title="🎮 RX 9070 XT Live-VRAM-Monitor (Etappe 4A): Zeigt geladene Ollama-Modelle & gibt VRAM per 1-Klick frei"
       >
         <Cpu className="w-3.5 h-3.5 text-emerald-500" />
@@ -69,13 +69,13 @@ export const OllamaVramStatusBadge: React.FC<{ baseUrl?: string }> = ({ baseUrl 
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 z-50 w-72 rounded-2xl bg-slate-900 text-white border border-emerald-400/50 p-3 shadow-2xl">
-          <div className="flex items-center justify-between border-b border-white/10 pb-2 mb-2">
-            <span className="text-xs font-bold text-emerald-400">🎮 RX 9070 XT · Aktiver VRAM ({totalVramGb} GB)</span>
+        <div style={{ background: "var(--mx-menu-bg, var(--mx-modal-bg, var(--lumina-surface-elevated)))", color: "var(--mx-card-fg, inherit)", border: "var(--mx-menu-border, 1px solid var(--mx-card-border))", borderRadius: "var(--mx-menu-radius, var(--mx-radius-modal, 16px))", boxShadow: "var(--mx-menu-shadow, var(--mx-modal-shadow))" }} className="absolute right-0 top-full mt-2 z-50 w-72 p-3">
+          <div className="flex items-center justify-between border-b border-black/10 dark:border-white/10 pb-2 mb-2">
+            <span className="text-xs font-bold text-[var(--lumina-accent-text,var(--lumina-accent))]">🎮 RX 9070 XT · Aktiver VRAM ({totalVramGb} GB)</span>
             <button
               type="button"
               onClick={() => void fetchPs()}
-              className="rounded-lg bg-white/10 hover:bg-white/20 p-1 text-slate-300"
+              className="rounded-lg bg-black/6 dark:bg-white/10 hover:bg-[var(--lumina-accent-soft)] p-1 cursor-pointer"
               title="Aktualisieren"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -85,10 +85,10 @@ export const OllamaVramStatusBadge: React.FC<{ baseUrl?: string }> = ({ baseUrl 
             {runningModels.map((m) => {
               const gb = ((m.size_vram || m.size || 0) / (1024 * 1024 * 1024)).toFixed(1);
               return (
-                <div key={m.name} className="flex items-center justify-between gap-2 rounded-xl bg-white/5 px-2.5 py-2">
+                <div key={m.name} className="flex items-center justify-between gap-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.06] px-2.5 py-2">
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-bold text-white">{m.name}</div>
-                    <div className="text-[11px] text-emerald-300">{gb} GB im VRAM</div>
+                    <div className="truncate text-xs font-bold">{m.name}</div>
+                    <div className="text-[11px] opacity-75">{gb} GB im VRAM</div>
                   </div>
                   <button
                     type="button"

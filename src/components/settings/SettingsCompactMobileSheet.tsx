@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, Cpu, Lock, RotateCcw, Search, Sparkles, X } from 'lucide-react';
 import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
+import { OS_LEBENSWELT_OPTIONEN } from '../../core/os/OsLebensweltDomain';
 import {
   defaultSettingsRegistry,
   type SettingsTrustPolicy,
@@ -63,11 +64,12 @@ export const SettingsCompactMobileSheet: React.FC<SettingsCompactMobileSheetProp
   const isRestrictedRole = activeOsUser.rolle === 'kind' || activeOsUser.rolle === 'gast';
 
   const allBranches = defaultSettingsRegistry
-    .getBranches()
-    .filter((b) => (b.id === 'conference' ? Boolean(ctrl.enabledModules.conference) : true))
-    .filter((b) =>
-      !isRestrictedRole ? true : b.group !== 'machine' || b.id === 'users'
-    );
+    .getOrderedSections({
+      isRestrictedRole,
+      conferenceEnabled: Boolean(ctrl.enabledModules.conference),
+      prioritizeAccessibility: ctrl.prioritizeAccessibility,
+    })
+    .flatMap((sec) => sec.branches);
 
   const currentNode =
     allBranches.find((b) => b.id === ctrl.activeBranch) || allBranches[0];
@@ -129,7 +131,7 @@ export const SettingsCompactMobileSheet: React.FC<SettingsCompactMobileSheetProp
                   : 'text-[#5F6368] dark:text-[#9AA0A6]'
               }`}
             >
-              🌿 Wohnzimmer
+              {t('settings.deck.viewLiving')}
             </button>
             <button
               type="button"
@@ -141,7 +143,7 @@ export const SettingsCompactMobileSheet: React.FC<SettingsCompactMobileSheetProp
               }`}
             >
               <Cpu className="w-3.5 h-3.5" />
-              <span>Maschinenraum</span>
+              <span>{t('settings.deck.viewCockpit')}</span>
             </button>
           </div>
 
@@ -157,6 +159,29 @@ export const SettingsCompactMobileSheet: React.FC<SettingsCompactMobileSheetProp
             </button>
           )}
         </div>
+
+        <div className="grid grid-cols-4 gap-1 rounded-xl p-0.5 bg-black/[0.04] dark:bg-white/[0.06] border border-black/6 dark:border-white/10">
+          {OS_LEBENSWELT_OPTIONEN.map((opt) => {
+            const active = ctrl.lebenswelt === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => ctrl.handleSelectLebenswelt(opt.id)}
+                className={
+                  'py-1 px-1 rounded-lg text-[11px] font-semibold truncate transition-all ' +
+                  (active
+                    ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
+                    : 'opacity-75')
+                }
+              >
+                {opt.icon} {t(opt.shortKey)}
+              </button>
+            );
+          })}
+        </div>
+
+
 
         {/* Suchfeld */}
         <div className="relative">

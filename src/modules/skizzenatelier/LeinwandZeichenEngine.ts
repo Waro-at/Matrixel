@@ -454,15 +454,19 @@ export class LeinwandZeichenEngine {
     bgImage: HTMLImageElement | null;
     bgLayout: HintergrundBildLayout | null;
     paperMood: PapierStimmungId;
+    currentPanOffset?: Punkt;
   }): HTMLCanvasElement | null {
-    const { baseWidth, baseHeight, elements, bgImage, bgLayout, paperMood } = params;
+    const { baseWidth, baseHeight, elements, bgImage, bgLayout, paperMood, currentPanOffset } = params;
+    const panX = currentPanOffset?.x || 0;
+    const panY = currentPanOffset?.y || 0;
     const messLeinwand = document.createElement('canvas');
     const mctx = messLeinwand.getContext('2d');
     if (!mctx) return null;
 
-    let minX = 0, minY = 0;
-    let maxX = Math.max(800, baseWidth);
-    let maxY = Math.max(560, baseHeight);
+    let minX = Math.min(0, -panX);
+    let minY = Math.min(0, -panY);
+    let maxX = Math.max(800, baseWidth, baseWidth - panX);
+    let maxY = Math.max(560, baseHeight, baseHeight - panY);
 
     for (const el of elements) {
       for (const pt of el.points) {
@@ -480,9 +484,20 @@ export class LeinwandZeichenEngine {
       }
     }
 
-    if (bgImage && bgLayout) {
-      if (bgLayout.x + bgLayout.width + 40 > maxX) maxX = Math.ceil(bgLayout.x + bgLayout.width + 40);
-      if (bgLayout.y + bgLayout.height + 40 > maxY) maxY = Math.ceil(bgLayout.y + bgLayout.height + 40);
+    const effectiveBgLayout: HintergrundBildLayout | null =
+      bgImage && !bgLayout
+        ? {
+            x: 40,
+            y: 64,
+            width: Math.round((bgImage.naturalWidth || bgImage.width || 800) * Math.min(1, 1100 / Math.max(1, bgImage.naturalWidth || bgImage.width || 800), 720 / Math.max(1, bgImage.naturalHeight || bgImage.height || 600))),
+            height: Math.round((bgImage.naturalHeight || bgImage.height || 600) * Math.min(1, 1100 / Math.max(1, bgImage.naturalWidth || bgImage.width || 800), 720 / Math.max(1, bgImage.naturalHeight || bgImage.height || 600))),
+          }
+        : bgLayout;
+    if (bgImage && effectiveBgLayout) {
+      if (effectiveBgLayout.x - 24 < minX) minX = Math.floor(effectiveBgLayout.x - 24);
+      if (effectiveBgLayout.y - 24 < minY) minY = Math.floor(effectiveBgLayout.y - 24);
+      if (effectiveBgLayout.x + effectiveBgLayout.width + 48 > maxX) maxX = Math.ceil(effectiveBgLayout.x + effectiveBgLayout.width + 48);
+      if (effectiveBgLayout.y + effectiveBgLayout.height + 48 > maxY) maxY = Math.ceil(effectiveBgLayout.y + effectiveBgLayout.height + 48);
     }
 
     const shiftX = minX < 0 ? -minX : 0;
@@ -495,7 +510,7 @@ export class LeinwandZeichenEngine {
       elements,
       activeDraft: null,
       bgImage,
-      bgLayout,
+      bgLayout: effectiveBgLayout,
       paperMood,
       paperPattern: 'blank',
       panOffset: { x: shiftX, y: shiftY },

@@ -1,3 +1,5 @@
+import { MATRIXEL_FILE_DND_MIME } from '../../apps/universalVorschau/UniversalVorschauDockApp';
+import { defaultFileManagerClient } from '../../modules/fileManager/fileManagerClient';
 import type { ComposerTranslateFn } from './ChatComposerTypes';
 import React, { useEffect, useRef } from 'react';
 import type { Attachment } from '../../types/chat';
@@ -273,15 +275,18 @@ export function useComposerAttachmentsAndDrop({
     }
   };
 
+  const hasMxOrNativeFile = (dt: DataTransfer | null): boolean =>
+    Boolean(dt && (hasFilesInDataTransfer(dt) || dt.types.includes(MATRIXEL_FILE_DND_MIME)));
+
   const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
-    if (!hasFilesInDataTransfer(e.dataTransfer)) return;
+    if (!hasMxOrNativeFile(e.dataTransfer)) return;
     e.preventDefault();
     dragCounterRef.current += 1;
     setIsDraggingOver(true);
   };
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
-    if (!hasFilesInDataTransfer(e.dataTransfer)) return;
+    if (!hasMxOrNativeFile(e.dataTransfer)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
     if (!isDraggingOver) {
@@ -299,6 +304,28 @@ export function useComposerAttachmentsAndDrop({
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.dataTransfer.types.includes(MATRIXEL_FILE_DND_MIME)) {
+      const rawMx = e.dataTransfer.getData(MATRIXEL_FILE_DND_MIME);
+      e.preventDefault();
+      e.stopPropagation();
+      dragCounterRef.current = 0;
+      setIsDraggingOver(false);
+      if (rawMx) {
+        void (async () => {
+          try {
+            const parsed = JSON.parse(rawMx) as { relPath?: string; isDir?: boolean };
+            if (!parsed?.relPath || parsed.isDir) return;
+            const res = await defaultFileManagerClient.readAsBrowserFile(parsed.relPath, true);
+            if (res.ok && res.file) {
+              await handleFiles([res.file], { validateSupported: true });
+            } else {
+              setFileError(res.error || '🔒 Datei ist durch das KI-Schloss geschützt.');
+            }
+          } catch {}
+        })();
+      }
+      return;
+    }
     const droppedFiles = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
     const uriOrText =
       droppedFiles.length === 0

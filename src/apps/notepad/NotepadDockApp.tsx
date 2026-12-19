@@ -218,7 +218,7 @@ const NotepadInhalt: React.FC<{
       )}
 
       {/* Hauptbühne: Editor / Split / Vorschau */}
-      <div className={`flex-1 min-h-0 grid ${modus === 'split' ? 'grid-cols-2 divide-x divide-[var(--mx-divider-color)]' : 'grid-cols-1'}`}>
+      <div data-mx-ki-locked={kiGesperrt ? 'true' : undefined} className={`flex-1 min-h-0 grid ${modus === 'split' ? 'grid-cols-2 divide-x divide-[var(--mx-divider-color)]' : 'grid-cols-1'}`}>
         {modus !== 'preview' && (
           <textarea
             value={inhalt}
@@ -252,6 +252,9 @@ const NotepadInhalt: React.FC<{
 };
 
 export class NotepadDockApp extends MatrixelDockApp {
+  public override erzeugeNeueInstanz(neueId: string): MatrixelDockApp {
+    return new NotepadDockApp(neueId, null);
+  }
   private readonly initialRequest: NotepadDateiAnfrage | null;
   private readonly istInstanz: boolean;
 

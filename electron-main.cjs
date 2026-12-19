@@ -173,25 +173,8 @@ async function startServerAndCreateWindow() {
     }
   });
 
-  mainWindow.webContents.on('context-menu', (_event, params) => {
-    const menuTemplate = [];
-    if (params.isEditable) {
-      menuTemplate.push(
-        { label: 'Ausschneiden', role: 'cut', enabled: params.editFlags.canCut },
-        { label: 'Kopieren', role: 'copy', enabled: params.editFlags.canCopy },
-        { label: 'Einfügen', role: 'paste', enabled: params.editFlags.canPaste },
-        { type: 'separator' },
-        { label: 'Alles auswählen', role: 'selectAll' }
-      );
-    } else if (params.selectionText && params.selectionText.trim().length > 0) {
-      menuTemplate.push(
-        { label: 'Kopieren', role: 'copy' },
-        { label: 'Alles auswählen', role: 'selectAll' }
-      );
-    }
-    if (menuTemplate.length > 0 && mainWindow) {
-      Menu.buildFromTemplate(menuTemplate).popup({ window: mainWindow });
-    }
+  mainWindow.webContents.on('context-menu', (event) => {
+    event.preventDefault();
   });
 
   waitForServer(

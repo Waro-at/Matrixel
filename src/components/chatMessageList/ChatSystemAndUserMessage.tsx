@@ -218,7 +218,7 @@ export const ChatSystemAndUserMessage: React.FC<ChatSystemAndUserMessageProps> =
                   className={`mt-5 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[#5F6368] dark:text-[#9AA0A6] hover:bg-black/6 dark:hover:bg-white/8 transition-opacity shrink-0 ${
                     isMenuOpenForThis
                       ? 'opacity-100'
-                      : 'opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100'
+                      : 'opacity-60 lg:opacity-35 lg:group-hover:opacity-100 focus-visible:opacity-100'
                   }`}
                   title={t('messageList.messageOptionsTitle')}
                   aria-label={t('messageList.messageOptionsTitle')}

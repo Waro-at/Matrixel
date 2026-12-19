@@ -17,14 +17,21 @@ import {
   type SettingsPresentationDock,
   type SettingsTrustPolicy,
 } from '../../core/settings/SettingsGovernanceRegistry';
+import {
+  OS_LEBENSWELT_OPTIONEN,
+  type OsLebensweltId,
+} from '../../core/os/OsLebensweltDomain';
 import type { SettingsChangeEntry } from '../../core/settings/SettingsChangeJournal';
+import { useTranslation } from '../../i18n/LanguageContext';
 
 export interface SettingsControlDeckBarProps {
   isLivingRoom: boolean;
+  lebenswelt: OsLebensweltId;
   dockMode: SettingsPresentationDock;
   latestChange: SettingsChangeEntry | null;
   recentChanges: readonly SettingsChangeEntry[];
   onSwitchDepth: (toLivingRoom: boolean) => void;
+  onSelectLebenswelt: (modus: OsLebensweltId) => void;
   onChangeDockMode: (mode: SettingsPresentationDock) => void;
   onUndoLastChange: () => void;
   onJumpToCard: (card: SettingsCardDescriptor) => void;
@@ -58,15 +65,18 @@ function renderTrustBadge(policy: SettingsTrustPolicy) {
 
 export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
   isLivingRoom,
+  lebenswelt,
   dockMode,
   latestChange,
   recentChanges,
   onSwitchDepth,
+  onSelectLebenswelt,
   onChangeDockMode,
   onUndoLastChange,
   onJumpToCard,
   onClose,
 }) => {
+  const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [showHistoryList, setShowHistoryList] = useState(false);
 
@@ -90,39 +100,69 @@ export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
       }`}
     >
       <div className="flex flex-wrap items-center gap-3">
-        {/* Gefühls-Umschalter: Organisches Milchglas vs. Platinen-Cockpit */}
+        {/* Schalter 1: Reine Menü-Ansicht (verstellt Matrixel NICHT!) */}
         <div
           role="group"
-          aria-label="Ansichts-Seele"
-          className={`inline-flex rounded-full p-1 border ${
-            isLivingRoom
-              ? 'bg-white/70 dark:bg-black/35 border-black/8 dark:border-white/12 shadow-xs'
-              : 'bg-white/75 dark:bg-black/40 border-[var(--lumina-accent)]/40 shadow-xs'
-          }`}
+          aria-label={t('settings.deck.menuSwitchLabel')}
+          className="mx-segment inline-flex items-center gap-1 rounded-[var(--mx-radius-btn,9999px)] p-1"
         >
+          <span className="pl-2 pr-1 text-[10px] font-bold uppercase tracking-wider opacity-70">
+            {t('settings.deck.menuSwitchLabel')}
+          </span>
           <button
             type="button"
             onClick={() => onSwitchDepth(true)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
-              isLivingRoom
-                ? 'bg-[var(--lumina-accent)] text-white shadow-xs'
-                : 'text-[#5F6368] dark:text-[#94A3B8] hover:text-[#1F1F1F] dark:hover:text-white'
-            }`}
+            className={
+              'inline-flex items-center gap-1 px-3 py-1 rounded-[var(--mx-radius-btn,9999px)] text-xs font-semibold transition-all cursor-pointer ' +
+              (isLivingRoom
+                ? 'bg-[var(--lumina-accent)] text-[var(--mx-btn-primary-fg,var(--lumina-accent-fg,#ffffff))] shadow-xs'
+                : 'opacity-75 hover:opacity-100')
+            }
           >
-            <span>🌿 Wohnzimmer</span>
+            <span>{t('settings.deck.viewLiving')}</span>
           </button>
           <button
             type="button"
             onClick={() => onSwitchDepth(false)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
-              !isLivingRoom
-                ? 'bg-[var(--lumina-accent)] text-white shadow-[0_0_16px_rgba(56,189,248,0.35)] font-mono'
-                : 'text-[#5F6368] dark:text-[#94A3B8] hover:text-[#1F1F1F] dark:hover:text-white'
-            }`}
+            className={
+              'inline-flex items-center gap-1 px-3 py-1 rounded-[var(--mx-radius-btn,9999px)] text-xs font-semibold transition-all cursor-pointer ' +
+              (!isLivingRoom
+                ? 'bg-[var(--lumina-accent)] text-[var(--mx-btn-primary-fg,var(--lumina-accent-fg,#ffffff))] shadow-xs font-mono'
+                : 'opacity-75 hover:opacity-100')
+            }
           >
             <Cpu className="w-3.5 h-3.5" />
-            <span>⚡ Cockpit</span>
+            <span>{t('settings.deck.viewCockpit')}</span>
           </button>
+        </div>
+
+        {/* Schalter 2: Globale Matrixel-Lebenswelt (Kinder / Wohnzimmer / Hacker / Barrierefrei) */}
+        <div
+          role="group"
+          aria-label={t('settings.deck.osSwitchLabel')}
+          className="mx-segment inline-flex flex-wrap items-center gap-1 rounded-[var(--mx-radius-btn,9999px)] p-1"
+        >
+          <span className="pl-2 pr-1 text-[10px] font-bold uppercase tracking-wider opacity-70">
+            {t('settings.deck.osSwitchLabel')}
+          </span>
+          {OS_LEBENSWELT_OPTIONEN.map((opt) => {
+            const active = lebenswelt === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onSelectLebenswelt(opt.id)}
+                className={
+                  'inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--mx-radius-btn,9999px)] text-[11px] font-semibold transition-all cursor-pointer ' +
+                  (active
+                    ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)] ring-1 ring-[var(--lumina-accent)]/45'
+                    : 'opacity-75 hover:opacity-100')
+                }
+              >
+                <span>{t(opt.labelKey)}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Weite Lotsen-Suche */}
@@ -133,7 +173,7 @@ export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Schalter suchen (z. B. Ordner, Aqua, Ollama, PIN, Sprache)…"
-            className={`w-full rounded-full pl-9 pr-8 py-1.5 text-xs outline-none transition-colors ${
+            className={`w-full rounded-[var(--mx-radius-input,9999px)] pl-9 pr-8 py-1.5 text-xs outline-none transition-colors ${
               isLivingRoom
                 ? 'bg-white/75 dark:bg-black/30 border border-black/10 dark:border-white/12 text-[#1F1F1F] dark:text-white focus:border-[var(--lumina-accent)]'
                 : 'bg-white/80 dark:bg-black/40 border border-[var(--lumina-accent)]/35 font-mono text-[#1F1F1F] dark:text-white focus:border-[var(--lumina-accent)]'
@@ -152,7 +192,7 @@ export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
         </div>
 
         {/* Darstellungs-Wahl: Rollo vs. Mitten-Fenster */}
-        <div className="hidden sm:inline-flex items-center rounded-full p-1 border border-black/10 dark:border-white/12 bg-white/55 dark:bg-black/30">
+        <div className="hidden sm:inline-flex items-center rounded-[var(--mx-radius-btn,9999px)] p-1 border border-black/10 dark:border-white/12 bg-white/55 dark:bg-black/30">
           {dockOptions.map((opt) => {
             const active = dockMode === opt.id;
             return (
@@ -160,7 +200,7 @@ export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => onChangeDockMode(opt.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold transition-all ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--mx-radius-btn,9999px)] text-[11px] font-semibold transition-all ${
                   active
                     ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text,var(--lumina-accent))]'
                     : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#1F1F1F] dark:hover:text-white'
@@ -179,7 +219,7 @@ export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
             type="button"
             onClick={onClose}
             title="Einstellungen wieder raufziehen"
-            className="inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/15 bg-white/65 dark:bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-[#F1F5F9] hover:bg-white dark:hover:bg-white/15 transition-colors"
+            className="inline-flex items-center gap-1 rounded-[var(--mx-radius-btn,9999px)] border border-black/10 dark:border-white/15 bg-white/65 dark:bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-[#1F1F1F] dark:text-[#F1F5F9] hover:bg-white dark:hover:bg-white/15 transition-colors"
           >
             <ChevronUp className="w-4 h-4" />
             <span className="hidden sm:inline">Raufziehen</span>
@@ -190,7 +230,7 @@ export const SettingsControlDeckBar: React.FC<SettingsControlDeckBarProps> = ({
             onClick={onClose}
             title="Einstellungen schließen"
             aria-label="Einstellungen schließen"
-            className="w-8 h-8 rounded-full inline-flex items-center justify-center border border-black/10 dark:border-white/15 bg-white/65 dark:bg-white/[0.08] text-[#1F1F1F] dark:text-[#F1F5F9] hover:bg-rose-500/15 hover:text-rose-500 hover:border-rose-500/35 transition-colors"
+            className="w-8 h-8 rounded-[var(--mx-radius-icon,9999px)] inline-flex items-center justify-center border border-black/10 dark:border-white/15 bg-white/65 dark:bg-white/[0.08] text-[#1F1F1F] dark:text-[#F1F5F9] hover:bg-rose-500/15 hover:text-rose-500 hover:border-rose-500/35 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>

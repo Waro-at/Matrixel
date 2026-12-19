@@ -176,3 +176,86 @@ export async function requireNativeKey(provider: SecureKeyProvider): Promise<str
   return key;
 }
 
+
+import { nativeFetch } from '../nativeHttp';
+import { GEMINI_REST_BASE, isDirectGeminiImageModel, isRetiredGhostGeminiId } from './nativeCloudTypes';
+
+interface CachedNativeGeminiEntry {
+  id: string;
+  methods: string[];
+  isImage: boolean;
+  isTts: boolean;
+  isSpecialNonChat: boolean;
+}
+
+let nativeGeminiInventoryCache: { keyTag: string; ts: number; items: CachedNativeGeminiEntry[] } | null = null;
+
+export async function resolveNativeLiveGeminiCandidates(
+  apiKey: string,
+  purpose: 'chat' | 'utility' | 'audio' | 'tts' | 'image',
+  preferredModel?: string | null
+): Promise<string[]> {
+  const cleanPref =
+    typeof preferredModel === 'string' && !isRetiredGhostGeminiId(preferredModel)
+      ? preferredModel.trim().replace(/^gemini:/i, '').replace(/^models\//i, '')
+      : '';
+  const keyTag = apiKey.slice(0, 6) + ':' + apiKey.length;
+  const now = Date.now();
+
+  if (!nativeGeminiInventoryCache || nativeGeminiInventoryCache.keyTag !== keyTag || now - nativeGeminiInventoryCache.ts > 15 * 60 * 1000) {
+    try {
+      const res = await nativeFetch(`${GEMINI_REST_BASE}?pageSize=100`, {
+        method: 'GET',
+        headers: { 'x-goog-api-key': apiKey },
+      });
+      if (res.ok) {
+        const j = (await res.json()) as {
+          models?: Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[] }>;
+        };
+        const items: CachedNativeGeminiEntry[] = [];
+        for (const m of j.models || []) {
+          const id = typeof m.name === 'string' ? m.name.replace(/^models\//i, '').trim() : '';
+          if (!id) continue;
+          const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+          if (!methods.includes('generateContent') && !methods.includes('predict')) continue;
+          const low = id.toLowerCase();
+          const disp = String(m.displayName || id);
+          const isTts = low.includes('tts');
+          const isImage = !isTts && (isDirectGeminiImageModel(id) || /nano banana/i.test(disp));
+          const isSpecialNonChat =
+            isTts || isImage || low.includes('embedding') || low.includes('aqa') || low.includes('lyria') ||
+            low.includes('robotics') || low.includes('computer-use') || low.includes('antigravity') ||
+            low.includes('deep-research') || low.includes('transcribe');
+          items.push({ id, methods, isImage, isTts, isSpecialNonChat });
+        }
+        if (items.length > 0) nativeGeminiInventoryCache = { keyTag, ts: now, items };
+      }
+    } catch {}
+  }
+
+  const inv = nativeGeminiInventoryCache?.items ?? [];
+  if (inv.length === 0) return cleanPref && cleanPref !== 'auto' ? [cleanPref] : [];
+  const exists = (id: string) => inv.some((x) => x.id === id);
+
+  if (purpose === 'tts') {
+    const tts = inv.filter((m) => m.isTts && m.methods.includes('generateContent')).map((m) => m.id);
+    return cleanPref && exists(cleanPref) ? [cleanPref, ...tts.filter((x) => x !== cleanPref)] : tts;
+  }
+  if (purpose === 'image') {
+    const imgs = inv.filter((m) => m.isImage).map((m) => m.id).sort((a, b) => (a.includes('flash-image') ? 0 : 1) - (b.includes('flash-image') ? 0 : 1));
+    return cleanPref && exists(cleanPref) && isDirectGeminiImageModel(cleanPref)
+      ? [cleanPref, ...imgs.filter((x) => x !== cleanPref)]
+      : imgs;
+  }
+  const chats = inv
+    .filter((m) => !m.isSpecialNonChat && m.methods.includes('generateContent'))
+    .map((m) => m.id)
+    .sort((a, b) => {
+      const r = (x: string) => (x.startsWith('gemini-') && x.includes('flash-lite') ? 0 : x.startsWith('gemini-') && x.includes('flash') ? 1 : x.startsWith('gemini-') ? 2 : 3);
+      return r(a) - r(b) || b.localeCompare(a);
+    });
+  if (cleanPref && cleanPref !== 'auto' && exists(cleanPref)) {
+    return purpose === 'chat' ? [cleanPref] : [cleanPref, ...chats.filter((x) => x !== cleanPref)];
+  }
+  return chats;
+}

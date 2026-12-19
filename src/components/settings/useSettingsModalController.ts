@@ -39,6 +39,7 @@ import {
 import { defaultWorkspaceFolderDomain } from '../../core/settings/WorkspaceFolderDomain';
 import { defaultVerbindungenNetzwerkDomain } from '../../core/settings/VerbindungenNetzwerkDomain';
 import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
+import { defaultOsLebensweltDomain, type OsLebensweltId } from '../../core/os/OsLebensweltDomain';
 import { getE2EEEnabled } from '../../services/cryptoService';
 import { useTranslation } from '../../i18n/LanguageContext';
 
@@ -118,8 +119,14 @@ export function useSettingsModalController(props: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<'engines' | 'behavior' | 'data' | 'conference'>(
     initialTab
   );
+  const [lebenswelt, setLebenswelt] = useState<OsLebensweltId>(() =>
+    defaultOsLebensweltDomain.gibModus()
+  );
+  const [prioritizeAccessibility, setPrioritizeAccessibility] = useState<boolean>(() =>
+    defaultOsLebensweltDomain.istBarrierefreiPriorisiert()
+  );
   const [activeBranch, setActiveBranch] = useState<SettingsBranchId>(() =>
-    mapLegacyTabToBranch(initialTab)
+    mapLegacyTabToBranch(initialTab, defaultOsLebensweltDomain.istBarrierefreiPriorisiert())
   );
   const [dockMode, setDockMode] = useState<SettingsPresentationDock>(() =>
     defaultSettingsJournal.loadDockMode()
@@ -150,7 +157,7 @@ export function useSettingsModalController(props: SettingsModalProps) {
   refreshHealthRef.current = onRefreshCloudHealth;
 
   const hebammeActiveSpot: string | null = null;
-  const isLivingRoom = settings.uiMode !== 'full';
+  const isLivingRoom = (settings.settingsViewMode ?? 'wohnzimmer') !== 'cockpit';
 
   const activeProfile = useMemo(
     () =>
@@ -241,8 +248,11 @@ export function useSettingsModalController(props: SettingsModalProps) {
       modules: `${activeModCount} Werkzeuge eingeschaltet`,
       conference:
         p2pStatus.connectedPeers.length > 0
-          ? `${p2pStatus.connectedPeers.length} Teilnehmer live`
+          ? p2pStatus.connectedPeers.length + ' Teilnehmer live'
           : 'Bereit für Direkt-Raum',
+      accessibility: prioritizeAccessibility
+        ? '🐯 Aktiv (#1) · ⚠️ Experimentell'
+        : '⚠️ Experimentell · Verweil-Klick & Zitter-Hilfe',
     };
   }, [
     language,
@@ -255,6 +265,7 @@ export function useSettingsModalController(props: SettingsModalProps) {
     enabledModules,
     props.cloudSyncEnabled,
     p2pStatus.connectedPeers.length,
+    prioritizeAccessibility,
   ]);
 
   const trackedUpdateSettings = (partial: Partial<AppSettings>) => {
@@ -327,10 +338,20 @@ export function useSettingsModalController(props: SettingsModalProps) {
   }, [isOpen, onClose]);
 
   useEffect(() => {
+    void defaultOsLebensweltDomain.hydriereFuerAktivenBenutzer();
+    return defaultOsLebensweltDomain.abonniere(() => {
+      setLebenswelt(defaultOsLebensweltDomain.gibModus());
+      setPrioritizeAccessibility(defaultOsLebensweltDomain.istBarrierefreiPriorisiert());
+    });
+  }, []);
+
+  useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       wasOpenRef.current = true;
+      const a11yPrio = defaultOsLebensweltDomain.istBarrierefreiPriorisiert();
+      setPrioritizeAccessibility(a11yPrio);
       setActiveTab(initialTab);
-      setActiveBranch(mapLegacyTabToBranch(initialTab));
+      setActiveBranch(mapLegacyTabToBranch(initialTab, a11yPrio));
       setJournalEntries(defaultSettingsJournal.loadEntries());
       void refreshHealthRef.current?.();
     } else if (!isOpen) {
@@ -390,12 +411,23 @@ export function useSettingsModalController(props: SettingsModalProps) {
   };
 
   const handleSwitchDepth = (living: boolean) => {
-    trackedUpdateSettings({ uiMode: living ? 'simple' : 'full' });
+    trackedUpdateSettings({ settingsViewMode: living ? 'wohnzimmer' : 'cockpit' });
+  };
+
+  const handleSelectLebenswelt = (next: OsLebensweltId) => {
+    defaultOsLebensweltDomain.setzeModus(next);
+    const nextUiMode = next === 'kinder' ? 'simple' : 'full';
+    if (settings.uiMode !== nextUiMode) {
+      trackedUpdateSettings({ uiMode: nextUiMode });
+    }
+    if (next === 'barrierefrei') {
+      setActiveBranch('accessibility');
+    }
   };
 
   const handleJumpToCard = (card: SettingsCardDescriptor) => {
     if (card.tier === 'machine-room' && isLivingRoom) {
-      trackedUpdateSettings({ uiMode: 'full' });
+      trackedUpdateSettings({ settingsViewMode: 'cockpit' });
     }
     setActiveTab(card.tab);
     setActiveBranch(card.branchId);
@@ -421,6 +453,8 @@ export function useSettingsModalController(props: SettingsModalProps) {
     rolloHeightVh,
     isDraggingRollo,
     isLivingRoom,
+    lebenswelt,
+    prioritizeAccessibility,
     journalEntries,
     enabledModules,
     setEnabledModules,
@@ -449,6 +483,7 @@ export function useSettingsModalController(props: SettingsModalProps) {
     defaultsDomain,
     trackedUpdateSettings,
     handleSwitchDepth,
+    handleSelectLebenswelt,
     handleChangeDockMode,
     handleRolloPointerDown,
     handleRolloPointerMove,

@@ -1,4 +1,7 @@
+import { resolveNativeLiveGeminiCandidates } from './NativeCloudHelpers';
 // Matrixel Native Cloud — Gemini Direct SSE Streamer
+import { LOOKUP_KNOWLEDGE_GEMINI_DECLARATION } from '../../utils/knowledgeLookupTool';
+import { DELEGATE_MUSICIAN_GEMINI_DECLARATION } from '../../utils/musicianDelegationTool';
 import {
   PROJECT_INSPECTOR_GEMINI_DECLARATIONS,
   PROJECT_INSPECTOR_SYSTEM_HINT,
@@ -12,7 +15,7 @@ import {
   CREATE_DOCUMENT_SYSTEM_HINT,
 } from '../../utils/documentTool';
 import {
-  DIRECT_IMAGE_MODELS,
+  isDirectGeminiImageModel,
   GEMINI_REST_BASE,
   type NativeArchivedMessageInput,
   type NativeChatMessageInput,
@@ -57,7 +60,7 @@ export async function streamNativeGeminiChat(params: {
   callbacks: NativeStreamCallbacks;
 }): Promise<void> {
   const {
-    model,
+    model: initialRequestedModel,
     messages,
     archivedMessages: rawArchivedMessages = [],
     allowArchiveAccess = true,
@@ -90,7 +93,12 @@ export async function streamNativeGeminiChat(params: {
   );
   const hasCurrentPdf = currentPdfNames.length > 0;
   const hasCurrentImages = currentImageAttachments.length > 0;
-  const isDirectImage = Boolean(forceImage) || DIRECT_IMAGE_MODELS.has(model);
+  const liveCandidates = await resolveNativeLiveGeminiCandidates(apiKey, Boolean(forceImage) || isDirectGeminiImageModel(initialRequestedModel) ? 'image' : 'chat', initialRequestedModel);
+  let model = liveCandidates[0] || initialRequestedModel;
+  if (model !== initialRequestedModel) {
+    callbacks.onModelChange?.(model);
+  }
+  const isDirectImage = Boolean(forceImage) || isDirectGeminiImageModel(model);
 
   let latestUsage:
     | { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; thinkingTokens?: number; totalTokens?: number }
@@ -211,6 +219,8 @@ export async function streamNativeGeminiChat(params: {
           fnDecls.push(GENERATE_IMAGE_DECLARATION);
         }
         fnDecls.push(CREATE_DOCUMENT_GEMINI_DECLARATION);
+        fnDecls.push(LOOKUP_KNOWLEDGE_GEMINI_DECLARATION);
+        fnDecls.push(DELEGATE_MUSICIAN_GEMINI_DECLARATION);
         if (inspectorAvailable) {
           fnDecls.push(...PROJECT_INSPECTOR_GEMINI_DECLARATIONS);
         }
@@ -486,8 +496,7 @@ export async function streamNativeGeminiChat(params: {
           accumulated += '\n</think>\n\n';
           inThoughtBlock = false;
         }
-        const nextRecoveryModel =
-          activeRoundModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : activeRoundModel;
+        const nextRecoveryModel = activeRoundModel;
         if (nextRecoveryModel !== activeRoundModel) {
           activeRoundModel = nextRecoveryModel;
           callbacks.onModelChange?.(activeRoundModel);

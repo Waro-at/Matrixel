@@ -1,3 +1,6 @@
+import { MATRIXEL_FILE_DND_MIME } from '../../apps/universalVorschau/UniversalVorschauDockApp';
+import { defaultFileManagerClient } from '../fileManager/fileManagerClient';
+import { defaultOsSpeicherortSpeicher } from '../../core/os/storage/OsSpeicherortSpeicher';
 import { RomanasAtelierPlakette } from './RomanasAtelierPlakette';
 import { saveBlobToMatrixelHome } from "../../utils/exportFile";
 import {
@@ -440,7 +443,7 @@ export function EaselPanel(props: EaselPanelProps) {
         setTimeout(() => setInfoBanner(null), 3500);
         return;
       }
-      const homeSaved = await saveBlobToMatrixelHome(blob, filename, "Atelier");
+      const homeSaved = await saveBlobToMatrixelHome(blob, filename, defaultOsSpeicherortSpeicher.gibOrdner('atelier'));
       if (homeSaved.ok) {
         setInfoBanner(`✅ Gespeichert in ~/Matrixel-Heimat/${homeSaved.relPath}`);
         setTimeout(() => setInfoBanner(null), 3500);
@@ -1010,7 +1013,22 @@ export function EaselPanel(props: EaselPanelProps) {
         /* 🖥️ GROSS-BÜHNEN-MODUS: Bild riesig links + Regiepult rechts (mit Touch-Ziehgriff!) */
         <aside
           onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) void handleUploadFile(f); }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (e.dataTransfer.types.includes(MATRIXEL_FILE_DND_MIME)) {
+              try {
+                const parsed = JSON.parse(e.dataTransfer.getData(MATRIXEL_FILE_DND_MIME)) as { relPath?: string };
+                if (parsed?.relPath) {
+                  void defaultFileManagerClient.readAsBrowserFile(parsed.relPath, false).then((r) => {
+                    if (r.ok && r.file) void handleUploadFile(r.file);
+                  });
+                }
+              } catch {}
+              return;
+            }
+            const f = e.dataTransfer.files?.[0];
+            if (f) void handleUploadFile(f);
+          }}
           className="easel-theme-scope absolute inset-0 z-10 flex overflow-hidden"
         >
           <div className="flex-1 min-w-0 flex flex-col p-3 gap-2 overflow-hidden">
@@ -1037,7 +1055,22 @@ export function EaselPanel(props: EaselPanelProps) {
         <aside
           style={isCompactViewport ? undefined : { width: 'var(--mx-easel-rail-w, 390px)' }}
           onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) void handleUploadFile(f); }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (e.dataTransfer.types.includes(MATRIXEL_FILE_DND_MIME)) {
+              try {
+                const parsed = JSON.parse(e.dataTransfer.getData(MATRIXEL_FILE_DND_MIME)) as { relPath?: string };
+                if (parsed?.relPath) {
+                  void defaultFileManagerClient.readAsBrowserFile(parsed.relPath, false).then((r) => {
+                    if (r.ok && r.file) void handleUploadFile(r.file);
+                  });
+                }
+              } catch {}
+              return;
+            }
+            const f = e.dataTransfer.files?.[0];
+            if (f) void handleUploadFile(f);
+          }}
           data-mx-panel="right"
           className={`relative easel-theme-scope easel-control-rail shrink-0 border-l border-gray-200 dark:border-gray-800 text-gray-900 dark:text-gray-100 h-full overflow-y-auto p-3 space-y-3 ${
             isCompactViewport ? 'w-full' : ''

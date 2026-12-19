@@ -1,9 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Brain, Check, Cloud, Cpu, Database, Eye, Globe, Home, Image as ImageIcon, Sparkles, Star } from 'lucide-react';
-import { modelRegistry, type MxModelCapability, type MxModelEntry, type MxModelSource } from './ModelRegistry';
-import { MxPortalPopover } from '../ui/MxPortalPopover';
+import { Check, Cloud, Cpu, Globe, Home, Sparkles, Star } from 'lucide-react';
+import { isSameDefaultAi, loadDefaultAi } from '../../constants/defaultAi';
+import { useTranslation } from '../../i18n/LanguageContext';
 import { MxInput } from '../ui/MxInput';
 import { MxPillButton } from '../ui/MxPillButton';
+import { MxPortalPopover } from '../ui/MxPortalPopover';
+import {
+  defaultKiAuswahlSpeicher,
+  KI_ORT_AUTO_SENTINEL,
+  KiAuswahlSpeicher,
+} from './KiAuswahlSpeicher';
+import {
+  modelRegistry,
+  type MxModelCapability,
+  type MxModelEntry,
+  type MxModelSource,
+} from './ModelRegistry';
+import { MxModelUnifiedList, renderModelTraitIcons } from './MxModelUnifiedList';
 
 export interface MxModelCatalogAdapter {
   entries: MxModelEntry[];
@@ -32,33 +45,15 @@ export interface MxModelSelectorProps {
   onManageModels?: () => void;
   footerSlot?: React.ReactNode;
   catalogAdapter?: MxModelCatalogAdapter;
-}
-
-function renderTraitIcons(entry: MxModelEntry): React.ReactNode {
-  return (
-    <span className="inline-flex items-center gap-1 opacity-75 shrink-0">
-      {entry.capability === 'image' && (
-        <span title="Bild-Generierung" className="p-0.5 rounded bg-black/5 dark:bg-white/8">
-          <ImageIcon className="w-3 h-3" />
-        </span>
-      )}
-      {entry.capability === 'embedding' && (
-        <span title="Such- & Vektor-Index (Embedding)" className="p-0.5 rounded bg-black/5 dark:bg-white/8">
-          <Database className="w-3 h-3" />
-        </span>
-      )}
-      {entry.supportsVision && (
-        <span title="Bilderkennung (Vision)" className="p-0.5 rounded bg-black/5 dark:bg-white/8">
-          <Eye className="w-3 h-3" />
-        </span>
-      )}
-      {entry.supportsThinking && (
-        <span title="Tiefes Nachdenken (Reasoning)" className="p-0.5 rounded bg-black/5 dark:bg-white/8">
-          <Brain className="w-3 h-3" />
-        </span>
-      )}
-    </span>
-  );
+  /** Eindeutiger Auswahl-Ort für automatisches Orts-Gedächtnis (z. B. 'skizzen-gedankenbuch') */
+  slotId?: string;
+  /** Speichert jede Wahl automatisch im Orts-Gedächtnis (Standard: aktiv sobald slotId gesetzt) */
+  rememberSelection?: boolean;
+  /** Stellt beim Mount auf leeren/Auto-Plätzen automatisch die letzte Wahl dieses Ortes wieder her */
+  restoreRememberedOnMount?: boolean;
+  /** Explizit für diesen Platz festgelegte Standard-KI (steht auf #1; sonst globale Standard-KI) */
+  pinnedModelValue?: string;
+  useGlobalDefaultPin?: boolean;
 }
 
 export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
@@ -76,7 +71,13 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
   onManageModels,
   footerSlot,
   catalogAdapter,
+  slotId,
+  rememberSelection,
+  restoreRememberedOnMount = false,
+  pinnedModelValue,
+  useGlobalDefaultPin = true,
 }) => {
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [showAllCatalog, setShowAllCatalog] = useState(false);
@@ -85,6 +86,9 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
   );
   const [, setRegistryTick] = useState(0);
   const btnRef = useRef<HTMLButtonElement | null>(null);
+  const restoredOnceRef = useRef(false);
+
+  const sollMerken = rememberSelection ?? Boolean(slotId);
 
   const setOpenState = (next: boolean) => {
     setIsOpen(next);
@@ -92,8 +96,50 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
   };
 
   useEffect(() => {
-    return modelRegistry.subscribe(() => setRegistryTick((n) => n + 1));
+    const unsubReg = modelRegistry.subscribe(() => setRegistryTick((n) => n + 1));
+    const unsubMem = defaultKiAuswahlSpeicher.subscribe(() => setRegistryTick((n) => n + 1));
+    return () => {
+      unsubReg();
+      unsubMem();
+    };
   }, []);
+
+  const isAutoSelected =
+    !value || value === autoOptionValue || (autoOptionValue === 'auto' && value === 'auto');
+
+  useEffect(() => {
+    if (!restoreRememberedOnMount || !slotId || restoredOnceRef.current) return;
+    if (!isAutoSelected) {
+      restoredOnceRef.current = true;
+      return;
+    }
+    const gemerkt = defaultKiAuswahlSpeicher.gibOrtAuswahl(slotId);
+    if (!gemerkt || gemerkt === KI_ORT_AUTO_SENTINEL) {
+      restoredOnceRef.current = true;
+      return;
+    }
+    const verfuegbar = catalogAdapter
+      ? catalogAdapter.entries.find((e) => e.key === gemerkt || e.modelId === gemerkt)
+      : modelRegistry.resolveEntry(gemerkt);
+    if (verfuegbar) {
+      restoredOnceRef.current = true;
+      onChange(verfuegbar.key);
+    }
+  }, [
+    restoreRememberedOnMount,
+    slotId,
+    isAutoSelected,
+    catalogAdapter,
+    onChange,
+    modelRegistry.getVersion(),
+  ]);
+
+  const waehleWert = (nextVal: string) => {
+    if (sollMerken && slotId) {
+      defaultKiAuswahlSpeicher.merkeOrtAuswahl(slotId, nextVal, autoOptionValue);
+    }
+    onChange(nextVal);
+  };
 
   const effectiveSource = sourceFilter !== 'all' ? sourceFilter : tab;
 
@@ -103,7 +149,8 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
     [catalogAdapter, allCustom]
   );
   const effectiveCurated = curatedSubset.length > 0 ? curatedSubset : allCustom;
-  const hasCuratedSplit = Boolean(catalogAdapter?.curatedFilterLabels) && allCustom.length > effectiveCurated.length;
+  const hasCuratedSplit =
+    Boolean(catalogAdapter?.curatedFilterLabels) && allCustom.length > effectiveCurated.length;
 
   const entries = useMemo(() => {
     if (catalogAdapter) {
@@ -138,12 +185,11 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
   const activeEntry =
     catalogAdapter?.entries.find((e) => e.key === value || e.modelId === value) ??
     modelRegistry.resolveEntry(value);
-  const isAutoSelected = !value || value === autoOptionValue || (autoOptionValue === 'auto' && value === 'auto');
 
   const displayTitle =
     buttonLabelOverride ||
     (isAutoSelected
-      ? autoOptionLabel || 'Automatisch'
+      ? autoOptionLabel || t('mxModelSelector.autoFallback')
       : activeEntry
       ? fullWidth
         ? `${activeEntry.providerLabel} · ${activeEntry.displayName}`
@@ -157,13 +203,32 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
     !/\s/.test(trimmedSearch) &&
     !allCustom.some((e) => e.key === trimmedSearch || e.modelId === trimmedSearch);
 
+  const globalDefaultAi = useGlobalDefaultPin ? loadDefaultAi() : null;
+  const cleanPinned = KiAuswahlSpeicher.normalisiereKey(pinnedModelValue || '');
+
+  const pruefeIstStandard = (entry: MxModelEntry): boolean => {
+    if (cleanPinned) {
+      return (
+        KiAuswahlSpeicher.normalisiereKey(entry.key) === cleanPinned ||
+        entry.modelId === cleanPinned ||
+        entry.selectModelId === cleanPinned
+      );
+    }
+    if (globalDefaultAi && capability !== 'image') {
+      return isSameDefaultAi(globalDefaultAi, entry.profileId, entry.selectModelId);
+    }
+    return false;
+  };
+
+  const gemerkterOrtKey = slotId ? defaultKiAuswahlSpeicher.gibOrtAuswahl(slotId) : null;
+
   const searchInputNode = (
     <MxInput
       value={search}
       onChange={setSearch}
       withSearchIcon
       clearable
-      placeholder={catalogAdapter?.searchPlaceholder || 'Modell oder Anbieter suchen…'}
+      placeholder={catalogAdapter?.searchPlaceholder || t('mxModelSelector.searchPlaceholder')}
       className={catalogAdapter?.searchActionSlot ? 'flex-1 min-w-0' : ''}
     />
   );
@@ -178,7 +243,12 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
         hebammeSpot={hebammeSpot}
         title={displayTitle}
         subtitle={catalogAdapter?.buttonSubtitle}
-        trailingBadge={activeEntry ? renderTraitIcons(activeEntry) : undefined}
+        trailingBadge={activeEntry ? renderModelTraitIcons(activeEntry, {
+          image: t('mxModelSelector.traitImage'),
+          embedding: t('mxModelSelector.traitEmbedding'),
+          vision: t('mxModelSelector.traitVision'),
+          thinking: t('mxModelSelector.traitThinking'),
+        }) : undefined}
         leadingIcon={
           catalogAdapter?.leadingIcon ??
           (isAutoSelected ? (
@@ -223,16 +293,16 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
             >
               {(
                 [
-                  ['all', 'Alle'],
-                  ['local', '🏠 Lokal'],
-                  ['cloud', '☁️ Cloud'],
+                  ['all', t('mxModelSelector.tabAll')],
+                  ['local', t('mxModelSelector.tabLocal')],
+                  ['cloud', t('mxModelSelector.tabCloud')],
                 ] as const
               ).map(([k, lbl]) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() => setTab(k)}
-                  className={`py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                  className={`py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                     tab === k
                       ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
                       : 'opacity-75 hover:opacity-100'
@@ -255,7 +325,7 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAllCatalog(false)}
-                className={`py-1 px-2 rounded-lg text-[11px] font-semibold transition-colors inline-flex items-center justify-center gap-1 ${
+                className={`py-1 px-2 rounded-lg text-[11px] font-semibold transition-colors inline-flex items-center justify-center gap-1 cursor-pointer ${
                   !showAllCatalog
                     ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
                     : 'opacity-75 hover:opacity-100'
@@ -267,7 +337,7 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAllCatalog(true)}
-                className={`py-1 px-2 rounded-lg text-[11px] font-semibold transition-colors inline-flex items-center justify-center gap-1 ${
+                className={`py-1 px-2 rounded-lg text-[11px] font-semibold transition-colors inline-flex items-center justify-center gap-1 cursor-pointer ${
                   showAllCatalog
                     ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
                     : 'opacity-75 hover:opacity-100'
@@ -275,7 +345,7 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
               >
                 <Globe className="w-3 h-3 shrink-0" />
                 <span className="truncate">
-                  {`${catalogAdapter.curatedFilterLabels.allPrefix || 'Alle'} (${catalogAdapter.entries.length})`}
+                  {`${catalogAdapter.curatedFilterLabels.allPrefix || t('mxModelSelector.tabAll')} (${catalogAdapter.entries.length})`}
                 </span>
               </button>
             </div>
@@ -285,10 +355,10 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
             <button
               type="button"
               onClick={() => {
-                onChange(autoOptionValue);
+                waehleWert(autoOptionValue);
                 setOpenState(false);
               }}
-              className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors ${
+              className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors cursor-pointer ${
                 isAutoSelected
                   ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)] font-semibold'
                   : 'hover:bg-black/5 dark:hover:bg-white/6 opacity-90'
@@ -302,84 +372,37 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
             </button>
           )}
 
-          <div
-            className="overflow-y-auto space-y-1 pr-0.5"
-            style={{ maxHeight: 'var(--mx-select-list-max-h, 16rem)' }}
-          >
-            {canUseCustomModelId && (
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(trimmedSearch);
-                  setOpenState(false);
-                  setSearch('');
-                }}
-                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/6 transition-colors"
-              >
-                <span className="truncate">
-                  {`${catalogAdapter?.customModelIdPrefix || 'Eigene Modell-ID nutzen:'} ${trimmedSearch}`}
-                </span>
-              </button>
-            )}
-
-            {entries.length === 0 && !canUseCustomModelId ? (
-              <div className="px-3 py-4 text-center text-xs opacity-70">
-                Keine passenden Modelle freigeschaltet.
-              </div>
-            ) : (
-              entries.map((entry) => {
-                const selected =
-                  !isAutoSelected &&
-                  (value === entry.key || value === entry.modelId || value === `gemini-cloud::${entry.key}`);
-                return (
-                  <button
-                    key={entry.key}
-                    type="button"
-                    onClick={() => {
-                      onChange(entry.key);
+          <MxModelUnifiedList
+            entries={entries}
+            isSelected={(entry) =>
+              !isAutoSelected &&
+              (value === entry.key ||
+                value === entry.modelId ||
+                value === `gemini-cloud::${entry.key}`)
+            }
+            isStandard={pruefeIstStandard}
+            onSelect={(entry) => {
+              waehleWert(entry.key);
+              setOpenState(false);
+            }}
+            lastUsedKey={
+              gemerkterOrtKey && gemerkterOrtKey !== KI_ORT_AUTO_SENTINEL ? gemerkterOrtKey : null
+            }
+            catalogMode={Boolean(catalogAdapter)}
+            customModelIdCandidate={
+              canUseCustomModelId
+                ? {
+                    id: trimmedSearch,
+                    prefixLabel: catalogAdapter?.customModelIdPrefix,
+                    onPickCustom: (id) => {
+                      waehleWert(id);
                       setOpenState(false);
-                    }}
-                    className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors ${
-                      selected
-                        ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
-                        : 'hover:bg-black/5 dark:hover:bg-white/6'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold truncate flex items-center gap-1">
-                        {entry.catalogMeta?.isCurated && (
-                          <Star className="w-3 h-3 shrink-0 text-amber-500 fill-current" />
-                        )}
-                        {!entry.catalogMeta?.isCurated && entry.catalogMeta?.isPreset && (
-                          <Sparkles className="w-3 h-3 shrink-0 text-[var(--lumina-accent-text)]" />
-                        )}
-                        <span className="truncate">{entry.displayName}</span>
-                      </div>
-                      <div className="text-[10.5px] opacity-70 truncate flex items-center gap-1.5">
-                        {catalogAdapter ? (
-                          <>
-                            <span className="truncate font-mono">{entry.modelId}</span>
-                            {entry.catalogMeta?.priceHint && (
-                              <span className="shrink-0 font-semibold">{entry.catalogMeta.priceHint}</span>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <span>{entry.source === 'local' ? '🏠' : '☁️'}</span>
-                            <span className="truncate">{entry.providerLabel}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {renderTraitIcons(entry)}
-                      {selected && <Check className="w-4 h-4 shrink-0" />}
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
+                      setSearch('');
+                    },
+                  }
+                : null
+            }
+          />
 
           {footerSlot && (
             <div className="pt-2 border-t" style={{ borderColor: 'var(--mx-card-border)' }}>
@@ -395,10 +418,10 @@ export const MxModelSelector: React.FC<MxModelSelectorProps> = ({
                   setOpenState(false);
                   onManageModels();
                 }}
-                className="w-full py-1.5 px-2 rounded-xl flex items-center gap-2 text-xs font-semibold text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/6"
+                className="w-full py-1.5 px-2 rounded-xl flex items-center gap-2 text-xs font-semibold text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/6 cursor-pointer"
               >
                 <Cpu className="w-4 h-4" />
-                <span>Anbieter & Modelle verwalten…</span>
+                <span>{t('mxModelSelector.manageModels')}</span>
               </button>
             </div>
           )}

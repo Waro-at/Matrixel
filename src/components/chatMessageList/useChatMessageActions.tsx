@@ -1,3 +1,4 @@
+import { skizzenUebergabePuffer } from '../../modules/skizzenatelier/SkizzenUebergabePuffer';
 import React from 'react';
 import {
   Copy,
@@ -6,6 +7,8 @@ import {
   ImageDown,
   Quote,
   RotateCcw,
+  Scissors,
+  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
@@ -25,7 +28,17 @@ import { renderMermaidToSvg } from '../../utils/mermaidSvgRenderer';
 import { stripHebammeTags } from '../../modules/hebamme/hebammeService';
 import { DEFAULT_USER_NAME } from '../../constants/avatars';
 import { ct, type TranslationKey } from '../../i18n/translations';
-import { formatMarkdownForPdfPrint, formatMessageTimestamp } from './ChatMessageExportHelper';
+import {
+  exportSingleMessageMdHelper,
+  exportSingleMessagePdfHelper,
+  exportTableCsvHelper,
+  extractMarkdownTablesFromText,
+  extractMermaidBlocksFromText,
+  formatMarkdownForPdfPrint,
+  formatMessageTimestamp,
+  saveMermaidSvgAsPngHelper,
+} from './ChatMessageExportHelper';
+import { chatAbspaltungsBus } from '../../modules/chatNavigation/ChatAbspaltungsBus';
 import {
   canDownloadAttachment,
   getAttachmentImageUrl,
@@ -105,160 +118,27 @@ export function useChatMessageActions({
     }
   };
 
-  const extractMermaidBlocksFromText = (text: string): string[] => {
-    if (!text || !text.includes('```mermaid')) return [];
-    const blocks: string[] = [];
-    const re = /(?:^|\n)```mermaid[ \t]*\r?\n([\s\S]*?)\r?\n```(?=\r?\n|$)/gi;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) {
-      const candidate = (m[1] || '').trim();
-      if (
-        candidate &&
-        /^(graph|flowchart)\s+(TD|TB|BT|RL|LR)\b/i.test(candidate) &&
-        !candidate.includes('const ')
-      ) {
-        blocks.push(candidate);
-      }
-    }
-    return blocks;
-  };
-
-  const handleSaveMermaidSvgAsPng = async (svgMarkup: string, toWhiteboard = false) => {
-    try {
-      const svgBlob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
-      const url = URL.createObjectURL(svgBlob);
-      const img = new Image();
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error('SVG load error'));
-        img.src = url;
-      });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(800, img.naturalWidth || 900);
-      canvas.height = Math.max(400, img.naturalHeight || 500);
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      }
-      URL.revokeObjectURL(url);
-      const pngBlob = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), 'image/png'));
-      if (!pngBlob) return;
-      if (toWhiteboard) {
-        const file = new File([pngBlob], `diagramm-${Date.now()}.png`, { type: 'image/png' });
-        window.dispatchEvent(new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'whiteboard' } }));
-        window.setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } }));
-        }, 140);
-      } else {
-        const homePng = await saveBlobToMatrixelHome(pngBlob, `Matrixel-Diagramm-${Date.now()}.png`, "Atelier");
-        if (homePng.ok) return;
-        const pngUrl = URL.createObjectURL(pngBlob);
-        const a = document.createElement('a');
-        a.href = pngUrl;
-        a.download = `Matrixel-Diagramm-${Date.now()}.png`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.setTimeout(() => URL.revokeObjectURL(pngUrl), 2000);
-      }
-    } catch (err) {
-      console.warn('Mermaid PNG Export fehlgeschlagen:', err);
-    }
-  };
-
-  const extractMarkdownTablesFromText = (text: string): string[][][] => {
-    if (!text || !text.includes('|')) return [];
-    const lines = text.split(/\r?\n/);
-    const tables: string[][][] = [];
-    let current: string[][] = [];
-    let hasSeparator = false;
-
-    const flush = () => {
-      if (current.length >= 2 && hasSeparator) {
-        tables.push(current);
-      }
-      current = [];
-      hasSeparator = false;
-    };
-
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (line.startsWith('|') && line.endsWith('|') && line.length > 2) {
-        const cells = line
-          .slice(1, -1)
-          .split('|')
-          .map((c) => c.trim());
-        if (cells.every((c) => /^:?-{2,}:?$/.test(c))) {
-          hasSeparator = true;
-          continue;
-        }
-        current.push(cells);
-      } else {
-        flush();
-      }
-    }
-    flush();
-    return tables;
-  };
-
-  const handleExportTableCsv = (table: string[][], msgId: string, tableIdx: number) => {
-    const csvRows = table.map((row) =>
-      row
-        .map((cell) => {
-          const clean = cell.replace(/\*\*/g, '').replace(/`/g, '').replace(/"/g, '""');
-          return `"\${clean}"`;
-        })
-        .join(';')
-    );
-    // UTF-8 BOM + Semikolon für sofortiges Öffnen in LibreOffice Calc / Excel mit deutschen Umlauten
-    const csvContent = '\uFEFF' + csvRows.join('\r\n');
-    void exportFileCrossPlatform(`Matrixel-Tabelle-${msgId.slice(0, 6)}-${tableIdx + 1}.csv`, csvContent, 'text/csv;charset=utf-8', 'Dokumente');
-  };
-
+  const handleSaveMermaidSvgAsPng = (svgMarkup: string, toWhiteboard = false) =>
+    saveMermaidSvgAsPngHelper(svgMarkup, toWhiteboard);
+  const handleExportTableCsv = exportTableCsvHelper;
   const handleCopyTableTsv = async (table: string[][], msgId: string) => {
     const tsv = table
       .map((row) => row.map((c) => c.replace(/\*\*/g, '').replace(/`/g, '')).join('\t'))
       .join('\n');
     await copyPlainText(tsv, msgId);
   };
-
   const handleSendImageToWhiteboard = async (srcUrl: string, name?: string) => {
     try {
       const resp = await fetch(srcUrl);
       const blob = await resp.blob();
       const file = new File([blob], name || `chat-bild-${Date.now()}.png`, { type: blob.type || 'image/png' });
-      window.dispatchEvent(new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'whiteboard' } }));
-      window.setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('matrixel:whiteboard-load-file', { detail: { file } }));
-      }, 140);
+      skizzenUebergabePuffer.uebergibBildAnsSkizzenbrett(file, true);
     } catch (err) {
       console.warn('Konnte Bild nicht ans Skizzenbrett übergeben:', err);
     }
   };
-
-  const handleExportSingleMessageMd = (msg: ChatMessage) => {
-    const content = (msg.content || '').trim();
-    if (!content) return;
-    const stamp = new Date(msg.createdAt || Date.now()).toISOString().slice(0, 16).replace('T', '_').replace(/:/g, '-');
-    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Matrixel-Antwort-${stamp}.md`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
-  };
-
-  const handleExportSingleMessagePdf = async (msg: ChatMessage) => {
-    const content = (msg.content || "").trim();
-    if (!content) return;
-    const { exportSingleMessageToPdf } = await import("../../services/pdfExport");
-    await exportSingleMessageToPdf(msg);
-  };
+  const handleExportSingleMessageMd = exportSingleMessageMdHelper;
+  const handleExportSingleMessagePdf = exportSingleMessagePdfHelper;
 
   const handleCopy = async (msg: ChatMessage) => {
     await copyPlainText(msg.content, msg.id);
@@ -342,6 +222,21 @@ export function useChatMessageActions({
         onSelect: () => onDeleteMessages(systemNoticeIds),
       });
     }
+
+    items.unshift(
+      {
+        id: 'split-until-here-notice',
+        label: t('messageList.branchBackwardUntilHere'),
+        icon: <GitBranch className="w-4 h-4" />,
+        onSelect: () => chatAbspaltungsBus.verlaufBisHierherAbspalten(msg.id),
+      },
+      {
+        id: 'split-forward-notice',
+        label: t('messageList.splitForwardHere'),
+        icon: <Scissors className="w-4 h-4" />,
+        onSelect: () => chatAbspaltungsBus.direktAbHierImportieren(msg.id),
+      }
+    );
 
     setContextMenu({
       messageId: msg.id,
@@ -494,15 +389,22 @@ export function useChatMessageActions({
         dividerBefore: items.length > 0,
         onSelect: () => onRegenerateFromMessage(msg.id),
       });
-      if (!msg.isError && !simpleMode) {
-        items.push({
-          id: 'branch-chat',
-          label: t('messageList.branchMessage'),
-          icon: <GitBranch className="w-4 h-4" />,
-          onSelect: () => onBranchFromMessage(msg.id),
-        });
-      }
     }
+
+    // Chat-Abspaltung an JEDER Nachricht (egal wie alt, Mensch oder KI):
+    items.push({
+      id: 'split-until-here',
+      label: t('messageList.branchBackwardUntilHere'),
+      icon: <GitBranch className="w-4 h-4" />,
+      dividerBefore: true,
+      onSelect: () => chatAbspaltungsBus.verlaufBisHierherAbspalten(msg.id),
+    });
+    items.push({
+      id: 'split-forward-here',
+      label: t('messageList.splitForwardHere'),
+      icon: <Scissors className="w-4 h-4" />,
+      onSelect: () => chatAbspaltungsBus.direktAbHierImportieren(msg.id),
+    });
 
     if (!simpleMode && msg.role === 'assistant' && !msg.isError && msg.content.trim()) {
       items.push({

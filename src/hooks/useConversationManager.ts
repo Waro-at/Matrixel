@@ -835,6 +835,35 @@ export function useConversationManager({
     handleDeleteMessages([messageId]);
   };
 
+  const persistSplitConversation = async (splitConv: Conversation, options?: { switchToNew?: boolean }) => {
+    pendingLocalIdsRef.current.add(splitConv.id);
+    const mergedInput = [splitConv, ...conversationsRef.current];
+    const targetActiveId =
+      options?.switchToNew === false
+        ? activeConversationIdRef.current || splitConv.id
+        : splitConv.id;
+    const ramSafeConvs = await persistImportedConversationsToVault(
+      mergedInput,
+      targetActiveId,
+      loadGlobalMemory(),
+      settingsRef.current
+    );
+    conversationsRef.current = ramSafeConvs;
+    setConversations(ramSafeConvs);
+    if (options?.switchToNew !== false) {
+      setActiveConversationId(splitConv.id);
+    }
+    if (cloudUser && splitConv.messages.length > 0) {
+      const uid = cloudUser.uid;
+      enqueueCloudWrite(async () => {
+        await uploadLocalConversationsToCloud(uid, [splitConv], new Set());
+        pendingLocalIdsRef.current.delete(splitConv.id);
+      });
+    } else {
+      pendingLocalIdsRef.current.delete(splitConv.id);
+    }
+  };
+
   const handleBranchFromMessage = async (messageId: string) => {
     if (!activeConversation) return;
     const idx = activeConversation.messages.findIndex((m) => m.id === messageId);
@@ -1249,6 +1278,7 @@ export function useConversationManager({
     handleDeleteMessages,
     handleDeleteMessage,
     handleBranchFromMessage,
+    persistSplitConversation,
     handleRegenerateFromMessage,
     workbenchModelOptions,
     handleExportAllJSON,

@@ -1,3 +1,4 @@
+import { skizzenUebergabePuffer } from '../modules/skizzenatelier/SkizzenUebergabePuffer';
 import { MatrixelMedia } from '../utils/exportFile';
 import React, { useEffect, useState, useCallback } from 'react';
 import { Crosshair, PenTool, MessageSquarePlus, X, FileCode, Camera } from 'lucide-react';

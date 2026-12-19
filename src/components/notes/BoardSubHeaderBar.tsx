@@ -22,6 +22,7 @@ import { LIST_ICON_CHOICES } from './NotesBoardHelpers';
 
 export interface BoardSubHeaderBarProps {
   embeddedStage?: boolean;
+  isCompactColumn?: boolean;
   onRequestChatSheet?: (mode: 'full' | 'mid' | 'min') => void;
   activeCategory: NotesTodoCategory | undefined;
   activeCatIndex: number;
@@ -46,6 +47,7 @@ export interface BoardSubHeaderBarProps {
   handleCommitRenameList: (e: React.FormEvent) => void;
   handleMoveCategoryTab: (dir: -1 | 1) => void;
   handleDeleteList: (id: string) => void;
+  handleMergeActiveCategoryInto?: (targetCategoryId: string) => void;
   handleImportBackupJson: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleExportBackupJson: () => void;
   handleSendListToChat: () => void;
@@ -56,6 +58,7 @@ export interface BoardSubHeaderBarProps {
 
 export const BoardSubHeaderBar: React.FC<BoardSubHeaderBarProps> = ({
   embeddedStage,
+  isCompactColumn = false,
   onRequestChatSheet,
   activeCategory,
   activeCatIndex,
@@ -80,6 +83,7 @@ export const BoardSubHeaderBar: React.FC<BoardSubHeaderBarProps> = ({
   handleCommitRenameList,
   handleMoveCategoryTab,
   handleDeleteList,
+  handleMergeActiveCategoryInto,
   handleImportBackupJson,
   handleExportBackupJson,
   handleSendListToChat,
@@ -134,11 +138,12 @@ export const BoardSubHeaderBar: React.FC<BoardSubHeaderBarProps> = ({
               <div className="inline-flex items-center gap-1.5 text-xs text-[var(--lumina-text-muted)] flex-wrap">
                 <button
                   type="button"
+                  title={`Liste „${activeCategory.name}“ umbenennen oder Symbol ändern`}
                   onClick={() => handleStartRenameList(activeCategory)}
                   className="mx-btn inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:text-[var(--lumina-text)] transition-colors"
                 >
                   <Pencil className="w-3 h-3" />
-                  <span>Liste umbenennen</span>
+                  {!isCompactColumn && <span>Liste umbenennen</span>}
                 </button>
 
                 {categories.length > 1 && (
@@ -188,11 +193,26 @@ export const BoardSubHeaderBar: React.FC<BoardSubHeaderBarProps> = ({
                       type="button"
                       onClick={() => setConfirmDeleteListId(activeCategory.id)}
                       className="mx-btn inline-flex items-center gap-1 px-2 py-1 hover:text-rose-500 transition-colors"
-                      title="Ganze Liste löschen"
+                      title="Ganze Liste in den Papierkorb legen"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
                   ))}
+
+                {categories.length > 1 && handleMergeActiveCategoryInto && !isCompactColumn && (
+                  <MxSelect
+                    value=""
+                    placeholder="⇄ Zusammenführen…"
+                    onChange={(targetId) => {
+                      if (targetId) handleMergeActiveCategoryInto(targetId);
+                    }}
+                    options={categories
+                      .filter((c) => c.id !== activeCategory.id)
+                      .map((c) => ({ value: c.id, label: `In ${c.icon} ${c.name} übernehmen` }))}
+                    compact
+                    width={175}
+                  />
+                )}
               </div>
             )}
 
@@ -260,26 +280,37 @@ export const BoardSubHeaderBar: React.FC<BoardSubHeaderBarProps> = ({
         </div>
       )}
 
-      {/* Mobil-Umschalter */}
-      <div className="flex lg:hidden px-4 sm:px-5 pb-3 gap-2 shrink-0">
-        {(['both', 'todos', 'notes'] as const).map((sec) => (
-          <button
-            key={sec}
-            type="button"
-            onClick={() => setMobileSection(sec)}
-            className={`flex-1 py-1.5 rounded-full text-xs font-medium transition-colors ${
-              mobileSection === sec
-                ? 'bg-[var(--lumina-accent)] text-white shadow-sm'
-                : 'bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)]'
-            }`}
-          >
-            {sec === 'both'
-              ? 'Alles'
-              : sec === 'todos'
-              ? `Aufgaben (${openCount})`
-              : `Notizen (${activeCategory?.notes.filter((n) => !n.archived).length || 0})`}
-          </button>
-        ))}
+      {/* Spalten- & Reiter-Umschalter (aktiv im schmalen Seiten-Dock neben dem Chat sowie auf Mobilgeräten) */}
+      <div className={`${isCompactColumn ? 'flex' : 'flex lg:hidden'} px-4 sm:px-5 pb-3 gap-2 shrink-0`}>
+        {(isCompactColumn ? (['todos', 'notes'] as const) : (['todos', 'notes', 'both'] as const)).map((sec) => {
+          const noteCnt = activeCategory?.notes.filter((n) => !n.archived).length || 0;
+          const isSelected = isCompactColumn && mobileSection === 'both' ? sec === 'todos' : mobileSection === sec;
+          return (
+            <button
+              key={sec}
+              type="button"
+              onClick={() => setMobileSection(sec)}
+              title={
+                sec === 'todos'
+                  ? `Aufgaben-Liste anzeigen (${openCount} offen)`
+                  : sec === 'notes'
+                  ? `Notiz-Kärtchen & Pinwand anzeigen (${noteCnt} aktiv)`
+                  : 'Aufgaben und Notizen untereinander anzeigen'
+              }
+              className={`flex-1 py-2 px-3 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                isSelected
+                  ? 'bg-[var(--lumina-accent)] text-white shadow-sm'
+                  : 'bg-[var(--lumina-surface)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)]'
+              }`}
+            >
+              {sec === 'todos'
+                ? `☑️ Aufgaben (${openCount})`
+                : sec === 'notes'
+                ? `📌 Notizen (${noteCnt})`
+                : '◫ Beides'}
+            </button>
+          );
+        })}
       </div>
 
       {/* 🔔 LIVE-ERINNERUNGS-BANNER FÜR FÄLLIGE AUFGABEN */}

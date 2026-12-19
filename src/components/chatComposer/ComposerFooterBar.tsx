@@ -1,3 +1,4 @@
+import { ComposerKiRucksackPill } from './ComposerKiRucksackPill';
 import type { ComposerCloudMeta } from './ChatComposerTypes';
 import type { ComposerTranslateFn } from './ChatComposerTypes';
 import React from 'react';
@@ -13,6 +14,8 @@ export interface ComposerFooterBarProps {
   activeLocalRoute: ResolvedLocalRouteInfo | null;
   webEnabled: boolean;
   allowArchiveAccess: boolean;
+  draftLength?: number;
+  attachmentCount?: number;
   onOpenSettings?: () => void;
   t: ComposerTranslateFn;
 }
@@ -26,13 +29,15 @@ export const ComposerFooterBar: React.FC<ComposerFooterBarProps> = ({
   activeLocalRoute,
   webEnabled,
   allowArchiveAccess,
+  draftLength = 0,
+  attachmentCount = 0,
   onOpenSettings,
   t,
 }) => {
   return (
     <>
       {!simpleMode && !isNoAiMode && (
-        <div className="mt-1.5 flex items-center justify-center gap-2 text-[11px] text-[#5F6368] dark:text-[#9AA0A6] px-2 text-center">
+        <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-[11px] text-[#5F6368] dark:text-[#9AA0A6] px-2 text-center">
           <button
             type="button"
             onClick={onOpenSettings}
@@ -73,6 +78,16 @@ export const ComposerFooterBar: React.FC<ComposerFooterBarProps> = ({
                       })}${routeLabel}${archivePart}`;
                 })()}
           </button>
+          <ComposerKiRucksackPill
+            activeProfile={activeProfile}
+            activeModel={activeModel}
+            draftLength={draftLength}
+            attachmentCount={attachmentCount}
+            webEnabled={webEnabled}
+            allowArchiveAccess={allowArchiveAccess}
+            label={t('composer.rucksackPillLabel')}
+            tooltip={t('composer.rucksackPillTitle')}
+          />
         </div>
       )}
     </>

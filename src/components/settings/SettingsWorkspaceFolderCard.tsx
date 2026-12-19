@@ -1,3 +1,4 @@
+import { MxSpeicherortPille } from '../../modules/fileManager/MxDateiDialog';
 import React, { useEffect, useState } from 'react';
 import {
   Check,
@@ -248,6 +249,21 @@ export const SettingsWorkspaceFolderCard: React.FC<SettingsWorkspaceFolderCardPr
         </button>
       </div>
 
+      <div className="mt-3 rounded-xl border border-[var(--lumina-border)] bg-black/[0.02] dark:bg-white/[0.03] p-3 space-y-2">
+        <div className="text-xs font-bold text-[var(--lumina-text)]">
+          📂 Zielordner für Atelier-Bilder & Screenshots (frei wählbar)
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--lumina-text-muted)]">
+          <div className="flex items-center gap-1.5">
+            <span>🎨 Atelier-Bilder:</span>
+            <MxSpeicherortPille typ="atelier" />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span>📸 Screenshots:</span>
+            <MxSpeicherortPille typ="screenshots" />
+          </div>
+        </div>
+      </div>
       {statusNotice && (
         <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/35 px-3.5 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200">
           ✓ {statusNotice}

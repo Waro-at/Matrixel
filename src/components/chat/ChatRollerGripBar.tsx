@@ -26,6 +26,7 @@ export const ChatRollerRestorePill: React.FC<ChatRollerRestorePillProps> = ({
     >
       <div
         data-mx-tint="grid-ghost"
+        data-mx-chat-drop-target="true"
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         className="pointer-events-auto flex flex-col items-center justify-end"
@@ -110,6 +111,7 @@ export const ChatRollerGripBar: React.FC<ChatRollerGripBarProps> = ({
 
   return (
     <div
+      data-mx-chat-drop-target="true"
       onPointerDown={handlePointerDown}
       className="shrink-0 flex items-center justify-between px-4 py-1.5 cursor-ns-resize select-none border-b border-gray-200/60 dark:border-gray-800/70 bg-white/50 dark:bg-gray-900/50 rounded-t-3xl"
     >

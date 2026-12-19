@@ -1,3 +1,4 @@
+import { MxSelect } from '../../core/ui/MxSelect';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { KeyRound, ShieldAlert } from 'lucide-react';
@@ -72,11 +73,16 @@ export const OsSudoModalHost: React.FC = () => {
 
         <label className="flex items-center justify-between text-xs mx-ui-muted">
           <span>{t('os.sudo.leaseLabel')}</span>
-          <select value={minuten} onChange={(e) => setMinuten(Number(e.target.value))} className="mx-ui-input px-2 py-1 text-xs font-bold">
-            <option value={1}>1 Min.</option>
-            <option value={5}>5 Min.</option>
-            <option value={15}>15 Min.</option>
-          </select>
+          <MxSelect
+            value={String(minuten)}
+            onChange={(val) => setMinuten(Number(val))}
+            align="right"
+            options={[
+              { value: '1', label: '1 Min.' },
+              { value: '5', label: '5 Min.' },
+              { value: '15', label: '15 Min.' },
+            ]}
+          />
         </label>
 
         {fehler && <div className="mx-ui-danger-box px-3 py-1.5 text-xs font-bold">{fehler}</div>}

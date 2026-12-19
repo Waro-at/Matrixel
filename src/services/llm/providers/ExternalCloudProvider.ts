@@ -5,6 +5,8 @@ import { isNativeApp } from '../../secureKeyStore';
 import { runNativeGeminiWebResearch, streamNativeExternalCloudChat, type OpenAiToolCall } from '../../nativeCloudClient';
 import { resolveArchiveRecallRequest } from '../../memoryService';
 import { CREATE_DOCUMENT_OPENAI_TOOL, CREATE_DOCUMENT_SYSTEM_HINT, generateDocumentAttachment, isPureImageGenerationModel } from '../../../utils/documentTool';
+import { LOOKUP_KNOWLEDGE_OPENAI_TOOL, executeKnowledgeLookupTool, isKnowledgeLookupToolName } from '../../../utils/knowledgeLookupTool';
+import { DELEGATE_MUSICIAN_OPENAI_TOOL, executeMusicianDelegationTool, isMusicianDelegationToolName } from '../../../utils/musicianDelegationTool';
 import { PROJECT_INSPECTOR_OPENAI_TOOLS, PROJECT_INSPECTOR_SYSTEM_HINT, executeProjectInspectorTool, isProjectInspectorToolName, probeWorkbenchInspectorAvailable } from '../../../utils/projectInspectorTool';
 import { CLOUD_PROVIDERS } from '../cloudModelCatalogData';
 import { buildTextWithFileAttachments, extractPdfTextsForMessages, RECALL_CHAT_HISTORY_OPENAI_TOOL } from './LlmAttachmentHelper';
@@ -293,6 +295,22 @@ export class ExternalCloudProvider implements ILlmStreamProvider {
               name: tc.function.name,
               content: `Die Datei "${docAtt.name}" (${docAtt.mimeType}) wurde erfolgreich erstellt und direkt im Chat zum Download bereitgestellt.`,
             });
+          } else if (isMusicianDelegationToolName(tc.function.name)) {
+            const musOut = await executeMusicianDelegationTool(parsedArgs, callbacks);
+            extMessages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              name: tc.function.name,
+              content: musOut,
+            });
+          } else if (isKnowledgeLookupToolName(tc.function.name)) {
+            const bibOut = await executeKnowledgeLookupTool(parsedArgs, callbacks);
+            extMessages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              name: tc.function.name,
+              content: bibOut,
+            });
           } else if (isProjectInspectorToolName(tc.function.name)) {
             let inspectorArgs: Record<string, unknown> = {};
             try {
@@ -344,6 +362,8 @@ export class ExternalCloudProvider implements ILlmStreamProvider {
         const isFinalSynthesisRound = forceFinalAnswerOnly || round >= maxToolRounds - 1;
         const roundTools = toolsEnabled
           ? [
+              LOOKUP_KNOWLEDGE_OPENAI_TOOL,
+              DELEGATE_MUSICIAN_OPENAI_TOOL,
               CREATE_DOCUMENT_OPENAI_TOOL,
               ...(extArchiveAllowed ? [RECALL_CHAT_HISTORY_OPENAI_TOOL] : []),
               ...(inspectorAvailable ? PROJECT_INSPECTOR_OPENAI_TOOLS : []),

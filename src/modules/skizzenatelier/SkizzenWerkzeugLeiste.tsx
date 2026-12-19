@@ -1,3 +1,4 @@
+import { MxSpeicherortPille } from '../fileManager/MxDateiDialog';
 import React, { useState } from 'react';
 import {
   ArrowUpRight,
@@ -599,6 +600,7 @@ export const SkizzenWerkzeugLeiste: React.FC<SkizzenWerkzeugLeisteProps> = (prop
             <Download className="w-4 h-4" />
             <span>PNG</span>
           </button>
+          <MxSpeicherortPille typ="atelier" compact />
 
           <button
             type="button"

@@ -4,9 +4,12 @@ import { getVaultV2Paths } from '../vaultV2Engine';
 import type { Express, Request, Response } from 'express';
 import { FunctionCallingConfigMode, ThinkingLevel, Type } from '@google/genai';
 import type { FunctionDeclaration, Part } from '@google/genai';
-import { ALLOWED_GEMINI_MODELS, sanitizeGeminiModelId, DIRECT_IMAGE_MODELS, ALLOWED_ASPECT_RATIOS, buildZeroThinkingConfig, buildChatThinkingConfig, generateImageDeclaration, recallChatHistoryDeclaration, extractImageToolCallFromText, getCompleteJsonEndIndex, formatGeminiErrorMessage, getGeminiClient } from '../llmServerHelpers.ts';
+import { sanitizeGeminiModelId, isDirectGeminiImageModel, ALLOWED_ASPECT_RATIOS, buildZeroThinkingConfig, buildChatThinkingConfig, generateImageDeclaration, recallChatHistoryDeclaration, extractImageToolCallFromText, getCompleteJsonEndIndex, formatGeminiErrorMessage, getGeminiClient } from '../llmServerHelpers.ts';
+import { defaultOsKiStimmbuchDateiDienst } from '../orchester/OsKiStimmbuchDateiDienst.ts';
 import type { RequestedThinkingDepth, ChatMessageInput, ArchivedMessageInput } from '../llmServerHelpers.ts';
 import { isSameOriginOrLocalKeyRequest } from '../envAndAuth.ts';
+import { hausBibliothekarEngine } from '../memory/HausBibliothekarEngine.ts';
+import { defaultOsKiOrchesterService } from '../orchester/OsKiOrchesterService.ts';
 import {
   PROJECT_INSPECTOR_SERVER_DECLARATIONS,
   PROJECT_INSPECTOR_SERVER_HINT,
@@ -107,10 +110,27 @@ export function registerGeminiChatRoute(app: Express): void {
         ? body.archivedMessages
         : [];
 
+    const sanitizedRequestedModel = sanitizeGeminiModelId(body.model);
+    const liveChatCandidates = await defaultOsKiStimmbuchDateiDienst.ermittleLiveGeminiKandidaten(
+      body.forceImage || isDirectGeminiImageModel(sanitizedRequestedModel) ? 'image' : 'chat',
+      sanitizedRequestedModel
+    );
+    const liveImageCandidates = await defaultOsKiStimmbuchDateiDienst.ermittleLiveGeminiKandidaten(
+      'image',
+      isDirectGeminiImageModel(sanitizedRequestedModel) ? sanitizedRequestedModel : null
+    );
+    const resolvedLiveImageModel =
+      (sanitizedRequestedModel && isDirectGeminiImageModel(sanitizedRequestedModel)
+        ? sanitizedRequestedModel
+        : liveImageCandidates[0]) || '';
     const requestedModel =
-      (body.model && ALLOWED_GEMINI_MODELS.has(body.model)
-        ? body.model
-        : sanitizeGeminiModelId(body.model)) ?? 'gemini-4-hydrogen';
+      (sanitizedRequestedModel && isDirectGeminiImageModel(sanitizedRequestedModel)
+        ? sanitizedRequestedModel
+        : liveChatCandidates[0] || sanitizedRequestedModel) || '';
+    if (!requestedModel) {
+      res.status(422).json({ error: 'Kein aktives Gemini-Modell für diesen API-Schlüssel gefunden. Bitte Schlüssel oder Live-Modellliste prüfen.' });
+      return;
+    }
 
     const messages = Array.isArray(body.messages) ? body.messages : [];
     if (messages.length === 0) {
@@ -212,12 +232,19 @@ export function registerGeminiChatRoute(app: Express): void {
 
       let latestUsage: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; thinkingTokens?: number; totalTokens?: number } | undefined;
 
+      if (body.model && requestedModel !== body.model) {
+        writeSse({ model: requestedModel });
+      }
+
       const generateImageWithGemini = async (
         promptText: string,
         aspectRatioRaw: string | undefined,
         signal: AbortSignal,
-        imageModelId = 'gemini-3.1-flash-lite-image'
+        imageModelId = resolvedLiveImageModel
       ) => {
+        if (!imageModelId) {
+          throw new Error('Kein Gemini-Bildmodell für diesen API-Schlüssel verfügbar.');
+        }
         const aspectRatio =
           aspectRatioRaw && ALLOWED_ASPECT_RATIOS.has(aspectRatioRaw)
             ? aspectRatioRaw
@@ -285,10 +312,10 @@ export function registerGeminiChatRoute(app: Express): void {
       };
 
       // Direct image generation mode triggered via composer button or selected image model
-      if (body.forceImage || DIRECT_IMAGE_MODELS.has(requestedModel)) {
-        const targetImageModel = DIRECT_IMAGE_MODELS.has(requestedModel)
+      if (body.forceImage || isDirectGeminiImageModel(requestedModel)) {
+        const targetImageModel = isDirectGeminiImageModel(requestedModel)
           ? requestedModel
-          : 'gemini-3.1-flash-lite-image';
+          : resolvedLiveImageModel;
         const promptText =
           lastUserMessage?.content?.trim() || 'Erstelle ein ansprechendes Bild.';
         writeSse({ model: targetImageModel });
@@ -575,13 +602,24 @@ export function registerGeminiChatRoute(app: Express): void {
             ? 'Originalverlauf & Dateien: Über `recall_chat_history` kannst du komprimierte Chat-Abschnitte [Msg X-Y] sowie dort hochgeladene Dateien, PDFs und Bilder im Original nachladen, wenn dir Details fehlen oder der Nutzer danach fragt.'
             : '';
 
+        const isLightweightChatModel = /lite|mini|nano|\b[1-8]b\b/i.test(targetModel);
+        const lastUserMsgText = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+        const explicitUserImageWish =
+          Boolean(body.forceImage) ||
+          /\b(bild|foto|zeichne|zeichnung|mal\s+mir|male\s|generiere\s+ein\s+bild|erzeuge\s+ein\s+bild|erstelle\s+ein\s+bild|logo|illustration|wallpaper|artwork|draw|generate\s+an?\s+image|picture|photo)\b/i.test(
+            String(lastUserMsgText)
+          );
+        const allowImageToolForModel = !isLightweightChatModel || explicitUserImageWish;
+
         const hints: string[] = [];
         if (webSearchEnabled) {
           hints.push(
             'Web-Recherche & Links: Du hast JETZT Zugriff auf echte Google-Suche (`googleSearch`) und URL-Kontext (`urlContext`), auch wenn frühere Nachrichten im Chatverlauf etwas anderes behauptet haben. Wenn nach aktuellen Preisen, Hardware, Fakten oder einem Link gefragt wird, rufe diese Tools aktiv auf und behaupte niemals, du seiest isoliert oder hättest keinen Zugriff. Falls eine Quelle nicht abrufbar ist, sage das offen.'
           );
         }
-        hints.push(imageToolHint);
+        if (allowImageToolForModel) {
+          hints.push(imageToolHint);
+        }
        if (recallToolHint) {
          hints.push(recallToolHint);
        }
@@ -605,6 +643,57 @@ export function registerGeminiChatRoute(app: Express): void {
           body.thinkingLevel ?? 'MEDIUM'
         );
 
+        const lookupKnowledgeServerDeclaration: FunctionDeclaration = {
+          name: 'lookup_knowledge',
+          description:
+            'Schlägt gezielt Volltexte im Matrixel Haus-Bibliothekar nach: Über-Gedächtnis-Wissenskarten (memory_db), Modul-READMEs (readmes), freigegebene Pinwand-Notizen (notes), freigegebene To-Do-Listen (todos), Heimat-Dateien ohne 🔒-Schloss (files), Skizzen-Gedankenbücher (sketches) oder Tresor-Chats (chats). Respektiert automatisch jedes 🔒 KI-Schloss.',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              query: {
+                type: Type.STRING,
+                description:
+                  'Suchbegriff, Listenname oder Thema (oder "*" für alle Einträge des gewählten Bereichs).',
+              },
+              scope: {
+                type: Type.STRING,
+                description:
+                  'Suchbereich: "all", "todos", "notes", "memory_db", "readmes", "files", "sketches" oder "chats".',
+              },
+              limit: {
+                type: Type.INTEGER,
+                description: 'Maximale Trefferanzahl (Standard: 10, Maximum: 25).',
+              },
+            },
+            required: ['query'],
+          },
+        };
+
+        const delegateMusicianServerDeclaration: FunctionDeclaration = {
+          name: 'delegate_to_musician',
+          description:
+            'Delegiert eine klar abgegrenzte Teilaufgabe per Mini-Notenblatt (scoreSheet) an einen lokalen 0-€-Musiker im Matrixel-KI-Orchester (Ollama auf dem Heimrechner): "hausgeist", "gedaechtnis", "baumeister", "zoellner" oder "bibliothekar".',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              role: {
+                type: Type.STRING,
+                description:
+                  'Ziel-Musiker: "hausgeist", "gedaechtnis", "baumeister", "zoellner" oder "bibliothekar".',
+              },
+              scoreSheet: {
+                type: Type.STRING,
+                description: 'Kurzes, präzises Mini-Notenblatt (Anweisung an den lokalen Musiker).',
+              },
+              inputText: {
+                type: Type.STRING,
+                description: 'Optionaler Rohtext / Code / Datenblock zur lokalen Verarbeitung.',
+              },
+            },
+            required: ['role', 'scoreSheet'],
+          },
+        };
+
         const buildRoundConfig = (opts?: {
           disableImage?: boolean;
           disableTools?: boolean;
@@ -613,7 +702,9 @@ export function registerGeminiChatRoute(app: Express): void {
         }) => {
           const fnDecls: FunctionDeclaration[] = [];
           if (!opts?.disableTools) {
-            if (!opts?.disableImage) {
+            fnDecls.push(lookupKnowledgeServerDeclaration);
+            fnDecls.push(delegateMusicianServerDeclaration);
+            if (!opts?.disableImage && allowImageToolForModel) {
               fnDecls.push(generateImageDeclaration);
             }
            if (hasArchiveAvailable) {
@@ -1027,12 +1118,22 @@ export function registerGeminiChatRoute(app: Express): void {
            const inspectorCalls = projectInspectorEnabled
              ? detectedFunctionCalls.filter((c) => isServerProjectInspectorTool(c.name))
              : [];
+           const knowledgeCalls = detectedFunctionCalls.filter(
+             (c) => c.name === 'lookup_knowledge'
+           );
+           const musicianCalls = detectedFunctionCalls.filter(
+             (c) => c.name === 'delegate_to_musician'
+           );
            const imageCalls = detectedFunctionCalls.filter((c) => c.name === 'generate_image');
            const totalImageRequests = imageCalls.length + syntheticImageCalls.length;
 
-           // Execute recall_chat_history, project_inspector and/or generate_image calls
+           // Execute lookup_knowledge, recall_chat_history, project_inspector and/or generate_image calls
            if (
-             (recallCalls.length > 0 || inspectorCalls.length > 0 || totalImageRequests > 0) &&
+             (musicianCalls.length > 0 ||
+               knowledgeCalls.length > 0 ||
+               recallCalls.length > 0 ||
+               inspectorCalls.length > 0 ||
+               totalImageRequests > 0) &&
              !abortController.signal.aborted
            ) {
              sendStep(analyzeStepId, analyzeLabel, 'done');
@@ -1043,6 +1144,71 @@ export function registerGeminiChatRoute(app: Express): void {
              const functionResponseParts: Part[] = [];
              const extraMultimodalParts: Part[] = [];
              let generatedInRound = 0;
+
+             for (const call of musicianCalls) {
+               const mRole = String(call.args?.role || 'hausgeist');
+               const mSheet = String(call.args?.scoreSheet || '');
+               const mInput = typeof call.args?.inputText === 'string' ? call.args.inputText : '';
+               const stepId = 'orchester-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+               sendStep(stepId, '🎻 Orchester-Musiker (' + mRole + ') spielt Mini-Notenblatt…', 'active');
+               sendStatus('🎻 Lokaler Musiker (' + mRole + ') arbeitet…');
+               const resMus = await defaultOsKiOrchesterService.fuehreMusikerAuftragAus({
+                 role: mRole,
+                 scoreSheet: mSheet,
+                 inputText: mInput,
+               });
+               sendStep(
+                 stepId,
+                 resMus.ok
+                   ? '🎻 Orchester-Musiker (' + mRole + ' · ' + resMus.modelUsed + ') fertig'
+                   : '🎻 Lokaler Musiker nicht erreichbar – Dirigent übernimmt direkt',
+                 resMus.ok ? 'done' : 'error'
+               );
+               functionResponseParts.push({
+                 functionResponse: {
+                   id: call.id,
+                   name: 'delegate_to_musician',
+                   response: {
+                     ok: resMus.ok,
+                     modelUsed: resMus.modelUsed,
+                     result: resMus.ok
+                       ? resMus.antwort
+                       : 'Lokaler Musiker nicht aktiv (' + (resMus.fehler || 'offline') + '). Erledige die Aufgabe direkt selbst.',
+                   },
+                 },
+               });
+             }
+
+             for (const call of knowledgeCalls) {
+               const qArg = String(call.args?.query || '*');
+               const scArg = String(call.args?.scope || 'all');
+               const limArg = typeof call.args?.limit === 'number' ? call.args.limit : 10;
+               const stepId = 'bibliothekar-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+               const labelQ = qArg === '*' ? scArg : '„' + qArg.slice(0, 40) + '“ (' + scArg + ')';
+               sendStep(stepId, '📚 Haus-Bibliothekar schlägt nach: ' + labelQ, 'active');
+               sendStatus('Haus-Bibliothekar durchsucht ' + scArg + '…');
+               const resBib = hausBibliothekarEngine.beantworteKiWissensAbfrage({
+                 query: qArg,
+                 scope: scArg,
+                 limit: limArg,
+               });
+               sendStep(
+                 stepId,
+                 '📚 Haus-Bibliothekar: ' + resBib.trefferAnzahl + ' Treffer für ' + labelQ,
+                 'done'
+               );
+               functionResponseParts.push({
+                 functionResponse: {
+                   id: call.id,
+                   name: 'lookup_knowledge',
+                   response: {
+                     ok: resBib.ok,
+                     count: resBib.trefferAnzahl,
+                     result: resBib.bericht,
+                   },
+                 },
+               });
+             }
 
              for (const call of inspectorCalls) {
                const tName = call.name || 'read_project_file';
@@ -1125,7 +1291,7 @@ export function registerGeminiChatRoute(app: Express): void {
 
                 sendStep(
                   'image-gen',
-                  'Bild wird mit gemini-3.1-flash-lite-image generiert',
+                  `Bild wird mit ${resolvedLiveImageModel || 'Bild-KI'} generiert`,
                   'active',
                   aspectArg
                 );
@@ -1167,7 +1333,7 @@ export function registerGeminiChatRoute(app: Express): void {
                   const errMsg = formatGeminiErrorMessage(imgErr, {
                     hasCurrentPdf,
                     isImageRequest: true,
-                    requestedModel: 'gemini-3.1-flash-lite-image',
+                    requestedModel: resolvedLiveImageModel || requestedModel,
                   });
                   sendStep('image-gen', 'Bildgenerierung fehlgeschlagen', 'error');
                   functionResponseParts.push({
@@ -1183,7 +1349,7 @@ export function registerGeminiChatRoute(app: Express): void {
               for (const synCall of syntheticImageCalls) {
                 sendStep(
                   'image-gen',
-                  'Bild wird mit gemini-3.1-flash-lite-image generiert',
+                  `Bild wird mit ${resolvedLiveImageModel || 'Bild-KI'} generiert`,
                   'active',
                   synCall.aspectRatio
                 );
@@ -1216,7 +1382,7 @@ export function registerGeminiChatRoute(app: Express): void {
                     formatGeminiErrorMessage(synErr, {
                       hasCurrentPdf,
                       isImageRequest: true,
-                      requestedModel: 'gemini-3.1-flash-lite-image',
+                      requestedModel: resolvedLiveImageModel || requestedModel,
                     })
                   );
                 }
@@ -1258,6 +1424,8 @@ export function registerGeminiChatRoute(app: Express): void {
 
            if (
              !roundTextEmitted.trim() &&
+             musicianCalls.length === 0 &&
+             knowledgeCalls.length === 0 &&
              recallCalls.length === 0 &&
              inspectorCalls.length === 0 &&
              totalImageRequests === 0 &&
@@ -1272,10 +1440,7 @@ export function registerGeminiChatRoute(app: Express): void {
               if (roundThoughtEmitted.trim()) {
                 sendStep('thinking', 'Modell denkt nach & strukturiert Antwort', 'done');
               }
-              const nextRecoveryModel =
-                activeRoundModel === 'gemini-4-hydrogen'
-                  ? 'gemini-3.1-flash-lite'
-                  : activeRoundModel;
+              const nextRecoveryModel = activeRoundModel;
               if (nextRecoveryModel !== activeRoundModel) {
                 activeRoundModel = nextRecoveryModel;
                 writeSse({ model: activeRoundModel });
@@ -1335,39 +1500,25 @@ export function registerGeminiChatRoute(app: Express): void {
       };
 
       try {
-        if (requestedModel === 'gemini-4-hydrogen') {
-          try {
-            await runModelStream('gemini-4-hydrogen', 16_000);
-          } catch (primaryErr: unknown) {
-            if (abortController.signal.aborted || overallStreamedAnyContent) throw primaryErr;
-            const msg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
-            const canFallback =
-              msg === 'HYDROGEN_FIRST_CHUNK_TIMEOUT' ||
-              msg.includes('429') ||
-              msg.includes('503') ||
-              msg.includes('UNAVAILABLE') ||
-              msg.includes('RESOURCE_EXHAUSTED') ||
-              msg.toLowerCase().includes('input stream') ||
-              msg.toLowerCase().includes('terminated');
-
-            if (!canFallback) {
-              throw primaryErr;
-            }
-
-            currentPhase = 'waiting';
-            sendStep(analyzeStepId, analyzeLabel, 'done', 'Zeitüberschreitung / Auslastung');
-            analyzeStepId = 'analyze-fast';
-            writeSse({
-              model: 'gemini-3.1-flash-lite',
-              status:
-                'gemini-4-hydrogen reagiert verzögert – wechsle auf gemini-3.1-flash-lite…',
-            });
-            sendStep('fallback', 'Automatischer Wechsel auf gemini-3.1-flash-lite', 'done');
-            sendStep(analyzeStepId, 'Anfrage mit gemini-3.1-flash-lite verarbeiten', 'active');
-            await runModelStream('gemini-3.1-flash-lite');
-          }
-        } else {
+        try {
           await runModelStream(requestedModel);
+        } catch (primaryErr: unknown) {
+          const fallbackModel = liveChatCandidates.find((id) => id !== requestedModel);
+          const msg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+          const isNotFoundOrUnavailable =
+            !abortController.signal.aborted &&
+            !overallStreamedAnyContent &&
+            Boolean(fallbackModel) &&
+            (msg.includes('404') || msg.includes('NOT_FOUND') || msg.includes('503') || msg.includes('UNAVAILABLE'));
+          if (!isNotFoundOrUnavailable || !fallbackModel) {
+            throw primaryErr;
+          }
+          writeSse({
+            model: fallbackModel,
+            status: `Wechsle automatisch auf verfügbares Live-Modell ${fallbackModel}…`,
+          });
+          sendStep('fallback', `Automatischer Wechsel auf ${fallbackModel}`, 'done');
+          await runModelStream(fallbackModel);
         }
       } finally {
         clearInterval(waitTicker);
@@ -1392,7 +1543,7 @@ export function registerGeminiChatRoute(app: Express): void {
           )
         ),
         isImageRequest: Boolean(
-          body.forceImage || DIRECT_IMAGE_MODELS.has(requestedModel)
+          body.forceImage || isDirectGeminiImageModel(requestedModel)
         ),
         requestedModel,
       });

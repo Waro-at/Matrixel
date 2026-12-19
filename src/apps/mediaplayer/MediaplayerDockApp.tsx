@@ -288,6 +288,9 @@ const MediaplayerInhalt: React.FC<{
 };
 
 export class MediaplayerDockApp extends MatrixelDockApp {
+  public override erzeugeNeueInstanz(neueId: string): MatrixelDockApp {
+    return new MediaplayerDockApp(neueId, null);
+  }
   private readonly initialRequest: MediaplayerRequest | null;
   private readonly isDynamicInstance: boolean;
 

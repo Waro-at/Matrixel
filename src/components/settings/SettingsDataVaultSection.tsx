@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+import { defaultMxDateiDialog } from '../../modules/fileManager/MxDateiDialog';
 import React, { useState, useRef } from 'react';
 import { AlertTriangle, Check, Download, Eye, EyeOff, Lock, Settings, Trash2, Upload } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
@@ -169,7 +171,21 @@ export const SettingsDataVaultSection: React.FC<SettingsDataVaultSectionProps> =
                   />
                   <button
                     type="button"
-                    onClick={() => importInputRef.current?.click()}
+                    onClick={() => {
+                      if (Capacitor.isNativePlatform()) {
+                        importInputRef.current?.click();
+                        return;
+                      }
+                      void defaultMxDateiDialog
+                        .openFile({
+                          title: 'Chat-Sicherung (.json) aus Matrixel-Heimat importieren',
+                          initialDir: 'Dokumente',
+                          acceptExtensions: ['.json'],
+                        })
+                        .then((r) => {
+                          if (r?.file) onImportChats(r.file);
+                        });
+                    }}
                     className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-black/12 dark:border-white/12 px-4 py-2.5 text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                   >
                     <Upload className="w-4 h-4" />
@@ -270,7 +286,17 @@ export const SettingsDataVaultSection: React.FC<SettingsDataVaultSectionProps> =
                         });
                         return;
                       }
-                      settingsBackupFileInputRef.current?.click();
+                      (Capacitor.isNativePlatform()
+                        ? settingsBackupFileInputRef.current?.click()
+                        : void defaultMxDateiDialog
+                            .openFile({
+                              title: 'Verschlüsselte Einstellungs-Sicherung (.json) laden',
+                              initialDir: 'Dokumente',
+                              acceptExtensions: ['.json'],
+                            })
+                            .then((r) => {
+                              if (r?.file) void handleImportEncryptedSettingsFile(r.file);
+                            }));
                     }}
                     className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-black/12 dark:border-white/12 bg-white/85 dark:bg-black/35 hover:bg-black/5 dark:hover:bg-white/5 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors disabled:opacity-50"
                   >

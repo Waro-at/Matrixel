@@ -9,7 +9,7 @@ import {
 import { UniversalVorschauDockApp } from '../../apps/universalVorschau/UniversalVorschauDockApp';
 import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
 import { defaultOsDockAppRegistry } from '../osDock/OsDockAppRegistry';
-import { dispatchOpenOsAppSchrank, dispatchOpenOsPapierkorb } from '../osDock/osDockWorkspaceBridge';
+import { dispatchOpenOsAppSchrank, dispatchOpenOsDateimanager, dispatchOpenOsPapierkorb } from '../osDock/osDockWorkspaceBridge';
 import { DateiKontextMenue, istBildDatei } from './DateiKontextMenue';
 import {
   defaultFileManagerClient,
@@ -83,11 +83,7 @@ export const DesktopHomeFoldersStrip: React.FC<DesktopHomeFoldersStripProps> = (
         dispatchOpenOsPapierkorb();
         return;
       }
-      window.dispatchEvent(
-        new CustomEvent('matrixel:open-sidebar-files', {
-          detail: { relPath: entry.relPath },
-        })
-      );
+      dispatchOpenOsDateimanager(entry.relPath, true);
       return;
     }
 
@@ -125,9 +121,7 @@ export const DesktopHomeFoldersStrip: React.FC<DesktopHomeFoldersStripProps> = (
       return;
     }
 
-    window.dispatchEvent(
-      new CustomEvent('matrixel:open-sidebar-files', { detail: { relPath: '' } })
-    );
+    dispatchOpenOsDateimanager('', false);
   };
 
   return (

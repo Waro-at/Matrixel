@@ -1,3 +1,4 @@
+import { MxSelect } from '../../core/ui/MxSelect';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -13,13 +14,13 @@ import {
   X,
 } from 'lucide-react';
 import { defaultOsBildschirmLupeEngine } from '../../core/os/OsBildschirmLupeEngine';
+import { defaultOsBildschirmTastaturEngine } from '../../core/os/OsBildschirmTastaturEngine';
 import { defaultOsGamepadEngine } from '../../core/os/OsGamepadEngine';
-import { defaultOsDockAppRegistry } from '../../modules/osDock/OsDockAppRegistry';
 import { defaultOsHardwareClient } from '../../core/os/OsHardwareClient';
 import { useTranslation } from '../../i18n/LanguageContext';
-import { OsLockscreenOverlay } from '../os/OsLockscreenOverlay';
-import { defaultOsBildschirmTastaturEngine } from '../../core/os/OsBildschirmTastaturEngine';
+import { defaultOsDockAppRegistry } from '../../modules/osDock/OsDockAppRegistry';
 import { OsAlarmUndTastaturHost } from '../os/OsAlarmUndTastaturHost';
+import { OsLockscreenOverlay } from '../os/OsLockscreenOverlay';
 import { OsSudoModalHost } from '../os/OsSudoModalHost';
 import { OsTrayAudioPanel } from './osTray/OsTrayAudioPanel';
 import { OsTrayConnectPanel } from './osTray/OsTrayConnectPanel';
@@ -27,13 +28,12 @@ import { OsTrayConnectPanel } from './osTray/OsTrayConnectPanel';
 type CockpitTab = 'audio' | 'connect' | 'system';
 
 /**
- * Frei schwebendes Linux-System-Cockpit (Portal außerhalb der scrollbaren Kopfleiste!):
- * 100 % kontrastgeschützt (data-mx-tint="studio"), mit Stereo-Lautsprechertest, Mikro-Pegel,
- * Tonausgang-Wahl, WLAN/Tailscale, Bluetooth LE und Xbox-Gamecontroller-Steuerung.
+ * Matrixel System-Cockpit (Portal außerhalb der scrollbaren Kopfleiste):
+ * Passt sich über .mx-menu / .mx-card / .mx-btn / .mx-choice automatisch allen 12
+ * Matrixel-Designs (Hell & Dunkel) sowie den Sprachdateien (de.json / en.json) an.
  */
 export const OsSystemTrayButton: React.FC = () => {
-  const { t, language } = useTranslation();
-  const istEn = (language || 'de').toLowerCase().startsWith('en');
+  const { t } = useTranslation();
 
   const [hw, setHw] = useState(() => defaultOsHardwareClient.gibZustand());
   const [padCount, setPadCount] = useState(() => defaultOsGamepadEngine.gibZustand().anzahl);
@@ -50,7 +50,9 @@ export const OsSystemTrayButton: React.FC = () => {
     const unsubHw = defaultOsHardwareClient.subscribe(() => {
       setHw({ ...defaultOsHardwareClient.gibZustand() });
     });
-    const unsubLupe = defaultOsBildschirmLupeEngine.subscribe(() => setLupe({ ...defaultOsBildschirmLupeEngine.gibZustand() }));
+    const unsubLupe = defaultOsBildschirmLupeEngine.subscribe(() =>
+      setLupe({ ...defaultOsBildschirmLupeEngine.gibZustand() })
+    );
     const unsubPad = defaultOsGamepadEngine.subscribe(() => {
       setPadCount(defaultOsGamepadEngine.gibZustand().anzahl);
     });
@@ -116,7 +118,8 @@ export const OsSystemTrayButton: React.FC = () => {
         data-mx-hdr-btn="true"
         type="button"
         onClick={() => setOffen((v) => !v)}
-        style={{ color: "var(--mx-card-fg)" }} className="min-h-[34px] px-2.5 mr-1 inline-flex items-center gap-1.5 rounded-full border border-[var(--mx-card-border)] bg-[var(--mx-btn-soft-bg,transparent)] text-xs font-bold hover:border-[var(--lumina-accent)] transition-colors cursor-pointer shrink-0"
+        style={{ color: 'var(--mx-card-fg)' }}
+        className="min-h-[34px] px-2.5 mr-1 inline-flex items-center gap-1.5 rounded-full border border-[var(--mx-card-border)] bg-[var(--mx-btn-soft-bg,transparent)] text-xs font-bold hover:border-[var(--lumina-accent)] transition-colors cursor-pointer shrink-0"
         title={t('os.tray.buttonTooltip')}
       >
         {hw.audio.stumm ? (
@@ -129,13 +132,14 @@ export const OsSystemTrayButton: React.FC = () => {
         )}
         {hatController && <Gamepad2 className="w-3.5 h-3.5 text-emerald-500" />}
         <span
-          className={`w-2 h-2 rounded-full ${
-            hw.netzwerk.tailscale.aktiv
+          className={
+            'w-2 h-2 rounded-full ' +
+            (hw.netzwerk.tailscale.aktiv
               ? 'bg-emerald-500'
               : hw.netzwerk.online
-                ? 'bg-sky-500'
-                : 'bg-amber-500'
-          }`}
+              ? 'bg-sky-500'
+              : 'bg-amber-500')
+          }
         />
       </button>
 
@@ -144,266 +148,290 @@ export const OsSystemTrayButton: React.FC = () => {
         createPortal(
           <div
             ref={popupRef}
-            data-mx-tint="studio"
             style={{
               position: 'fixed',
-              top: `${pos.top}px`,
-              right: `${pos.right}px`,
-              width: 'min(368px, calc(100vw - 20px))',
+              top: pos.top + 'px',
+              right: pos.right + 'px',
+              width: 'min(376px, calc(100vw - 20px))',
               maxHeight: 'calc(100vh - 70px)',
-              backgroundColor: '#0b1120',
-              color: '#f8fafc',
-              borderColor: 'rgba(148, 163, 184, 0.32)',
               zIndex: 9990,
             }}
-            className="rounded-2xl border shadow-[0_24px_60px_rgba(0,0,0,0.75)] p-3.5 text-xs flex flex-col gap-3 overflow-y-auto select-none"
+            className="mx-menu text-xs overflow-y-auto select-none"
           >
-            {/* Kopfzeile */}
-            <div className="flex items-center justify-between border-b border-slate-700/80 pb-2.5">
-              <div className="font-extrabold uppercase tracking-wider text-[11px] text-amber-300 flex items-center gap-1.5">
-                <span>🐧</span>
-                <span>Matrixel Linux-Cockpit</span>
+            <div className="p-2 flex flex-col gap-3">
+              {/* Kopfzeile im aktiven Design */}
+              <div
+                className="flex items-center justify-between pb-2.5 border-b"
+                style={{ borderColor: 'var(--mx-divider-color, rgba(148,163,184,0.22))' }}
+              >
+                <div className="font-extrabold uppercase tracking-wider text-[11px] text-[var(--lumina-accent-text,var(--lumina-accent))] flex items-center gap-1.5">
+                  <span>🐧</span>
+                  <span>{t('os.tray.cockpit.title')}</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void defaultOsHardwareClient.ladeUebersicht(true)}
+                    className="mx-btn p-1.5 rounded-lg cursor-pointer"
+                    title={t('os.tray.refreshTooltip')}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOffen(false)}
+                    className="mx-btn p-1.5 rounded-lg cursor-pointer"
+                    title={t('os.tray.cockpit.closeTooltip')}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => void defaultOsHardwareClient.ladeUebersicht(true)}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-                  title={t('os.tray.refreshTooltip')}
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOffen(false)}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-                  title="Schließen"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
 
-            {/* 3 klare Reiter */}
-            <div className="grid grid-cols-2 gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
-              {[
-                { id: 'audio' as const, label: istEn ? '🔊 Audio' : '🔊 Ton & Test' },
-                { id: 'connect' as const, label: istEn ? '📡 Net & 🎮' : '📡 Netz & 🎮' },
-                { id: 'system' as const, label: istEn ? '💾 System' : '💾 System' },
-              ].map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => setTab(r.id)}
-                  className={`rounded-lg py-1.5 px-2 font-extrabold text-[11px] cursor-pointer transition ${
-                    tab === r.id
-                      ? 'bg-amber-400 text-slate-950 shadow'
-                      : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  {r.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Reiter-Inhalt */}
-            {tab === 'audio' && <OsTrayAudioPanel audio={hw.audio} istEn={istEn} />}
-
-            {tab === 'connect' && (
-              <OsTrayConnectPanel
-                netzwerk={hw.netzwerk}
-                bluetooth={hw.bluetooth}
-                istEn={istEn}
-                onMeldung={zeigeKurzMeldung}
-              />
-            )}
-
-            {tab === 'system' && (
-              <div className="space-y-3">
-                {/* 🔍 Bildschirmlupe & Wohnzimmer-Zoom */}
-                <div className="rounded-xl border border-slate-700/80 bg-slate-900/90 p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                      🔍 {t('os.tools.magnifierTitle')}
-                    </span>
+              {/* 3 Reiter sauber nebeneinander im mx-segment */}
+              <div className="mx-segment grid grid-cols-3 gap-1 p-1 rounded-xl">
+                {(
+                  [
+                    { id: 'audio' as const, label: t('os.tray.cockpit.tabAudio') },
+                    { id: 'connect' as const, label: t('os.tray.cockpit.tabConnect') },
+                    { id: 'system' as const, label: t('os.tray.cockpit.tabSystem') },
+                  ]
+                ).map((r) => {
+                  const aktiv = tab === r.id;
+                  return (
                     <button
+                      key={r.id}
                       type="button"
-                      onClick={() => defaultOsBildschirmLupeEngine.schalteFolgeLinse(!lupe.folgeLinseAktiv)}
-                      className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold cursor-pointer ${
-                        lupe.folgeLinseAktiv ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300 border border-slate-600'
-                      }`}
+                      onClick={() => setTab(r.id)}
+                      className={
+                        'rounded-lg py-1.5 px-1.5 font-extrabold text-[11px] cursor-pointer transition truncate ' +
+                        (aktiv
+                          ? 'bg-[var(--lumina-accent)] text-[var(--lumina-accent-fg,#ffffff)] shadow-xs'
+                          : 'opacity-75 hover:opacity-100')
+                      }
                     >
-                      {t('os.tools.lensToggle')}
+                      {r.label}
                     </button>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1">
-                    {[100, 115, 125, 140, 160].map((pct) => (
+                  );
+                })}
+              </div>
+
+              {/* Reiter-Inhalt */}
+              {tab === 'audio' && <OsTrayAudioPanel audio={hw.audio} />}
+
+              {tab === 'connect' && (
+                <OsTrayConnectPanel
+                  netzwerk={hw.netzwerk}
+                  bluetooth={hw.bluetooth}
+                  onMeldung={zeigeKurzMeldung}
+                />
+              )}
+
+              {tab === 'system' && (
+                <div className="space-y-3">
+                  {/* 🔍 Bildschirmlupe & Wohnzimmer-Zoom */}
+                  <div className="mx-card rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--lumina-accent-text,var(--lumina-accent))]">
+                        🔍 {t('os.tools.magnifierTitle')}
+                      </span>
                       <button
-                        key={pct}
                         type="button"
-                        onClick={() => defaultOsBildschirmLupeEngine.setzeZoom(pct)}
-                        className={`rounded-lg py-1 text-[11px] font-extrabold cursor-pointer ${
-                          lupe.zoomProzent === pct ? 'bg-sky-400 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                        }`}
+                        data-active={lupe.folgeLinseAktiv ? 'true' : 'false'}
+                        onClick={() =>
+                          defaultOsBildschirmLupeEngine.schalteFolgeLinse(!lupe.folgeLinseAktiv)
+                        }
+                        className="mx-choice rounded-lg px-2.5 py-0.5 text-[10px] font-extrabold cursor-pointer"
                       >
-                        {pct}%
+                        {t('os.tools.lensToggle')}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {[100, 115, 125, 140, 160].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          data-active={lupe.zoomProzent === pct ? 'true' : 'false'}
+                          onClick={() => defaultOsBildschirmLupeEngine.setzeZoom(pct)}
+                          className="mx-choice rounded-lg py-1 text-[11px] font-extrabold cursor-pointer"
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOffen(false);
+                      defaultOsBildschirmTastaturEngine.schalteOffen();
+                    }}
+                    className="mx-btn w-full rounded-xl py-2 px-3 text-xs font-extrabold cursor-pointer"
+                  >
+                    ⌨️ {t('os.vkbd.title')}
+                  </button>
+
+                  {/* Schnellstarter für Kiosk-Systemprogramme */}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: 'linux-taskmanager', icon: '📊', label: t('os.tools.taskMgrBtn') },
+                      { id: 'laufwerke-treiber', icon: '💽', label: t('os.tools.disksShort') },
+                      { id: 'taschenrechner', icon: '🧮', label: t('os.tools.calcBtn') },
+                      { id: 'rechte-verwaltung', icon: '🛡️', label: t('os.tools.permsBtn') },
+                      { id: 'wecker-klang', icon: '⏰', label: t('os.tools.alarmBtn') },
+                    ].map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => {
+                          setOffen(false);
+                          window.dispatchEvent(
+                            new CustomEvent('matrixel:open-backdrop-stage', {
+                              detail: { stage: 'desktop', forceOpen: true },
+                            })
+                          );
+                          defaultOsDockAppRegistry.openApp('runtime-app:' + b.id);
+                        }}
+                        className="mx-btn rounded-xl py-2 px-1.5 text-[11px] font-extrabold cursor-pointer truncate"
+                      >
+                        {b.icon} {b.label}
                       </button>
                     ))}
                   </div>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => { setOffen(false); defaultOsBildschirmTastaturEngine.schalteOffen(); }}
-                  className="w-full rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 py-2 px-3 text-xs font-extrabold text-amber-200 cursor-pointer"
-                >
-                  ⌨️ {t('os.vkbd.title')}
-                </button>
-
-                {/* Schnellstarter für Kiosk-Systemprogramme */}
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[
-                    { id: 'linux-taskmanager', icon: '📊', label: t('os.tools.taskMgrBtn') },
-                    { id: 'laufwerke-treiber', icon: '💽', label: t('os.tools.disksShort') },
-                    { id: 'taschenrechner', icon: '🧮', label: t('os.tools.calcBtn') },
-                    { id: 'rechte-verwaltung', icon: '🛡️', label: t('os.tools.permsBtn') },
-                    { id: 'wecker-klang', icon: '⏰', label: t('os.tools.alarmBtn') },
-                  ].map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => {
-                        setOffen(false);
-                        window.dispatchEvent(new CustomEvent('matrixel:open-backdrop-stage', { detail: { stage: 'desktop', forceOpen: true } }));
-                        defaultOsDockAppRegistry.openApp(`runtime-app:${b.id}`);
-                      }}
-                      className="rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 py-2 px-1.5 text-[11px] font-extrabold text-slate-100 cursor-pointer truncate"
-                    >
-                      {b.icon} {b.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="rounded-xl border border-slate-700/80 bg-slate-900/90 p-3 space-y-2.5">
-                  {hauptSsd && (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1.5 font-bold text-slate-100">
-                          <HardDrive className="w-4 h-4 text-sky-400" />
-                          {hauptSsd.label}
-                        </span>
-                        <span className="text-[11px] text-amber-300 font-bold tabular-nums">
-                          {t('os.tray.freeGb', { gb: hauptSsd.freiGb })}
-                        </span>
+                  {/* Laufwerke & USB */}
+                  <div className="mx-card rounded-xl p-3 space-y-2.5">
+                    {hauptSsd && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 font-bold">
+                            <HardDrive className="w-4 h-4 text-[var(--lumina-accent)]" />
+                            {hauptSsd.label}
+                          </span>
+                          <span className="text-[11px] text-[var(--lumina-accent-text,var(--lumina-accent))] font-bold tabular-nums">
+                            {t('os.tray.freeGb', { gb: hauptSsd.freiGb })}
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                          <div
+                            style={{ width: Math.min(100, hauptSsd.belegtProzent) + '%' }}
+                            className="h-full rounded-full bg-[var(--lumina-accent)]"
+                          />
+                        </div>
                       </div>
-                      <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                    )}
+
+                    {wechselmedien.map((usb) => {
+                      const istEingehaengt = usb.eingehaengt !== false && Boolean(usb.mountpunkt);
+                      return (
                         <div
-                          style={{ width: `${Math.min(100, hauptSsd.belegtProzent)}%` }}
-                          className="h-full rounded-full bg-sky-400"
-                        />
-                      </div>
+                          key={usb.geraetPfad}
+                          className="flex items-center justify-between pt-2 border-t"
+                          style={{ borderColor: 'var(--mx-divider-color, rgba(148,163,184,0.22))' }}
+                        >
+                          <span className="inline-flex items-center gap-1.5 truncate max-w-[190px]">
+                            <Usb className="w-3.5 h-3.5 text-[var(--lumina-accent)] shrink-0" />
+                            <span className="truncate">{usb.label}</span>
+                          </span>
+                          {istEingehaengt ? (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const erg = await defaultOsHardwareClient.wirfLaufwerkAus(
+                                  usb.geraetPfad
+                                );
+                                zeigeKurzMeldung(erg.nachricht);
+                              }}
+                              className="mx-btn px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
+                            >
+                              ⏏ {t('os.tray.ejectUsb')}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              data-variant="primary"
+                              onClick={async () => {
+                                const erg = await defaultOsHardwareClient.haengeLaufwerkEin(
+                                  usb.geraetPfad
+                                );
+                                zeigeKurzMeldung(erg.nachricht);
+                              }}
+                              className="mx-btn px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
+                            >
+                              ⚡ {t('os.tray.mountUsb')}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Sperre, Monitor & Wartung */}
+                  <div className="mx-card rounded-xl p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold opacity-85">{t('os.tray.autoLockLabel')}</span>
+                      <MxSelect
+                        value={String(hw.power.autoLockMinuten)}
+                        onChange={(val) =>
+                          void defaultOsHardwareClient.setzePowerOptionen({
+                            autoLockMinuten: Number(val),
+                          })
+                        }
+                        align="right"
+                        options={[
+                          { value: '0', label: t('os.tray.autoLockOff') },
+                          { value: '15', label: t('os.tray.autoLockMinutes', { min: 15 }) },
+                          { value: '30', label: t('os.tray.autoLockMinutes', { min: 30 }) },
+                          { value: '60', label: t('os.tray.autoLockMinutes', { min: 60 }) },
+                        ]}
+                      />
                     </div>
-                  )}
 
-                  {wechselmedien.map((usb) => {
-                    const istEingehaengt = usb.eingehaengt !== false && Boolean(usb.mountpunkt);
-                    return (
-                      <div
-                        key={usb.geraetPfad}
-                        className="flex items-center justify-between pt-2 border-t border-slate-800"
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOffen(false);
+                          defaultOsHardwareClient.sperreBildschirm();
+                        }}
+                        className="mx-btn flex items-center justify-center gap-1 rounded-xl py-2 font-bold cursor-pointer"
                       >
-                        <span className="inline-flex items-center gap-1.5 truncate max-w-[190px] text-slate-100">
-                          <Usb className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          <span className="truncate">{usb.label}</span>
-                        </span>
-                        {istEingehaengt ? (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const erg = await defaultOsHardwareClient.wirfLaufwerkAus(usb.geraetPfad);
-                              zeigeKurzMeldung(erg.nachricht);
-                            }}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 cursor-pointer"
-                          >
-                            ⏏ {t('os.tray.ejectUsb')}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const erg = await defaultOsHardwareClient.haengeLaufwerkEin(usb.geraetPfad);
-                              zeigeKurzMeldung(erg.nachricht);
-                            }}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 cursor-pointer"
-                          >
-                            ⚡ {t('os.tray.mountUsb')}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="rounded-xl border border-slate-700/80 bg-slate-900/90 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-300 font-semibold">{t('os.tray.autoLockLabel')}</span>
-                    <select
-                      value={hw.power.autoLockMinuten}
-                      onChange={(e) =>
-                        void defaultOsHardwareClient.setzePowerOptionen({
-                          autoLockMinuten: Number(e.target.value),
-                        })
-                      }
-                      style={{ backgroundColor: '#020617', color: '#f8fafc' }}
-                      className="rounded-lg border border-slate-600 px-2 py-1 text-xs font-semibold"
-                    >
-                      <option value={0}>{t('os.tray.autoLockOff')}</option>
-                      <option value={15}>{t('os.tray.autoLockMinutes', { min: 15 })}</option>
-                      <option value={30}>{t('os.tray.autoLockMinutes', { min: 30 })}</option>
-                      <option value={60}>{t('os.tray.autoLockMinutes', { min: 60 })}</option>
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOffen(false);
-                        defaultOsHardwareClient.sperreBildschirm();
-                      }}
-                      className="flex items-center justify-center gap-1 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 py-2 font-bold text-slate-100 cursor-pointer"
-                    >
-                      <Lock className="w-3.5 h-3.5 text-amber-300" />
-                      <span>{t('os.tray.lockButton')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void defaultOsHardwareClient.setzePowerOptionen({ screenOn: false })}
-                      className="flex items-center justify-center gap-1 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 py-2 font-bold text-slate-100 cursor-pointer"
-                    >
-                      <Moon className="w-3.5 h-3.5 text-sky-300" />
-                      <span>{t('os.tray.monitorButton')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const txt = await defaultOsHardwareClient.starteSofortWartung();
-                        zeigeKurzMeldung(txt);
-                      }}
-                      className="flex items-center justify-center gap-1 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 py-2 font-bold text-slate-100 cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>{t('os.tray.maintenanceButton')}</span>
-                    </button>
+                        <Lock className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
+                        <span>{t('os.tray.lockButton')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void defaultOsHardwareClient.setzePowerOptionen({ screenOn: false })
+                        }
+                        className="mx-btn flex items-center justify-center gap-1 rounded-xl py-2 font-bold cursor-pointer"
+                      >
+                        <Moon className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
+                        <span>{t('os.tray.monitorButton')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const txt = await defaultOsHardwareClient.starteSofortWartung();
+                          zeigeKurzMeldung(txt);
+                        }}
+                        className="mx-btn flex items-center justify-center gap-1 rounded-xl py-2 font-bold cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
+                        <span>{t('os.tray.maintenanceButton')}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {meldung && (
-              <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 px-3 py-2 text-xs font-bold">
-                {meldung}
-              </div>
-            )}
+              {meldung && (
+                <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-800 dark:text-emerald-200 px-3 py-2 text-xs font-bold">
+                  {meldung}
+                </div>
+              )}
+            </div>
           </div>,
           document.body
         )}

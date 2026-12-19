@@ -706,8 +706,8 @@
   "messageList.speakMessage": "Озвучити",
   "messageList.stopSpeakMessage": "Зупинити озвучення",
   "messageList.stoppedBeforeOutput": "Відповідь було зупинено до початку генерації тексту.",
-  "messageList.testFlashLiteBtn": "Протестувати зараз із Gemini 3.1 Flash Lite",
-  "messageList.testFlashLiteShort": "Тест із Flash Lite",
+  "messageList.testFlashLiteBtn": "Перемкнути на швидку модель",
+  "messageList.testFlashLiteShort": "Швидка модель",
   "messageList.thinkDeeperBtn": "Подумати глибше",
   "messageList.thinkDeeperTitle": "Згенерувати знову з глибоким мисленням (High Reasoning)",
   "messageList.thinkingDone": "Показати хід думок",
@@ -1552,5 +1552,7 @@
   "wbTab.ui.yes": "Так",
   "wbTab.vaultDiskIdb": "Диск Сховища + IndexedDB",
   "wbTab.versions": "версій",
-  "wbTab.wordsRawVolume": "слів • Сирий обсяг:"
+  "wbTab.wordsRawVolume": "слів • Сирий обсяг:",
+  "composer.rucksackPillLabel": "AI Backpack",
+  "composer.rucksackPillTitle": "Shows context budget, knowledge index & active tools in the current AI request"
 }

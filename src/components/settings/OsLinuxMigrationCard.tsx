@@ -178,7 +178,7 @@ export const OsLinuxMigrationCard: React.FC<{ cardShell: string }> = ({ cardShel
                 type="button"
                 disabled={schnuert}
                 onClick={() => void handlePaketSchnueren()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--lumina-accent)] px-4 py-2 text-xs font-bold text-white hover:opacity-90 disabled:opacity-60"
+                style={{ borderRadius: "var(--mx-radius-btn, 12px)" }} className="mx-btn-primary inline-flex items-center gap-1.5 bg-[var(--lumina-accent)] text-[var(--mx-btn-primary-fg,var(--lumina-accent-fg,#ffffff))] px-4 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-60 cursor-pointer"
               >
                 {schnuert ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -191,7 +191,7 @@ export const OsLinuxMigrationCard: React.FC<{ cardShell: string }> = ({ cardShel
               <a
                 href={baueDownloadUrl('install-on-new-linux.sh')}
                 download="install-on-new-linux.sh"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-black/12 dark:border-white/15 px-3.5 py-2 text-xs font-semibold text-[#1F1F1F] dark:text-white hover:border-[var(--lumina-accent)]"
+                style={{ borderRadius: "var(--mx-radius-btn, 12px)" }} className="inline-flex items-center gap-1.5 border border-black/12 dark:border-white/15 px-3.5 py-2 text-xs font-semibold text-[#1F1F1F] dark:text-white hover:border-[var(--lumina-accent)]"
               >
                 <FileCode2 className="w-3.5 h-3.5 text-[var(--lumina-accent)]" />
                 <span>{t('os.mig.scriptBtn')}</span>

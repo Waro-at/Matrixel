@@ -462,8 +462,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 : isNoAiMode
                 ? t('composer.placeholderNoAi')
                 : (imageMode ||
-                    activeModel === 'gemini-3.1-flash-lite-image' ||
-                    activeModel === 'gemini-nano-banana-2.1') &&
+                    defaultModelCapabilityRegistry.isImageGenerationModel(activeModel)) &&
                   isGeminiDirectModel
                 ? t('composer.placeholderImage')
                 : isGeminiDirectModel
@@ -582,6 +581,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         activeLocalRoute={activeLocalRoute}
         webEnabled={webEnabled}
         allowArchiveAccess={allowArchiveAccess}
+        draftLength={input.length}
+        attachmentCount={attachments.length}
         onOpenSettings={onOpenSettings}
         t={t}
       />

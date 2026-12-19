@@ -1,3 +1,6 @@
+import { defaultOsSpeicherortSpeicher } from '../core/os/storage/OsSpeicherortSpeicher';
+import { MxSpeicherortPille } from '../modules/fileManager/MxDateiDialog';
+import { skizzenUebergabePuffer } from '../modules/skizzenatelier/SkizzenUebergabePuffer';
 import React, { useEffect, useState, useRef } from 'react';
 import { MatrixelMedia, saveBlobToMatrixelHome, saveImageBlobOnAndroidNative } from '../utils/exportFile';
 
@@ -15,7 +18,7 @@ async function saveCapturedImageBlob(blob: Blob, fileName: string): Promise<void
     const savedNatively = await saveImageBlobOnAndroidNative(blob, fileName);
     if (savedNatively) return;
   } catch {}
-  const homeSaved = await saveBlobToMatrixelHome(blob, fileName, 'Screenshots');
+  const homeSaved = await saveBlobToMatrixelHome(blob, fileName, defaultOsSpeicherortSpeicher.gibOrdner('screenshots'));
   if (homeSaved.ok) return;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -501,18 +504,7 @@ export const ScreenCaptureToolModal: React.FC = () => {
           })
         );
       } else if (target === 'sketchpad') {
-        window.dispatchEvent(
-          new CustomEvent('matrixel:open-backdrop-stage', {
-            detail: { stage: 'whiteboard', forceOpen: true },
-          })
-        );
-        setTimeout(() => {
-          window.dispatchEvent(
-            new CustomEvent('matrixel:whiteboard-load-file', {
-              detail: { file },
-            })
-          );
-        }, 80);
+        skizzenUebergabePuffer.uebergibBildAnsSkizzenbrett(file, true);
       }
       setActive(false);
       setFrozenSnapshotUrl(null);
@@ -541,6 +533,13 @@ export const ScreenCaptureToolModal: React.FC = () => {
           : { backgroundColor: 'rgba(15, 23, 42, 0.18)' }
       }
     >
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        className="fixed top-3 left-3 z-[99999] flex items-center gap-1.5 rounded-full bg-slate-900/85 text-white px-3 py-1.5 text-xs shadow-xl border border-white/15"
+      >
+        <span className="opacity-80">📸 Ziel:</span>
+        <MxSpeicherortPille typ="screenshots" compact className="text-white border-white/25" />
+      </div>
       {/* Leichte Abdunklung über dem eingefrorenen Bild, damit das Auswahl-Rechteck leuchtet */}
       <div className="pointer-events-none fixed inset-0 bg-slate-950/15" />
 

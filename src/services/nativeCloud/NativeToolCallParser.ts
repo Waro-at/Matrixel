@@ -1,103 +1,45 @@
 // Matrixel Native Cloud — Thinking-Konfiguration, Tool-Deklarationen & JSON/Image-Tool-Parser
 import type { ResolvedThinkingTier, ThinkingDepth } from '../../types/chat';
-import { ALLOWED_ASPECT_RATIOS, DIRECT_IMAGE_MODELS, GEMINI_4_THINKING_MODELS } from './nativeCloudTypes';
+import { ALLOWED_ASPECT_RATIOS, isDirectGeminiImageModel } from './nativeCloudTypes';
 
-export function buildZeroThinkingConfig(model: string): Record<string, unknown> {
-  if (model.startsWith('gemini-2.5-pro')) {
-    return { thinkingBudget: 128 };
+export function buildZeroThinkingConfig(model: string): Record<string, unknown> | undefined {
+  const low = (model || "").trim().toLowerCase();
+  if (!low.startsWith("gemini-") || isDirectGeminiImageModel(low) || low.includes("tts") || low.includes("transcribe")) {
+    return undefined;
   }
-  if (model.startsWith('gemini-2.5')) {
-    return { thinkingBudget: 0 };
+  if (low.startsWith("gemini-2.5-pro")) return { thinkingBudget: 128 };
+  if (low.startsWith("gemini-2.5")) return { thinkingBudget: 0 };
+  if (low.startsWith("gemini-3") || low.startsWith("gemini-4")) {
+    return low.includes('flash-lite') ? { thinkingLevel: 'MINIMAL' } : { thinkingLevel: 'LOW' };
   }
-  if (GEMINI_4_THINKING_MODELS.has(model) || model.startsWith('gemini-4')) {
-    return { thinkingLevel: 'LOW' };
-  }
-  if (model.startsWith('gemini-3') && model !== 'gemini-3.1-flash-lite') {
-    return { thinkingLevel: 'LOW' };
-  }
-  return { thinkingLevel: 'MINIMAL' };
+  return undefined;
 }
 
 export function buildChatThinkingConfig(
   model: string,
   requestedDepth: ThinkingDepth = 'MEDIUM'
 ): { thinkingLevel?: string; thinkingBudget?: number; includeThoughts?: boolean } | undefined {
-  if (DIRECT_IMAGE_MODELS.has(model) || model.includes('-image') || model.includes('nano-banana')) {
+  const low = (model || "").trim().toLowerCase();
+  if (!low.startsWith("gemini-") || isDirectGeminiImageModel(low) || low.includes("tts") || low.includes("transcribe")) {
     return undefined;
   }
-
-  if (model.startsWith('gemini-2.5-pro')) {
-    const budgetMap: Record<ThinkingDepth, number> = {
-      MINIMAL: 128,
-      LOW: 512,
-      MEDIUM: 2048,
-      HIGH: 8192,
-      XHIGH: 16384,
-    };
+  if (low.startsWith("gemini-2.5-pro")) {
+    const budgetMap: Record<ThinkingDepth, number> = { MINIMAL: 128, LOW: 512, MEDIUM: 2048, HIGH: 8192, XHIGH: 16384 };
+    return { thinkingBudget: budgetMap[requestedDepth], includeThoughts: true };
+  }
+  if (low.startsWith("gemini-2.5")) {
+    const budgetMap: Record<ThinkingDepth, number> = { MINIMAL: 0, LOW: 0, MEDIUM: 2048, HIGH: 8192, XHIGH: 12288 };
     const budget = budgetMap[requestedDepth];
-    return {
-      thinkingBudget: budget,
-      includeThoughts: true,
-    };
+    return { thinkingBudget: budget, ...(budget > 0 ? { includeThoughts: true } : {}) };
   }
-
-  if (model.startsWith('gemini-2.5')) {
-    const budgetMap: Record<ThinkingDepth, number> = {
-      MINIMAL: 0,
-      LOW: 0,
-      MEDIUM: 2048,
-      HIGH: 8192,
-      XHIGH: 12288,
-    };
-    const budget = budgetMap[requestedDepth];
-    return {
-      thinkingBudget: budget,
-      ...(budget > 0 ? { includeThoughts: true } : {}),
-    };
+  if (low.includes("flash-lite")) {
+    const levelMap: Record<ThinkingDepth, string> = { MINIMAL: 'MINIMAL', LOW: 'LOW', MEDIUM: 'MEDIUM', HIGH: 'HIGH', XHIGH: 'HIGH' };
+    return { thinkingLevel: levelMap[requestedDepth], includeThoughts: requestedDepth !== 'MINIMAL' };
   }
-
-  if (model === 'gemini-3.1-flash-lite') {
-    const levelMap: Record<ThinkingDepth, string> = {
-      MINIMAL: 'MINIMAL',
-      LOW: 'LOW',
-      MEDIUM: 'MEDIUM',
-      HIGH: 'HIGH',
-      XHIGH: 'HIGH',
-    };
-    return {
-      thinkingLevel: levelMap[requestedDepth],
-      includeThoughts: requestedDepth !== 'MINIMAL',
-    };
+  if (low.startsWith("gemini-3") || low.startsWith("gemini-4")) {
+    const levelMap: Record<ThinkingDepth, string> = { MINIMAL: 'LOW', LOW: 'LOW', MEDIUM: 'MEDIUM', HIGH: 'HIGH', XHIGH: low.startsWith('gemini-4') ? 'XHIGH' : 'HIGH' };
+    return { thinkingLevel: levelMap[requestedDepth], includeThoughts: true };
   }
-
-  if (model.startsWith('gemini-3')) {
-    const levelMap: Record<ThinkingDepth, string> = {
-      MINIMAL: 'LOW',
-      LOW: 'LOW',
-      MEDIUM: 'MEDIUM',
-      HIGH: 'HIGH',
-      XHIGH: 'HIGH',
-    };
-    return {
-      thinkingLevel: levelMap[requestedDepth],
-      includeThoughts: true,
-    };
-  }
-
-  if (GEMINI_4_THINKING_MODELS.has(model) || model.startsWith('gemini-4')) {
-    const supportsXHigh = model === 'gemini-4-hydrogen' || model === 'gemini-4-neon';
-    const effectiveDepth =
-      requestedDepth === 'XHIGH' && !supportsXHigh
-        ? 'HIGH'
-        : requestedDepth === 'MINIMAL'
-        ? 'LOW'
-        : requestedDepth;
-    return {
-      thinkingLevel: effectiveDepth,
-      includeThoughts: true,
-    };
-  }
-
   return undefined;
 }
 

@@ -4,6 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
 import {
+  hausBibliothekarEngine,
+  type BibliothekarQuellTyp,
+} from '../memory/HausBibliothekarEngine.ts';
+import {
   ueberGedaechtnisDatenbank,
   type WissensKarte,
 } from '../memory/UeberGedaechtnisDatenbank.ts';
@@ -12,7 +16,7 @@ export function registriereUeberGedaechtnisRouten(app: Express): void {
   app.use('/api/memory-db', (_req: Request, res: Response, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, apikey');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, apikey, X-Matrixel-Session, X-Requested-With');
     if (_req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -55,6 +59,34 @@ export function registriereUeberGedaechtnisRouten(app: Express): void {
       })
       .slice(0, 40);
     res.json({ ok: true, count: matches.length, matches });
+  });
+
+  app.get('/api/memory-db/bibliothekar', (req: Request, res: Response) => {
+    const suchbegriff = String(req.query.q || '').trim();
+    const quelle = String(req.query.scope || 'all').trim() as BibliothekarQuellTyp | 'all';
+    const limit = Number(req.query.limit) || 90;
+    const uebersicht = hausBibliothekarEngine.baueHausIndex({
+      suchbegriff,
+      quelle,
+      istKiAnfrage: false,
+      limit,
+    });
+    res.json({ ok: true, ...uebersicht });
+  });
+
+  app.post('/api/memory-db/lookup', (req: Request, res: Response) => {
+    const body = (req.body || {}) as { query?: string; scope?: string; limit?: number };
+    const ergebnis = hausBibliothekarEngine.beantworteKiWissensAbfrage({
+      query: body.query,
+      scope: body.scope,
+      limit: body.limit,
+    });
+    res.json(ergebnis);
+  });
+
+  app.post('/api/memory-db/deduplicate', (_req: Request, res: Response) => {
+    const karten = ueberGedaechtnisDatenbank.ladeKarten();
+    res.json({ ok: true, count: karten.length, cards: karten });
   });
 
   app.get('/api/memory-db/tools', (_req: Request, res: Response) => {

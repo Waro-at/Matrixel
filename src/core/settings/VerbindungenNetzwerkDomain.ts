@@ -1,3 +1,4 @@
+import { defaultSyncRaumWaechter } from '../../services/heimSync/SyncRaumWaechter';
 import {
   clearSupabaseCredentials,
   getSupabaseConfigInfo,
@@ -265,7 +266,7 @@ export class VerbindungenNetzwerkDomain {
         z.heimServerSchluessel && z.heimServerSchluessel.length > 10
           ? z.heimServerSchluessel
           : DEFAULT_HEIM_KEY;
-      const raum = z.heimRaumName.length >= 4 ? z.heimRaumName : 'waro-heimat';
+      const raum = defaultSyncRaumWaechter.berechneEffektivenHeimRaum(z.heimRaumName);
       const primaerUrl = z.heimServerUrl || z.tailscaleUrl;
       saveSupabaseCredentials(primaerUrl, schluessel);
       setSupabaseRoomId(raum);
@@ -287,7 +288,7 @@ export class VerbindungenNetzwerkDomain {
         z.heimServerSchluessel && z.heimServerSchluessel.length > 10
           ? z.heimServerSchluessel
           : DEFAULT_HEIM_KEY;
-      const raum = z.heimRaumName.length >= 4 ? z.heimRaumName : 'waro-heimat';
+      const raum = defaultSyncRaumWaechter.berechneEffektivenHeimRaum(z.heimRaumName);
       saveSupabaseCredentials(zielUrl, schluessel);
       setSupabaseRoomId(raum);
       setCloudSyncEnabled(true);

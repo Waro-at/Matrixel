@@ -201,6 +201,7 @@ export interface Conversation {
   hasImages?: boolean;
   hasDocuments?: boolean;
   conferenceRoomCode?: string;
+  syncOwnerUid?: string;
   _rawEncryptedTitle?: string;
   _rawEncryptedPreview?: string;
   _rawEncryptedMemory?: unknown;
@@ -219,7 +220,10 @@ export interface CloudUser {
   hasPasswordProvider?: boolean;
 }
 
+export type SettingsViewMode = 'wohnzimmer' | 'cockpit';
+
 export interface AppSettings {
+  settingsViewMode?: SettingsViewMode;
   lastCustomUtilityModel?: string;
   lastCustomVisionValue?: string;
   lastCustomSearchGuardModel?: string;

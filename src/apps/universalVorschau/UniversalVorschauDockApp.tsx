@@ -303,6 +303,9 @@ const UniversalVorschauInhalt: React.FC<{
 };
 
 export class UniversalVorschauDockApp extends MatrixelDockApp {
+  public override erzeugeNeueInstanz(neueId: string): MatrixelDockApp {
+    return new UniversalVorschauDockApp(neueId, this.initialRequest);
+  }
   private readonly initialRequest: UniversalPreviewRequest | null;
   private readonly isDynamicInstance: boolean;
 

@@ -706,8 +706,8 @@
   "messageList.speakMessage": "Озвучить",
   "messageList.stopSpeakMessage": "Остановить озвучивание",
   "messageList.stoppedBeforeOutput": "Ответ был остановлен до начала генерации текста.",
-  "messageList.testFlashLiteBtn": "Проверить сразу с Gemini 3.1 Flash Lite",
-  "messageList.testFlashLiteShort": "Тест с Flash Lite",
+  "messageList.testFlashLiteBtn": "Переключить на быструю модель",
+  "messageList.testFlashLiteShort": "Быстрая модель",
   "messageList.thinkDeeperBtn": "Подумать глубже",
   "messageList.thinkDeeperTitle": "Перегенерировать с глубоким размышлением (High Reasoning)",
   "messageList.thinkingDone": "Показать ход мыслей",
@@ -1552,5 +1552,7 @@
   "wbTab.ui.yes": "Да",
   "wbTab.vaultDiskIdb": "Диск Сейфа + IndexedDB",
   "wbTab.versions": "версий",
-  "wbTab.wordsRawVolume": "слов • Сырой объём:"
+  "wbTab.wordsRawVolume": "слов • Сырой объём:",
+  "composer.rucksackPillLabel": "AI Backpack",
+  "composer.rucksackPillTitle": "Shows context budget, knowledge index & active tools in the current AI request"
 }

@@ -172,6 +172,9 @@ export const GedankenBuchLeiste: React.FC<GedankenBuchLeisteProps> = ({
             autoOptionLabel="Automatisch (Aktive Chat- / Bild-KI)"
             autoOptionValue=""
             capability="text"
+            slotId="skizzen-gedankenbuch"
+            rememberSelection
+            restoreRememberedOnMount
             compact
             fullWidth
           />

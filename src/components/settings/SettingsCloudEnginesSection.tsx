@@ -343,57 +343,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
   const mergeCuratedOpenRouterImageModels = (
     rawList: Array<{ id: string; name: string; contextLength?: number; tags?: string[]; priceHint?: string }>
   ) => {
-    const curatedOpenRouterImages: Array<{
-      id: string;
-      name: string;
-      tags: string[];
-    }> = [
-      {
-        id: 'black-forest-labs/flux.2-pro',
-        name: 'Black Forest Labs: FLUX.2 Pro',
-        tags: ['image', 'pro'],
-      },
-      {
-        id: 'black-forest-labs/flux.2-flex',
-        name: 'Black Forest Labs: FLUX.2 Flex',
-        tags: ['image', 'pro'],
-      },
-      {
-        id: 'black-forest-labs/flux.2-klein-4b',
-        name: 'Black Forest Labs: FLUX.2 Klein 4B (Schnell)',
-        tags: ['image', 'budget'],
-      },
-      {
-        id: 'black-forest-labs/flux-1.1-pro',
-        name: 'Black Forest Labs: FLUX 1.1 Pro',
-        tags: ['image', 'pro'],
-      },
-      {
-        id: 'black-forest-labs/flux-schnell',
-        name: 'Black Forest Labs: FLUX.1 Schnell',
-        tags: ['image', 'budget'],
-      },
-      {
-        id: 'google/gemini-2.5-flash-image-preview',
-        name: 'Google: Gemini 2.5 Flash Image',
-        tags: ['image', 'budget'],
-      },
-      {
-        id: 'google/gemini-3.1-flash-image-preview',
-        name: 'Google: Gemini 3.1 Flash Image',
-        tags: ['image', 'pro'],
-      },
-      {
-        id: 'bytedance-seed/seedream-4.5',
-        name: 'ByteDance: Seedream 4.5',
-        tags: ['image', 'pro'],
-      },
-      {
-        id: 'openai/gpt-5-image-mini',
-        name: 'OpenAI: GPT-5 Image Mini',
-        tags: ['image', 'budget'],
-      },
-    ];
+    const curatedOpenRouterImages: Array<{ id: string; name: string; tags: string[] }> = [];
 
     const byId = new Map<
       string,
@@ -532,21 +482,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
     onUpdateSettings({ hiddenCloudModels: remainingHidden });
   };
 
-  const handleRemoveLiveModelRow = (provider: CloudProviderId, modelId: string) => {
-    const qKey = toCloudModelKey(provider, modelId);
-    setLiveCloudModels((prev) => ({
-      ...prev,
-      [provider]: (prev[provider] ?? []).filter((item) => item.id !== modelId),
-    }));
-    if (
-      enabledCloudKeySet.has(qKey) ||
-      (settings.customCloudModels ?? []).some(
-        (c) => toCloudModelKey(c.provider, c.modelId) === qKey
-      )
-    ) {
-      handleRemoveCloudModel(qKey);
-    }
-  };
+
 
                 const activeProviderMeta =
                   CLOUD_PROVIDERS.find((p) => p.id === selectedCloudProvider) ?? CLOUD_PROVIDERS[0];
@@ -560,11 +496,15 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                 const hiddenForProviderCount = (settings.hiddenCloudModels ?? []).filter(
                   (k) => parseCloudModelKey(k).provider === activeProviderMeta.id
                 ).length;
-                const curatedForProvider = ALL_CURATED_CLOUD_MODELS.filter(
-                  (m) =>
-                    (m.provider ?? 'gemini') === activeProviderMeta.id &&
-                    !hiddenCloudSet.has(parseCloudModelKey(m.id).qualifiedKey)
-                );
+                const enabledForProvider: GeminiCloudModelOption[] = enabledCloudKeyList
+                  .map((k) => parseCloudModelKey(k))
+                  .filter(
+                    (p) =>
+                      p.provider === activeProviderMeta.id &&
+                      Boolean(p.modelId) &&
+                      !hiddenCloudSet.has(p.qualifiedKey)
+                  )
+                  .map((p) => getCloudModelCatalogItem(p.qualifiedKey, settings.customCloudModels));
                 const customForProvider: GeminiCloudModelOption[] = (
                   settings.customCloudModels ?? []
                 )
@@ -579,9 +519,9 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                       settings.customCloudModels
                     )
                   )
-                  .filter((cm) => !curatedForProvider.some((cur) => cur.id === cm.id));
+                  .filter((cm) => !enabledForProvider.some((en) => en.id === cm.id));
 
-                const providerModels = [...curatedForProvider, ...customForProvider];
+                const providerModels = [...enabledForProvider, ...customForProvider];
                 const filteredProviderModels =
                   activeProviderMeta.id === 'gemini'
                     ? providerModels.filter(
@@ -1310,17 +1250,7 @@ export const SettingsCloudEnginesSection: React.FC<SettingsCloudEnginesSectionPr
                                         ? t('settings.engines.inMenuCheck')
                                         : t('settings.engines.addToMenu')}
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleRemoveLiveModelRow(activeProviderMeta.id, lm.id)
-                                      }
-                                      className="min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg text-[#5F6368] dark:text-[#9AA0A6] hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
-                                      title={t('settings.engines.removeFromList', { name: lm.id })}
-                                      aria-label={t('settings.engines.removeFromList', { name: lm.id })}
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
+
                                   </div>
                                 </div>
                               );

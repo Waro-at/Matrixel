@@ -51,6 +51,7 @@ export function saveDefaultAi(providerId: string, model: string): DefaultAiConfi
     try {
       window.localStorage.setItem(DEFAULT_AI_STORAGE_KEYS.provider, cleanProvider);
       window.localStorage.setItem(DEFAULT_AI_STORAGE_KEYS.model, cleanModel);
+      window.dispatchEvent(new CustomEvent('matrixel:default-ai-changed'));
     } catch {
       // Ignore storage quota errors
     }
@@ -63,6 +64,7 @@ export function clearDefaultAi(): void {
   try {
     window.localStorage.removeItem(DEFAULT_AI_STORAGE_KEYS.provider);
     window.localStorage.removeItem(DEFAULT_AI_STORAGE_KEYS.model);
+      window.dispatchEvent(new CustomEvent('matrixel:default-ai-changed'));
   } catch {
     // Ignore storage errors
   }
@@ -99,5 +101,5 @@ export function formatDefaultAiDisplay(
   }
   const localizedProfileName =
     profile.provider === 'ollama' ? translateGlobal('common.ollamaLocal') : profile.name;
-  return `${localizedProfileName} · ${config.model}`;
+  return `${localizedProfileName.replace(/(\s*\((?:Lokal|Local)\))+$/i, ' (Lokal)')} · ${config.model}`;
 }

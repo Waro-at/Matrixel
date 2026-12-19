@@ -1,13 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
 import {
   defaultOsDesktopGridEngine,
   type OsDesktopGridRect,
 } from './OsDesktopGridEngine';
+import { defaultOsDockAppRegistry } from './OsDockAppRegistry';
 import { useOsDock } from './OsDockContext';
 import { OsDockSnapFrame } from './OsDockSnapFrame';
 import { OsDockStripItem } from './OsDockStripItem';
+import {
+  defaultOsFensterZonenPhysik,
+  type OsFensterDragOutcome,
+} from './OsFensterZonenPhysik';
 import type {
   OsDockCompassDir,
   OsDockPanelRegistration,
@@ -19,13 +24,6 @@ export interface OsDesktopGridHostProps {
   renderers: Record<string, OsDockPanelRenderer>;
 }
 
-interface ActiveGridInteraction {
-  kind: 'move' | 'resize';
-  panelId: string;
-  previewRect: OsDesktopGridRect;
-  collapseWall?: OsDockZoneId | null;
-}
-
 const INTERACTIVE_SELECTOR =
   'button, a, input, textarea, select, option, label, pre, code, [contenteditable="true"], [data-mx-osdock-nodrag="true"], [role="button"]';
 
@@ -34,10 +32,14 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
   const {
     panels,
     stageGrid,
+    stageElRef,
     isPhoneSimpleMode,
+    activeDragFeedback,
+    setActiveDragFeedback,
     setDraggingPanelId,
     reportStageDimensions,
     placePanelGridRect,
+    setPanelRealm,
     stepPanelGridEdge,
     collapsePanelToZone,
     togglePanelMaximize,
@@ -48,12 +50,10 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
     updatePanelMeta,
   } = useOsDock();
 
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const [interaction, setInteraction] = useState<ActiveGridInteraction | null>(null);
   const [hoveredStripId, setHoveredStripId] = useState<string | null>(null);
 
   useEffect(() => {
-    const el = stageRef.current;
+    const el = stageElRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       const rect = el.getBoundingClientRect();
@@ -65,72 +65,7 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [reportStageDimensions]);
-
-  const pointToCell = (clientX: number, clientY: number): { col: number; row: number } => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return { col: 0, row: 0 };
-    const relX = Math.max(0, Math.min(0.9999, (clientX - rect.left) / rect.width));
-    const relY = Math.max(0, Math.min(0.9999, (clientY - rect.top) / rect.height));
-    return {
-      col: Math.floor(relX * stageGrid.cols),
-      row: Math.floor(relY * stageGrid.rows),
-    };
-  };
-
-  const detectEdgeCollapseWall = (
-    clientX: number,
-    clientY: number
-  ): OsDockZoneId | null => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
-    const edgePx = 52;
-    const dLeft = clientX - rect.left;
-    const dRight = rect.right - clientX;
-    const dTop = clientY - rect.top;
-    const dBottom = rect.bottom - clientY;
-
-    const candidates: Array<{ zone: OsDockZoneId; dist: number }> = [];
-    if (dLeft <= edgePx) candidates.push({ zone: 'center-left', dist: dLeft });
-    if (dRight <= edgePx) candidates.push({ zone: 'center-right', dist: dRight });
-    if (dTop <= edgePx) candidates.push({ zone: 'center-top', dist: dTop });
-    if (dBottom <= edgePx) candidates.push({ zone: 'center-bottom', dist: dBottom });
-    if (candidates.length === 0) return null;
-    candidates.sort((a, b) => a.dist - b.dist);
-    return candidates[0].zone;
-  };
-
-  /**
-   * Nach innen ziehen = immer zusammenfalten (egal wo die Kapsel im Raster steht):
-   * Wird eine Kante über ihre letzte verbleibende Kachel hinaus nach innen gedrückt,
-   * klappt die Kapsel als Leuchtstreifen an die Wand in Zugrichtung zusammen.
-   */
-  const detectInwardCollapseWall = (
-    startRect: OsDesktopGridRect,
-    dir: OsDockCompassDir,
-    clientX: number,
-    clientY: number
-  ): OsDockZoneId | null => {
-    const stageRect = stageRef.current?.getBoundingClientRect();
-    if (!stageRect || stageRect.width <= 0 || stageRect.height <= 0) return null;
-    const cellW = stageRect.width / Math.max(1, stageGrid.cols);
-    const cellH = stageRect.height / Math.max(1, stageGrid.rows);
-
-    const panelLeft = stageRect.left + startRect.col * cellW;
-    const panelRight = stageRect.left + (startRect.col + startRect.colSpan) * cellW;
-    const panelTop = stageRect.top + startRect.row * cellH;
-    const panelBottom = stageRect.top + (startRect.row + startRect.rowSpan) * cellH;
-
-    // Rechte Kante weit nach links (innen) gezogen -> nach links falten
-    if (dir === 'east' && clientX <= panelLeft + cellW * 0.35) return 'center-left';
-    // Linke Kante weit nach rechts (innen) gezogen -> nach rechts falten
-    if (dir === 'west' && clientX >= panelRight - cellW * 0.35) return 'center-right';
-    // Untere Kante weit nach oben (innen) gezogen -> nach oben falten
-    if (dir === 'south' && clientY <= panelTop + cellH * 0.35) return 'center-top';
-    // Obere Kante weit nach unten (innen) gezogen -> nach unten falten
-    if (dir === 'north' && clientY >= panelBottom - cellH * 0.35) return 'center-bottom';
-    return null;
-  };
+  }, [reportStageDimensions, stageElRef]);
 
   const resolvePanelRect = (panel: OsDockPanelRegistration): OsDesktopGridRect =>
     defaultOsDesktopGridEngine.clampRect(
@@ -138,6 +73,21 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
       stageGrid
     );
 
+  const applyOutcome = (panel: OsDockPanelRegistration, outcome: OsFensterDragOutcome) => {
+    if (outcome.kind === 'chat-drop') {
+      defaultOsDockAppRegistry.sendeFensterAnChat(panel.id, panel.title, panel.icon);
+    } else if (outcome.kind === 'realm-switch') {
+      setPanelRealm(panel.id, outcome.targetRealm, outcome.fallbackRect);
+    } else if (outcome.kind === 'collapse') {
+      collapsePanelToZone(panel.id, outcome.wall);
+    } else if (outcome.kind === 'grid-place') {
+      placePanelGridRect(panel.id, outcome.rect);
+    }
+  };
+
+  /**
+   * Verschieben über Titel-Leuchtkapsel ODER Anklicken & Fassen mitten im Fenster!
+   */
   const startMoveDrag = (
     e: React.PointerEvent<HTMLElement>,
     panel: OsDockPanelRegistration,
@@ -148,15 +98,26 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
     if (fromBody && target && target.closest(INTERACTIVE_SELECTOR)) return;
     if (!fromBody && target && target.closest('[data-mx-osdock-nodrag="true"]')) return;
 
+    const stageRectInit = stageElRef.current?.getBoundingClientRect();
+    if (!stageRectInit) return;
+
     const startX = e.clientX;
     const startY = e.clientY;
     const startRect = resolvePanelRect(panel);
-    const startCell = pointToCell(startX, startY);
+    const startCell = defaultOsFensterZonenPhysik.punktZuRasterZelle(
+      startX,
+      startY,
+      stageRectInit,
+      stageGrid
+    );
     const colOffset = Math.max(0, Math.min(startRect.colSpan - 1, startCell.col - startRect.col));
     const rowOffset = Math.max(0, Math.min(startRect.rowSpan - 1, startCell.row - startRect.row));
     let isDragging = false;
-    let latestRect = startRect;
-    let latestWall: OsDockZoneId | null = null;
+    let latestOutcome: OsFensterDragOutcome = {
+      kind: 'grid-place',
+      rect: startRect,
+      label: '',
+    };
 
     const onMove = (ev: PointerEvent) => {
       if (!isDragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) {
@@ -164,18 +125,22 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
         setDraggingPanelId(panel.id);
       }
       if (!isDragging) return;
-      latestWall = detectEdgeCollapseWall(ev.clientX, ev.clientY);
-      const cell = pointToCell(ev.clientX, ev.clientY);
-      latestRect = defaultOsDesktopGridEngine.clampRect(
-        {
-          col: cell.col - colOffset,
-          row: cell.row - rowOffset,
-          colSpan: startRect.colSpan,
-          rowSpan: startRect.rowSpan,
-        },
-        stageGrid
-      );
-      setInteraction({ kind: 'move', panelId: panel.id, previewRect: latestRect, collapseWall: latestWall });
+      const stageRect = stageElRef.current?.getBoundingClientRect() ?? stageRectInit;
+      latestOutcome = defaultOsFensterZonenPhysik.bewerteFensterVerschieben({
+        clientX: ev.clientX,
+        clientY: ev.clientY,
+        stageRect,
+        dims: stageGrid,
+        startRect,
+        colOffset,
+        rowOffset,
+      });
+      setActiveDragFeedback({
+        panelId: panel.id,
+        panelTitle: panel.title,
+        panelIcon: panel.icon,
+        outcome: latestOutcome,
+      });
     };
 
     const onUp = () => {
@@ -183,13 +148,9 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       setDraggingPanelId(null);
-      setInteraction(null);
+      setActiveDragFeedback(null);
       if (isDragging) {
-        if (latestWall) {
-          collapsePanelToZone(panel.id, latestWall);
-        } else {
-          placePanelGridRect(panel.id, latestRect);
-        }
+        applyOutcome(panel, latestOutcome);
       }
     };
 
@@ -198,6 +159,9 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
     window.addEventListener('pointercancel', onUp);
   };
 
+  /**
+   * 3-Stufen-Kanten-Ziehen in alle 4 Richtungen (Verkleinern -> Einfalten -> Anschlag = Bereichswechsel!)
+   */
   const startEdgeResize = (
     panel: OsDockPanelRegistration,
     dir: OsDockCompassDir,
@@ -205,12 +169,21 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
   ) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    const stageRectInit = stageElRef.current?.getBoundingClientRect();
+    if (!stageRectInit) return;
+
     const startX = e.clientX;
     const startY = e.clientY;
-    const startRect = resolvePanelRect(panel);
+    const startRect =
+      panel.realm === 'full-stage'
+        ? { col: 0, row: 0, colSpan: stageGrid.cols, rowSpan: stageGrid.rows }
+        : resolvePanelRect(panel);
     let isDragging = false;
-    let latestRect = startRect;
-    let latestWall: OsDockZoneId | null = null;
+    let latestOutcome: OsFensterDragOutcome = {
+      kind: 'grid-place',
+      rect: startRect,
+      label: '',
+    };
 
     const onMove = (ev: PointerEvent) => {
       if (!isDragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) {
@@ -218,16 +191,21 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
         setDraggingPanelId(panel.id);
       }
       if (!isDragging) return;
-      latestWall = detectInwardCollapseWall(startRect, dir, ev.clientX, ev.clientY) || detectEdgeCollapseWall(ev.clientX, ev.clientY);
-      const cell = pointToCell(ev.clientX, ev.clientY);
-      latestRect = defaultOsDesktopGridEngine.resizeEdgeToCell(
-        startRect,
+      const stageRect = stageElRef.current?.getBoundingClientRect() ?? stageRectInit;
+      latestOutcome = defaultOsFensterZonenPhysik.bewerteKantenZug({
+        clientX: ev.clientX,
+        clientY: ev.clientY,
         dir,
-        cell.col,
-        cell.row,
-        stageGrid
-      );
-      setInteraction({ kind: 'resize', panelId: panel.id, previewRect: latestRect, collapseWall: latestWall });
+        startRect,
+        stageRect,
+        dims: stageGrid,
+      });
+      setActiveDragFeedback({
+        panelId: panel.id,
+        panelTitle: panel.title,
+        panelIcon: panel.icon,
+        outcome: latestOutcome,
+      });
     };
 
     const onUp = () => {
@@ -235,15 +213,10 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       setDraggingPanelId(null);
-      setInteraction(null);
+      setActiveDragFeedback(null);
       if (isDragging) {
-        if (latestWall) {
-          collapsePanelToZone(panel.id, latestWall);
-        } else {
-          placePanelGridRect(panel.id, latestRect);
-        }
+        applyOutcome(panel, latestOutcome);
       } else {
-        // Kurzer Linksklick auf Kanten-Pille -> +1 Kachel (oder an der Wand: zusammenfalten)
         stepPanelGridEdge(panel.id, dir, 'grow');
       }
     };
@@ -254,18 +227,19 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
   };
 
   const allPanels = Object.values(panels).filter((p) => Boolean(renderers[p.id]));
-  const openPanels = allPanels.filter((p) => !p.collapsed);
-  const collapsedPanels = allPanels.filter((p) => p.collapsed);
 
-  // Handy (< 768px): Schlichte Einzel-Ansicht ohne Raster-Komplexität
+  // Handy (< 768px): Schlichte Einzel-Ansicht
   if (isPhoneSimpleMode) {
-    const mobileOpen = [...openPanels].sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)[0];
+    const mobileOpen = [...allPanels.filter((p) => !p.collapsed)].sort(
+      (a, b) => b.lastOpenedAt - a.lastOpenedAt
+    )[0];
     if (!mobileOpen) return null;
     const renderFn = renderers[mobileOpen.id];
     return (
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[15] p-1">
         <div
           data-mx-modal="window"
+          data-mx-osdock-panel-id={mobileOpen.id}
           className="mx-window pointer-events-auto w-full h-[46vh] flex flex-col overflow-hidden text-[var(--mx-card-fg)]"
         >
           <div className="flex items-center justify-between gap-2 px-3 py-1.5 shrink-0 border-b border-[var(--mx-divider,var(--mx-card-border))]">
@@ -296,6 +270,17 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
     );
   }
 
+  // Hauptbühne rendert 'grid' + 'full-stage'; 'left-column' & 'right-column' stehen in OsDockSideColumnHost!
+  const centerPanels = allPanels.filter((p) => {
+    const r = p.realm ?? 'grid';
+    return r === 'grid' || r === 'full-stage';
+  });
+  const openGridPanels = centerPanels.filter((p) => !p.collapsed && (p.realm ?? 'grid') === 'grid');
+  const fullStagePanel = [...centerPanels]
+    .filter((p) => !p.collapsed && p.realm === 'full-stage')
+    .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)[0];
+  const collapsedPanels = centerPanels.filter((p) => p.collapsed);
+
   const collapsedByZone: Record<OsDockZoneId, OsDockPanelRegistration[]> = {
     'center-top': [],
     'center-bottom': [],
@@ -306,10 +291,13 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
     collapsedByZone[p.zone]?.push(p);
   }
 
+  const previewGridRect =
+    activeDragFeedback?.outcome.kind === 'grid-place' ? activeDragFeedback.outcome.rect : null;
+
   return (
-    <div ref={stageRef} className="pointer-events-none absolute inset-0 z-[15] p-2">
-      {/* Gestrichelte Design-Rasterlinien & Ziel-Vorschau – NUR sichtbar beim Ziehen/Vergrößern */}
-      {interaction && (
+    <div ref={stageElRef} className="pointer-events-none absolute inset-0 z-[15] p-2">
+      {/* Gestrichelte Design-Rasterlinien & Ziel-Vorschau beim Ziehen ins Raster */}
+      {activeDragFeedback && (
         <div
           style={{
             gridTemplateColumns: `repeat(${stageGrid.cols}, minmax(0, 1fr))`,
@@ -324,21 +312,18 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
               style={{
                 background: 'transparent',
                 borderRadius: 16,
-                border: '1px dashed color-mix(in srgb, var(--lumina-accent) 45%, transparent)',
+                border: '1px dashed color-mix(in srgb, var(--lumina-accent) 42%, transparent)',
               }}
             />
           ))}
-
-          {/* Ziel-Vorschau-Kachel (oder ausgeblendet, wenn gerade zusammengefaltet wird) */}
-          {!interaction.collapseWall && (
+          {previewGridRect && (
             <div
-              data-mx-tint="grid-ghost"
               style={{
-                gridColumn: `${interaction.previewRect.col + 1} / span ${interaction.previewRect.colSpan}`,
-                gridRow: `${interaction.previewRect.row + 1} / span ${interaction.previewRect.rowSpan}`,
+                gridColumn: `${previewGridRect.col + 1} / span ${previewGridRect.colSpan}`,
+                gridRow: `${previewGridRect.row + 1} / span ${previewGridRect.rowSpan}`,
                 borderRadius: 16,
-                background: 'color-mix(in srgb, var(--lumina-accent) 14%, transparent)',
-                border: '2px dashed color-mix(in srgb, var(--lumina-accent) 85%, transparent)',
+                background: 'color-mix(in srgb, var(--lumina-accent) 15%, transparent)',
+                border: '2px dashed color-mix(in srgb, var(--lumina-accent) 88%, transparent)',
                 boxShadow: '0 0 18px color-mix(in srgb, var(--lumina-accent) 35%, transparent)',
               }}
               className="transition-all duration-100"
@@ -347,22 +332,7 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
         </div>
       )}
 
-      {/* Leuchtstreifen-Vorschau an der Wand, wenn die Kapsel gegen den Rand gedrückt wird */}
-      {interaction?.collapseWall && (
-        <div
-          className={`pointer-events-none absolute z-50 rounded-full bg-[var(--lumina-accent)] shadow-[0_0_22px_var(--lumina-accent)] transition-all duration-100 ${
-            interaction.collapseWall === 'center-left'
-              ? 'left-1 top-1/2 -translate-y-1/2 w-2.5 h-36'
-              : interaction.collapseWall === 'center-right'
-              ? 'right-1 top-1/2 -translate-y-1/2 w-2.5 h-36'
-              : interaction.collapseWall === 'center-top'
-              ? 'top-1 left-1/2 -translate-x-1/2 h-2.5 w-44'
-              : 'bottom-1 left-1/2 -translate-x-1/2 h-2.5 w-44'
-          }`}
-        />
-      )}
-
-      {/* Echte 2D-Kachel-Bühne für alle offenen Kapseln (100 % überlappungsfrei) */}
+      {/* Überlappungsfreie 2D-Kachel-Bühne */}
       <div
         style={{
           gridTemplateColumns: `repeat(${stageGrid.cols}, minmax(0, 1fr))`,
@@ -370,11 +340,11 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
         }}
         className="pointer-events-none relative z-30 grid w-full h-full gap-2"
       >
-        {openPanels.map((panel) => {
+        {openGridPanels.map((panel) => {
           const renderFn = renderers[panel.id];
           if (!renderFn) return null;
           const rect = resolvePanelRect(panel);
-          const isBeingMoved = interaction?.panelId === panel.id;
+          const isBeingMoved = activeDragFeedback?.panelId === panel.id;
 
           return (
             <div
@@ -383,7 +353,9 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
                 gridColumn: `${rect.col + 1} / span ${rect.colSpan}`,
                 gridRow: `${rect.row + 1} / span ${rect.rowSpan}`,
               }}
-              className={`pointer-events-none min-w-0 min-h-0 flex ${isBeingMoved ? 'opacity-65 scale-[0.99]' : ''} transition-opacity`}
+              className={`pointer-events-none min-w-0 min-h-0 flex ${
+                isBeingMoved ? 'opacity-65 scale-[0.99]' : ''
+              } transition-opacity`}
             >
               <OsDockSnapFrame
                 panel={panel}
@@ -393,9 +365,20 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
                 onEdgePointerDown={(dir, e) => startEdgeResize(panel, dir, e)}
                 onEdgeContextMenu={(dir) => stepPanelGridEdge(panel.id, dir, 'shrink')}
                 onStepDirection={(dir) => stepPanelGridEdge(panel.id, dir, 'grow')}
-                isMaximized={rect.col === 0 && rect.row === 0 && rect.colSpan >= stageGrid.cols && rect.rowSpan >= stageGrid.rows}
-              onToggleMaximize={() => togglePanelMaximize(panel.id)}
-              onCollapseToStrip={() => toggleCollapse(panel.id, true)}
+                onSelectRealm={(r) => setPanelRealm(panel.id, r)}
+                onSpawnInstance={
+                  defaultOsDockAppRegistry.kannNeueInstanzSpawnen(panel.id)
+                    ? () => {
+                        defaultOsDockAppRegistry.spawneNeueInstanz(panel.id);
+                      }
+                    : undefined
+                }
+                onSendToChat={() =>
+                  defaultOsDockAppRegistry.sendeFensterAnChat(panel.id, panel.title, panel.icon)
+                }
+                isMaximized={false}
+                onToggleMaximize={() => togglePanelMaximize(panel.id)}
+                onCollapseToStrip={() => toggleCollapse(panel.id, true)}
                 onClose={() => closePanel(panel.id)}
               >
                 {renderFn({
@@ -414,9 +397,53 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
         })}
       </div>
 
+      {/* Vollbühne ('full-stage'): 100 % des Hauptteils mit demselben ziehbaren OsDockSnapFrame */}
+      {fullStagePanel && renderers[fullStagePanel.id] && (
+        <div className="pointer-events-none absolute inset-1.5 z-40 flex">
+          <OsDockSnapFrame
+            panel={fullStagePanel}
+            boxSizeClass="w-full h-full"
+            onHeaderPointerDown={(e) => startMoveDrag(e, fullStagePanel, false)}
+            onBodyPointerDown={(e) => startMoveDrag(e, fullStagePanel, true)}
+            onEdgePointerDown={(dir, e) => startEdgeResize(fullStagePanel, dir, e)}
+            onEdgeContextMenu={() => togglePanelMaximize(fullStagePanel.id)}
+            onStepDirection={() => togglePanelMaximize(fullStagePanel.id)}
+            onSelectRealm={(r) => setPanelRealm(fullStagePanel.id, r)}
+            onSpawnInstance={
+                  defaultOsDockAppRegistry.kannNeueInstanzSpawnen(fullStagePanel.id)
+                    ? () => {
+                        defaultOsDockAppRegistry.spawneNeueInstanz(fullStagePanel.id);
+                      }
+                    : undefined
+                }
+                onSendToChat={() =>
+              defaultOsDockAppRegistry.sendeFensterAnChat(
+                fullStagePanel.id,
+                fullStagePanel.title,
+                fullStagePanel.icon
+              )
+            }
+            isMaximized={true}
+            onToggleMaximize={() => togglePanelMaximize(fullStagePanel.id)}
+            onCollapseToStrip={() => toggleCollapse(fullStagePanel.id, true)}
+            onClose={() => closePanel(fullStagePanel.id)}
+          >
+            {renderers[fullStagePanel.id]({
+              panel: fullStagePanel,
+              effectiveZone: 'center-top',
+              onCollapseToStrip: () => toggleCollapse(fullStagePanel.id, true),
+              onToggleExpandedSize: () => toggleExpandedSize(fullStagePanel.id),
+              onCloseCompletely: () => closePanel(fullStagePanel.id),
+              onDockToZone: (z, r) => dockToZone(fullStagePanel.id, z, r),
+              onUpdateMeta: (patch) => updatePanelMeta(fullStagePanel.id, patch),
+            })}
+          </OsDockSnapFrame>
+        </div>
+      )}
+
       {/* Eingeklappte Leuchtstreifen an den 4 Außenkanten */}
       {collapsedByZone['center-top'].length > 0 && (
-        <div className="pointer-events-none absolute top-0 inset-x-4 z-40 flex items-start justify-center gap-2">
+        <div className="pointer-events-none absolute top-0 inset-x-4 z-50 flex items-start justify-center gap-2">
           {collapsedByZone['center-top'].map((p) => (
             <OsDockStripItem
               key={p.id}
@@ -431,7 +458,7 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
         </div>
       )}
       {collapsedByZone['center-bottom'].length > 0 && (
-        <div className="pointer-events-none absolute bottom-0 left-4 right-4 z-40 flex items-end justify-start gap-2">
+        <div className="pointer-events-none absolute bottom-0 left-4 right-4 z-50 flex items-end justify-start gap-2">
           {collapsedByZone['center-bottom'].map((p) => (
             <OsDockStripItem
               key={p.id}
@@ -446,7 +473,7 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
         </div>
       )}
       {collapsedByZone['center-left'].length > 0 && (
-        <div className="pointer-events-none absolute left-0 inset-y-4 z-40 flex flex-col items-start justify-center gap-2">
+        <div className="pointer-events-none absolute left-0 inset-y-4 z-50 flex flex-col items-start justify-center gap-2">
           {collapsedByZone['center-left'].map((p) => (
             <OsDockStripItem
               key={p.id}
@@ -461,7 +488,7 @@ export const OsDesktopGridHost: React.FC<OsDesktopGridHostProps> = ({ renderers 
         </div>
       )}
       {collapsedByZone['center-right'].length > 0 && (
-        <div className="pointer-events-none absolute right-0 inset-y-4 z-40 flex flex-col items-end justify-center gap-2">
+        <div className="pointer-events-none absolute right-0 inset-y-4 z-50 flex flex-col items-end justify-center gap-2">
           {collapsedByZone['center-right'].map((p) => (
             <OsDockStripItem
               key={p.id}

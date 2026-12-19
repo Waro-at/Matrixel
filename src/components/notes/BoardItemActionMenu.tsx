@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
+  ArrowRightLeft,
+  ImagePlus,
   Archive,
   ArchiveRestore,
   ArrowUpToLine,
@@ -26,6 +28,8 @@ export interface TodoActionMenuProps {
   onToggleDuePicker: () => void;
   onToggleExpand: () => void;
   onMove: (dir: -1 | 1) => void;
+  onConvertToNote?: () => void;
+  onAttachImage?: () => void;
   onDelete: () => void;
 }
 
@@ -36,6 +40,8 @@ export const TodoActionMenu: React.FC<TodoActionMenuProps> = ({
   onToggleDuePicker,
   onToggleExpand,
   onMove,
+  onConvertToNote,
+  onAttachImage,
   onDelete,
 }) => {
   const { t } = useTranslation();
@@ -78,6 +84,26 @@ export const TodoActionMenu: React.FC<TodoActionMenuProps> = ({
       icon: <ChevronDown className="w-3.5 h-3.5" />,
       onSelect: () => onMove(1),
     },
+    ...(onAttachImage
+      ? [
+          {
+            id: 'attach-img',
+            label: '🖼️ Bild / Screenshot anhängen',
+            icon: <ImagePlus className="w-3.5 h-3.5" />,
+            onSelect: onAttachImage,
+          },
+        ]
+      : []),
+    ...(onConvertToNote
+      ? [
+          {
+            id: 'to-note',
+            label: '📌 In Notiz-Kärtchen umwandeln',
+            icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+            onSelect: onConvertToNote,
+          },
+        ]
+      : []),
     {
       id: 'delete',
       label: t('boardMenu.deleteTodo'),
@@ -128,6 +154,7 @@ export interface NoteActionMenuProps {
   onToggleCollapse: () => void;
   onMove: (dir: -1 | 1 | 'top') => void;
   onToggleArchive: () => void;
+  onConvertToTodo?: () => void;
   onDelete: () => void;
 }
 
@@ -141,6 +168,7 @@ export const NoteActionMenu: React.FC<NoteActionMenuProps> = ({
   onToggleCollapse,
   onMove,
   onToggleArchive,
+  onConvertToTodo,
   onDelete,
 }) => {
   const { t } = useTranslation();
@@ -188,6 +216,16 @@ export const NoteActionMenu: React.FC<NoteActionMenuProps> = ({
       icon: isArchived ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />,
       onSelect: onToggleArchive,
     },
+    ...(onConvertToTodo
+      ? [
+          {
+            id: 'to-todo',
+            label: '☑️ In Aufgabe umwandeln',
+            icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+            onSelect: onConvertToTodo,
+          },
+        ]
+      : []),
     {
       id: 'delete',
       label: t('boardMenu.deleteNote'),

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Globe, Image as ImageIcon, RefreshCw, Sparkles, Star } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { fetchCloudProviderModels } from '../../services/llmClient';
+import type { MxModelEntry } from '../../core/models/ModelRegistry';
+import { MxModelSelector, type MxModelCatalogAdapter } from '../../core/models/MxModelSelector';
 import { EASEL_CLOUD_MODEL_PRESETS } from './easelDb';
 import type { EaselCloudProvider } from './easelTypes';
 import {
@@ -134,165 +136,95 @@ export function EaselCloudModelPicker({
     return { id: cleanVal, label: cleanVal ? cleanVal.split('/').pop() || cleanVal : 'Bildmodell wählen…' };
   }, [liveOptions, provider, value]);
 
-  const curatedOptions = useMemo(() => liveOptions.filter((m) => m.isUserSelected), [liveOptions]);
-  const effectiveCurated = curatedOptions.length > 0 ? curatedOptions : liveOptions;
-  const hasExtraCatalogModels = liveOptions.length > effectiveCurated.length;
+  const curatedCount = useMemo(
+    () => liveOptions.filter((m) => m.isUserSelected).length,
+    [liveOptions]
+  );
+  const visibleCount = curatedCount > 0 ? curatedCount : liveOptions.length;
 
-  const filteredOptions = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (q) {
-      return liveOptions.filter(
-        (m) => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)
-      );
-    }
-    return showAllCatalog ? liveOptions : effectiveCurated;
-  }, [liveOptions, effectiveCurated, query, showAllCatalog]);
+  // Unbenutzte Alt-Variablen aus dem Kopf sicher binden, falls tsconfig noUnusedLocals aktiv ist
+  void query;
+  void setQuery;
+  void showAllCatalog;
+  void setShowAllCatalog;
+  void btnRef;
 
-  const trimmedQuery = query.trim();
-  const canUseCustomModelId =
-    trimmedQuery.length >= 3 &&
-    !trimmedQuery.includes(' ') &&
-    !liveOptions.some((m) => m.id.toLowerCase() === trimmedQuery.toLowerCase());
+  const catalogEntries = useMemo<MxModelEntry[]>(
+    () =>
+      liveOptions.map((m) => ({
+        key: m.id,
+        profileId: 'gemini-cloud',
+        selectModelId: m.id,
+        modelId: m.id,
+        displayName: m.label,
+        providerId: String(provider),
+        providerLabel: String(provider),
+        source: 'cloud',
+        capability: 'image',
+        supportsVision: false,
+        supportsThinking: false,
+        isExperimentalAlias: false,
+        catalogMeta: {
+          isCurated: Boolean(m.isUserSelected),
+          isPreset: Boolean(m.isPreset),
+          priceHint: (m as { priceHint?: string }).priceHint,
+        },
+      })),
+    [liveOptions, provider]
+  );
 
-  const visibleCount = query.trim() || showAllCatalog ? liveOptions.length : effectiveCurated.length;
+  const catalogAdapter = useMemo<MxModelCatalogAdapter>(
+    () => ({
+      entries: catalogEntries,
+      buttonSubtitle:
+        activeOption.id && activeOption.id !== activeOption.label ? activeOption.id : undefined,
+      leadingIcon: <ImageIcon className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />,
+      searchPlaceholder: t('easel.modelPicker.searchPlaceholder'),
+      searchActionSlot: (
+        <button
+          type="button"
+          onClick={() => void loadModels(true)}
+          disabled={loading}
+          title={t('easel.modelPicker.refreshTitle')}
+          className="mx-btn p-2 rounded-xl border shrink-0 disabled:opacity-50 cursor-pointer"
+          style={{ borderColor: 'var(--mx-card-border)' }}
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+        </button>
+      ),
+      curatedFilterLabels: {
+        curated: t('easel.modelPicker.filterCurated'),
+        allPrefix: t('mxModelSelector.tabAll'),
+      },
+      allowCustomModelId: true,
+      onOpenChange: setOpen,
+    }),
+    [catalogEntries, activeOption, loading, loadModels, t]
+  );
+
+  const standardPresetId = (EASEL_CLOUD_MODEL_PRESETS[provider] || [])[0]?.id;
 
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-[11px] opacity-75">
         <span>{t('easel.modelPicker.activeLabel')}</span>
         <span className="font-medium">
-          {loading ? t('easel.modelPicker.loading') : `${visibleCount} Modelle`}
+          {loading ? t('easel.modelPicker.loading') : `${visibleCount} / ${liveOptions.length}`}
         </span>
       </div>
 
-      <MxPillButton
-        buttonRef={btnRef}
-        fullWidth
+      <MxModelSelector
+        value={value}
+        onChange={onChange}
+        capability="image"
         compact={false}
-        active={open}
-        title={activeOption.label}
-        subtitle={activeOption.id && activeOption.id !== activeOption.label ? activeOption.id : undefined}
-        leadingIcon={<ImageIcon className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />}
-        onClick={() => setOpen((prev) => !prev)}
+        fullWidth
+        buttonLabelOverride={activeOption.label}
+        catalogAdapter={catalogAdapter}
+        slotId={`atelier-bild-${provider}`}
+        rememberSelection
+        pinnedModelValue={standardPresetId}
       />
-
-      <MxPortalPopover
-        isOpen={open}
-        onClose={() => setOpen(false)}
-        anchorRef={btnRef}
-        width={350}
-      >
-        <div className="space-y-2 flex flex-col min-h-0 text-xs">
-          <div className="flex items-center gap-1.5">
-            <div className="flex-1 min-w-0">
-              <MxInput
-                value={query}
-                onChange={setQuery}
-                withSearchIcon
-                clearable
-                placeholder={t('easel.modelPicker.searchPlaceholder')}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => void loadModels(true)}
-              disabled={loading}
-              title={t('easel.modelPicker.refreshTitle')}
-              className="mx-btn p-2 rounded-xl border shrink-0 disabled:opacity-50"
-              style={{ borderColor: 'var(--mx-card-border)' }}
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-
-          {hasExtraCatalogModels && !query.trim() && (
-            <div
-              className="grid grid-cols-2 gap-1 p-1 rounded-xl border"
-              style={{
-                backgroundColor: 'var(--mx-surface-bg, var(--mx-card-bg))',
-                borderColor: 'var(--mx-card-border)',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setShowAllCatalog(false)}
-                className={`rounded-lg px-2 py-1 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
-                  !showAllCatalog
-                    ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
-                    : 'opacity-75 hover:opacity-100'
-                }`}
-              >
-                <Star className="w-3 h-3 shrink-0 text-amber-500" />
-                <span className="truncate">{t('easel.modelPicker.filterCurated')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAllCatalog(true)}
-                className={`rounded-lg px-2 py-1 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
-                  showAllCatalog
-                    ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-text)]'
-                    : 'opacity-75 hover:opacity-100'
-                }`}
-              >
-                <Globe className="w-3 h-3 shrink-0" />
-                <span className="truncate">Alle ({liveOptions.length})</span>
-              </button>
-            </div>
-          )}
-
-          <div className="max-h-64 overflow-y-auto space-y-1 pr-0.5">
-            {canUseCustomModelId && (
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(trimmedQuery);
-                  setOpen(false);
-                  setQuery('');
-                }}
-                className="w-full rounded-xl px-2.5 py-1.5 text-left flex items-center justify-between gap-2 font-semibold text-[var(--lumina-accent-text)] hover:bg-black/5 dark:hover:bg-white/6"
-              >
-                <span className="truncate">Eigene Modell-ID nutzen: {trimmedQuery}</span>
-                <Check className="w-3.5 h-3.5 shrink-0" />
-              </button>
-            )}
-
-            {filteredOptions.map((opt) => {
-              const isSelected = opt.id === value;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    onChange(opt.id);
-                    setOpen(false);
-                  }}
-                  className={`w-full rounded-xl px-2.5 py-1.5 text-left flex items-center justify-between gap-2 transition-colors ${
-                    isSelected
-                      ? 'bg-[var(--lumina-accent-soft)] text-[var(--lumina-accent-soft-fg)]'
-                      : 'hover:bg-black/5 dark:hover:bg-white/6'
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold truncate">
-                      {opt.isUserSelected ? (
-                        <Star className="w-3 h-3 shrink-0 text-amber-500 fill-current" />
-                      ) : opt.isPreset ? (
-                        <Sparkles className="w-3 h-3 shrink-0 text-[var(--lumina-accent-text)]" />
-                      ) : null}
-                      <span className="truncate">{opt.label}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[10.5px] opacity-70">
-                      <span className="truncate font-mono">{opt.id}</span>
-                      {opt.priceHint && <span className="shrink-0 font-semibold">{opt.priceHint}</span>}
-                    </div>
-                  </div>
-                  {isSelected && <Check className="w-4 h-4 shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </MxPortalPopover>
     </div>
   );
 }

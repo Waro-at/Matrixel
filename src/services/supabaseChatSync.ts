@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '../supabase';
+import { defaultHeimSyncEchtzeitClient } from './heimSync/HeimSyncEchtzeitClient';
 import type {
   Attachment,
   ChatMessage,
@@ -332,6 +333,59 @@ export function subscribeConversationsSupabase(
       if (!disposed) onError?.(err);
     });
 
+  if (defaultHeimSyncEchtzeitClient.istLokalerHeimSyncEndpunkt()) {
+    const ladeListeFrisch = () => {
+      if (disposed) return;
+      eventChain = eventChain
+        .then(async () => {
+          const list = await fetchConversationsOnceSupabase(uid);
+          if (disposed) return;
+          itemsById.clear();
+          for (const item of list) {
+            itemsById.set(item.id, item);
+          }
+          emitSorted();
+        })
+        .catch((err) => {
+          if (!disposed) onError?.(err);
+        });
+    };
+
+    const unsubHeim = defaultHeimSyncEchtzeitClient.abonniereImpulse(
+      uid,
+      (impuls) => {
+        if (disposed || impuls.table !== 'conversations') return;
+        if (impuls.id === 'matrixel_notes_todo_board_v2') {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('matrixel:notes-todo-cloud-ping'));
+          }
+          return;
+        }
+        if (
+          impuls.id === '__matrixel_notes_todo_board_v1__' ||
+          impuls.id.startsWith('__wb_vault__') ||
+          impuls.id.startsWith('__img_vault__')
+        ) {
+          return;
+        }
+        if (impuls.eventType === 'DELETE') {
+          if (itemsById.delete(impuls.id)) {
+            clearConversationSyncWatermark(uid, impuls.id, 'supabase');
+            emitSorted();
+          }
+          return;
+        }
+        ladeListeFrisch();
+      },
+      ladeListeFrisch
+    );
+
+    return () => {
+      disposed = true;
+      unsubHeim();
+    };
+  }
+
   const channelName = `matrixel-sync-convs-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const channel = client
     .channel(channelName)
@@ -446,6 +500,44 @@ export function subscribeConversationMessagesSupabase(
       if (!disposed) onError?.(err);
     }
   })();
+
+  if (defaultHeimSyncEchtzeitClient.istLokalerHeimSyncEndpunkt()) {
+    const ladeNachrichtenDelta = () => {
+      if (disposed) return;
+      eventChain = eventChain
+        .then(async () => {
+          const delta = await fetchConversationMessagesDeltaOnceSupabase(uid, safeConvId, {
+            hasLocalMessages: true,
+          });
+          if (disposed) return;
+          if (delta.upserted.length > 0 || delta.removedIds.length > 0) {
+            onDelta(delta);
+          }
+        })
+        .catch((err) => {
+          if (!disposed) onError?.(err);
+        });
+    };
+
+    const unsubHeim = defaultHeimSyncEchtzeitClient.abonniereImpulse(
+      uid,
+      (impuls) => {
+        if (disposed || impuls.table !== 'messages') return;
+        if (impuls.conversationId && impuls.conversationId !== safeConvId) return;
+        if (impuls.eventType === 'DELETE') {
+          onDelta({ mode: 'delta_append', upserted: [], removedIds: [impuls.id] });
+          return;
+        }
+        ladeNachrichtenDelta();
+      },
+      ladeNachrichtenDelta
+    );
+
+    return () => {
+      disposed = true;
+      unsubHeim();
+    };
+  }
 
   const channelName = `matrixel-sync-msgs-${safeConvId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const channel = client

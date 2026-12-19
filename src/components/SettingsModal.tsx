@@ -98,10 +98,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
 
       <SettingsControlDeckBar
         isLivingRoom={ctrl.isLivingRoom}
+        lebenswelt={ctrl.lebenswelt}
         dockMode={ctrl.dockMode}
         latestChange={ctrl.journalEntries[0] ?? null}
         recentChanges={ctrl.journalEntries}
         onSwitchDepth={ctrl.handleSwitchDepth}
+        onSelectLebenswelt={ctrl.handleSelectLebenswelt}
         onChangeDockMode={ctrl.handleChangeDockMode}
         onUndoLastChange={ctrl.handleUndoLastChange}
         onJumpToCard={ctrl.handleJumpToCard}
@@ -112,6 +114,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
         <SettingsTreeTrunkNav
           activeBranch={ctrl.activeBranch}
           isLivingRoom={ctrl.isLivingRoom}
+          prioritizeAccessibility={ctrl.prioritizeAccessibility}
           conferenceEnabled={ctrl.enabledModules.conference}
           connectedPeersCount={ctrl.p2pStatus.connectedPeers.length}
           branchSummaries={ctrl.branchSummaries}

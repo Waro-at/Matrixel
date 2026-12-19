@@ -28,6 +28,8 @@ html[data-design="lego"] {
   --mx-card-shadow: 0 3px 0 #b4bcc6, inset 0 2px 0 #ffffff;
   --mx-card-highlight: inset 0 2px 0 #ffffff;
   --mx-input-bg: #ffffff;
+  --mx-input-fg: #0f172a;
+  --mx-card-fg: #0f172a;
   --mx-input-border: #9aa4b2;
   --mx-input-shadow: inset 0 2px 3px rgba(15, 23, 42, 0.12);
   --mx-btn-primary-bg: linear-gradient(

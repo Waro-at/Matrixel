@@ -11,11 +11,13 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import type { NotesTodoCategory, TodoItem } from '../../services/notesTodoStorage';
+import type { NotesTodoCategory, TodoImageAttachment, TodoItem } from '../../services/notesTodoStorage';
+import { BOARD_TODO_TAGS, type TodoFilterMode } from './NotesBoardHelpers';
 import { BoardTodoItemCard } from './BoardTodoItemCard';
 
 export interface BoardTodoColumnProps {
   mobileSection: 'both' | 'todos' | 'notes';
+  isCompactColumn?: boolean;
   activeCategory: NotesTodoCategory;
   categories: NotesTodoCategory[];
   totalCount: number;
@@ -24,11 +26,14 @@ export interface BoardTodoColumnProps {
   progressPct: number;
   newTodoText: string;
   newTodoImportant: boolean;
+  newTodoTags?: string[];
+  setNewTodoTags?: React.Dispatch<React.SetStateAction<string[]>>;
+  handleToggleTodoTag?: (todoId: string, tagId: string) => void;
   newTodoDueAt: number | undefined;
   newTodoDueBadge: { label: string; isOverdue?: boolean; isDueSoon?: boolean } | null;
   showNewTodoDueMenu: boolean;
   todoSearch: string;
-  todoFilter: 'all' | 'important' | 'due';
+  todoFilter: TodoFilterMode;
   hideCompletedTodos: boolean;
   sortedTodos: TodoItem[];
   hasAnyDescriptions: boolean;
@@ -46,7 +51,7 @@ export interface BoardTodoColumnProps {
   setNewTodoDueAt: (val: number | undefined) => void;
   setShowNewTodoDueMenu: React.Dispatch<React.SetStateAction<boolean>>;
   setTodoSearch: (val: string) => void;
-  setTodoFilter: (val: 'all' | 'important' | 'due') => void;
+  setTodoFilter: (val: TodoFilterMode) => void;
   setHideCompletedTodos: React.Dispatch<React.SetStateAction<boolean>>;
   setTodoTitleDraft: (val: string) => void;
   setTodoDescDraft: (val: string) => void;
@@ -69,10 +74,15 @@ export interface BoardTodoColumnProps {
   handleSnoozeTodo: (categoryId: string, todoId: string, minutes: number) => void;
   handleDropTodoOn: (targetTodoId: string) => void;
   requestBrowserNotificationPermission: () => void;
+  handleConvertTodoToNote?: (todoId: string) => void;
+  handleAttachTodoImage?: (todoId: string, file: File) => void;
+  handleRemoveTodoAttachment?: (todoId: string, attachmentId: string) => void;
+  onPreviewAttachment?: (att: TodoImageAttachment) => void;
 }
 
 export const BoardTodoColumn: React.FC<BoardTodoColumnProps> = ({
   mobileSection,
+  isCompactColumn = false,
   activeCategory,
   categories,
   totalCount,
@@ -81,6 +91,9 @@ export const BoardTodoColumn: React.FC<BoardTodoColumnProps> = ({
   progressPct,
   newTodoText,
   newTodoImportant,
+  newTodoTags = [],
+  setNewTodoTags,
+  handleToggleTodoTag,
   newTodoDueAt,
   newTodoDueBadge,
   showNewTodoDueMenu,
@@ -126,11 +139,16 @@ export const BoardTodoColumn: React.FC<BoardTodoColumnProps> = ({
   handleSnoozeTodo,
   handleDropTodoOn,
   requestBrowserNotificationPermission,
+  handleConvertTodoToNote,
+  handleAttachTodoImage,
+  handleRemoveTodoAttachment,
+  onPreviewAttachment,
 }) => {
+  const effectiveSection = isCompactColumn && mobileSection === 'both' ? 'todos' : mobileSection;
   return (
             <section
-              className={`mx-card flex flex-col rounded-3xl bg-[var(--lumina-surface)]/85 p-5 sm:p-6 shadow-sm ${
-                mobileSection === 'notes' ? 'hidden lg:flex' : 'flex'
+              className={`mx-card flex flex-col rounded-3xl bg-[var(--lumina-surface)]/85 ${isCompactColumn ? 'p-3.5 sm:p-4' : 'p-5 sm:p-6'} shadow-sm ${
+                effectiveSection === 'notes' ? (isCompactColumn ? 'hidden' : 'hidden lg:flex') : 'flex'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
@@ -224,6 +242,23 @@ export const BoardTodoColumn: React.FC<BoardTodoColumnProps> = ({
                     title="Als wichtig markieren (⭐)"
                   >
                     <Star className="w-4 h-4" fill={newTodoImportant ? 'currentColor' : 'none'} />
+                  </button>
+                  <button
+                    type="button"
+                    data-mx-ghost="true"
+                    onClick={() =>
+                      setNewTodoTags?.((prev) =>
+                        prev.includes('idea') ? prev.filter((x) => x !== 'idea') : [...prev, 'idea']
+                      )
+                    }
+                    className={`mx-icon-ghost mx-cmp-icon w-7 h-7 flex items-center justify-center transition-colors shrink-0 text-sm ${
+                      newTodoTags.includes('idea')
+                        ? 'bg-amber-400/25 ring-1 ring-amber-400/60'
+                        : 'opacity-65 hover:opacity-100'
+                    }`}
+                    title="Als 💡 Idee vormerken (oder Text mit 'Idee:' beginnen)"
+                  >
+                    💡
                   </button>
                   <input
                     type="text"
@@ -335,15 +370,19 @@ export const BoardTodoColumn: React.FC<BoardTodoColumnProps> = ({
                 )}
               </form>
 
-              {(totalCount >= 3 || todoSearch || todoFilter !== 'all') && (
+              {(totalCount >= 1 || todoSearch || todoFilter !== 'all') && (
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                  <div className="inline-flex items-center gap-1">
+                  <div className="inline-flex items-center gap-1 flex-wrap">
                     {(
                       [
-                        { id: 'all', label: 'Alle' },
-                        { id: 'important', label: '⭐ Wichtig' },
-                        { id: 'due', label: '⏰ Termine' },
-                      ] as const
+                        { id: 'all' as TodoFilterMode, label: 'Alle' },
+                        { id: 'important' as TodoFilterMode, label: '⭐ Wichtig' },
+                        { id: 'due' as TodoFilterMode, label: '⏰ Termine' },
+                        ...BOARD_TODO_TAGS.map((tg) => ({
+                          id: tg.filterId,
+                          label: `${tg.emoji} ${tg.label}`,
+                        })),
+                      ]
                     ).map((f) => (
                       <button
                         key={f.id}
@@ -419,6 +458,7 @@ export const BoardTodoColumn: React.FC<BoardTodoColumnProps> = ({
                       handleStartEditTodo={handleStartEditTodo}
                       handleSaveTodoEdit={handleSaveTodoEdit}
                       handleToggleTodoImportant={handleToggleTodoImportant}
+                      handleToggleTodoTag={handleToggleTodoTag}
                       handleDeleteTodo={handleDeleteTodo}
                       handleMoveTodo={handleMoveTodo}
                       handleMoveTodoToOtherCategory={handleMoveTodoToOtherCategory}
@@ -426,6 +466,10 @@ export const BoardTodoColumn: React.FC<BoardTodoColumnProps> = ({
                       handleSnoozeTodo={handleSnoozeTodo}
                       handleDropTodoOn={handleDropTodoOn}
                       requestBrowserNotificationPermission={requestBrowserNotificationPermission}
+                      handleConvertTodoToNote={handleConvertTodoToNote}
+                      handleAttachTodoImage={handleAttachTodoImage}
+                      handleRemoveTodoAttachment={handleRemoveTodoAttachment}
+                      onPreviewAttachment={onPreviewAttachment}
                     />
                   ))
                 )}

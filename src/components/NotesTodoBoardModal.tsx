@@ -1,3 +1,7 @@
+import {
+  BoardAttachmentLightbox,
+  useBoardContainerMode,
+} from './notes/useBoardContainerMode';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   formatTodoDueBadge,
@@ -7,6 +11,7 @@ import {
   type NoteCard,
   type NoteCardColor,
   type NotesTodoCategory,
+  type TodoImageAttachment,
   type NotesTodoSyncStatus,
   type TodoItem,
 } from '../services/notesTodoStorage';
@@ -22,6 +27,7 @@ import {
   NOTE_LAYOUT_STORAGE_KEY,
   NOTE_SORT_STORAGE_KEY,
   NotesBoardSortHelper,
+  type TodoFilterMode,
   type NoteSortMode,
   type NoteViewLayout,
   type NotesTodoBoardModalProps,
@@ -45,11 +51,12 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
 
   const [newTodoText, setNewTodoText] = useState('');
   const [newTodoImportant, setNewTodoImportant] = useState(false);
+  const [newTodoTags, setNewTodoTags] = useState<string[]>([]);
   const [newTodoDueAt, setNewTodoDueAt] = useState<number | undefined>(undefined);
   const [showNewTodoDueMenu, setShowNewTodoDueMenu] = useState(false);
 
   const [todoSearch, setTodoSearch] = useState('');
-  const [todoFilter, setTodoFilter] = useState<'all' | 'important' | 'due'>('all');
+  const [todoFilter, setTodoFilter] = useState<TodoFilterMode>('all');
 
   const [expandedTodoIds, setExpandedTodoIds] = useState<Record<string, boolean>>({});
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
@@ -104,6 +111,8 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
   const [backupToast, setBackupToast] = useState<string | null>(null);
   const [confirmDeleteListId, setConfirmDeleteListId] = useState<string | null>(null);
   const [zenMode, setZenMode] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<TodoImageAttachment | null>(null);
+  const { containerRef, isCompactColumn } = useBoardContainerMode(isOpen, mobileSection, setMobileSection);
 
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
   const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -176,6 +185,12 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     handleImportBackupJson,
     handleSendListToChat,
     toggleZenBoard,
+    handleConvertTodoToNote,
+    handleConvertNoteToTodo,
+    handleMergeActiveCategoryInto,
+    handleAttachTodoImage,
+    handleRemoveTodoAttachment,
+    handleToggleTodoTag,
   } = useNotesBoardTodoAndListActions({
     categories,
     activeCategory,
@@ -191,6 +206,8 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     renameListIcon,
     newTodoText,
     newTodoImportant,
+    newTodoTags,
+    setNewTodoTags,
     newTodoDueAt,
     editingTodoId,
     todoTitleDraft,
@@ -231,30 +248,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
   const openCount = Math.max(0, totalCount - completedCount);
   const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
-  const qTodo = todoSearch.trim().toLowerCase();
-  const sortedTodos = activeCategory
-    ? [...activeCategory.todos]
-        .map((t, idx) => ({ t, idx }))
-        .filter(({ t }) => {
-          if (hideCompletedTodos && t.done) return false;
-          if (todoFilter === 'important' && !t.important) return false;
-          if (todoFilter === 'due' && !t.dueAt && !t.snoozedUntil) return false;
-          if (qTodo) {
-            const inTitle = t.text.toLowerCase().includes(qTodo);
-            const inDesc = (t.description || '').toLowerCase().includes(qTodo);
-            if (!inTitle && !inDesc) return false;
-          }
-          return true;
-        })
-        .sort((a, b) => {
-          if (a.t.done !== b.t.done) return a.t.done ? 1 : -1;
-          const oa = typeof a.t.sortOrder === 'number' ? a.t.sortOrder : a.idx * 10;
-          const ob = typeof b.t.sortOrder === 'number' ? b.t.sortOrder : b.idx * 10;
-          if (oa !== ob) return oa - ob;
-          return a.idx - b.idx;
-        })
-        .map(({ t }) => t)
-    : [];
+  const sortedTodos = NotesBoardSortHelper.filterAndSortTodos(activeCategory, { hideCompletedTodos, todoFilter, todoSearch });
 
   const todosWithDescription = sortedTodos.filter((t) => Boolean(t.description?.trim()));
   const hasAnyDescriptions = todosWithDescription.length > 0;
@@ -276,31 +270,12 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
     }
   };
 
-  // Sortier-Helfer für Notizen innerhalb ihrer Sektion
-  const sortNoteList = (items: Array<{ n: NoteCard; idx: number }>): NoteCard[] =>
-    NotesBoardSortHelper.sortNotes(items, noteSortMode);
-
-  const allIndexedNotes = activeCategory
-    ? activeCategory.notes.map((n, idx) => ({ n, idx }))
-    : [];
-
-  const matchingNotes = allIndexedNotes.filter(({ n }) => {
-    const q = noteSearch.trim().toLowerCase();
-    if (q && !n.title.toLowerCase().includes(q) && !n.content.toLowerCase().includes(q)) {
-      return false;
-    }
-    if (noteFilterImportant && !(n.important || n.pinned)) return false;
-    if (noteFilterColor !== 'all' && (n.color ?? 'default') !== noteFilterColor) return false;
-    return true;
+  const { importantNotes, regularNotes, archivedNotes } = NotesBoardSortHelper.partitionAndSortNotes(activeCategory, {
+    noteSearch,
+    noteFilterImportant,
+    noteFilterColor,
+    noteSortMode,
   });
-
-  const importantNotes = sortNoteList(
-    matchingNotes.filter(({ n }) => !n.archived && Boolean(n.important || n.pinned))
-  );
-  const regularNotes = sortNoteList(
-    matchingNotes.filter(({ n }) => !n.archived && !n.important && !n.pinned)
-  );
-  const archivedNotes = sortNoteList(matchingNotes.filter(({ n }) => Boolean(n.archived)));
 
   const applyNewTodoOrder = (orderedVisibleIds: string[]) => {
     if (!activeCategory) return;
@@ -423,10 +398,13 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       handleMoveNoteInSection={handleMoveNoteInSection}
       handleMoveNoteToOtherCategory={handleMoveNoteToOtherCategory}
       handleDropNoteOn={handleDropNoteOn}
+      handleConvertNoteToTodo={handleConvertNoteToTodo}
     />
   );
   const boardInner = (
     <div
+      ref={containerRef}
+      data-mx-ki-locked={!activeCategory.aiVisible ? 'true' : undefined}
       className={
         embeddedStage
           ? 'w-full h-full flex flex-col bg-[var(--lumina-bg)] text-[var(--lumina-text)] overflow-hidden'
@@ -437,6 +415,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       {/* Kopfzeile: Wischbare Listen-Reiter mit Zählern + Live-Sync-Pille + KI-Zugriff */}
       <BoardHeaderBar
         embeddedStage={embeddedStage}
+        isCompactColumn={isCompactColumn}
         onClose={onClose}
         onRequestChatSheet={onRequestChatSheet}
         activeCategory={activeCategory}
@@ -462,6 +441,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
 
       <BoardSubHeaderBar
         embeddedStage={embeddedStage}
+        isCompactColumn={isCompactColumn}
         onRequestChatSheet={onRequestChatSheet}
         activeCategory={activeCategory}
         activeCatIndex={activeCatIndex}
@@ -486,6 +466,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
         handleCommitRenameList={handleCommitRenameList}
         handleMoveCategoryTab={handleMoveCategoryTab}
         handleDeleteList={handleDeleteList}
+        handleMergeActiveCategoryInto={handleMergeActiveCategoryInto}
         handleImportBackupJson={handleImportBackupJson}
         handleExportBackupJson={handleExportBackupJson}
         handleSendListToChat={handleSendListToChat}
@@ -495,10 +476,11 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
       />
       {/* Hauptbühne */}
       {activeCategory && (
-        <div className="flex-1 overflow-y-auto px-4 sm:px-7 pb-7 pt-1">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <div className={`flex-1 overflow-y-auto ${isCompactColumn ? 'px-3 pb-5' : 'px-4 sm:px-7 pb-7'} pt-1`}>
+          <div className={isCompactColumn ? 'grid grid-cols-1 gap-4 items-start' : 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'}>
             <BoardTodoColumn
               mobileSection={mobileSection}
+              isCompactColumn={isCompactColumn}
               activeCategory={activeCategory}
               categories={categories}
               totalCount={totalCount}
@@ -507,6 +489,9 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
               progressPct={progressPct}
               newTodoText={newTodoText}
               newTodoImportant={newTodoImportant}
+            newTodoTags={newTodoTags}
+            setNewTodoTags={setNewTodoTags}
+            handleToggleTodoTag={handleToggleTodoTag}
               newTodoDueAt={newTodoDueAt}
               newTodoDueBadge={newTodoDueBadge}
               showNewTodoDueMenu={showNewTodoDueMenu}
@@ -552,11 +537,16 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
               handleSnoozeTodo={handleSnoozeTodo}
               handleDropTodoOn={handleDropTodoOn}
               requestBrowserNotificationPermission={requestBrowserNotificationPermission}
+              handleConvertTodoToNote={handleConvertTodoToNote}
+              handleAttachTodoImage={handleAttachTodoImage}
+              handleRemoveTodoAttachment={handleRemoveTodoAttachment}
+              onPreviewAttachment={setPreviewAttachment}
             />
 
             <BoardNotesPinwall
               activeCategory={activeCategory}
               mobileSection={mobileSection}
+              isCompactColumn={isCompactColumn}
               noteSearch={noteSearch}
               noteFilterImportant={noteFilterImportant}
               noteFilterColor={noteFilterColor}
@@ -580,6 +570,7 @@ export const NotesTodoBoardModal: React.FC<NotesTodoBoardModalProps> = ({
           </div>
         </div>
       )}
+      <BoardAttachmentLightbox attachment={previewAttachment} onClose={() => setPreviewAttachment(null)} />
     </div>
   );
 
