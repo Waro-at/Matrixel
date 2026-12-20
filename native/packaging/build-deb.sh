@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -e
-VERSION="2.38.0"
+VERSION="2.38.1"
 ARCH="$(dpkg --print-architecture)"
 ROOT_DIR="/home/matrixel/Matrixel"
 NATIVE_DIR="$ROOT_DIR/native"
@@ -57,7 +57,7 @@ Installed-Size: ${INSTALLED_KB}
 Depends: libc6, libstdc++6, libsqlite3-0, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6qml6, libqt6quick6, libqt6network6t64 | libqt6network6, libqt6dbus6t64 | libqt6dbus6, libqt6waylandcompositor6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtwayland-compositor
 Recommends: speech-dispatcher, alsa-utils
 Maintainer: Walter & Matrixel Open-Source Team <opensource@matrixel.local>
-Description: Matrixel Native OS v2.38.0 (0%-Browser C++20 / Qt6 Vulkan / Wayland)
+Description: Matrixel Native OS v2.38.1 (0%-Browser C++20 / Qt6 Vulkan / Wayland)
  Freies, modulares Open-Source-KI-Betriebssystem in reinem C++20/Qt6 mit
  eigenem eingebettetem Wayland-Compositor (wayland-matrixel-0), SQLite3-WAL-Tresor,
  0-Euro-Ollama-Orchester, C++20-Datenschutz-Zoellner, Skizzenatelier,

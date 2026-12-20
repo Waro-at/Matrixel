@@ -735,24 +735,23 @@ export function adjustMemoryForDeletedMessage(
   let affectedBlockId: string | undefined;
   const nextBlocks: MemorySummaryBlock[] = [];
 
+  // DB-Gesetz: Interne msgIndex (indexNr) verbleibender Nachrichten sind unveränderlich!
+  // Nachfolgende Blöcke behalten daher exakt ihre fromMsgIndex..toMsgIndex.
   for (const block of memory.summaryBlocks) {
-    if (deletedMsgIndex < block.fromMsgIndex) {
+    if (deletedMsgIndex >= block.fromMsgIndex && deletedMsgIndex <= block.toMsgIndex) {
+      if (block.fromMsgIndex === block.toMsgIndex) {
+        changed = true;
+        continue;
+      }
       changed = true;
+      affectedBlockId = block.id;
       nextBlocks.push({
         ...block,
-        fromMsgIndex: block.fromMsgIndex - 1,
-        toMsgIndex: block.toMsgIndex - 1,
+        fromMsgIndex:
+          deletedMsgIndex === block.fromMsgIndex ? block.fromMsgIndex + 1 : block.fromMsgIndex,
+        toMsgIndex:
+          deletedMsgIndex === block.toMsgIndex ? block.toMsgIndex - 1 : block.toMsgIndex,
       });
-    } else if (deletedMsgIndex >= block.fromMsgIndex && deletedMsgIndex <= block.toMsgIndex) {
-      changed = true;
-      const nextTo = block.toMsgIndex - 1;
-      if (nextTo >= block.fromMsgIndex) {
-        affectedBlockId = block.id;
-        nextBlocks.push({
-          ...block,
-          toMsgIndex: nextTo,
-        });
-      }
     } else {
       nextBlocks.push(block);
     }
@@ -827,16 +826,115 @@ export function truncateMemoryAfterIndex(
   };
 }
 
+export interface MemoryAlignmentDiagnostics {
+  memory: ConversationMemory;
+  repaired: boolean;
+  reason?: string;
+}
+
+/**
+ * Gedächtnis-Wächter beim Chat-Eintritt, nach Abspaltung & vor Payload-Bau:
+ * 1) Stellt sicher, dass immer ein aktives Memory (Sliding-Window 20 / Chunk 10) existiert.
+ * 2) Erkennt Offset-Drifts (z.B. Nachrichten wurden 1..350 neu nummeriert, aber summaryBlocks
+ *    stehen noch auf Mutter-Chat-Indizes 2218..2540) und verschiebt die Blöcke verlustfrei mit!
+ * 3) Kappt verwaiste lastCompressedMsgIndex-Werte oberhalb des tatsächlichen Nachrichtenbestands.
+ */
+export function sanitizeAndAlignConversationMemory(
+  messages: ChatMessage[],
+  memory?: ConversationMemory
+): MemoryAlignmentDiagnostics {
+  const base = createDefaultMemory(memory);
+  const indexed = ensureMessageIndices(messages, { preserveBaseOffset: true });
+  const real = indexed.filter((m) => m.type !== 'system_notice' && !m.isError);
+  if (real.length === 0) {
+    if (base.lastCompressedMsgIndex > 0 && base.summaryBlocks.length === 0) {
+      return {
+        memory: { ...base, lastCompressedMsgIndex: 0 },
+        repaired: true,
+        reason: 'empty-chat-reset',
+      };
+    }
+    return { memory: base, repaired: !memory };
+  }
+
+  const firstMsgIdx = real[0]?.msgIndex ?? 1;
+  const lastMsgIdx = real[real.length - 1]?.msgIndex ?? real.length;
+  let blocks = [...(base.summaryBlocks ?? [])]
+    .filter((b) => typeof b.fromMsgIndex === 'number' && typeof b.toMsgIndex === 'number')
+    .sort((a, b) => a.fromMsgIndex - b.fromMsgIndex);
+
+  let repaired = !memory;
+  let reason: string | undefined = !memory ? 'initialized-default-memory' : undefined;
+  let nextLastComp = Math.max(0, Math.floor(base.lastCompressedMsgIndex || 0));
+
+  if (blocks.length > 0) {
+    const firstBlkStart = blocks[0]!.fromMsgIndex;
+    const lastBlkEnd = blocks[blocks.length - 1]!.toMsgIndex;
+
+    // Fall A: Nachrichten wurden auf 1..N re-indiziert, Blöcke hängen noch auf hohem Mutter-Offset (z.B. 2218..2540 vs 1..350)
+    if (firstBlkStart > lastMsgIdx || lastBlkEnd > lastMsgIdx + 5) {
+      const shift = firstBlkStart - firstMsgIdx;
+      const shiftedBlocks = blocks
+        .map((b) => ({
+          ...b,
+          fromMsgIndex: b.fromMsgIndex - shift,
+          toMsgIndex: b.toMsgIndex - shift,
+        }))
+        .filter((b) => b.toMsgIndex >= firstMsgIdx && b.fromMsgIndex <= lastMsgIdx);
+
+      if (shiftedBlocks.length > 0 && shiftedBlocks[shiftedBlocks.length - 1]!.toMsgIndex <= lastMsgIdx) {
+        blocks = shiftedBlocks;
+        nextLastComp = shiftedBlocks[shiftedBlocks.length - 1]!.toMsgIndex;
+        repaired = true;
+        reason = `shifted-mother-offset(-${shift})`;
+      } else {
+        blocks = [];
+        nextLastComp = 0;
+        repaired = true;
+        reason = 'cleared-out-of-bounds-blocks';
+      }
+    } else if (nextLastComp > lastMsgIdx || nextLastComp < lastBlkEnd) {
+      // Fall B: lastCompressedMsgIndex stimmt nicht mit dem letzten gültigen Blockende überein
+      const clamped = Math.min(lastMsgIdx, Math.max(nextLastComp > lastMsgIdx ? 0 : nextLastComp, lastBlkEnd));
+      if (clamped !== nextLastComp) {
+        nextLastComp = clamped;
+        repaired = true;
+        reason = 'aligned-lastCompressed-to-blocks';
+      }
+    }
+  } else if (nextLastComp > lastMsgIdx) {
+    // Keine Blöcke vorhanden, aber verwaistes hohes lastCompressedMsgIndex -> auf 0 zurücksetzen!
+    nextLastComp = 0;
+    repaired = true;
+    reason = 'reset-orphan-lastCompressed';
+  }
+
+  if (!repaired) {
+    return { memory: base, repaired: false };
+  }
+
+  return {
+    memory: {
+      ...base,
+      summaryBlocks: blocks,
+      lastCompressedMsgIndex: nextLastComp,
+    },
+    repaired: true,
+    reason,
+  };
+}
+
 export function getUncompressedMessages(
   messages: ChatMessage[],
   memory: ConversationMemory
 ): ChatMessage[] {
+  const alignedMemory = sanitizeAndAlignConversationMemory(messages, memory).memory;
   const indexed = ensureMessageIndices(messages, { preserveBaseOffset: true });
-  const blocks = [...(memory?.summaryBlocks ?? [])].sort(
+  const blocks = [...(alignedMemory?.summaryBlocks ?? [])].sort(
     (a, b) => a.fromMsgIndex - b.fromMsgIndex
   );
   const firstBlockStart = blocks.length > 0 ? blocks[0].fromMsgIndex : 1;
-  const lastCompressed = Math.max(0, memory?.lastCompressedMsgIndex ?? 0);
+  const lastCompressed = Math.max(0, alignedMemory?.lastCompressedMsgIndex ?? 0);
   return indexed.filter((m) => {
     if (m.type === 'system_notice' || m.isError) return false;
     const idx = m.msgIndex ?? 0;
@@ -1800,6 +1898,11 @@ export function buildMemoryPayload(
     return out;
   };
 
+  const alignedForPayload = memory
+    ? sanitizeAndAlignConversationMemory(realMessages, memory).memory
+    : undefined;
+  memory = alignedForPayload;
+
   if (!memory || !memory.enabled) {
     return {
       effectiveSystemPrompt: attachGlobalSection(baseSystemPrompt),
@@ -2153,6 +2256,7 @@ export async function compressMemoryChunk(params: {
       messages: payloadMessages,
       currentStyleAndFacts: params.currentStyleAndFacts,
       utilityModel: params.utilityModel,
+      fallbackActiveModel: params.fallbackActiveModel,
       mode: params.mode ?? 'chunk',
       language: activeLanguage,
       ...(params.recalledTopics && params.recalledTopics.length > 0

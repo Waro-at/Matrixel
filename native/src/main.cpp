@@ -85,7 +85,7 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Matrixel Native OS"));
     app.setOrganizationName(QStringLiteral("Matrixel"));
-    app.setApplicationVersion(QStringLiteral("2.38.0"));
+    app.setApplicationVersion(QStringLiteral("2.38.1"));
 
     if (!qEnvironmentVariableIsEmpty("DISPLAY")) {
         QProcess::startDetached(QStringLiteral("setxkbmap"), {sysKeyLayout});

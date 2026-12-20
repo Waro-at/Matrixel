@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(matrixel-native VERSION 2.38.0 LANGUAGES CXX)
+project(matrixel-native VERSION 2.38.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

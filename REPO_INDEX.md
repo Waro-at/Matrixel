@@ -1,22 +1,22 @@
 # Matrixel-OS Repo-Inhaltsverzeichnis (Auto-Build)
 
-Stand: 20.12.2026, 19:26:16 | Dateien: **498** | OOP-Dateien: **159** | Monolithen (>600Z): **46**
+Stand: 20.12.2026, 20:22:32 | Dateien: **498** | OOP-Dateien: **159** | Monolithen (>600Z): **46**
 
 ## 1. Monolithen (> 600 Zeilen – Aufräum-Liste)
 - `src/App.tsx` (**3857 Zeilen**)
 - `src/services/chatSync.ts` (**2501 Zeilen**)
-- `src/components/MemoryInspectorModal.tsx` (**2427 Zeilen**)
-- `src/services/memoryService.ts` (**2344 Zeilen**)
+- `src/services/memoryService.ts` (**2448 Zeilen**)
+- `src/components/MemoryInspectorModal.tsx` (**2446 Zeilen**)
 - `src/components/Sidebar.tsx` (**2036 Zeilen**)
 - `src/services/supabaseChatSync.ts` (**2027 Zeilen**)
 - `src/hooks/useCloudSyncEngine.ts` (**1856 Zeilen**)
 - `src/services/notesTodoStorage.ts` (**1782 Zeilen**)
 - `server/routes/geminiChatRoute.ts` (**1558 Zeilen**)
 - `src/hooks/useRunGeneration.ts` (**1329 Zeilen**)
-- `src/hooks/useConversationManager.ts` (**1288 Zeilen**)
+- `src/hooks/useMemoryAndModelActions.ts` (**1328 Zeilen**)
+- `src/hooks/useConversationManager.ts` (**1307 Zeilen**)
 - `src/components/settings/SettingsCloudEnginesSection.tsx` (**1286 Zeilen**)
 - `src/modules/easel/easelRuntimeClient.ts` (**1277 Zeilen**)
-- `src/hooks/useMemoryAndModelActions.ts` (**1259 Zeilen**)
 - `src/hooks/useChatSendAndRetry.ts` (**1171 Zeilen**)
 - `src/hooks/useAppPersistenceAndAuth.ts` (**1162 Zeilen**)
 - `server/routes/externalCloudRoutes.ts` (**1161 Zeilen**)
@@ -57,7 +57,7 @@ Stand: 20.12.2026, 19:26:16 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `class BibliothekarQuellenSammler` → `server/memory/BibliothekarQuellenSammler.ts` (362Z)
 - `class BrowserDockApp` → `src/apps/browser/BrowserDockApp.tsx` (434Z)
 - `class ChatAbspaltungsBus` → `src/modules/chatNavigation/ChatAbspaltungsBus.ts` (51Z)
-- `class ChatAbspaltungsEngine` → `src/modules/chatNavigation/ChatAbspaltungsEngine.ts` (334Z)
+- `class ChatAbspaltungsEngine` → `src/modules/chatNavigation/ChatAbspaltungsEngine.ts` (342Z)
 - `class ChatRepository` → `src/core/sync/ChatRepository.ts` (471Z)
 - `class ChatSendScrollLotse` → `src/modules/chatNavigation/ChatSendScrollLotse.ts` (201Z)
 - `class ChatSprungBus` → `src/modules/chatNavigation/ChatSprungBus.ts` (54Z)
@@ -492,7 +492,7 @@ Stand: 20.12.2026, 19:26:16 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `src/components/chatComposer/ComposerActionToolbar.tsx` (478Z) — Exporte: ComposerActionToolbar
 - `src/components/chatComposer/ComposerAttachmentStrip.tsx` (154Z) — Exporte: ComposerAttachmentStrip
 - `src/components/chatComposer/ComposerFooterBar.tsx` (86Z) — Exporte: ComposerFooterBar
-- `src/components/chatComposer/ComposerKiRucksackPill.tsx` (347Z) — Exporte: ComposerKiRucksackPill
+- `src/components/chatComposer/ComposerKiRucksackPill.tsx` (391Z) — Exporte: ComposerKiRucksackPill
 - `src/components/chatComposer/ComposerOptionsHelper.ts` (119Z) — Klassen: ComposerOptionsBuilder | Exporte: buildComposerOptions
 - `src/components/chatComposer/ComposerSendControls.tsx` (93Z) — Exporte: ComposerSendControls
 - `src/components/chatComposer/ComposerStatusBanners.tsx` (389Z) — Exporte: ComposerStatusBanners
@@ -536,7 +536,7 @@ Stand: 20.12.2026, 19:26:16 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `src/components/LuminaMark.tsx` (94Z) — Exporte: LuminaMark
 - `src/components/MarkdownRenderer.tsx` (795Z ⚠️>600Z) — Exporte: MarkdownRenderer
 - `src/components/memory/GlobalArchitectureDirectiveField.tsx` (64Z) — Exporte: GlobalArchitectureDirectiveField
-- `src/components/MemoryInspectorModal.tsx` (2427Z ⚠️>600Z) — Exporte: MemoryInspectorModal
+- `src/components/MemoryInspectorModal.tsx` (2446Z ⚠️>600Z) — Exporte: MemoryInspectorModal
 - `src/components/modals/AppModalsAndWorkbench.tsx` (456Z) — Exporte: AppModalsHost, LazyEaselPane
 - `src/components/MuleHeadIcon.tsx` (83Z) — Exporte: MuleHeadIcon
 - `src/components/notes/BoardHeaderBar.tsx` (335Z) — Exporte: BoardHeaderBar
@@ -703,9 +703,9 @@ Stand: 20.12.2026, 19:26:16 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `src/hooks/useChatSendAndRetry.ts` (1171Z ⚠️>600Z) — Exporte: useChatSendAndRetry
 - `src/hooks/useCloudSyncEngine.ts` (1856Z ⚠️>600Z) — Exporte: useCloudSyncEngine
 - `src/hooks/useConferenceP2PEngine.ts` (873Z ⚠️>600Z) — Exporte: useConferenceP2PEngine
-- `src/hooks/useConversationManager.ts` (1288Z ⚠️>600Z) — Exporte: useConversationManager
+- `src/hooks/useConversationManager.ts` (1307Z ⚠️>600Z) — Exporte: useConversationManager
 - `src/hooks/useLongPress.ts` (75Z) — Exporte: useTouchLongPress
-- `src/hooks/useMemoryAndModelActions.ts` (1259Z ⚠️>600Z) — Exporte: useMemoryAndModelActions
+- `src/hooks/useMemoryAndModelActions.ts` (1328Z ⚠️>600Z) — Exporte: useMemoryAndModelActions
 - `src/hooks/useOnlineStatus.ts` (23Z) — Exporte: useOnlineStatus
 - `src/hooks/usePWAInstall.ts` (61Z) — Exporte: usePWAInstall
 - `src/hooks/useRunGeneration.ts` (1329Z ⚠️>600Z) — Exporte: useRunGeneration
@@ -713,10 +713,10 @@ Stand: 20.12.2026, 19:26:16 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `src/i18n/translations.ts` (182Z) — Exporte: isSupportedLanguageCode, getLanguageOption, detectInitialLanguage, getCurrentAppLanguage, subscribeLocaleDictionaryLoaded, ensureLanguageLoaded, translateKey, ct, isDefaultSystemPrompt, getLocalizedDefaultSystemPrompt, localizePaletteName, localizePaletteSubtitle
 - `src/main.tsx` (15Z)
 - `src/modules/chatNavigation/ChatAbspaltungsBus.ts` (51Z) — Klassen: ChatAbspaltungsBus | Exporte: chatAbspaltungsBus
-- `src/modules/chatNavigation/ChatAbspaltungsEngine.ts` (334Z) — Klassen: ChatAbspaltungsEngine | Exporte: defaultChatAbspaltungsEngine
+- `src/modules/chatNavigation/ChatAbspaltungsEngine.ts` (342Z) — Klassen: ChatAbspaltungsEngine | Exporte: defaultChatAbspaltungsEngine
 - `src/modules/chatNavigation/ChatAbspaltungsHost.tsx` (148Z) — Exporte: ChatAbspaltungsHost
 - `src/modules/chatNavigation/ChatAbspaltungsModal.tsx` (478Z) — Exporte: ChatAbspaltungsModal
-- `src/modules/chatNavigation/ChatPerlenZeitleiste.tsx` (400Z) — Exporte: ChatPerlenZeitleiste
+- `src/modules/chatNavigation/ChatPerlenZeitleiste.tsx` (403Z) — Exporte: ChatPerlenZeitleiste
 - `src/modules/chatNavigation/ChatSendScrollLotse.ts` (201Z) — Klassen: ChatSendScrollLotse | Exporte: defaultChatSendScrollLotse
 - `src/modules/chatNavigation/ChatSprungBus.ts` (54Z) — Klassen: ChatSprungBus | Exporte: chatSprungBus
 - `src/modules/chatNavigation/KiChatOsSchreibBruecke.ts` (66Z) — Klassen: KiChatOsSchreibBruecke | Exporte: defaultKiChatOsSchreibBruecke
@@ -829,7 +829,7 @@ Stand: 20.12.2026, 19:26:16 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `src/services/llm/WakeOnLanService.ts` (322Z) — Klassen: WakeOnLanService | Exporte: subscribeWolConfigChange, loadWolConfig, saveWolConfig, triggerWakePc, WOL_ENABLED_STORAGE_KEY, WOL_URL_VPN_STORAGE_KEY, WOL_URL_LAN_STORAGE_KEY, WOL_MAC_STORAGE_KEY, WOL_DEVICES_STORAGE_KEY, DEFAULT_WOL_URL_LAN, DEFAULT_WOL_URL_VPN, DEFAULT_WOL_MAC
 - `src/services/llmClient.ts` (695Z ⚠️>600Z) — Exporte: checkCloudHealth, checkGeminiHealth, fetchCloudProviderModels, streamChatCompletion
 - `src/services/localDiskVault.ts` (958Z ⚠️>600Z) — Exporte: isChatPersistedInVault, countMessagesInVaultConversations, storeMediaInIdbV2, getMediaBase64FromVault, getVaultMediaSyncUrl, hydrateMessagesMediaForLlm, offloadConversationMediaToVault, loadStateFromLocalVault, loadSingleChatFromVault, searchVaultOfflineChats, saveStateToLocalVault, flushPendingLocalVaultNow
-- `src/services/memoryService.ts` (2344Z ⚠️>600Z) — Exporte: isWorkbenchContextEnabled, setWorkbenchContextEnabled, subscribeWorkbenchContextChange, isWorkbenchEmergencyCodeEnabled, setWorkbenchEmergencyCodeEnabled, createDefaultGlobalMemory, loadGlobalMemory, saveGlobalMemory, subscribeGlobalMemoryChange, pinBlockToGlobalMemory, removeGlobalMemoryPin, hasGlobalMemoryContent
+- `src/services/memoryService.ts` (2448Z ⚠️>600Z) — Exporte: isWorkbenchContextEnabled, setWorkbenchContextEnabled, subscribeWorkbenchContextChange, isWorkbenchEmergencyCodeEnabled, setWorkbenchEmergencyCodeEnabled, createDefaultGlobalMemory, loadGlobalMemory, saveGlobalMemory, subscribeGlobalMemoryChange, pinBlockToGlobalMemory, removeGlobalMemoryPin, hasGlobalMemoryContent
 - `src/services/nativeCloud/GeminiToolBlockStreamBuffer.ts` (150Z) — Klassen: GeminiToolBlockStreamBuffer
 - `src/services/nativeCloud/NativeAnthropicStreamer.ts` (252Z) — Klassen: NativeAnthropicStreamer
 - `src/services/nativeCloud/NativeCloudCatalogService.ts` (221Z) — Exporte: testNativeCloudApiKey, fetchNativeGeminiModels, fetchNativeCloudProviderModels

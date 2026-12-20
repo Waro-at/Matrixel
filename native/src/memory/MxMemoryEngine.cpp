@@ -244,6 +244,8 @@ void MxMemoryEngine::rebuildMetricsAndXray(const std::vector<VaultMessageRow>& m
         QString snippet = r.content.simplified().left(72);
         m_pearlChain.push_back(QVariantMap{
             {QStringLiteral("seq"), i + 1},
+            {QStringLiteral("indexNr"), r.indexNr},
+            {QStringLiteral("msgId"), r.id},
             {QStringLiteral("role"), r.role},
             {QStringLiteral("snippet"), snippet}
         });

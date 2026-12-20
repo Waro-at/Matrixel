@@ -113,6 +113,7 @@ import {
   formatThinkingModeLabel,
   getNextChunkToCompress,
   hasMemoryBlockGaps,
+  sanitizeAndAlignConversationMemory,
   getUncompressedMessages,
   hasGlobalMemoryContent,
   loadGlobalMemory,
@@ -413,7 +414,51 @@ export function useMemoryAndModelActions({
     }
   };
 
-  React.useEffect(() => { const cid = activeConversation?.id; if (!cid) return; const t = window.setTimeout(() => { if (!getPearlThermalStatus(cid).isWarm || hasMemoryBlockGaps(activeConversation?.memory)) void maybeCompressMemory(cid); }, 1200); return () => window.clearTimeout(t); }, [activeConversation?.id]);
+  // Eintritts-Wächter: Prüft bei jedem Chat-Wechsel (und nach Abspaltungen) sofort Index-Ausrichtung,
+  // Sliding-Window (20) & Chunk-Rückstau (10) und heilt verwaiste Mutter-Offsets verlustfrei!
+  React.useEffect(() => {
+    const cid = activeConversation?.id;
+    if (!cid) return;
+    const t = window.setTimeout(() => {
+      const current = conversationsRef.current.find((c) => c.id === cid);
+      if (!current || isNoAiConfig(current.profileId, current.modelOverride)) return;
+
+      const health = sanitizeAndAlignConversationMemory(current.messages, current.memory);
+      let effectiveConv = current;
+      if (health.repaired) {
+        const stamped = { ...health.memory, updatedAt: Date.now() };
+        effectiveConv = { ...current, memory: stamped };
+        conversationsRef.current = conversationsRef.current.map((c) =>
+          c.id === cid ? effectiveConv : c
+        );
+        setConversations((prev) => prev.map((c) => (c.id === cid ? effectiveConv : c)));
+      }
+
+      const mem = effectiveConv.memory ?? createDefaultMemory();
+      if (!mem.enabled) return;
+      const uncomp = getUncompressedMessages(effectiveConv.messages, mem);
+      const win = Math.max(4, mem.windowSize || 20);
+      const chk = Math.max(4, mem.chunkSize || 10);
+      const splitNeedsInitialBuild =
+        cid.startsWith('chat-split-') &&
+        mem.summaryBlocks.length === 0 &&
+        uncomp.length >= win + chk;
+      const hasHeavyBacklog = uncomp.length >= win + chk * 2;
+
+      if (
+        splitNeedsInitialBuild ||
+        hasHeavyBacklog ||
+        health.repaired ||
+        !getPearlThermalStatus(cid).isWarm ||
+        hasMemoryBlockGaps(mem)
+      ) {
+        void maybeCompressMemory(cid, effectiveConv, {
+          forceImmediate: splitNeedsInitialBuild || hasHeavyBacklog,
+        });
+      }
+    }, 650);
+    return () => window.clearTimeout(t);
+  }, [activeConversation?.id]);
 
   const handleUpdateMemory = (nextMemory: ConversationMemory) => {
     setMemoryError(null);
@@ -426,17 +471,23 @@ export function useMemoryAndModelActions({
       return;
     }
     const convId = activeConversation.id;
+    const curConv = conversationsRef.current.find((c) => c.id === convId) ?? activeConversation;
+    const alignedMem: ConversationMemory = {
+      ...sanitizeAndAlignConversationMemory(curConv.messages, stampedMemory).memory,
+      updatedAt: stampedMemory.updatedAt,
+    };
     conversationsRef.current = conversationsRef.current.map((c) =>
-      c.id === convId ? { ...c, memory: stampedMemory } : c
+      c.id === convId ? { ...c, memory: alignedMem } : c
     );
     setConversations((prev) =>
-      prev.map((c) => (c.id === convId ? { ...c, memory: stampedMemory } : c))
+      prev.map((c) => (c.id === convId ? { ...c, memory: alignedMem } : c))
     );
+    invalidateConversationCache(convId);
     const uid = cloudUserRef.current?.uid;
     if (uid) {
       enqueueDebouncedCloudWrite(
         `memory:${convId}`,
-        () => saveConversationMemoryToCloud(uid, convId, stampedMemory),
+        () => saveConversationMemoryToCloud(uid, convId, alignedMem),
         1200
       );
     }
@@ -463,46 +514,36 @@ export function useMemoryAndModelActions({
     const keptBlocks = sortedBlocks.filter((b) => !idSet.has(b.id));
     if (deletedBlocks.length === 0) return;
 
-    const indexedBefore = ensureMessageIndices(fullMessages, { preserveBaseOffset: false });
+    // WICHTIG: Zuerst mit preserveBaseOffset: true ausrichten, damit hohe Mutter-Offsets (z.B. 2218..2568)
+    // exakt zu den Block-Grenzen passen, BEVOR gelöscht und danach gemeinsam auf 1..N normiert wird!
+    const alignedBefore = sanitizeAndAlignConversationMemory(fullMessages, baseMem).memory;
+    const alignedSorted = [...alignedBefore.summaryBlocks].sort((a, b) => a.fromMsgIndex - b.fromMsgIndex);
+    const alignedDeleted = alignedSorted.filter((b) => idSet.has(b.id));
+    const alignedKept = alignedSorted.filter((b) => !idSet.has(b.id));
+    if (alignedDeleted.length === 0) return;
+
+    const indexedBefore = ensureMessageIndices(fullMessages, { preserveBaseOffset: true });
+    const baseFirstIdx =
+      indexedBefore.find((m) => m.type !== 'system_notice' && typeof m.msgIndex === 'number')?.msgIndex ?? 1;
     const isInDeleted = (idx?: number) =>
-      typeof idx === 'number' && deletedBlocks.some((b) => idx >= b.fromMsgIndex && idx <= b.toMsgIndex);
+      typeof idx === 'number' && alignedDeleted.some((b) => idx >= b.fromMsgIndex && idx <= b.toMsgIndex);
     const deletedMessages = indexedBefore.filter((m) => m.type !== 'system_notice' && isInDeleted(m.msgIndex));
     const deletedMsgIds = new Set(deletedMessages.map((m) => m.id));
 
-    const oldIdxById = new Map<string, number>();
-    for (const m of indexedBefore) {
-      if (m.type !== 'system_notice' && typeof m.msgIndex === 'number') oldIdxById.set(m.id, m.msgIndex);
-    }
-    const reindexedMessages = ensureMessageIndices(
-      indexedBefore.filter((m) => !deletedMsgIds.has(m.id)).map((m) => (m.type === 'system_notice' ? m : { ...m, msgIndex: undefined })),
-      { preserveBaseOffset: false }
-    );
-    const oldToNew = new Map<number, number>();
-    for (const m of reindexedMessages) {
-      if (m.type !== 'system_notice' && typeof m.msgIndex === 'number') {
-        const oldIdx = oldIdxById.get(m.id);
-        if (oldIdx !== undefined) oldToNew.set(oldIdx, m.msgIndex);
-      }
-    }
-    const remappedBlocks = keptBlocks.map((b) => {
-      const mapped: number[] = [];
-      for (let i = b.fromMsgIndex; i <= b.toMsgIndex; i += 1) {
-        const ni = oldToNew.get(i);
-        if (ni !== undefined) mapped.push(ni);
-      }
-      if (mapped.length > 0) return { ...b, fromMsgIndex: Math.min(...mapped), toMsgIndex: Math.max(...mapped) };
-      const removedBefore = deletedBlocks
-        .filter((db) => db.toMsgIndex < b.fromMsgIndex)
-        .reduce((s, db) => s + Math.max(0, db.toMsgIndex - db.fromMsgIndex + 1), 0);
-      const nf = Math.max(1, b.fromMsgIndex - removedBefore);
-      return { ...b, fromMsgIndex: nf, toMsgIndex: nf + Math.max(0, b.toMsgIndex - b.fromMsgIndex) };
-    });
+    void baseFirstIdx;
+    // DB-Gesetz: Behaltene Nachrichten & behaltene Blöcke behalten ihre feste interne indexNr!
+    const reindexedMessages = indexedBefore.filter((m) => !deletedMsgIds.has(m.id));
+    const remappedBlocks = alignedKept;
 
     const now = Date.now();
-    const stampedMemory: ConversationMemory = {
-      ...baseMem,
+    const rawNextMemory: ConversationMemory = {
+      ...alignedBefore,
       summaryBlocks: remappedBlocks,
       lastCompressedMsgIndex: recalcLastCompressedIndex(remappedBlocks),
+      updatedAt: now,
+    };
+    const stampedMemory: ConversationMemory = {
+      ...sanitizeAndAlignConversationMemory(reindexedMessages, rawNextMemory).memory,
       updatedAt: now,
     };
     const lastReal = [...reindexedMessages].reverse().find((m) => m.type !== 'system_notice');
@@ -516,6 +557,7 @@ export function useMemoryAndModelActions({
     };
     conversationsRef.current = conversationsRef.current.map((c) => (c.id === convId ? updatedConv : c));
     setConversations((prev) => prev.map((c) => (c.id === convId ? updatedConv : c)));
+    invalidateConversationCache(convId);
 
     const uid = cloudUserRef.current?.uid;
     if (uid) {
@@ -530,42 +572,69 @@ export function useMemoryAndModelActions({
 
   const handleCompressNow = () => {
     if (!activeConversation) return;
-    const mem = activeConversation.memory ?? createDefaultMemory();
-    if (!mem.enabled) return;
-    const uncompressed = getUncompressedMessages(activeConversation.messages, mem);
-    if (uncompressed.length < mem.chunkSize) return;
-    const threshold = Math.max(4, mem.windowSize) + Math.max(4, mem.chunkSize);
-    if (uncompressed.length >= threshold) {
-      void maybeCompressMemory(activeConversation.id, activeConversation);
-      return;
-    }
-    const chunk = uncompressed.slice(0, mem.chunkSize);
-    void runBackgroundCompressionForChunk(activeConversation, mem, chunk, 'chunk');
+    void (async () => {
+      const convId = activeConversation.id;
+      const latestConv = conversationsRef.current.find((c) => c.id === convId) ?? activeConversation;
+      const fullMessages = await resolveConversationMessages(latestConv);
+      const indexedMsgs = ensureMessageIndices(fullMessages, { preserveBaseOffset: true });
+      const aligned = sanitizeAndAlignConversationMemory(indexedMsgs, latestConv.memory);
+      const mem = aligned.memory;
+      if (!mem.enabled) return;
+
+      const hydratedConv: Conversation = {
+        ...latestConv,
+        messages: indexedMsgs,
+        memory: mem,
+      };
+      if (aligned.repaired) {
+        conversationsRef.current = conversationsRef.current.map((c) =>
+          c.id === convId ? hydratedConv : c
+        );
+        setConversations((prev) => prev.map((c) => (c.id === convId ? hydratedConv : c)));
+      }
+
+      const uncompressed = getUncompressedMessages(indexedMsgs, mem);
+      if (uncompressed.length < mem.chunkSize) return;
+      const threshold = Math.max(4, mem.windowSize) + Math.max(4, mem.chunkSize);
+      if (uncompressed.length >= threshold || hasMemoryBlockGaps(mem)) {
+        // Manueller Klick übersteuert IMMER den Thermal-Cache-Deferral (forceImmediate: true)!
+        await maybeCompressMemory(convId, hydratedConv, { forceImmediate: true });
+        return;
+      }
+      const chunk = uncompressed.slice(0, mem.chunkSize);
+      await runBackgroundCompressionForChunk(hydratedConv, mem, chunk, 'chunk');
+    })();
   };
 
   const handleRecompressBlock = (blockId: string) => {
     if (!activeConversation) return;
-    const mem = activeConversation.memory ?? createDefaultMemory();
-    const block = mem.summaryBlocks.find((b) => b.id === blockId);
-    if (!block) return;
-    const indexed = ensureMessageIndices(activeConversation.messages);
-    const chunk = indexed.filter(
-      (m) =>
-        m.type !== 'system_notice' &&
-        !m.isError &&
-        (m.msgIndex ?? 0) >= block.fromMsgIndex &&
-        (m.msgIndex ?? 0) <= block.toMsgIndex
-    );
-    if (chunk.length === 0) {
-      setMemoryError(
-        t('modal.app.noSourceMsgsInRange', {
-          from: block.fromMsgIndex,
-          to: block.toMsgIndex,
-        })
+    void (async () => {
+      const convId = activeConversation.id;
+      const latestConv = conversationsRef.current.find((c) => c.id === convId) ?? activeConversation;
+      const fullMessages = await resolveConversationMessages(latestConv);
+      const indexed = ensureMessageIndices(fullMessages, { preserveBaseOffset: true });
+      const mem = sanitizeAndAlignConversationMemory(indexed, latestConv.memory).memory;
+      const block = mem.summaryBlocks.find((b) => b.id === blockId);
+      if (!block) return;
+      const chunk = indexed.filter(
+        (m) =>
+          m.type !== 'system_notice' &&
+          !m.isError &&
+          (m.msgIndex ?? 0) >= block.fromMsgIndex &&
+          (m.msgIndex ?? 0) <= block.toMsgIndex
       );
-      return;
-    }
-    void runBackgroundCompressionForChunk(activeConversation, mem, chunk, 'recompress', blockId);
+      if (chunk.length === 0) {
+        setMemoryError(
+          t('modal.app.noSourceMsgsInRange', {
+            from: block.fromMsgIndex,
+            to: block.toMsgIndex,
+          })
+        );
+        return;
+      }
+      const hydratedConv: Conversation = { ...latestConv, messages: indexed, memory: mem };
+      await runBackgroundCompressionForChunk(hydratedConv, mem, chunk, 'recompress', blockId);
+    })();
   };
 
   const flushPendingBlockRecompresses = async (convId: string) => {

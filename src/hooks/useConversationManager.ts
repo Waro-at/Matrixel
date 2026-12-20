@@ -562,15 +562,33 @@ export function useConversationManager({
     const sourceMsgs = await resolveConversationMessages(source);
     const now = Date.now();
     const newId = `chat-${now}`;
+    const firstOldIdx =
+      ensureMessageIndices(sourceMsgs, { preserveBaseOffset: true }).find(
+        (m) => m.type !== 'system_notice' && typeof m.msgIndex === 'number'
+      )?.msgIndex ?? 1;
+    const dupShift = Math.max(0, firstOldIdx - 1);
     const clonedMessages: ChatMessage[] = ensureMessageIndices(
       sourceMsgs.map((m, idx) => ({
         ...m,
+        msgIndex: undefined,
         id: `${m.type === 'system_notice' ? 'n' : m.role === 'user' ? 'u' : 'a'}-${now + idx + 1}`,
         createdAt: now + idx + 1,
-      }))
+      })),
+      { preserveBaseOffset: false }
     );
-    const clonedMemory: ConversationMemory | undefined = source.memory
+    const rawClonedMem: ConversationMemory | undefined = source.memory
       ? JSON.parse(JSON.stringify(source.memory))
+      : undefined;
+    const clonedMemory: ConversationMemory | undefined = rawClonedMem
+      ? {
+          ...rawClonedMem,
+          summaryBlocks: (rawClonedMem.summaryBlocks ?? []).map((b) => ({
+            ...b,
+            fromMsgIndex: Math.max(1, b.fromMsgIndex - dupShift),
+            toMsgIndex: Math.max(1, b.toMsgIndex - dupShift),
+          })),
+          lastCompressedMsgIndex: Math.max(0, (rawClonedMem.lastCompressedMsgIndex || 0) - dupShift),
+        }
       : undefined;
     const copyConv: Conversation = {
       id: newId,
@@ -714,9 +732,10 @@ export function useConversationManager({
 
     const currentConv =
       conversationsRef.current.find((c) => c.id === convId) ?? activeConversation;
-    const preserveOffset = hasUnloadedCloudHistory(currentConv);
+    // DB-Gesetz: Interne indexNr (msgIndex) bleibt bei Löschungen immer stabil!
+    const preserveOffset = true;
     const indexedBefore = ensureMessageIndices(currentConv.messages, {
-      preserveBaseOffset: preserveOffset,
+      preserveBaseOffset: true,
     });
     const targets = indexedBefore.filter((m) => idSet.has(m.id));
     if (targets.length === 0) return;

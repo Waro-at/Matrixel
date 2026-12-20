@@ -107,42 +107,86 @@ export const ComposerKiRucksackPill: React.FC<ComposerKiRucksackPillProps> = ({
   const toolOverheadTokens = (webEnabled ? 320 : 0) + (allowArchiveAccess ? 260 : 0) + 280;
 
   const { historyPoints, conversationTokens } = useMemo(() => {
-    const msgs = activeConversation?.messages ?? [];
+    const rawMsgs = (activeConversation?.messages ?? []).filter(
+      (m) => m.type !== 'system_notice' && !m.isError
+    );
+    const mem = activeConversation?.memory;
+    const winSize = mem?.enabled === false ? rawMsgs.length : Math.max(4, mem?.windowSize || 20);
+    const blocksChars =
+      mem?.enabled === false
+        ? 0
+        : (mem?.styleAndFacts?.length ?? 0) +
+          (mem?.summaryBlocks ?? []).slice(-8).reduce((s, b) => s + (b.text?.length ?? 0), 0);
+    const memSummaryTok = Math.ceil(blocksChars / 3.8);
+
     const points: TurnBarPoint[] = [];
-    let rollingEstChars = 0;
-    let lastKnownTurnTokens = 0;
+    const msgCharsList: number[] = [];
+    let lastAnchorTotalTok = 0;
+    let deltaCharsSinceAnchor = 0;
     let turnNr = 0;
 
-    for (const m of msgs) {
-      if (m.type === 'system_notice' || m.isError) continue;
+    for (let i = 0; i < rawMsgs.length; i++) {
+      const m = rawMsgs[i]!;
       const attChars = (m.attachments ?? []).reduce((s, a) => s + (a.textContent?.length ?? 0), 0);
-      rollingEstChars += (m.content?.length ?? 0) + attChars + 80;
+      const mChars = (m.content?.length ?? 0) + attChars + 80;
+      msgCharsList.push(mChars);
 
-      if (m.role === 'assistant') {
-        turnNr += 1;
-        const measuredIn = m.metrics?.inputTokens;
-        const outTok = m.metrics?.outputTokens ?? Math.ceil((m.content?.length ?? 0) / 3.8);
-        const turnTok =
-          measuredIn && measuredIn > 0
-            ? measuredIn
-            : systemIndexTokens + toolOverheadTokens + Math.ceil(rollingEstChars / 3.8);
-        lastKnownTurnTokens = turnTok + outTok;
-        points.push({
-          id: m.id,
-          turnLabel: `Zug #${turnNr}`,
-          tokens: turnTok,
-          ctxPct: (turnTok / maxCtxTokens) * 100,
-        });
+      if (m.role !== 'assistant') {
+        deltaCharsSinceAnchor += mChars;
+        continue;
       }
+
+      turnNr += 1;
+      const measuredIn = m.metrics?.inputTokens;
+      const outTok = m.metrics?.outputTokens ?? Math.ceil((m.content?.length ?? 0) / 3.8);
+
+      // Fenster-Schätzung nur über die letzten `winSize` Nachrichten bis i (statt über 380 Alt-Nachrichten!)
+      const winStart = Math.max(0, i - winSize + 1);
+      let winChars = 0;
+      for (let w = winStart; w <= i; w++) winChars += msgCharsList[w] ?? 0;
+      const windowedEstTok =
+        systemIndexTokens + toolOverheadTokens + memSummaryTok + Math.ceil(winChars / 3.8);
+
+      let turnTok: number;
+      if (measuredIn && measuredIn > 0) {
+        turnTok = measuredIn;
+        lastAnchorTotalTok = measuredIn + outTok;
+        deltaCharsSinceAnchor = 0;
+      } else if (lastAnchorTotalTok > 0) {
+        // Provider hat bei diesem Zug kein inputTokens geliefert -> letzten echten Messwert + Zug-Delta fortführen!
+        turnTok = lastAnchorTotalTok + Math.ceil(deltaCharsSinceAnchor / 3.8);
+        lastAnchorTotalTok = turnTok + outTok;
+        deltaCharsSinceAnchor = 0;
+      } else {
+        turnTok = windowedEstTok;
+        lastAnchorTotalTok = turnTok + outTok;
+        deltaCharsSinceAnchor = 0;
+      }
+
+      points.push({
+        id: m.id,
+        turnLabel: `Zug #${turnNr}`,
+        tokens: turnTok,
+        ctxPct: (turnTok / maxCtxTokens) * 100,
+      });
     }
 
+    let trailingUserTok = 0;
+    for (let i = rawMsgs.length - 1; i >= 0; i--) {
+      if (rawMsgs[i]?.role === 'assistant') break;
+      trailingUserTok += Math.ceil((msgCharsList[i] ?? 0) / 3.8);
+    }
+
+    const fallbackWinChars = msgCharsList
+      .slice(-Math.max(1, winSize))
+      .reduce((s, c) => s + c, 0);
     const baseConvTok =
-      lastKnownTurnTokens > 0
-        ? Math.max(0, lastKnownTurnTokens - systemIndexTokens - toolOverheadTokens)
-        : Math.ceil(rollingEstChars / 3.8);
+      lastAnchorTotalTok > 0
+        ? Math.max(0, lastAnchorTotalTok + trailingUserTok - systemIndexTokens - toolOverheadTokens)
+        : memSummaryTok + Math.ceil(fallbackWinChars / 3.8);
 
     return { historyPoints: points, conversationTokens: baseConvTok };
-  }, [activeConversation?.messages, maxCtxTokens, toolOverheadTokens]);
+  }, [activeConversation?.messages, activeConversation?.memory, maxCtxTokens, toolOverheadTokens]);
 
   const totalEstimatedTokens =
     systemIndexTokens + toolOverheadTokens + conversationTokens + draftTokens;

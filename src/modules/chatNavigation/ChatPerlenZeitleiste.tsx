@@ -49,11 +49,14 @@ export const ChatPerlenZeitleiste: React.FC<ChatPerlenZeitleisteProps> = ({
   const alleEintraege = useMemo<KapitelKnoten[]>(() => {
     const cache = knotenCacheRef.current;
     const knoten: KapitelKnoten[] = [];
+    let realNr = 0;
     for (let idx = 0; idx < messages.length; idx++) {
       const m = messages[idx];
+      if (m.type === 'system_notice') continue;
+      realNr += 1;
       const rawContent = m.content || '';
       const len = rawContent.length;
-      const nummer = idx + 1;
+      const nummer = realNr;
       const hit = cache.get(m.id);
       if (hit && hit.len === len) {
         if (hit.knoten) {

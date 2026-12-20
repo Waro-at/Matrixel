@@ -325,13 +325,27 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
     () => indexedMessages.filter((m) => m.type !== 'system_notice' && !m.isError),
     [indexedMessages]
   );
-  const totalOriginalMessagesCount = useMemo(() => {
-    const highestIndex = realMessages.reduce(
-      (max, m) => Math.max(max, typeof m.msgIndex === 'number' ? m.msgIndex : 0),
-      0
-    );
-    return Math.max(realMessages.length, highestIndex, memory.lastCompressedMsgIndex || 0);
-  }, [realMessages, memory.lastCompressedMsgIndex]);
+  // O(1)-Abbildung: interner DB-Index (msgIndex) -> reale menschliche Zählnummer #1..#N
+  const displayNrByInternalIdx = useMemo(() => {
+    const map = new Map<number, number>();
+    realMessages.forEach((m, idx) => {
+      if (typeof m.msgIndex === 'number') {
+        map.set(m.msgIndex, idx + 1);
+      }
+    });
+    return map;
+  }, [realMessages]);
+  const toDisplayNr = (internalIdx: number | undefined, fallbackPos = 1): number => {
+    if (typeof internalIdx !== 'number' || internalIdx <= 0) return fallbackPos;
+    const direct = displayNrByInternalIdx.get(internalIdx);
+    if (direct !== undefined) return direct;
+    const firstInternal = realMessages[0]?.msgIndex;
+    if (typeof firstInternal === 'number' && firstInternal > 1) {
+      return Math.max(1, internalIdx - firstInternal + 1);
+    }
+    return internalIdx;
+  };
+  const totalOriginalMessagesCount = realMessages.length;
   const uncompressedMessages = useMemo(
     () => getUncompressedMessages(indexedMessages, memory),
     [indexedMessages, memory]
@@ -666,10 +680,7 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
         onUpdateMemory({
           ...memory,
           summaryBlocks: nextBlocks,
-          lastCompressedMsgIndex: Math.max(
-            memory.lastCompressedMsgIndex,
-            recalcLastCompressedIndex(nextBlocks)
-          ),
+          lastCompressedMsgIndex: recalcLastCompressedIndex(nextBlocks),
           updatedAt: Date.now(),
         });
       }
@@ -2159,6 +2170,14 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                       (m.msgIndex ?? 0) >= block.fromMsgIndex &&
                       (m.msgIndex ?? 0) <= block.toMsgIndex
                   );
+                  const dispFrom =
+                    blockSourceMsgs.length > 0
+                      ? toDisplayNr(blockSourceMsgs[0].msgIndex, 1)
+                      : toDisplayNr(block.fromMsgIndex, 1);
+                  const dispTo =
+                    blockSourceMsgs.length > 0
+                      ? toDisplayNr(blockSourceMsgs[blockSourceMsgs.length - 1].msgIndex, dispFrom)
+                      : Math.max(dispFrom, toDisplayNr(block.toMsgIndex, dispFrom));
 
                   return (
                     <div
@@ -2169,8 +2188,8 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                         <span className="text-xs font-mono font-semibold text-[var(--lumina-accent-text)] tabular-nums">
                           {`#${idx + 1} · `}
                           {t('modal.mem.blockHeaderRange', {
-                            from: block.fromMsgIndex,
-                            to: block.toMsgIndex,
+                            from: dispFrom,
+                            to: dispTo,
                           })}
                         </span>
                         <div className="flex items-center gap-1.5">
@@ -2197,8 +2216,8 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                               disabled={isCompressing}
                               className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#1E1F20] px-2.5 py-1 text-[11px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[var(--lumina-accent)] disabled:opacity-50 transition-colors"
                               title={t('modal.mem.recompressTitle', {
-                                from: block.fromMsgIndex,
-                                to: block.toMsgIndex,
+                                from: dispFrom,
+                                to: dispTo,
                               })}
                             >
                               <RefreshCw
@@ -2230,8 +2249,8 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                             className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-500/12 disabled:opacity-45 transition-colors"
                             title={t('modal.mem.deleteBlockTitle')}
                             aria-label={t('modal.mem.deleteBlockAria', {
-                              from: block.fromMsgIndex,
-                              to: block.toMsgIndex,
+                              from: dispFrom,
+                              to: dispTo,
                             })}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -2256,15 +2275,15 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                           <summary className="cursor-pointer select-none hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]">
                             {t('modal.mem.includedSourceMsgs', {
                               count: blockSourceMsgs.length,
-                              from: block.fromMsgIndex,
-                              to: block.toMsgIndex,
+                              from: dispFrom,
+                              to: dispTo,
                             })}
                           </summary>
                           <div className="mt-2 space-y-1 max-h-40 overflow-y-auto rounded-xl bg-white/70 dark:bg-[#1E1F20]/70 border border-black/6 dark:border-white/6 p-2">
                             {blockSourceMsgs.map((m) => (
                               <div key={m.id} className="leading-snug">
                                 <span className="font-mono font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                                  #{m.msgIndex} ({m.role === 'user' ? t('common.you') : t('modal.mem.aiSpeaker')}):
+                                  #{toDisplayNr(m.msgIndex)} ({m.role === 'user' ? t('common.you') : t('modal.mem.aiSpeaker')}):
                                 </span>{' '}
                                 <span>
                                   {m.content.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/\s+/g, ' ').trim().slice(0, 140)}
@@ -2286,15 +2305,15 @@ export const MemoryInspectorModal: React.FC<MemoryInspectorModalProps> = ({
                 <summary className="cursor-pointer select-none font-medium hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]">
                   {t('modal.mem.uncompressedSummary', {
                     count: uncompressedMessages.length,
-                    from: uncompressedMessages[0]?.msgIndex ?? 0,
-                    to: uncompressedMessages[uncompressedMessages.length - 1]?.msgIndex ?? 0,
+                    from: toDisplayNr(uncompressedMessages[0]?.msgIndex, 1),
+                    to: toDisplayNr(uncompressedMessages[uncompressedMessages.length - 1]?.msgIndex, 1),
                   })}
                 </summary>
                 <div className="mt-2 space-y-1 max-h-40 overflow-y-auto">
                   {uncompressedMessages.map((m) => (
                     <div key={m.id} className="leading-snug">
                       <span className="font-mono font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                        #{m.msgIndex} ({m.role === 'user' ? t('common.you') : t('modal.mem.aiSpeaker')}):
+                        #{toDisplayNr(m.msgIndex)} ({m.role === 'user' ? t('common.you') : t('modal.mem.aiSpeaker')}):
                       </span>{' '}
                       <span>
                         {m.content.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/\s+/g, ' ').trim().slice(0, 140)}

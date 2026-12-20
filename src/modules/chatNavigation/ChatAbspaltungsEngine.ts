@@ -1,6 +1,6 @@
 import type { ChatMessage, Conversation, EngineProfile } from '../../types/chat';
 import { streamChatCompletion } from '../../services/llmClient';
-import { ensureMessageIndices } from '../../services/memoryService';
+import { createDefaultMemory, ensureMessageIndices } from '../../services/memoryService';
 
 export interface SchnellSchnittpunkt {
   id: string;
@@ -296,6 +296,7 @@ export class ChatAbspaltungsEngine {
       const prefix = m.type === 'system_notice' ? 'n' : m.role === 'user' ? 'u' : 'a';
       geklonteNachrichten.push({
         ...m,
+        msgIndex: undefined,
         id: `${prefix}-split-${jetzt}-${i + 1}-${Math.random().toString(36).slice(2, 5)}`,
         createdAt: m.createdAt || jetzt + i + 1,
       });
@@ -320,12 +321,19 @@ export class ChatAbspaltungsEngine {
       temperatureOverride: quellChat.temperatureOverride,
       numCtxOverride: quellChat.numCtxOverride,
       thinkingMode: quellChat.thinkingMode,
-      memory: undefined,
+      memory: createDefaultMemory({
+        enabled: quellChat.memory?.enabled ?? true,
+        windowSize: quellChat.memory?.windowSize || 20,
+        chunkSize: quellChat.memory?.chunkSize || 10,
+        styleAndFacts: '',
+        summaryBlocks: [],
+        lastCompressedMsgIndex: 0,
+      }),
       messageCount: geklonteNachrichten.length,
       pinned: false,
       archived: false,
       category: quellChat.category,
-      messages: ensureMessageIndices(geklonteNachrichten),
+      messages: ensureMessageIndices(geklonteNachrichten, { preserveBaseOffset: false }),
     };
   }
 }
