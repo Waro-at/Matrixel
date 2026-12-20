@@ -92,6 +92,8 @@ import {
   saveNotesTodoBoardToCloud,
   fetchNotesTodoBoardFromCloud,
 } from '../services/chatSync';
+import { defaultLocalVaultBootGate } from '../core/sync/LocalVaultBootGate';
+import { defaultHeimSyncDeltaCache } from '../core/sync/HeimSyncDeltaCache';
 import {
   hasEncryptedOrLockedPrefix,
   hydrateE2EEPersistentStorage,
@@ -611,6 +613,7 @@ export function useCloudSyncEngine({
 
         return {
           id: metaItem.id,
+          syncOwnerUid: uid || existing?.syncOwnerUid,
           title: pickedTitle,
           updatedAt: Math.max(metaItem.updatedAt, localUpdatedAt),
           profileId: resolvedProfileId,
@@ -642,6 +645,14 @@ export function useCloudSyncEngine({
             : metaItem.archivedAt ?? existing?.archivedAt,
           hasImages: metaItem.hasImages || existing?.hasImages,
           hasDocuments: metaItem.hasDocuments || existing?.hasDocuments,
+          _messagesLoaded:
+            safeguardedExistingMsgs.length > 0
+              ? true
+              : existing?._messagesLoaded === false
+              ? false
+              : Math.max(metaItem.messageCount, existing?.messageCount ?? 0) > 0
+              ? false
+              : existing?._messagesLoaded ?? false,
           messages: safeguardedExistingMsgs,
           ...(metaItem._rawEncryptedTitle
             ? { _rawEncryptedTitle: metaItem._rawEncryptedTitle }
@@ -685,8 +696,14 @@ export function useCloudSyncEngine({
         const safeId = toSafeFirestoreId(c.id, 'chat');
         if (existingCloudIds.has(safeId)) return false;
         if (explicitlyDeletedIdsRef.current.has(safeId)) return false;
+        // Raum-Isolation: Chats eines anderen Sync-Raums niemals anfassen!
+        if (c.syncOwnerUid && c.syncOwnerUid !== uid) return true;
         if (pendingLocalIdsRef.current.has(c.id)) return true;
         if (activeTurnRef.current?.conversationId === c.id) return true;
+        // Heim-Sync Tombstone-Gesetz: Gelöscht wird NUR bei echtem Server-Tombstone!
+        if (defaultHeimSyncDeltaCache.istAktivFuerOwner(uid)) {
+          return !defaultHeimSyncDeltaCache.wurdeKonversationGeloescht(uid, safeId, c.updatedAt);
+        }
         if (!meta?.fromCache && prevKnownRemoteIds?.has(safeId)) {
           return false;
         }
@@ -1426,8 +1443,19 @@ export function useCloudSyncEngine({
     }
   };
 
+  const [localVaultReady, setLocalVaultReady] = React.useState<boolean>(() =>
+    defaultLocalVaultBootGate.isReady()
+  );
+  useEffect(() => {
+    if (localVaultReady) return;
+    return defaultLocalVaultBootGate.subscribe(() => {
+      setLocalVaultReady(defaultLocalVaultBootGate.isReady());
+    });
+  }, [localVaultReady]);
+
   // Subscribe (in auto mode) or load once (in manual mode) for conversation list
   useEffect(() => {
+    if (!localVaultReady) return;
     if (syncProvider === 'none' || syncProvider === 'p2p' || !cloudSyncEnabled) {
       setCloudSyncStatus('paused');
       return;
@@ -1479,6 +1507,7 @@ export function useCloudSyncEngine({
     quotaGuardEnabled,
     syncProvider,
     cloudSyncEnabled,
+    localVaultReady,
     supabaseConfigVersion,
     e2eeConfigVersion,
   ]);
@@ -1492,6 +1521,7 @@ export function useCloudSyncEngine({
 
   // Subscribe (in auto mode) or delta-fetch once on open (in manual mode) for active conversation messages
   useEffect(() => {
+    if (!localVaultReady) return;
     if (syncProvider === 'none' || syncProvider === 'p2p' || !cloudSyncEnabled) return;
     if (!authReady || !cloudUser || !activeConversationId) return;
     if (
@@ -1583,6 +1613,7 @@ export function useCloudSyncEngine({
     quotaGuardEnabled,
     syncProvider,
     cloudSyncEnabled,
+    localVaultReady,
     supabaseConfigVersion,
     e2eeConfigVersion,
   ]);

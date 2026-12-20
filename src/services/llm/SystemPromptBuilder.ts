@@ -101,9 +101,17 @@ export function buildDynamicSystemPrompt(
 
   const conferenceIdentityRule = `WICHTIG (Konferenz-Modus): Deine eigene Identität ist "[KI ${currentModelDisplayName}]". Im Gesprächsverlauf können auch Antworten anderer KIs (z. B. "[KI ...]:") oder verschiedener menschlicher Teilnehmer ("[Name]:") stehen. Halte dich NIEMALS für eine andere KI aus dem Verlauf! Beginne deine Antwort nicht mit dem Namen einer anderen KI.`;
 
-  const identityDirective = options.switchedFromOtherModel
-    ? `Identity: You are currently ${modelLabel} (${providerLabel}). The user just switched to you; never adopt previous models' prefixes or identities.`
-    : `Identity: You are ${modelLabel} (${providerLabel}). Respond from your own perspective without adopting prefixes from earlier turns.`;
+  const isGerman = String(lang).toLowerCase().startsWith('de');
+  const thinkingLangDirective = isGerman
+    ? 'WICHTIG (Denk-Sprache / Reasoning): Formuliere zwingend AUCH dein gesamtes internes Denken (<think>-Block, alle Überlegungen und alle Zwischenüberschriften) von der ersten bis zur letzten Silbe vollständig auf Deutsch, damit der Nutzer live auf Deutsch mitlesen kann! Verwende im Denkblock keine englischen Überschriften oder Sätze.'
+    : '';
+  const identityDirective = isGerman
+    ? options.switchedFromOtherModel
+      ? `Identität: Du bist aktuell ${modelLabel} (${providerLabel}). Der Nutzer hat gerade zu dir gewechselt; übernimm niemals Rollen-Präfixe oder Identitäten früherer Modelle.`
+      : `Identität: Du bist ${modelLabel} (${providerLabel}). Antworte und denke aus deiner eigenen Perspektive auf Deutsch, ohne Präfixe früherer Antworten zu übernehmen.`
+    : options.switchedFromOtherModel
+      ? `Identity: You are currently ${modelLabel} (${providerLabel}). The user just switched to you; never adopt previous models' prefixes or identities.`
+      : `Identity: You are ${modelLabel} (${providerLabel}). Respond from your own perspective without adopting prefixes from earlier turns.`;
 
   const noPrefixDirective = translateKey(lang, 'llm.sysNoPrefixDirective');
 
@@ -114,6 +122,7 @@ export function buildDynamicSystemPrompt(
     webDirective,
     conferenceDirective,
     conferenceIdentityRule,
+    thinkingLangDirective,
     identityDirective,
     noPrefixDirective,
   ]

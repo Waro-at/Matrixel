@@ -211,7 +211,7 @@ export const DesktopTerminalDrawer: React.FC<DesktopTerminalDrawerProps> = ({
   const executeCommand = (rawCmd?: string) => {
     const cmd = (typeof rawCmd === 'string' ? rawCmd : commandInput).trim();
     if (!cmd || isRunning) return;
-    if (!terminalBrueckeClient.schlossOffen || terminalBrueckeClient.istKritisch(cmd)) {
+    if (terminalBrueckeClient.istKritisch(cmd)) {
       setPendingConfirmCmd(cmd);
       return;
     }

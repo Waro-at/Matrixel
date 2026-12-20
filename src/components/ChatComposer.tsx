@@ -37,6 +37,7 @@ import type { ChatComposerProps } from './chatComposer/ChatComposerTypes';
 
 export const ChatComposer: React.FC<ChatComposerProps> = ({
   conversationId,
+  activeConversation,
   onSend,
   onStop,
   isGenerating,
@@ -391,6 +392,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         onToggleWeb={onToggleWeb}
         onChangeWebSearch={onChangeWebSearch}
         activeProfile={activeProfile}
+        activeModel={activeModel}
+        activeConversation={activeConversation}
+        draftLength={input.length}
+        attachmentCount={attachments.length}
         activeCloudMeta={activeCloudMeta}
         effectiveThinkingSelection={effectiveThinkingSelection}
         thinkingModeOptions={thinkingModeOptions}
@@ -517,6 +522,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             }}
           >
             <ComposerActionToolbar
+              conversationId={conversationId}
               fileInputRef={fileInputRef}
               textareaRef={textareaRef}
               handleFiles={handleFiles}
@@ -572,20 +578,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         </div>
       </div>
 
-      <ComposerFooterBar
-        simpleMode={simpleMode}
-        isNoAiMode={isNoAiMode}
-        activeProfile={activeProfile}
-        activeModel={activeModel}
-        activeCloudMeta={activeCloudMeta}
-        activeLocalRoute={activeLocalRoute}
-        webEnabled={webEnabled}
-        allowArchiveAccess={allowArchiveAccess}
-        draftLength={input.length}
-        attachmentCount={attachments.length}
-        onOpenSettings={onOpenSettings}
-        t={t}
-      />
+      <ComposerFooterBar simpleMode={simpleMode} isNoAiMode={isNoAiMode} activeProfile={activeProfile} activeModel={activeModel} activeCloudMeta={activeCloudMeta} activeLocalRoute={activeLocalRoute} webEnabled={webEnabled} allowArchiveAccess={allowArchiveAccess} onOpenSettings={onOpenSettings} t={t} />
 
       <ContextMenu
         menu={contextMenu}

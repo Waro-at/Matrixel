@@ -74,13 +74,97 @@ export class TerminalBrueckeClient {
     this.benachrichtige();
   }
 
-  public get schlossOffen(): boolean {
-    return localStorage.getItem('mx.termBridge.unlocked') === 'true';
+  private static readonly AUTOPILOT_SESSION_KEY = 'mx.termBridge.autopilotChats.v1';
+  private aktiverEinmalBlockKey: string | null = null;
+  private freigegebeneAutopilotChats = new Set<string>();
+
+  private sichereAutopilotSession(): void {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(
+          TerminalBrueckeClient.AUTOPILOT_SESSION_KEY,
+          JSON.stringify(Array.from(this.freigegebeneAutopilotChats))
+        );
+      }
+    } catch {}
   }
 
-  public set schlossOffen(wert: boolean) {
-    localStorage.setItem('mx.termBridge.unlocked', String(wert));
+  public istChatAutopilotFreigegeben(conversationId?: string | null): boolean {
+    if (!conversationId) return false;
+    return this.freigegebeneAutopilotChats.has(conversationId);
+  }
+
+  public schalteChatAutopilot(conversationId: string): boolean {
+    if (!conversationId) return false;
+    if (this.freigegebeneAutopilotChats.has(conversationId)) {
+      this.freigegebeneAutopilotChats.delete(conversationId);
+      this.sichereAutopilotSession();
+      this.benachrichtige();
+      return false;
+    }
+    this.freigegebeneAutopilotChats.add(conversationId);
+    this.sichereAutopilotSession();
     this.benachrichtige();
+    return true;
+  }
+
+  public sperreChatAutopilot(conversationId: string): void {
+    if (this.freigegebeneAutopilotChats.delete(conversationId)) {
+      this.sichereAutopilotSession();
+      this.benachrichtige();
+    }
+  }
+
+  public constructor() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('mx.termBridge.unlocked');
+      }
+      if (typeof sessionStorage !== 'undefined') {
+        const raw = sessionStorage.getItem(TerminalBrueckeClient.AUTOPILOT_SESSION_KEY);
+        if (raw) {
+          const ids = JSON.parse(raw);
+          if (Array.isArray(ids)) {
+            for (const id of ids) {
+              if (typeof id === 'string' && id.trim()) {
+                this.freigegebeneAutopilotChats.add(id);
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  public istBlockEinmalFrei(blockKey: string): boolean {
+    return this.aktiverEinmalBlockKey === blockKey;
+  }
+
+  public get hatEinmalFreigabe(): boolean {
+    return this.aktiverEinmalBlockKey !== null;
+  }
+
+  public schalteEinmalFreigabe(blockKey: string): void {
+    this.aktiverEinmalBlockKey =
+      this.aktiverEinmalBlockKey === blockKey ? null : blockKey;
+    this.benachrichtige();
+  }
+
+  public widerrufeEinmalFreigabe(blockKey?: string): void {
+    if (!blockKey || this.aktiverEinmalBlockKey === blockKey) {
+      if (this.aktiverEinmalBlockKey !== null) {
+        this.aktiverEinmalBlockKey = null;
+        this.benachrichtige();
+      }
+    }
+  }
+
+  public verbraucheEinmalFreigabe(blockKey?: string): boolean {
+    if (this.aktiverEinmalBlockKey === null) return false;
+    if (blockKey && this.aktiverEinmalBlockKey !== blockKey) return false;
+    this.aktiverEinmalBlockKey = null;
+    this.benachrichtige();
+    return true;
   }
 
   public pruefeBefehl(cmd: string): BefehlsPruefung {

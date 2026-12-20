@@ -91,6 +91,26 @@ export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
     next();
   });
 
+  const pruefeHeimSyncSchluessel = (req: Request, res: Response): boolean => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, apikey, Prefer, X-Client-Info'
+    );
+    const expectedToken = (process.env.MATRIXEL_HOME_SYNC_KEY || '').trim();
+    if (!expectedToken) return true;
+    const queryKey = typeof req.query.apikey === 'string' ? req.query.apikey : '';
+    const provided = String(req.headers.apikey || req.headers.authorization || queryKey || '')
+      .replace(/^Bearer\s+/i, '')
+      .trim();
+    if (provided !== expectedToken) {
+      res.status(401).json({ ok: false, message: 'Ungültiger Heim-Sync-Schlüssel.' });
+      return false;
+    }
+    return true;
+  };
+
   app.get('/api/home-sync/status', (_req: Request, res: Response) => {
     res.json(heimSyncTresorEngine.holeStatus());
   });
@@ -98,6 +118,67 @@ export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
   app.post('/api/home-sync/reload', (_req: Request, res: Response) => {
     heimSyncTresorEngine.ladeSpeicherNeu();
     res.json(heimSyncTresorEngine.holeStatus());
+  });
+
+  app.get('/api/home-sync/delta', (req: Request, res: Response) => {
+    if (!pruefeHeimSyncSchluessel(req, res)) return;
+    const ownerId = typeof req.query.owner_id === 'string' ? req.query.owner_id.trim() : '';
+    if (!ownerId) {
+      res.status(400).json({ ok: false, message: 'owner_id fehlt.' });
+      return;
+    }
+    const sinceSeq = Number(req.query.since_seq ?? 0);
+    const limit = Number(req.query.limit ?? 2000);
+    const tablesRaw = typeof req.query.tables === 'string' ? req.query.tables : 'all';
+    const tables = tablesRaw === 'conversations' || tablesRaw === 'messages' ? tablesRaw : 'all';
+    const conversationId =
+      typeof req.query.conversation_id === 'string' ? req.query.conversation_id.trim() : undefined;
+    res.json(
+      heimSyncTresorEngine.holeDeltaSeit(ownerId, sinceSeq, limit, { tables, conversationId })
+    );
+  });
+
+  app.post('/api/home-sync/push', (req: Request, res: Response) => {
+    if (!pruefeHeimSyncSchluessel(req, res)) return;
+    const body = (req.body || {}) as {
+      ownerId?: string;
+      upsertedConversations?: Record<string, unknown>[];
+      upsertedMessages?: Record<string, unknown>[];
+      deletions?: Array<{
+        table: HeimSyncTabelle;
+        id: string;
+        conversation_id?: string;
+        deleted_at?: number;
+      }>;
+    };
+    const ownerId = typeof body.ownerId === 'string' ? body.ownerId.trim() : '';
+    if (!ownerId) {
+      res.status(400).json({ ok: false, message: 'ownerId fehlt.' });
+      return;
+    }
+    const result = heimSyncTresorEngine.verarbeitePushPaket({
+      ownerId,
+      upsertedConversations: body.upsertedConversations,
+      upsertedMessages: body.upsertedMessages,
+      deletions: body.deletions,
+    });
+    if (result.writtenConversations.length > 0) {
+      heimSyncEchtzeitHub.sendeZeilenImpulse('conversations', 'UPSERT', result.writtenConversations);
+    }
+    if (result.writtenMessages.length > 0) {
+      heimSyncEchtzeitHub.sendeZeilenImpulse('messages', 'UPSERT', result.writtenMessages);
+    }
+    for (const del of result.deletedRows) {
+      heimSyncEchtzeitHub.sendeZeilenImpulse(del.table, 'DELETE', [del.row]);
+    }
+    res.json({
+      ok: true,
+      ownerId,
+      currentSeq: result.currentSeq,
+      writtenConversations: result.writtenConversations.length,
+      writtenMessages: result.writtenMessages.length,
+      deletedCount: result.deletedRows.length,
+    });
   });
 
   app.get('/rest/v1/events', (req: Request, res: Response) => {

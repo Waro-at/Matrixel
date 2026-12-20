@@ -59,6 +59,7 @@ export function registriereOsSystemUndBenutzerRouten(app: Express): void {
       req.path === '/api/health' ||
       req.path === '/api/providers/status' ||
       req.path === '/api/home-sync/status' ||
+      req.path.startsWith('/api/home-sync/') ||
       req.path.startsWith('/api/os/')
     ) {
       setzeOffeneLanCorsHeader(res);

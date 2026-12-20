@@ -2,14 +2,12 @@ import React from 'react';
 import {
   Check,
   Copy,
-  Lock,
   Maximize2,
   Minimize2,
   Minus,
   RefreshCw,
   Terminal,
   Trash2,
-  Unlock,
   X,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
@@ -69,7 +67,6 @@ export const DesktopTerminalHeaderBar: React.FC<DesktopTerminalHeaderBarProps> =
   const { t } = useTranslation();
   const ziel = terminalBrueckeClient.ziel;
   const piSsh = terminalBrueckeClient.piSsh;
-  const schlossOffen = terminalBrueckeClient.schlossOffen;
 
   const quickCommands = [
     { label: t('desktopTerminal.quickSystem'), cmd: 'uname -a && free -h && uptime' },
@@ -135,20 +132,6 @@ export const DesktopTerminalHeaderBar: React.FC<DesktopTerminalHeaderBarProps> =
         </div>
 
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              terminalBrueckeClient.schlossOffen = !schlossOffen;
-            }}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold border ${
-              schlossOffen
-                ? 'border-amber-500/40 bg-amber-500/15 text-amber-400'
-                : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
-            }`}
-          >
-            {schlossOffen ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-            <span>{schlossOffen ? '🔓 1-Klick' : '🔒 Schloss'}</span>
-          </button>
           {hasEntries && (
             <button
               type="button"

@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "emblemIconKey": "brand.owl",
+  "sparkleIconKey": "brand.sparkle",
+  "titleKey": "welcome.title",
+  "subtitleKey": "welcome.subtitle",
+  "featured": {
+    "enabled": true,
+    "iconKey": "welcome.featured",
+    "badgeKey": "welcome.featuredBadge",
+    "titleKey": "welcome.featuredTitle",
+    "subtitleKey": "welcome.featuredSub",
+    "action": "open_sketch"
+  },
+  "starters": [
+    {
+      "id": "idea",
+      "iconKey": "welcome.idea",
+      "titleKey": "welcome.cardIdeaTitle",
+      "subtitleKey": "welcome.cardIdeaSub",
+      "promptKey": "welcome.cardIdeaPrompt"
+    },
+    {
+      "id": "code",
+      "iconKey": "welcome.code",
+      "titleKey": "welcome.cardCodeTitle",
+      "subtitleKey": "welcome.cardCodeSub",
+      "promptKey": "welcome.cardCodePrompt"
+    },
+    {
+      "id": "doc",
+      "iconKey": "welcome.doc",
+      "titleKey": "welcome.cardDocTitle",
+      "subtitleKey": "welcome.cardDocSub",
+      "promptKey": "welcome.cardDocPrompt"
+    },
+    {
+      "id": "living",
+      "iconKey": "welcome.chat",
+      "titleKey": "welcome.cardChatTitle",
+      "subtitleKey": "welcome.cardChatSub",
+      "promptKey": "welcome.cardChatPrompt"
+    }
+  ]
+}

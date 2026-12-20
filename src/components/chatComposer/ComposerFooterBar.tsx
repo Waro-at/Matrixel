@@ -1,4 +1,3 @@
-import { ComposerKiRucksackPill } from './ComposerKiRucksackPill';
 import type { ComposerCloudMeta } from './ChatComposerTypes';
 import type { ComposerTranslateFn } from './ChatComposerTypes';
 import React from 'react';
@@ -78,16 +77,7 @@ export const ComposerFooterBar: React.FC<ComposerFooterBarProps> = ({
                       })}${routeLabel}${archivePart}`;
                 })()}
           </button>
-          <ComposerKiRucksackPill
-            activeProfile={activeProfile}
-            activeModel={activeModel}
-            draftLength={draftLength}
-            attachmentCount={attachmentCount}
-            webEnabled={webEnabled}
-            allowArchiveAccess={allowArchiveAccess}
-            label={t('composer.rucksackPillLabel')}
-            tooltip={t('composer.rucksackPillTitle')}
-          />
+
         </div>
       )}
     </>

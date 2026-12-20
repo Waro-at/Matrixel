@@ -16,6 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import { ComposerMemoryLimitPopover } from '.././chat/ComposerMemoryLimitPopover';
+import { ComposerKiRucksackPill } from './ComposerKiRucksackPill';
+import type { Conversation, EngineProfile } from '../../types/chat';
 import { setMemoryBlocksLimit } from '../../services/memoryService';
 import { setManualHelpActive } from '../../utils/systemManualMemory';
 import { formatRecordingDuration, isEmbeddedFrame, type MicIssueKind } from './ChatComposerSpeechAndDraftHelper';
@@ -47,7 +49,11 @@ export interface ComposerStatusBannersProps {
   webSearchDepth: WebSearchDepth;
   onToggleWeb?: () => void;
   onChangeWebSearch?: (enabled: boolean, depth: WebSearchDepth) => void;
-  activeProfile: { provider: string };
+  activeProfile: EngineProfile;
+  activeModel: string;
+  activeConversation?: Conversation | null;
+  draftLength: number;
+  attachmentCount: number;
   activeCloudMeta: ComposerCloudMeta;
   effectiveThinkingSelection: ComposerThinkingSelection;
   thinkingModeOptions: Array<{ id: ComposerThinkingSelection; label: string; shortLabel: string; description: string }>;
@@ -91,6 +97,10 @@ export const ComposerStatusBanners: React.FC<ComposerStatusBannersProps> = ({
   onToggleWeb,
   onChangeWebSearch,
   activeProfile,
+  activeModel,
+  activeConversation,
+  draftLength,
+  attachmentCount,
   activeCloudMeta,
   effectiveThinkingSelection,
   thinkingModeOptions,
@@ -216,7 +226,8 @@ export const ComposerStatusBanners: React.FC<ComposerStatusBannersProps> = ({
         const showHelpWarn = canShowWarners && manualHelpOn;
         const hasAnyWarner = showArc || showWeb || showWb || showThink || showHelpWarn;
         const showPearls = !simpleMode && !isNoAiMode && cachePrefs.showComposerPearls;
-        if (!hasAnyWarner && !showPearls) return null;
+        const showRucksack = !simpleMode && !isNoAiMode;
+        if (!hasAnyWarner && !showPearls && !showRucksack) return null;
 
         const warnerBtnClass = 'mx-btn h-6 inline-flex items-center gap-1 px-2 text-xs transition-all hover:scale-[1.03] active:scale-95 matrixel-conf-breathe';
         const thinkLvl = thinkingModeOptions.find((o) => o.id === effectiveThinkingSelection)?.shortLabel ?? effectiveThinkingSelection;
@@ -294,8 +305,23 @@ export const ComposerStatusBanners: React.FC<ComposerStatusBannersProps> = ({
               )}
             </div>
 
-            {showPearls && (
-              <div className="relative ml-auto">
+            {(showPearls || showRucksack) && (
+              <div className="ml-auto inline-flex items-center gap-1.5">
+                {showRucksack && (
+                  <ComposerKiRucksackPill
+                    activeProfile={activeProfile}
+                    activeModel={activeModel}
+                    activeConversation={activeConversation}
+                    draftLength={draftLength}
+                    attachmentCount={attachmentCount}
+                    webEnabled={webEnabled}
+                    allowArchiveAccess={allowArchiveAccess}
+                    label={t('composer.rucksackPillLabel')}
+                    tooltip={t('composer.rucksackPillTitle')}
+                  />
+                )}
+                {showPearls && (
+                  <div className="relative inline-flex items-center">
                 <button
                   type="button"
                   data-hebamme-spot="main-cmp-pearls"
@@ -348,6 +374,8 @@ export const ComposerStatusBanners: React.FC<ComposerStatusBannersProps> = ({
                     onClose={() => setIsMemoryLimitPopoverOpen(false)}
                     onOpenMemoryInspector={onOpenMemoryInspector}
                   />
+                )}
+                  </div>
                 )}
               </div>
             )}

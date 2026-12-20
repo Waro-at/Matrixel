@@ -1,0 +1,185 @@
+#pragma once
+
+#include "MxChatModels.hpp"
+#include "MxNativeModelCatalog.hpp"
+#include "MxStreamProviders.hpp"
+#include "../terminal/MxPtyTerminal.hpp"
+#include "../vault/MxSqliteVault.hpp"
+#include "../orchester/MxOrchesterAndZoellner.hpp"
+#include <QElapsedTimer>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QVariantList>
+#include <QVariantMap>
+#include <memory>
+
+namespace mx {
+
+class MxMemoryEngine;
+class MxPersonalOsAdapter;
+
+class MxNativeAiEngine : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(MxConversationListModel* conversations READ conversations CONSTANT)
+    Q_PROPERTY(MxMessageListModel* messages READ messages CONSTANT)
+    Q_PROPERTY(MxNativeModelCatalog* catalog READ catalog CONSTANT)
+    Q_PROPERTY(QString activeModelId READ activeModelId WRITE setActiveModelId NOTIFY activeModelChanged)
+    Q_PROPERTY(QString activeModelLabel READ activeModelLabel NOTIFY activeModelChanged)
+    Q_PROPERTY(QString activeModelBadge READ activeModelBadge NOTIFY activeModelChanged)
+    Q_PROPERTY(QString thinkingDepth READ thinkingDepth WRITE setThinkingDepth NOTIFY thinkingDepthChanged)
+    Q_PROPERTY(QString activeConversationId READ activeConversationId NOTIFY activeConversationChanged)
+    Q_PROPERTY(QString activeConversationTitle READ activeConversationTitle NOTIFY activeConversationChanged)
+    Q_PROPERTY(bool welcomeDraftActive READ welcomeDraftActive NOTIFY activeConversationChanged)
+    Q_PROPERTY(QString draftFolderName READ draftFolderName NOTIFY activeConversationChanged)
+    Q_PROPERTY(QString previousConversationId READ previousConversationId NOTIFY activeConversationChanged)
+    Q_PROPERTY(QString previousConversationTitle READ previousConversationTitle NOTIFY activeConversationChanged)
+    Q_PROPERTY(QString streamingConversationId READ streamingConversationId NOTIFY generatingChanged)
+    Q_PROPERTY(QString readyFinishedConvId READ readyFinishedConvId NOTIFY sidebarTreeChanged)
+    Q_PROPERTY(QString sidebarDockSide READ sidebarDockSide WRITE setSidebarDockSide NOTIFY sidebarDockChanged)
+    Q_PROPERTY(QVariantList folderTree READ folderTree NOTIFY sidebarTreeChanged)
+    Q_PROPERTY(QVariantList unfiledChats READ unfiledChats NOTIFY sidebarTreeChanged)
+    Q_PROPERTY(QVariantList archivedChats READ archivedChats NOTIFY sidebarTreeChanged)
+    Q_PROPERTY(QStringList folderNames READ folderNames NOTIFY sidebarTreeChanged)
+    Q_PROPERTY(QVariantMap welcomeConfig READ welcomeConfig NOTIFY welcomeConfigChanged)
+    Q_PROPERTY(bool generating READ generating NOTIFY generatingChanged)
+    Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
+    Q_PROPERTY(QString attachedFileLabel READ attachedFileLabel NOTIFY attachmentChanged)
+    Q_PROPERTY(bool attachedIsImage READ attachedIsImage NOTIFY attachmentChanged)
+
+public:
+    explicit MxNativeAiEngine(MxSqliteVault* vault, MxPtyTerminal* pty, QObject* parent = nullptr);
+
+    MxConversationListModel* conversations() { return &m_convModel; }
+    MxMessageListModel* messages() { return &m_msgModel; }
+    MxNativeModelCatalog* catalog() { return &m_catalog; }
+    void setOrchester(MxOrchesterAndZoellner* orch) { m_orchester = orch; }
+    void setMemoryEngine(MxMemoryEngine* mem) { m_memory = mem; }
+    void setPersonalOsAdapter(MxPersonalOsAdapter* p) { m_personalOs = p; }
+
+    QString activeModelId() const { return m_activeModelId; }
+    void setActiveModelId(const QString& modelId);
+    QString activeModelLabel() const;
+    QString activeModelBadge() const;
+
+    QString thinkingDepth() const { return m_thinkingDepth; }
+    void setThinkingDepth(const QString& depth);
+
+    QString activeConversationId() const { return m_activeConvId; }
+    QString activeConversationTitle() const { return m_activeConvTitle; }
+    bool welcomeDraftActive() const { return m_welcomeDraftActive; }
+    QString draftFolderName() const { return m_draftFolderName; }
+    QString previousConversationId() const { return m_prevConvId; }
+    QString previousConversationTitle() const { return m_prevConvTitle; }
+    QString streamingConversationId() const { return generating() ? m_streamingConvId : QString(); }
+    QString readyFinishedConvId() const { return m_readyFinishedConvId; }
+    QString sidebarDockSide() const { return m_sidebarDockSide; }
+    void setSidebarDockSide(const QString& side);
+    QVariantList folderTree() const { return m_folderTree; }
+    QVariantList unfiledChats() const { return m_unfiledChats; }
+    QVariantList archivedChats() const { return m_archivedChats; }
+    QStringList folderNames() const { return m_folderNames; }
+    QVariantMap welcomeConfig() const { return m_welcomeConfig; }
+
+    bool generating() const { return m_activeProvider && m_activeProvider->isRunning(); }
+    QString statusText() const { return m_statusText; }
+    QString attachedFileLabel() const { return m_attachedFileLabel; }
+    bool attachedIsImage() const { return !m_attachedImageBase64.isEmpty(); }
+
+    Q_INVOKABLE void selectConversation(const QString& convId);
+    Q_INVOKABLE void selectConversationAndJump(const QString& convId, int messageIndex);
+    Q_INVOKABLE void startWelcomeDraft(const QString& folderName = QString());
+    Q_INVOKABLE void createNewConversation();
+    Q_INVOKABLE void swapWithPreviousConversation();
+    Q_INVOKABLE void renameConversation(const QString& convId, const QString& newTitle);
+    Q_INVOKABLE void duplicateConversation(const QString& convId);
+    Q_INVOKABLE void toggleArchiveConversation(const QString& convId);
+    Q_INVOKABLE void assignConversationFolder(const QString& convId, const QString& folderName);
+    Q_INVOKABLE void deleteConversation(const QString& convId);
+    Q_INVOKABLE void togglePinConversation(const QString& convId);
+    Q_INVOKABLE void filterConversations(const QString& query);
+    Q_INVOKABLE void reloadConversationsFromVault();
+    Q_INVOKABLE void splitChatUpTo(const QString& msgId);
+    Q_INVOKABLE void splitConversationTail(const QString& convId);
+
+    // Projekt-Ordner & Exporte (MxNativeAiSidebarActions.cpp)
+    Q_INVOKABLE bool createChatFolder(const QString& folderName);
+    Q_INVOKABLE bool renameChatFolder(const QString& oldName, const QString& newName);
+    Q_INVOKABLE bool dissolveChatFolder(const QString& folderName);
+    Q_INVOKABLE void toggleChatFolderExpanded(const QString& folderName);
+    Q_INVOKABLE void setFolderPreferredModel(const QString& folderName, const QString& modelId);
+    Q_INVOKABLE QString exportConversation(const QString& convId, const QString& format);
+    Q_INVOKABLE QString conversationMarkdown(const QString& convId) const;
+    Q_INVOKABLE void triggerStarterPrompt(const QString& promptText);
+    Q_INVOKABLE void reloadWelcomeConfig();
+
+    Q_INVOKABLE bool attachFileForContext(const QString& filePath, bool isKiLocked = false);
+    Q_INVOKABLE void attachWindowContext(const QString& label, const QString& markdownContext);
+    Q_INVOKABLE bool captureAndAttachScreenshot();
+    Q_INVOKABLE void clearAttachment();
+    Q_INVOKABLE QVariantList pickerQuickPlaces() const;
+    Q_INVOKABLE QVariantList browsePickerEntries(const QString& dirPath, const QString& filterMode) const;
+
+    Q_INVOKABLE void copyToClipboard(const QString& text) const;
+    Q_INVOKABLE bool executeSnippetInPty(const QString& bashCode, bool terminalUnlocked);
+
+    Q_INVOKABLE void sendPrompt(const QString& userText);
+    Q_INVOKABLE void abortGeneration();
+
+signals:
+    void activeModelChanged();
+    void thinkingDepthChanged();
+    void activeConversationChanged();
+    void sidebarTreeChanged();
+    void sidebarDockChanged();
+    void welcomeConfigChanged();
+    void generatingChanged();
+    void statusChanged();
+    void attachmentChanged();
+    void streamChunkArrived();
+    void ptySwitchedRequested();
+    void jumpToMessageRequested(int messageIndex);
+    void insertStarterPromptRequested(const QString& promptText);
+
+private:
+    void reloadConversationList();
+    void startProviderForTurn(const NativeModelDescriptor& desc, const QString& visMime, const QByteArray& visB64);
+
+    MxSqliteVault* m_vault {nullptr};
+    MxPtyTerminal* m_pty {nullptr};
+    QNetworkAccessManager m_net;
+    MxNativeModelCatalog m_catalog;
+    MxConversationListModel m_convModel;
+    MxMessageListModel m_msgModel;
+
+    std::unique_ptr<IMxStreamProvider> m_activeProvider;
+    QString m_activeModelId;
+    QString m_thinkingDepth;
+    QString m_activeConvId;
+    QString m_activeConvTitle;
+    QString m_prevConvId;
+    QString m_prevConvTitle;
+    QString m_streamingConvId;
+    QString m_readyFinishedConvId;
+    QString m_draftFolderName;
+    QString m_sidebarDockSide {QStringLiteral("left")};
+    bool m_welcomeDraftActive {false};
+    QString m_convFilter;
+    QString m_statusText {QStringLiteral("Bereit · SQLite3 WAL & C++20 Streaming aktiv")};
+    QString m_attachedFileLabel;
+    QString m_attachedFileContent;
+    QString m_attachedImageMime;
+    QByteArray m_attachedImageBase64;
+    QVariantList m_folderTree;
+    QVariantList m_unfiledChats;
+    QVariantList m_archivedChats;
+    QStringList m_folderNames;
+    QVariantMap m_welcomeConfig;
+
+    VaultMessageRow m_liveAssistantRow;
+    QElapsedTimer m_turnTimer;
+    MxOrchesterAndZoellner* m_orchester = nullptr;
+    MxMemoryEngine* m_memory = nullptr;
+    MxPersonalOsAdapter* m_personalOs = nullptr;
+};
+
+} // namespace mx

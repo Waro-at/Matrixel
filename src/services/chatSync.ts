@@ -379,58 +379,22 @@ function createQuotaPausedError(): Error {
 }
 
 export function saveOfflineConversationsMirror(
-  uid: string | null,
-  conversations: Conversation[]
+  _uid: string | null,
+  _conversations: Conversation[]
 ): void {
-  if (typeof window === 'undefined' || conversations.length === 0) return;
-  const payload = {
-    uid: uid || 'local',
-    savedAt: Date.now(),
-    conversations,
-  };
+  if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(OFFLINE_MIRROR_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    try {
-      const compactConversations = (conversations ?? []).map((c) => ({
-        ...c,
-        messages: (c?.messages ?? []).map((m) => ({
-          ...m,
-          attachments: m?.attachments?.map((a) => ({
-            ...a,
-            dataBase64: (a?.dataBase64 ?? '').length > 60_000 ? '' : (a?.dataBase64 ?? ''),
-            previewUrl: undefined,
-          })),
-        })),
-      }));
-      window.localStorage.setItem(
-        OFFLINE_MIRROR_STORAGE_KEY,
-        JSON.stringify({
-          uid: uid || 'local',
-          savedAt: Date.now(),
-          conversations: compactConversations,
-        })
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
-  }
+    window.localStorage.removeItem(OFFLINE_MIRROR_STORAGE_KEY);
+  } catch {}
 }
 
-export function loadOfflineConversationsMirror(uid?: string | null): Conversation[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(OFFLINE_MIRROR_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as { uid?: string; conversations?: unknown };
-    if (!parsed || !Array.isArray(parsed.conversations)) return [];
-    if (uid && parsed.uid && parsed.uid !== 'local' && parsed.uid !== uid) {
-      return [];
-    }
-    return parsed.conversations as Conversation[];
-  } catch {
-    return [];
+export function loadOfflineConversationsMirror(_uid?: string | null): Conversation[] {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(OFFLINE_MIRROR_STORAGE_KEY);
+    } catch {}
   }
+  return [];
 }
 
 interface PendingDebouncedTask {

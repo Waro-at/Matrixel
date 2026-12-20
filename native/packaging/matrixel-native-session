@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Matrixel Native OS Session-Starter (X11 & Wayland Kiosk mit Crash-Airbag)
+export QT_IM_MODULE=compose
+unset GTK_IM_MODULE
+unset XMODIFIERS
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}"
+export QT_XCB_GL_INTEGRATION=xcb_egl
+
+LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/matrixel"
+mkdir -p "$LOG_DIR"
+
+BIN="/usr/bin/matrixel-native"
+[ -x "/home/matrixel/Matrixel/native/bin/matrixel-native" ] && BIN="/home/matrixel/Matrixel/native/bin/matrixel-native"
+
+# Crash-Airbag: Bei unerwartetem Exit automatisch neu starten (max. 5x in 30s gegen Endlosschleife)
+FAILS=0
+LAST_TS=$(date +%s)
+while true; do
+  "$BIN" "$@" >>"$LOG_DIR/native-session.log" 2>&1
+  EXIT_CODE=$?
+  [ "$EXIT_CODE" -eq 0 ] && break
+  NOW=$(date +%s)
+  if [ $((NOW - LAST_TS)) -gt 30 ]; then
+    FAILS=0
+  fi
+  LAST_TS=$NOW
+  FAILS=$((FAILS + 1))
+  [ "$FAILS" -ge 5 ] && break
+  sleep 1
+done

@@ -53,7 +53,7 @@ export const MxPillButton: React.FC<MxPillButtonProps> = ({
       disabled={disabled}
       onClick={onClick}
       aria-label={ariaLabel || title}
-      title={titleTooltip || title}
+      data-mx-tip={titleTooltip && titleTooltip.trim() !== title.trim() ? titleTooltip : undefined}
       data-hebamme-spot={hebammeSpot}
       data-mx-hdr-btn={isHeaderButton ? 'true' : undefined}
       data-active={active ? 'true' : undefined}

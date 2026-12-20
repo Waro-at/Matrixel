@@ -131,7 +131,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/__matrixel_gpu_capture/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/rest\//, /^\/downloads(?:\/|$)/, /^\/dowloads(?:\/|$)/, /^\/recovery(?:\/|$)/, /^\/__matrixel_gpu_capture/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

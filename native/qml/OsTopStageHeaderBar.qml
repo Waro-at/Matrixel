@@ -1,0 +1,407 @@
+import Matrixel.Native 1.0
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "components"
+
+Rectangle {
+    id: barRoot
+    Layout.fillWidth: true
+    Layout.preferredHeight: 42
+    color: Design.surface
+    border.color: Design.border
+    border.width: Design.borderWidth
+
+    property bool quickPopoverOpen: false
+    property bool appsPopoverOpen: false
+    signal toggleAppsPopoverRequested(Item anchorItem)
+
+    signal openMainTabRequested(string tabId)
+    signal spawnDesktopAppRequested(string appType, string title, string icon, string targetPath)
+    signal openModelSelectorRequested()
+    signal openDesignSwitcherRequested()
+    signal openMemoryInspectorRequested()
+    signal openConferenceRequested()
+    signal openTigerenteRequested()
+    signal openPersonalOsRequested(Item anchorBtn)
+    signal openCommandPaletteRequested()
+    signal toggleQuickPopoverRequested()
+
+    function tr(k) { void(I18n.rev); return I18n.t(k); }
+    function ic(k, fb) { void(Design.iconRevision); return Design.icon(k, fb || ""); }
+
+    function openPrimaryModelPopup() {
+        topModelSelector.openPopup();
+    }
+
+    function tabMeta(tabId) {
+        if (tabId === "atelier") return { id: "atelier", icon: ic("os.atelier"), title: tr("os.tab.atelier"), appType: "easel" }
+        if (tabId === "sketch") return { id: "sketch", icon: ic("os.sketch"), title: tr("os.tab.sketch"), appType: "sketch" }
+        if (tabId === "notes") return { id: "notes", icon: ic("os.notes"), title: tr("os.tab.notes"), appType: "notes" }
+        if (tabId === "tools") return { id: "tools", icon: ic("os.tools"), title: tr("os.tab.tools"), appType: "tools" }
+        if (tabId === "bibliothekar") return { id: "bibliothekar", icon: ic("os.bibliothekar"), title: tr("os.tab.bibliothekar"), appType: "librarian" }
+        if (tabId === "settings") return { id: "settings", icon: ic("os.settings"), title: tr("os.tab.settings"), appType: "settings" }
+        return { id: tabId, icon: ic("ui.window"), title: tabId, appType: tabId }
+    }
+
+    readonly property var stageWindows: DesktopGrid.fullStageCapsules || []
+    readonly property bool onDesktop: DesktopGrid.activeFullStageId === ""
+
+    function hasFullStageApp(appType) {
+        const list = barRoot.stageWindows;
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].appType === appType) return true;
+        }
+        return false;
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 10
+        anchors.rightMargin: 10
+        spacing: 6
+
+        MxButton {
+            compact: true
+            variant: DesktopGrid.chatMenuOpen ? "soft" : "icon"
+            iconText: barRoot.ic("os.sidebar")
+            tooltip: "Chat-Liste ein-/ausblenden"
+            onClicked: DesktopGrid.toggleChatMenuCapsule()
+            MxLauflichtMagnet { anchors.fill: parent; magnetId: "top:chatmenu"; zoneId: "top-bar"; label: "Chat-Liste"; orientationDeg: 0; onTriggered: DesktopGrid.toggleChatMenuCapsule() }
+        }
+
+        MxModelSelector {
+            id: topModelSelector
+            visible: true
+            slotId: "chat.haupt"
+            capability: "chat"
+            selectorPreset: "topHeader"
+            onOpenEnginesSettingsRequested: barRoot.openMainTabRequested("settings")
+        }
+
+        // ─── EINGEFASSTE HAUPTBÜHNEN-PILLENSCHIENE (Schreibtisch + alle Modus-3-Fenster) ───
+        Rectangle {
+            id: stageSwitcherTrack
+            height: 34
+            readonly property real maxTrackW: Math.max(240, barRoot.width * 0.44)
+            implicitWidth: Math.min(maxTrackW, switcherContentRow.implicitWidth + 8)
+            radius: 17
+            color: Design.withAlpha(Design.bg, Design.darkMode ? 0.55 : 0.72)
+            border.width: 1
+            border.color: Design.withAlpha(Design.border, 0.85)
+            clip: true
+
+            Flickable {
+                id: switcherFlick
+                anchors.fill: parent
+                anchors.margins: 3
+                contentWidth: switcherContentRow.implicitWidth
+                contentHeight: height
+                interactive: contentWidth > width
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+
+                Row {
+                    id: switcherContentRow
+                    height: parent.height
+                    spacing: 4
+
+                    // 1) FESTER ANKER: SCHREIBTISCH
+                    Rectangle {
+                        id: desktopPill
+                        height: 28
+                        width: deskPillRow.implicitWidth + 20
+                        radius: 14
+                        color: barRoot.onDesktop ? Design.cardBg : (deskHover.hovered ? Design.withAlpha(Design.cardBg, 0.55) : "transparent")
+                        border.width: barRoot.onDesktop ? 1 : 0
+                        border.color: barRoot.onDesktop ? Design.activeItemBorder : "transparent"
+
+                        HoverHandler { id: deskHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: DesktopGrid.activateFullStageCapsule("") }
+
+                        RowLayout {
+                            id: deskPillRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            Text {
+                                text: barRoot.ic("os.desktop")
+                                color: barRoot.onDesktop ? Design.textPrimary : Design.textMuted
+                                font.pixelSize: 12
+                            }
+                            Text {
+                                text: barRoot.tr("os.desktop")
+                                color: barRoot.onDesktop ? Design.textPrimary : Design.textMuted
+                                font.family: Design.fontSans
+                                font.pixelSize: 12
+                                font.bold: barRoot.onDesktop
+                            }
+                        }
+
+                        MxLauflichtMagnet {
+                            anchors.fill: parent
+                            magnetId: "top:desktop"
+                            zoneId: "top-bar"
+                            label: barRoot.tr("os.desktop")
+                            orientationDeg: 0
+                            onTriggered: DesktopGrid.activateFullStageCapsule("")
+                        }
+                    }
+
+                    // 2) ALLE FENSTER, DIE AKTUELL DIE HAUPTBÜHNE BESETZEN (MODUS 3: full-stage)
+                    Repeater {
+                        model: barRoot.stageWindows
+                        delegate: Rectangle {
+                            id: stageTabPill
+                            readonly property string instId: modelData.instanceId || ""
+                            readonly property bool isActive: DesktopGrid.activeFullStageId === instId
+                            height: 28
+                            width: stageTabRow.implicitWidth + 16
+                            radius: 14
+                            color: isActive ? Design.selectionBg : (tabHover.hovered ? Design.cardBg : Design.withAlpha(Design.cardBg, 0.45))
+                            border.width: 1
+                            border.color: isActive ? Design.accent : (tabHover.hovered ? Design.activeItemBorder : Design.withAlpha(Design.cardBorder, 0.55))
+
+                            HoverHandler { id: tabHover }
+
+                            RowLayout {
+                                id: stageTabRow
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                // Klickbarer / nach unten abziehbarer Fenstertitel
+                                Item {
+                                    implicitWidth: Math.min(200, titleLbl.implicitWidth)
+                                    implicitHeight: 24
+
+                                    Text {
+                                        id: titleLbl
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width
+                                        text: (modelData.icon || barRoot.ic("ui.window")) + " " + (modelData.title || "")
+                                        color: stageTabPill.isActive ? Design.accent : Design.textPrimary
+                                        font.family: Design.fontSans
+                                        font.pixelSize: 12
+                                        font.bold: stageTabPill.isActive
+                                        elide: Text.ElideRight
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                        property point pStart: Qt.point(0, 0)
+                                        property bool detached: false
+                                        onPressed: function(m) {
+                                            if (m.button === Qt.MiddleButton) {
+                                                DesktopGrid.closeCapsule(stageTabPill.instId);
+                                                return;
+                                            }
+                                            pStart = Qt.point(m.x, m.y);
+                                            detached = false;
+                                        }
+                                        onPositionChanged: function(m) {
+                                            if (pressed && !detached && (m.y - pStart.y > 20)) {
+                                                detached = true;
+                                                DesktopGrid.demoteFullStageCapsule(stageTabPill.instId);
+                                            }
+                                        }
+                                        onClicked: function(m) {
+                                            if (m.button === Qt.LeftButton && !detached) {
+                                                DesktopGrid.activateFullStageCapsule(stageTabPill.instId);
+                                            }
+                                        }
+                                    }
+
+                                    MxLauflichtMagnet {
+                                        anchors.fill: parent
+                                        magnetId: "top:stage:" + stageTabPill.instId
+                                        zoneId: "top-bar"
+                                        label: modelData.title || "Hauptbühnen-Fenster"
+                                        orientationDeg: 0
+                                        onTriggered: DesktopGrid.activateFullStageCapsule(stageTabPill.instId)
+                                    }
+                                }
+
+                                // ICON 1: KLEINMACHEN (❐ Zurück als verschiebbares Fenster / Randleiste)
+                                Rectangle {
+                                    width: 20; height: 20; radius: 10
+                                    color: restoreMa.containsMouse ? Design.withAlpha(Design.accent, 0.20) : "transparent"
+                                    opacity: (stageTabPill.isActive || tabHover.hovered) ? 1.0 : 0.72
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: barRoot.ic("windowBead.restore", "❐")
+                                        color: restoreMa.containsMouse ? Design.accent : (stageTabPill.isActive ? Design.accent : Design.textMuted)
+                                        font.pixelSize: 11
+                                    }
+                                    MouseArea {
+                                        id: restoreMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onEntered: {
+                                            const gp = mapToGlobal(width * 0.5, height);
+                                            Design.showGlobalTooltip("Kleinmachen (zurück als Fenster)", gp.x, gp.y + 6);
+                                        }
+                                        onExited: Design.hideGlobalTooltip()
+                                        onClicked: {
+                                            Design.hideGlobalTooltip();
+                                            DesktopGrid.demoteFullStageCapsule(stageTabPill.instId);
+                                        }
+                                    }
+                                }
+
+                                // ICON 2: BEENDEN (✕ Fenster schließen)
+                                Rectangle {
+                                    width: 20; height: 20; radius: 10
+                                    color: closeMa.containsMouse ? Design.dangerBg : "transparent"
+                                    opacity: (stageTabPill.isActive || tabHover.hovered) ? 1.0 : 0.72
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: barRoot.ic("windowBead.close", "✕")
+                                        color: closeMa.containsMouse ? Design.dangerFg : (stageTabPill.isActive ? Design.accent : Design.textMuted)
+                                        font.pixelSize: 11
+                                    }
+                                    MouseArea {
+                                        id: closeMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onEntered: {
+                                            const gp = mapToGlobal(width * 0.5, height);
+                                            Design.showGlobalTooltip("Fenster beenden", gp.x, gp.y + 6);
+                                        }
+                                        onExited: Design.hideGlobalTooltip()
+                                        onClicked: {
+                                            Design.hideGlobalTooltip();
+                                            DesktopGrid.closeCapsule(stageTabPill.instId);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        MxButton {
+            id: appsLauncherBtn
+            compact: true
+            activeState: barRoot.appsPopoverOpen
+            variant: barRoot.appsPopoverOpen ? "primary" : "soft"
+            iconText: barRoot.ic("windowBead.dockGrid", "⊞")
+            text: "Programme"
+            tooltip: "Alle Matrixel-Programme als Fenster oder auf der Hauptbühne starten"
+            onClicked: barRoot.toggleAppsPopoverRequested(appsLauncherBtn)
+        }
+
+        // Dezente Schnellstarter für noch nicht auf der Hauptbühne geöffnete Werkzeuge
+        MxButton {
+            visible: !barRoot.hasFullStageApp("easel") && !barRoot.hasFullStageApp("atelier")
+            compact: true; variant: "soft"; iconText: barRoot.ic("os.atelier"); text: barRoot.tr("os.tab.atelier")
+            onClicked: barRoot.openMainTabRequested("atelier")
+        }
+        MxButton {
+            visible: !barRoot.hasFullStageApp("sketch")
+            compact: true; variant: "soft"; iconText: barRoot.ic("os.sketch"); text: barRoot.tr("os.tab.sketch")
+            onClicked: barRoot.openMainTabRequested("sketch")
+        }
+        MxButton {
+            visible: !barRoot.hasFullStageApp("notes")
+            compact: true; variant: "soft"; iconText: barRoot.ic("os.notes")
+            text: barRoot.tr("os.tab.notes") + " (" + NotesSync.totalOpenCount + ")"
+            onClicked: barRoot.openMainTabRequested("notes")
+            onRightClicked: barRoot.spawnDesktopAppRequested("notes", barRoot.tr("os.tab.notes"), barRoot.ic("os.notes"), "")
+        }
+        MxButton {
+            visible: !barRoot.hasFullStageApp("settings")
+            compact: true; variant: "icon"; iconText: barRoot.ic("os.settings")
+            onClicked: barRoot.openMainTabRequested("settings")
+        }
+
+        Item { Layout.fillWidth: true }
+
+        MxButton {
+            compact: true; variant: "soft"
+            iconText: Design.activeIcon; text: Design.activeName
+            onClicked: barRoot.openDesignSwitcherRequested()
+            onRightClicked: Design.nextTheme()
+        }
+        MxButton {
+            compact: true; variant: "icon"
+            iconText: Design.darkMode ? barRoot.ic("os.darkMode") : barRoot.ic("os.lightMode")
+            onClicked: Design.toggleDarkMode()
+        }
+        MxButton {
+            compact: true; variant: "soft"; iconText: barRoot.ic("model.thinking")
+            text: String(MemoryEngine.totalCardsCount)
+            onClicked: barRoot.openMemoryInspectorRequested()
+        }
+        MxButton {
+            compact: true
+            variant: OsTools.timerRunning || OsTools.alarmRinging ? "primary" : "icon"
+            iconText: OsTools.alarmRinging ? barRoot.ic("os.alarm") : barRoot.ic("os.tools")
+            text: OsTools.timerRunning ? OsTools.timerLabel : ""
+            onClicked: barRoot.spawnDesktopAppRequested("calculator", barRoot.tr("os.tab.tools"), barRoot.ic("os.tools"), "")
+            onRightClicked: barRoot.spawnDesktopAppRequested("alarm", barRoot.tr("os.tab.tools"), barRoot.ic("os.alarm"), "")
+        }
+        MxButton {
+            compact: true
+            variant: Conference.running ? "primary" : "icon"
+            iconText: barRoot.ic("os.conference")
+            onClicked: barRoot.openConferenceRequested()
+        }
+        MxButton {
+            compact: true; variant: "icon"; iconText: barRoot.ic("os.screenshot")
+            onClicked: AiEngine.captureAndAttachScreenshot()
+        }
+        MxButton {
+            id: personalOsBtn
+            compact: true
+            variant: PersonalOs.isAdapted ? "primary" : "soft"
+            iconText: "🧬"
+            text: PersonalOs.isAdapted ? PersonalOs.profileLabel : "OS anpassen"
+            tooltip: "Betriebssystem persönlich für Motorik, Sehfeld oder Tremor umbauen"
+            onClicked: barRoot.openPersonalOsRequested(personalOsBtn)
+        }
+        MxButton {
+            compact: true
+            variant: VoiceTig.tigerenteActive ? "warning" : "icon"
+            iconText: barRoot.ic("os.tigerente")
+            onClicked: barRoot.openTigerenteRequested()
+        }
+        MxButton {
+            compact: true; variant: "primary"; iconText: barRoot.ic("os.command"); text: "^K"
+            onClicked: barRoot.openCommandPaletteRequested()
+        }
+
+        Item {
+            implicitWidth: audioBtn.implicitWidth
+            implicitHeight: audioBtn.implicitHeight
+            MxButton {
+                id: audioBtn; compact: true
+                variant: Cockpit.audioMuted ? "danger" : "soft"
+                text: (Cockpit.audioMuted ? barRoot.ic("os.audioMuted") : barRoot.ic("os.audioOn")) + " " + Cockpit.audioVolume + "%"
+                onClicked: Cockpit.toggleAudioMute()
+            }
+            MouseArea {
+                anchors.fill: parent; acceptedButtons: Qt.NoButton
+                onWheel: function(wheel) {
+                    var step = wheel.angleDelta.y > 0 ? 5 : -5
+                    Cockpit.setAudioVolume(Math.max(0, Math.min(130, Cockpit.audioVolume + step)))
+                }
+            }
+        }
+
+        MxButton {
+            compact: true
+            activeState: barRoot.quickPopoverOpen
+            variant: "soft"
+            iconText: SettingsEngine.activeUserIcon
+            text: SettingsEngine.activeUserName + " · " + VoiceTig.clockLabel + " " + barRoot.ic("ui.chevronDown")
+            onClicked: barRoot.toggleQuickPopoverRequested()
+        }
+    }
+}

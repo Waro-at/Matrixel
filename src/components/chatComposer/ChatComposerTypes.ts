@@ -8,7 +8,7 @@ export type ComposerTranslateFn = (
 
 export type ComposerCloudMeta = ReturnType<typeof getCloudModelCatalogItem> | null;
 
-import type { Attachment, CustomCloudModelEntry, EngineProfile, ThinkingMode } from '../../types/chat';
+import type { Attachment, Conversation, CustomCloudModelEntry, EngineProfile, ThinkingMode } from '../../types/chat';
 
 export type WebSearchDepth = 'fast' | 'thorough' | 'deep';
 export type ComposerThinkingSelection = 'off' | 'auto' | 'low' | 'medium' | 'high';
@@ -47,6 +47,7 @@ export const LOW_THINKING_LABELS: Record<string, string> = {
 
 export interface ChatComposerProps {
   conversationId: string | null;
+  activeConversation?: Conversation | null;
   onSend: (text: string, attachments: Attachment[], options?: { forceImage?: boolean }) => void;
   onStop: () => void;
   isGenerating: boolean;

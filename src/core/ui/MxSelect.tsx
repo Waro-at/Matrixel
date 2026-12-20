@@ -68,7 +68,7 @@ export const MxSelect: React.FC<MxSelectProps> = ({
   const showSearch = options.length >= searchableThreshold;
 
   return (
-    <div className={`min-w-0 ${className}`} title={triggerTooltip}>
+    <div className={`min-w-0 ${className}`}>
       <MxPillButton
         buttonRef={btnRef}
         fullWidth
@@ -77,6 +77,7 @@ export const MxSelect: React.FC<MxSelectProps> = ({
         disabled={disabled}
         leadingIcon={selectedOpt?.icon ?? leadingIcon}
         title={selectedOpt ? (selectedOpt.shortLabel ?? selectedOpt.label) : placeholder}
+        titleTooltip={triggerTooltip}
         onClick={() => {
           if (!disabled) {
             setOpen((prev) => !prev);

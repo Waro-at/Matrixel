@@ -7,6 +7,7 @@ export interface HeimSyncEchtzeitImpuls {
   ownerId: string;
   id: string;
   conversationId?: string;
+  serverSeq?: number;
   updatedAt: number;
 }
 
@@ -78,6 +79,7 @@ export class HeimSyncEchtzeitHub {
         ownerId,
         id,
         ...(typeof row.conversation_id === 'string' ? { conversationId: row.conversation_id } : {}),
+        ...(typeof row.server_seq === 'number' ? { serverSeq: row.server_seq } : {}),
         updatedAt: now,
       };
       const payload = `data: ${JSON.stringify(impuls)}\n\n`;

@@ -1,6 +1,7 @@
 // Matrixel Native Cloud — Gemini Tool-Runden-Ausführung (Inspector, Archiv-Recall, Bild & Dokument)
 import { executeKnowledgeLookupTool, isKnowledgeLookupToolName } from '../../utils/knowledgeLookupTool';
 import { executeMusicianDelegationTool, isMusicianDelegationToolName } from '../../utils/musicianDelegationTool';
+import { RUN_TERMINAL_TOOL_NAME, executeTerminalAutopilotTool, isTerminalAutopilotToolName } from '../../utils/terminalAutopilotTool';
 import { executeProjectInspectorTool, isProjectInspectorToolName } from '../../utils/projectInspectorTool';
 import { generateDocumentAttachment } from '../../utils/documentTool';
 import type {
@@ -18,6 +19,7 @@ export interface DetectedGeminiFunctionCall {
 }
 
 export interface GeminiToolRoundInput {
+  conversationId?: string;
   detectedFunctionCalls: DetectedGeminiFunctionCall[];
   syntheticImageCalls: Array<{ prompt: string; aspectRatio: string }>;
   rawModelParts: Array<Record<string, unknown>>;
@@ -81,6 +83,9 @@ export class NativeGeminiToolExecutor {
     const musicianCalls = detectedFunctionCalls.filter((c) =>
       isMusicianDelegationToolName(c.name)
     );
+    const terminalCalls = detectedFunctionCalls.filter((c) =>
+      isTerminalAutopilotToolName(c.name)
+    );
     const inspectorCalls = detectedFunctionCalls.filter((c) =>
       isProjectInspectorToolName(c.name || '')
     );
@@ -88,6 +93,7 @@ export class NativeGeminiToolExecutor {
     const documentCalls = detectedFunctionCalls.filter((c) => c.name === 'create_document');
     const totalImageRequests = imageCalls.length + syntheticImageCalls.length;
     const hadAnyTools =
+      terminalCalls.length > 0 ||
       musicianCalls.length > 0 ||
       knowledgeCalls.length > 0 ||
       recallCalls.length > 0 ||
@@ -110,6 +116,24 @@ export class NativeGeminiToolExecutor {
     const functionResponseParts: Array<Record<string, unknown>> = [];
     const extraMultimodalParts: Array<Record<string, unknown>> = [];
     let generatedInRound = 0;
+
+        for (const call of terminalCalls) {
+          const outText = await executeTerminalAutopilotTool(
+            call.args ?? {},
+            {
+              onStatus: callbacks.onStatus,
+              onStep: callbacks.onStep,
+            },
+            input.conversationId
+          );
+          functionResponseParts.push({
+            functionResponse: {
+              ...(call.id ? { id: call.id } : {}),
+              name: RUN_TERMINAL_TOOL_NAME,
+              response: { result: outText },
+            },
+          });
+        }
 
         for (const call of musicianCalls) {
           const outText = await executeMusicianDelegationTool(call.args ?? {}, {

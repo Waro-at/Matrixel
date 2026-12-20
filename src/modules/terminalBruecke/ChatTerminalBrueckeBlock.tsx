@@ -103,8 +103,9 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
       window.removeEventListener('mx-term-bridge-update', rerender);
       window.removeEventListener('mx-ai-generating-change', onGenChange);
       unsubClient();
+      terminalBrueckeClient.widerrufeEinmalFreigabe(blockKey);
     };
-  }, []);
+  }, [blockKey]);
 
   const zustand = leseZustand(blockKey);
   const { zeigeBestaetigung, laeuft, startMs, liveText, ergebnis, fehler } = zustand;
@@ -174,11 +175,12 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
 
   const ziel = terminalBrueckeClient.ziel;
   const piSsh = terminalBrueckeClient.piSsh;
-  const schlossOffen = terminalBrueckeClient.schlossOffen;
+  const schlossOffen = terminalBrueckeClient.istBlockEinmalFrei(blockKey);
   const diagnose = terminalBrueckeClient.pruefeBefehl(code);
   const laufSekunden = startMs ? Math.max(0.1, (Date.now() - startMs) / 1000).toFixed(1) : '0.1';
 
   const starteAusfuehrung = async () => {
+    terminalBrueckeClient.widerrufeEinmalFreigabe(blockKey);
     schreibeZustand(blockKey, {
       zeigeBestaetigung: false,
       laeuft: true,
@@ -212,7 +214,7 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
 
   const klickAusfuehren = () => {
     if (kiSchreibt || laeuft) return;
-    if (!schlossOffen || diagnose.kritisch) {
+    if (!terminalBrueckeClient.verbraucheEinmalFreigabe(blockKey) || diagnose.kritisch) {
       schreibeZustand(blockKey, { zeigeBestaetigung: true });
       return;
     }
@@ -276,17 +278,19 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            disabled={laeuft}
             onClick={() => {
-              terminalBrueckeClient.schlossOffen = !schlossOffen;
+              terminalBrueckeClient.schalteEinmalFreigabe(blockKey);
             }}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium border ${
+            title="Nur für 1 Ausführung freigeben – schnappt danach sofort wieder zu"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium border transition-colors disabled:opacity-50 ${
               schlossOffen
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                : 'border-emerald-600/35 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300'
+                ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                : 'border-black/15 dark:border-white/15 bg-black/5 dark:bg-white/8 text-[#444746] dark:text-[#C4C7C5]'
             }`}
           >
             {schlossOffen ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-            <span>{schlossOffen ? '🔓 1-Klick' : '🔒 Schloss'}</span>
+            <span>{schlossOffen ? '1× frei' : 'Nur 1×'}</span>
           </button>
 
           {laeuft && (

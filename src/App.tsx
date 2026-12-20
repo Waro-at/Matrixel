@@ -446,8 +446,10 @@ export default function App() {
     };
   });
   const [conversations, setConversations] = useState<Conversation[]>(() => {
-    const primary = safeLoadJSON<Conversation[]>(STORAGE_KEYS.conversations, []);
-    const loaded = primary.length > 0 ? primary : loadOfflineConversationsMirror();
+    try {
+      window.localStorage.removeItem(STORAGE_KEYS.conversations);
+    } catch {}
+    const loaded: Conversation[] = [];
     return loaded.map((c) => {
       const rawMsgs = Array.isArray(c.messages) ? c.messages : [];
       const sanitizedMsgs: ChatMessage[] = rawMsgs.map((m) => {
@@ -492,15 +494,12 @@ export default function App() {
     });
   });
   const [activeConversationId, setActiveConversationId] = useState<string | null>(() => {
-    const primary = safeLoadJSON<Conversation[]>(STORAGE_KEYS.conversations, []);
-    const loaded = primary.length > 0 ? primary : loadOfflineConversationsMirror();
     try {
       const saved = window.localStorage.getItem('matrixel_last_active_chat_id_v1');
       if (saved === '__new__') return null;
-      if (saved && loaded.some((c) => c.id === saved)) return saved;
+      if (saved && saved.trim()) return saved.trim();
     } catch {}
-    const firstActive = loaded.find((c) => !c.archived) ?? loaded[0] ?? null;
-    return firstActive?.id ?? null;
+    return null;
   });
 
   const [cloudHealth, setCloudHealth] = useState<CloudProvidersHealth>({
@@ -3620,6 +3619,7 @@ export default function App() {
           )}
           <ChatComposer
             conversationId={activeConversationId}
+            activeConversation={activeConversation}
             onSend={handleSend}
             onSendWithVisionModel={handleSendWithVisionModel}
             visionTarget={{

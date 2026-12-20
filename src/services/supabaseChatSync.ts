@@ -1,5 +1,9 @@
 import { getSupabaseClient } from '../supabase';
 import { defaultHeimSyncEchtzeitClient } from './heimSync/HeimSyncEchtzeitClient';
+import { defaultHeimSyncDeltaCache } from '../core/sync/HeimSyncDeltaCache';
+import { subscribeE2EEConfigChange } from './cryptoService';
+
+subscribeE2EEConfigChange(() => defaultHeimSyncDeltaCache.resetAll());
 import type {
   Attachment,
   ChatMessage,
@@ -280,6 +284,23 @@ export async function fetchConversationsOnceSupabase(
 ): Promise<CloudConversationMeta[]> {
   const client = getSupabaseClient();
   if (!client) return [];
+
+  const heimDeltaRows = await defaultHeimSyncDeltaCache
+    .pullConversationsIncremental(uid)
+    .catch(() => null);
+  if (heimDeltaRows !== null) {
+    return Promise.all(
+      (heimDeltaRows as SupabaseConversationRow[])
+        .filter(
+          (row) =>
+            !String(row.id || '').startsWith('__wb_vault__') &&
+            !String(row.id || '').startsWith('__img_vault__') &&
+            row.id !== 'matrixel_notes_todo_board_v2' &&
+            row.id !== '__matrixel_notes_todo_board_v1__'
+        )
+        .map((row) => mapSupabaseConversationRowAsync(row))
+    );
+  }
 
   const { data, error } = await client
     .from('conversations')
@@ -649,6 +670,21 @@ export async function fetchConversationMessagesDeltaOnceSupabase(
   }
 
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
+  const heimMsgDelta = await defaultHeimSyncDeltaCache
+    .pullConversationMessagesIncremental(uid, safeConvId, !options.hasLocalMessages || Boolean(options.loadAll))
+    .catch(() => null);
+  if (heimMsgDelta !== null) {
+    const mappedHeim = await Promise.all(
+      (heimMsgDelta.upsertedRows as SupabaseMessageRow[]).map((row) => mapSupabaseMessageRowAsync(row))
+    );
+    mappedHeim.sort(compareMappedMessagesAsc);
+    return {
+      mode: 'delta_append',
+      upserted: stripSupabaseInternalFields(mappedHeim),
+      removedIds: heimMsgDelta.removedIds,
+      hasMoreOlder: false,
+    };
+  }
   const useLimit30 = options.forceInitialTail80 ? true : (options.loadAll ? false : isLoadLimit30Enabled());
   const pageSize = Math.max(5, Math.min(100, options.forceInitialTail80 ? 80 : (options.pageSize ?? INITIAL_MESSAGE_PAGE_SIZE)));
   const existingWatermark = getConversationSyncWatermark(uid, safeConvId, 'supabase');

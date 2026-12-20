@@ -715,6 +715,7 @@ export function useRunGeneration({
     }
 
     await streamChatCompletion({
+      conversationId,
       profile: targetProfile,
       model: activeUsedModel,
       messages: manualAugmentedMessages,

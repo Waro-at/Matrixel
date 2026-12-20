@@ -155,6 +155,7 @@ export class GeminiDirectProvider implements ILlmStreamProvider {
         };
 
         await streamNativeGeminiChat({
+          conversationId: ctx.conversationId,
           model,
           messages: payloadMessages,
           archivedMessages:

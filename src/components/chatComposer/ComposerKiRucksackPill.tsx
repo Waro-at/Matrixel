@@ -1,11 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Backpack, Info } from 'lucide-react';
-import type { EngineProfile } from '../../types/chat';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Backpack } from 'lucide-react';
+import type { Conversation, EngineProfile } from '../../types/chat';
 import { defaultKiOrchesterRegistry } from '../../core/orchester/KiOrchesterRegistry';
+import {
+  defaultModelCapabilityRegistry,
+  type CapabilityProviderId,
+} from '../../core/models/ModelCapabilityRegistry';
 
 export interface ComposerKiRucksackPillProps {
   activeProfile: EngineProfile;
   activeModel: string;
+  activeConversation?: Conversation | null;
   draftLength: number;
   attachmentCount: number;
   webEnabled: boolean;
@@ -14,14 +19,53 @@ export interface ComposerKiRucksackPillProps {
   tooltip: string;
 }
 
+interface TurnBarPoint {
+  id: string;
+  turnLabel: string;
+  tokens: number;
+  ctxPct: number;
+  isLiveDraft?: boolean;
+  isEmptySlot?: boolean;
+}
+
+const MINI_TRACK_SLOTS = 12;
+
+function formatTok(n: number): string {
+  if (n >= 995_000) return `${(n / 1_048_576).toFixed(1)}M`;
+  if (n >= 10_000) return `${Math.round(n / 1000)}k`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(Math.max(0, Math.round(n)));
+}
+
+function resolveEffectiveContextWindow(profile: EngineProfile, activeModel: string): number {
+  const provider = (profile.provider || 'ollama') as CapabilityProviderId;
+  if (provider === 'ollama' || provider === 'openai-compatible') {
+    return Math.max(4096, Number(profile.numCtx) || 32768);
+  }
+  const rawId = (activeModel || profile.selectedModel || '').trim();
+  const colonIdx = rawId.indexOf(':');
+  const cleanId =
+    colonIdx > 0 && /^(gemini|openrouter|openai|anthropic|mistral)$/.test(rawId.slice(0, colonIdx))
+      ? rawId.slice(colonIdx + 1)
+      : rawId;
+  const resolved = defaultModelCapabilityRegistry.resolve(provider, cleanId || rawId);
+  if (resolved?.contextLength && resolved.contextLength >= 4096) {
+    return resolved.contextLength;
+  }
+  if (provider === 'gemini' || cleanId.includes('gemini')) return 1_048_576;
+  return Math.max(32768, Number(profile.numCtx) || 128_000);
+}
+
 /**
- * Kompakte Grafen-Pille "ℹ️ KI-Rucksack":
- * Zeigt mit 3 farbigen Mini-Segmenten (Basis/Index, Entwurf & freier Platz im Kontextfenster)
- * auf einen Blick, was die KI im aktuellen Turn mitschleppt.
+ * Aufrechte Laufband-Graph-Pille "🎒 KI-Rucksack" neben der Prompt-Cache-Perlenpille:
+ * - 12 feste Spurplätze: Jede neue Antwort rückt rechts ein und schiebt ältere Säulen nach links!
+ * - Kein doppelter Endbalken: Ein eigener Entwurfs-Balken erscheint rechts NUR, wenn aktiv getippt/angehängt wird.
+ * - Klappt nach OBEN auf (bottom-full), damit unten am Bildschirmrand nie etwas abgeschnitten wird.
  */
 export const ComposerKiRucksackPill: React.FC<ComposerKiRucksackPillProps> = ({
   activeProfile,
   activeModel,
+  activeConversation,
   draftLength,
   attachmentCount,
   webEnabled,
@@ -30,7 +74,16 @@ export const ComposerKiRucksackPill: React.FC<ComposerKiRucksackPillProps> = ({
   tooltip,
 }) => {
   const [open, setOpen] = useState(false);
+  const [capRev, setCapRev] = useState(() => defaultModelCapabilityRegistry.getRevision());
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(
+    () =>
+      defaultModelCapabilityRegistry.subscribe(() => {
+        setCapRev(defaultModelCapabilityRegistry.getRevision());
+      }),
+    []
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -43,78 +96,239 @@ export const ComposerKiRucksackPill: React.FC<ComposerKiRucksackPillProps> = ({
     return () => document.removeEventListener('mousedown', onDocDown);
   }, [open]);
 
-  const maxCtxTokens = Math.max(4096, Number(activeProfile.numCtx) || 32768);
-  // Schlanker Spar-Index (Ü-DB + To-Do-Index + Systemkern ~ 1.650 Tokens statt früher > 13.000!)
+  const maxCtxTokens = useMemo(
+    () => resolveEffectiveContextWindow(activeProfile, activeModel),
+    [activeProfile, activeModel, capRev]
+  );
+
   const systemIndexTokens = 1650;
+  const hasActiveDraft = draftLength > 0 || attachmentCount > 0;
   const draftTokens = Math.ceil((draftLength || 0) / 3.8) + attachmentCount * 420;
   const toolOverheadTokens = (webEnabled ? 320 : 0) + (allowArchiveAccess ? 260 : 0) + 280;
-  const totalEstimatedTokens = systemIndexTokens + draftTokens + toolOverheadTokens;
-  const fillPct = Math.min(100, Math.max(4, Math.round((totalEstimatedTokens / maxCtxTokens) * 100)));
 
-  const sysPct = Math.min(70, Math.max(3, Math.round((systemIndexTokens / maxCtxTokens) * 100)));
-  const draftPct = Math.min(100 - sysPct, Math.max(1, Math.round(((draftTokens + toolOverheadTokens) / maxCtxTokens) * 100)));
+  const { historyPoints, conversationTokens } = useMemo(() => {
+    const msgs = activeConversation?.messages ?? [];
+    const points: TurnBarPoint[] = [];
+    let rollingEstChars = 0;
+    let lastKnownTurnTokens = 0;
+    let turnNr = 0;
+
+    for (const m of msgs) {
+      if (m.type === 'system_notice' || m.isError) continue;
+      const attChars = (m.attachments ?? []).reduce((s, a) => s + (a.textContent?.length ?? 0), 0);
+      rollingEstChars += (m.content?.length ?? 0) + attChars + 80;
+
+      if (m.role === 'assistant') {
+        turnNr += 1;
+        const measuredIn = m.metrics?.inputTokens;
+        const outTok = m.metrics?.outputTokens ?? Math.ceil((m.content?.length ?? 0) / 3.8);
+        const turnTok =
+          measuredIn && measuredIn > 0
+            ? measuredIn
+            : systemIndexTokens + toolOverheadTokens + Math.ceil(rollingEstChars / 3.8);
+        lastKnownTurnTokens = turnTok + outTok;
+        points.push({
+          id: m.id,
+          turnLabel: `Zug #${turnNr}`,
+          tokens: turnTok,
+          ctxPct: (turnTok / maxCtxTokens) * 100,
+        });
+      }
+    }
+
+    const baseConvTok =
+      lastKnownTurnTokens > 0
+        ? Math.max(0, lastKnownTurnTokens - systemIndexTokens - toolOverheadTokens)
+        : Math.ceil(rollingEstChars / 3.8);
+
+    return { historyPoints: points, conversationTokens: baseConvTok };
+  }, [activeConversation?.messages, maxCtxTokens, toolOverheadTokens]);
+
+  const totalEstimatedTokens =
+    systemIndexTokens + toolOverheadTokens + conversationTokens + draftTokens;
+  const exactPct = (totalEstimatedTokens / maxCtxTokens) * 100;
+  const displayPct =
+    exactPct > 0 && exactPct < 1 ? '<1' : String(Math.min(100, Math.round(exactPct)));
+
+  // NUR echte Züge + optionaler Live-Entwurf (wenn wirklich Text/Anhang im Eingabefeld liegt -> 0 Dopplung!)
+  const activeSeries: TurnBarPoint[] = useMemo(() => {
+    if (hasActiveDraft) {
+      return [
+        ...historyPoints,
+        {
+          id: '__draft__',
+          turnLabel: 'Entwurf',
+          tokens: totalEstimatedTokens,
+          ctxPct: exactPct,
+          isLiveDraft: true,
+        },
+      ];
+    }
+    if (historyPoints.length > 0) {
+      return historyPoints;
+    }
+    return [
+      {
+        id: '__base__',
+        turnLabel: 'Start',
+        tokens: totalEstimatedTokens,
+        ctxPct: exactPct,
+        isLiveDraft: true,
+      },
+    ];
+  }, [historyPoints, hasActiveDraft, totalEstimatedTokens, exactPct]);
+
+  // 12 feste Laufband-Plätze: Neue Balken kommen rechts rein und schieben ältere nach links!
+  const miniTrackBars: TurnBarPoint[] = useMemo(() => {
+    const tail = activeSeries.slice(-MINI_TRACK_SLOTS);
+    const padCount = Math.max(0, MINI_TRACK_SLOTS - tail.length);
+    const pads: TurnBarPoint[] = Array.from({ length: padCount }, (_, i) => ({
+      id: `__empty_${i}`,
+      turnLabel: '',
+      tokens: 0,
+      ctxPct: 0,
+      isEmptySlot: true,
+    }));
+    return [...pads, ...tail];
+  }, [activeSeries]);
+
+  const popoverBars = activeSeries.slice(-24);
+
+  const miniPeakTokens = useMemo(
+    () => Math.max(6_000, ...activeSeries.slice(-MINI_TRACK_SLOTS).map((b) => b.tokens)),
+    [activeSeries]
+  );
+  const popPeakTokens = useMemo(
+    () => Math.max(6_000, ...popoverBars.map((b) => b.tokens)),
+    [popoverBars]
+  );
+
+  const calcBarPx = (tokens: number, peak: number, minPx: number, maxPx: number): number => {
+    const ratio = Math.max(0, Math.min(1, tokens / (peak * 1.05)));
+    return Math.round(minPx + ratio * (maxPx - minPx));
+  };
+
+  const barColorClass = (b: TurnBarPoint, isLastReal: boolean) => {
+    if (b.isEmptySlot) return 'bg-black/15 dark:bg-white/18 opacity-45';
+    if (b.ctxPct >= 85) return 'bg-rose-500';
+    if (b.ctxPct >= 60) return 'bg-amber-500';
+    if (b.isLiveDraft) return 'bg-amber-400 dark:bg-amber-300';
+    if (isLastReal) return 'bg-[var(--lumina-accent)] opacity-100';
+    return 'bg-[var(--lumina-accent)] opacity-70';
+  };
 
   const activeMusicians = defaultKiOrchesterRegistry
     .gibHauptberufe()
     .filter((hb) => hb.id !== 'hb.dirigent' && Boolean(hb.gibEffektivesModell().trim())).length;
 
-  const formatK = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
-
   return (
     <div ref={rootRef} className="relative inline-flex items-center shrink-0">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        title={tooltip}
-        className="mx-pill inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-medium hover:opacity-95 transition-opacity cursor-pointer"
+        data-shape="pill"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        title={`${tooltip} (~${formatTok(totalEstimatedTokens)} / ${formatTok(maxCtxTokens)} Tok.)`}
+        className="mx-btn whitespace-nowrap h-6 inline-flex items-center gap-1.5 px-2.5 py-0.5 transition-all active:scale-95 cursor-pointer"
       >
         <Backpack className="w-3 h-3 text-[var(--lumina-accent-text)] shrink-0" />
-        <span className="hidden sm:inline">{label}</span>
-        <span className="w-11 h-1.5 rounded-full overflow-hidden bg-black/10 dark:bg-white/15 inline-flex">
-          <span
-            style={{ width: `${sysPct}%` }}
-            className="h-full bg-[var(--lumina-accent)] opacity-85"
-          />
-          <span
-            style={{ width: `${draftPct}%` }}
-            className="h-full bg-amber-500/85"
-          />
+        <span
+          className="inline-flex items-end gap-[2px] h-[13px] px-0.5 border-b border-black/15 dark:border-white/20"
+          aria-hidden="true"
+        >
+          {miniTrackBars.map((b, idx) => {
+            const isLast = idx === miniTrackBars.length - 1;
+            const hPx = b.isEmptySlot ? 2 : calcBarPx(b.tokens, miniPeakTokens, 3, 12);
+            return (
+              <span
+                key={b.id}
+                style={{ height: `${hPx}px` }}
+                className={`w-[2.5px] rounded-t-[1px] transition-all duration-300 ${barColorClass(
+                  b,
+                  isLast
+                )}`}
+              />
+            );
+          })}
         </span>
-        <span className="font-mono tabular-nums opacity-80">{fillPct}%</span>
-        <Info className="w-2.5 h-2.5 opacity-65 shrink-0" />
+        <span
+          className={`text-[10px] font-mono font-bold tabular-nums leading-none ${
+            exactPct >= 85
+              ? 'text-rose-500'
+              : exactPct >= 60
+              ? 'text-amber-500'
+              : 'opacity-85'
+          }`}
+        >
+          {displayPct}%
+        </span>
       </button>
 
       {open && (
-        <div
-          className="mx-card absolute bottom-full mb-2 right-0 z-50 w-72 rounded-2xl p-3 text-left text-xs shadow-xl border border-[var(--mx-card-border,rgba(128,128,128,0.22))]"
-        >
+        <div className="mx-card absolute bottom-full mb-2 right-0 z-50 w-72 sm:w-80 rounded-2xl p-3 text-left text-xs shadow-xl border border-[var(--mx-card-border,rgba(128,128,128,0.22))]">
           <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-[var(--mx-card-border,rgba(128,128,128,0.16))]">
             <span className="font-semibold flex items-center gap-1.5">
               <Backpack className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
               <span>{label}</span>
             </span>
-            <span className="font-mono text-[11px] opacity-75">
-              ~{formatK(totalEstimatedTokens)} / {formatK(maxCtxTokens)} Tok.
+            <span className="font-mono text-[11px] opacity-80">
+              ~{formatTok(totalEstimatedTokens)} / {formatTok(maxCtxTokens)} Tok.
             </span>
           </div>
 
-          <div className="w-full h-2 rounded-full overflow-hidden bg-black/10 dark:bg-white/12 flex mb-2.5">
-            <div style={{ width: `${sysPct}%` }} className="h-full bg-[var(--lumina-accent)]" />
-            <div style={{ width: `${draftPct}%` }} className="h-full bg-amber-500" />
+          <div className="mb-2.5 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] px-2.5 pt-2 pb-1.5">
+            <div className="flex items-center justify-between text-[9.5px] opacity-60 font-mono mb-1">
+              <span>← älter · Spitze ~{formatTok(popPeakTokens)} · neuer →</span>
+              <span>Max {formatTok(maxCtxTokens)}</span>
+            </div>
+            <div className="h-[54px] flex items-end justify-end gap-[3px] border-b border-black/15 dark:border-white/15 pb-[1px]">
+              {popoverBars.map((b, idx) => {
+                const isLast = idx === popoverBars.length - 1;
+                return (
+                  <div
+                    key={b.id}
+                    title={`${b.turnLabel}: ~${formatTok(b.tokens)} Tok. (${Math.max(
+                      1,
+                      Math.round(b.ctxPct)
+                    )}% von ${formatTok(maxCtxTokens)})`}
+                    style={{ height: `${calcBarPx(b.tokens, popPeakTokens, 5, 52)}px` }}
+                    className={`flex-1 min-w-[4px] max-w-[10px] rounded-t-[2px] transition-all ${barColorClass(
+                      b,
+                      isLast
+                    )}`}
+                  />
+                );
+              })}
+            </div>
+            <div className="mt-1 flex items-center justify-between text-[9.5px] opacity-65 font-mono">
+              <span>
+                {historyPoints.length > 0
+                  ? `${historyPoints.length} Antworten${hasActiveDraft ? ' + Entwurf' : ''}`
+                  : 'Neuer Chat'}
+              </span>
+              <span>Belegt: {displayPct}%</span>
+            </div>
           </div>
 
           <ul className="space-y-1 text-[11px]">
             <li className="flex items-center justify-between">
-              <span className="opacity-80">📚 Spar-Index (Ü-DB & To-Dos)</span>
-              <span className="font-mono">~{formatK(systemIndexTokens)}</span>
+              <span className="opacity-80">💬 Gespräch & Gedächtnis</span>
+              <span className="font-mono font-semibold">~{formatTok(conversationTokens)}</span>
             </li>
             <li className="flex items-center justify-between">
-              <span className="opacity-80">✍️ Aktueller Entwurf & Anhänge ({attachmentCount})</span>
-              <span className="font-mono">~{formatK(draftTokens)}</span>
+              <span className="opacity-80">📚 Spar-Index (Ü-DB & To-Dos)</span>
+              <span className="font-mono">~{formatTok(systemIndexTokens)}</span>
+            </li>
+            <li className="flex items-center justify-between">
+              <span className="opacity-80">✍️ Entwurf & Anhänge ({attachmentCount})</span>
+              <span className="font-mono">~{formatTok(draftTokens)}</span>
             </li>
             <li className="flex items-center justify-between">
               <span className="opacity-80">🧰 Werkzeuge (Bibliothekar/Orchester)</span>
-              <span className="font-mono">~{formatK(toolOverheadTokens)}</span>
+              <span className="font-mono">~{formatTok(toolOverheadTokens)}</span>
             </li>
             <li className="flex items-center justify-between pt-1 border-t border-[var(--mx-card-border,rgba(128,128,128,0.14))]">
               <span className="opacity-80">🎻 Bereite 0-€-Orchester-Musiker</span>
@@ -122,7 +336,7 @@ export const ComposerKiRucksackPill: React.FC<ComposerKiRucksackPillProps> = ({
             </li>
             <li className="flex items-center justify-between">
               <span className="opacity-80">🎯 Aktives Modell</span>
-              <span className="font-mono truncate max-w-[140px]">{activeModel}</span>
+              <span className="font-mono truncate max-w-[155px]">{activeModel}</span>
             </li>
           </ul>
         </div>

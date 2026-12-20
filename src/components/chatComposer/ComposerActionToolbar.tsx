@@ -19,12 +19,14 @@ import {
 } from 'lucide-react';
 import { MxSelect } from '../../core/ui';
 import { ComposerProjectAccessToggle } from '../chat/ComposerProjectAccessToggle';
+import { ComposerChatTerminalLockToggle } from '../chat/ComposerChatTerminalLockToggle';
 import { setManualHelpActive } from '../../utils/systemManualMemory';
 import { p2pSync } from '../../services/p2pSync';
 import type { ComposerThinkingSelection, WebSearchDepth } from '../ChatComposer';
 import type { ThinkingMode } from '../../types/chat';
 
 export interface ComposerActionToolbarProps {
+  conversationId?: string | null;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   handleFiles: (files: FileList | File[] | null) => Promise<void>;
@@ -78,6 +80,7 @@ export interface ComposerActionToolbarProps {
 }
 
 export const ComposerActionToolbar: React.FC<ComposerActionToolbarProps> = ({
+  conversationId,
   fileInputRef,
   textareaRef,
   handleFiles,
@@ -459,7 +462,13 @@ export const ComposerActionToolbar: React.FC<ComposerActionToolbarProps> = ({
               )}
 
             {!simpleMode && !isNoAiMode && (
-              <ComposerProjectAccessToggle getSwitchClass={getUnifiedSwitchClass} />
+              <>
+                <ComposerProjectAccessToggle getSwitchClass={getUnifiedSwitchClass} />
+                <ComposerChatTerminalLockToggle
+                  conversationId={conversationId}
+                  getSwitchClass={getUnifiedSwitchClass}
+                />
+              </>
             )}
 
               </div>

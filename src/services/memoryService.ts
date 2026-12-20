@@ -1857,6 +1857,27 @@ export function buildMemoryPayload(
     uncoveredMessages = realMessages.slice(sliceStart);
   }
 
+  // Eiserne Token-Sicherheitsbremse gegen API-Kontext-Tod (> 1M Tokens HTTP 400):
+  // Hält das unkomprimierte Fenster unter ~680.000 Zeichen (~180k Tokens), bewahrt aber immer die neuesten Züge.
+  const MAX_UNCOVERED_CHARS_BUDGET = 680_000;
+  if (uncoveredMessages.length > 2) {
+    let charAcc = 0;
+    let cutStartIdx = uncoveredMessages.length;
+    for (let i = uncoveredMessages.length - 1; i >= 0; i--) {
+      const m = uncoveredMessages[i];
+      const attChars = (m.attachments ?? []).reduce((s, a) => s + (a.textContent?.length ?? 0), 0);
+      const msgChars = (m.content?.length ?? 0) + attChars + 120;
+      if (charAcc + msgChars > MAX_UNCOVERED_CHARS_BUDGET && uncoveredMessages.length - i >= 4) {
+        cutStartIdx = i + 1;
+        break;
+      }
+      charAcc += msgChars;
+    }
+    if (cutStartIdx < uncoveredMessages.length && cutStartIdx > 0) {
+      uncoveredMessages = uncoveredMessages.slice(cutStartIdx);
+    }
+  }
+
   // Keep user-first turn alignment for Gemini contents
   if (uncoveredMessages.length > 0 && uncoveredMessages[0].role === 'assistant') {
     const firstIdxInReal = realMessages.findIndex((m) => m.id === uncoveredMessages[0].id);

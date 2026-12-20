@@ -193,6 +193,8 @@ import {
 import {
   countMessagesInVaultConversations,
   loadSingleChatFromVault,
+  isChatPersistedInVault,
+  flushPendingLocalVaultNow,
   loadStateFromLocalVault,
   offloadConversationMediaToVault,
   saveStateToLocalVault,
@@ -222,6 +224,7 @@ import {
   localizePaletteName,
   localizePaletteSubtitle,
 } from '../i18n/translations';
+import { defaultLocalVaultBootGate } from '../core/sync/LocalVaultBootGate';
 import { mapFirebaseUserToCloudUser, STORAGE_KEYS, loadDeviceChatConfigs, saveDeviceChatConfigs, DEFAULT_SETTINGS, safeLoadJSON, makeTitleFromPrompt, buildDraftConfigFromDefaultAi, NO_AI_PROFILE, isNoAiConfig, LAST_ACTIVE_AI_KEYS } from '../app/appConfigHelpers';
 import type { DeviceChatConfig, DraftChatConfig } from '../app/appConfigHelpers';
 
@@ -373,33 +376,10 @@ export function useAppPersistenceAndAuth({
   }, [settings]);
 
   useEffect(() => {
-    // Anti-OOM Guard: Niemals riesige Chat-Arrays mit tausenden Nachrichten für das 5-MB-localStorage klonen!
-    // Nur eine winzige Notfall-Metadaten-Spur (< 150 KB) ablegen; der echte Bestand liegt im LocalVault.
-    const timer = window.setTimeout(() => {
-      try {
-        const activeId = activeConversationIdRef.current;
-        const ultraLight = (conversations ?? []).slice(0, 60).map((c) => ({
-          ...c,
-          messages: (c.id === activeId ? (c?.messages ?? []).slice(-16) : []).map((m) => ({
-            ...m,
-            attachments: m?.attachments?.map((a) => ({
-              ...a,
-              dataBase64: '',
-              previewUrl: undefined,
-              blobUrl: undefined,
-            })),
-          })),
-        }));
-        localStorage.setItem(STORAGE_KEYS.conversations, JSON.stringify(ultraLight));
-        if (cloudUserRef.current?.uid) {
-          saveOfflineConversationsMirror(cloudUserRef.current.uid, ultraLight);
-        }
-      } catch {
-        // LocalVault hält die vollständigen Daten
-      }
-    }, 2500);
-    return () => window.clearTimeout(timer);
-  }, [conversations]);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.conversations);
+    } catch {}
+  }, []);
 
   // Unlimited Local Disk & IndexedDB Offline Vault (bypasses 5 MB localStorage quota)
   const localVaultHydratedRef = useRef(false);
@@ -431,9 +411,14 @@ export function useAppPersistenceAndAuth({
           Boolean(activeVaultConv && Array.isArray(activeVaultConv.messages)) &&
           (activeVaultConv?.messages?.length ?? 0) > (activeCurrentConv?.messages?.length ?? 0);
 
+        const hasUnloadedLocalStubs = currentConvs.some(
+          (c) => (c.messages?.length ?? 0) === 0 && ((c.messageCount ?? 0) > 0 || c._messagesLoaded !== true)
+        );
         if (
           vaultConvs.length > 0 &&
-          (vaultLoadedCount > currentLoadedCount ||
+          (!localVaultHydratedRef.current ||
+            hasUnloadedLocalStubs ||
+            vaultLoadedCount > currentLoadedCount ||
             vaultMsgCount > currentMsgCount ||
             currentConvs.length === 0 ||
             activeVaultHasMoreLoaded)
@@ -503,8 +488,14 @@ export function useAppPersistenceAndAuth({
             const isPartial =
               effectiveMessageCount > sanitizedMsgs.length ||
               (typeof firstRealMsgIndex === 'number' && firstRealMsgIndex > 1);
-            if (c._messagesLoaded === false && sanitizedMsgs.length === 0) {
-              return { ...c, messageCount: effectiveMessageCount, messages: [], _messagesLoaded: false };
+            if (sanitizedMsgs.length === 0 && (c._messagesLoaded === false || effectiveMessageCount > 0)) {
+              return {
+                ...c,
+                updatedAt: Math.max(c.updatedAt ?? 0, liveConv?.updatedAt ?? 0),
+                messageCount: effectiveMessageCount,
+                messages: [],
+                _messagesLoaded: false,
+              };
             }
             const indexedMsgs = ensureMessageIndices(sanitizedMsgs, {
               preserveBaseOffset: isPartial,
@@ -522,13 +513,39 @@ export function useAppPersistenceAndAuth({
             (c) => c.id && !vaultIds.has(c.id) && c.id !== '__matrixel_notes_todo_board_v1__'
           );
           const mergedAll = [...brandNewLiveConvs, ...restored];
-          const filteredRestored = mergedAll.filter((c) => c.id !== '__matrixel_notes_todo_board_v1__');
+          let filteredRestored = mergedAll.filter((c) => c.id !== '__matrixel_notes_todo_board_v1__');
+
+          const targetActiveId =
+            (() => { try { const id = window.localStorage.getItem("matrixel_last_active_chat_id_v1"); if (id === "__new__") return "__new__"; if (id && filteredRestored.some((c) => c.id === id)) return id; } catch {} return vault?.activeConvId && filteredRestored.some((c) => c.id === vault.activeConvId) ? vault.activeConvId : null; })() ??
+              (filteredRestored.find((c) => !c.archived)?.id ?? filteredRestored[0]?.id ?? null);
+
+          // Deterministischer Lokal-Vorrang: Aktiven Chat noch VOR Freigabe des Sync-Gates komplett aus dem Vault laden!
+          if (targetActiveId && targetActiveId !== '__new__') {
+            const activeEntry = filteredRestored.find((c) => c.id === targetActiveId);
+            if (activeEntry && (activeEntry._messagesLoaded === false || activeEntry.messages.length === 0)) {
+              const fullActive = await loadSingleChatFromVault(targetActiveId).catch(() => null);
+              if (fullActive && Array.isArray(fullActive.messages) && fullActive.messages.length > 0) {
+                const indexedActive = ensureMessageIndices(fullActive.messages as ChatMessage[], {
+                  preserveBaseOffset: (fullActive.messageCount ?? 0) > fullActive.messages.length,
+                });
+                filteredRestored = filteredRestored.map((c) =>
+                  c.id === targetActiveId
+                    ? {
+                        ...c,
+                        ...fullActive,
+                        _messagesLoaded: true,
+                        messages: indexedActive,
+                        messageCount: Math.max(c.messageCount ?? 0, fullActive.messageCount ?? 0, indexedActive.length),
+                      }
+                    : c
+                );
+              }
+            }
+          }
+
           conversationsRef.current = filteredRestored;
           setConversations(filteredRestored);
 
-          const targetActiveId =
-            (() => { try { const id = window.localStorage.getItem("matrixel_last_active_chat_id_v1"); if (id === "__new__") return "__new__"; if (id && restored.some((c) => c.id === id)) return id; } catch {} return vault?.activeConvId && restored.some((c) => c.id === vault.activeConvId) ? vault.activeConvId : null; })() ??
-              (restored.find((c) => !c.archived)?.id ?? restored[0]?.id ?? null);
           if (targetActiveId === '__new__') {
             activeConversationIdRef.current = null;
             setActiveConversationId(null);
@@ -561,6 +578,7 @@ export function useAppPersistenceAndAuth({
       } finally {
         if (!cancelled) {
           localVaultHydratedRef.current = true;
+          defaultLocalVaultBootGate.markReady();
         }
       }
     })();
@@ -571,8 +589,10 @@ export function useAppPersistenceAndAuth({
   }, []);
 
 
-  // Vault v2: Schlafenden Chat bei Klick sofort in ~8ms nachladen + alte geschlossene Chats aus dem RAM schlafen legen (LRU max 3 warm)
+  // Vault v2: Aktiven Chat IMMER zuerst lokal aus v2/chats/ nachladen (100% Lokal-Vorrang bei F5 & Raumwechsel) + LRU max 3 warm
   const warmChatOrderRef = useRef<string[]>([]);
+  const probedVaultEmptyIdsRef = useRef<Set<string>>(new Set());
+  const activeVaultTarget = conversations.find((c) => c.id === activeConversationId);
   useEffect(() => {
     if (!activeConversationId) return;
     warmChatOrderRef.current = [
@@ -583,10 +603,20 @@ export function useAppPersistenceAndAuth({
     const target = conversationsRef.current.find((c) => c.id === activeConversationId);
     let cancelled = false;
 
-    if (target && target._messagesLoaded === false) {
-      void loadSingleChatFromVault(activeConversationId).then((loaded) => {
+    const shouldLoadFromLocalVault = Boolean(
+      target &&
+        (target._messagesLoaded === false ||
+          (target.messages.length === 0 && !probedVaultEmptyIdsRef.current.has(activeConversationId)))
+    );
+
+    if (shouldLoadFromLocalVault) {
+      if (target?._messagesLoaded !== false) {
+        probedVaultEmptyIdsRef.current.add(activeConversationId);
+      }
+      void flushPendingLocalVaultNow().then(() => loadSingleChatFromVault(activeConversationId)).then((loaded) => {
         if (cancelled || !loaded) return;
         const rawMsgs = Array.isArray(loaded.messages) ? loaded.messages : [];
+        if (rawMsgs.length === 0 && (target?.messages?.length ?? 0) > 0) return;
         const cleanMsgs = ensureMessageIndices(rawMsgs, {
           preserveBaseOffset: (loaded.messageCount ?? 0) > rawMsgs.length,
         });
@@ -594,11 +624,46 @@ export function useAppPersistenceAndAuth({
           const warmSet = new Set(warmChatOrderRef.current);
           const next = prev.map((c) => {
             if (c.id === activeConversationId) {
-              return { ...c, ...loaded, messages: cleanMsgs, _messagesLoaded: true, messageCount: Math.max(cleanMsgs.length, c.messageCount ?? 0) };
+              let mergedMsgs = cleanMsgs;
+              if (c.messages.length > 0) {
+                const byId = new Map(cleanMsgs.map((m) => [m.id, m]));
+                for (const lm of c.messages) {
+                  const vm = byId.get(lm.id);
+                  if (!vm || (lm.content?.length ?? 0) >= (vm.content?.length ?? 0)) {
+                    byId.set(lm.id, lm);
+                  }
+                }
+                const unionSorted = Array.from(byId.values()).sort(
+                  (a, b) => (a.createdAt || 0) - (b.createdAt || 0) || (a.msgIndex ?? 0) - (b.msgIndex ?? 0)
+                );
+                mergedMsgs = ensureMessageIndices(unionSorted, {
+                  preserveBaseOffset: (loaded.messageCount ?? 0) > unionSorted.length,
+                });
+              }
+              const localNewer = (c.updatedAt ?? 0) > (loaded.updatedAt ?? 0);
+              return {
+                ...c,
+                ...loaded,
+                ...(localNewer ? { title: c.title, updatedAt: c.updatedAt, memory: c.memory ?? loaded.memory } : {}),
+                messages: mergedMsgs,
+                _messagesLoaded: true,
+                messageCount: Math.max(mergedMsgs.length, loaded.messageCount ?? 0, c.messageCount ?? 0),
+              };
             }
-            // Ältere geschlossene Chats sanft aus dem RAM falten (0 Datenverlust, liegen sicher in v2/chats/)
-            if (c._messagesLoaded !== false && !warmSet.has(c.id) && c.messages.length > 0) {
-              return { ...c, messageCount: Math.max(c.messages.length, c.messageCount ?? 0), messages: [], _messagesLoaded: false };
+            // Ältere geschlossene Chats NUR DANN aus dem RAM falten, wenn ihr neuester Stand bereits sicher in v2/chats/ gespeichert ist!
+            if (
+              c._messagesLoaded !== false &&
+              !warmSet.has(c.id) &&
+              c.messages.length > 0 &&
+              isChatPersistedInVault(c)
+            ) {
+              probedVaultEmptyIdsRef.current.delete(c.id);
+              return {
+                ...c,
+                messageCount: Math.max(c.messages.length, c.messageCount ?? 0),
+                messages: [],
+                _messagesLoaded: false,
+              };
             }
             return c;
           });
@@ -629,19 +694,27 @@ export function useAppPersistenceAndAuth({
     return () => {
       cancelled = true;
     };
-  }, [activeConversationId, conversations.find((c) => c.id === activeConversationId)?.messages.length]);
+  }, [
+    activeConversationId,
+    activeVaultTarget?.messages.length,
+    activeVaultTarget?._messagesLoaded,
+    activeVaultTarget?.messageCount,
+  ]);
 
+  const prevVaultActiveIdRef = useRef<string | null>(activeConversationId);
   useEffect(() => {
     if (!localVaultHydratedRef.current) return;
-    const vaultTimer = window.setTimeout(() => {
-      saveStateToLocalVault({
+    const switchedChat = prevVaultActiveIdRef.current !== activeConversationId;
+    prevVaultActiveIdRef.current = activeConversationId;
+    saveStateToLocalVault(
+      {
         conversations,
         activeConvId: activeConversationId,
         globalMemory: loadGlobalMemory(),
         settings,
-      });
-    }, 1200);
-    return () => window.clearTimeout(vaultTimer);
+      },
+      { immediate: switchedChat }
+    );
   }, [conversations, activeConversationId, settings]);
 
   useEffect(() => {

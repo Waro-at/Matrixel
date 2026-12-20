@@ -2,6 +2,7 @@ import { resolveNativeLiveGeminiCandidates } from './NativeCloudHelpers';
 // Matrixel Native Cloud — Gemini Direct SSE Streamer
 import { LOOKUP_KNOWLEDGE_GEMINI_DECLARATION } from '../../utils/knowledgeLookupTool';
 import { DELEGATE_MUSICIAN_GEMINI_DECLARATION } from '../../utils/musicianDelegationTool';
+import { RUN_TERMINAL_GEMINI_DECLARATION, isTerminalAutopilotUnlocked } from '../../utils/terminalAutopilotTool';
 import {
   PROJECT_INSPECTOR_GEMINI_DECLARATIONS,
   PROJECT_INSPECTOR_SYSTEM_HINT,
@@ -40,6 +41,7 @@ import { GeminiToolBlockStreamBuffer } from './GeminiToolBlockStreamBuffer';
 const geminiToolExecutor = new NativeGeminiToolExecutor();
 
 export async function streamNativeGeminiChat(params: {
+  conversationId?: string;
   model: string;
   messages: NativeChatMessageInput[];
   archivedMessages?: NativeArchivedMessageInput[];
@@ -206,7 +208,8 @@ export async function streamNativeGeminiChat(params: {
   let startedAnswering = false;
   const lastUserPromptText = lastUserMessage?.content ?? '';
 
-  const maxToolRounds = inspectorAvailable ? 4 : 4;
+  const termAutopilotActive = isTerminalAutopilotUnlocked(params.conversationId);
+  const maxToolRounds = termAutopilotActive ? 16 : 4;
   try {
     for (let round = 0; round < maxToolRounds; round++) {
       if (signal.aborted) break;
@@ -221,6 +224,9 @@ export async function streamNativeGeminiChat(params: {
         fnDecls.push(CREATE_DOCUMENT_GEMINI_DECLARATION);
         fnDecls.push(LOOKUP_KNOWLEDGE_GEMINI_DECLARATION);
         fnDecls.push(DELEGATE_MUSICIAN_GEMINI_DECLARATION);
+        if (isTerminalAutopilotUnlocked(params.conversationId)) {
+          fnDecls.push(RUN_TERMINAL_GEMINI_DECLARATION);
+        }
         if (inspectorAvailable) {
           fnDecls.push(...PROJECT_INSPECTOR_GEMINI_DECLARATIONS);
         }
@@ -457,6 +463,7 @@ export async function streamNativeGeminiChat(params: {
 
 
       const toolRoundRes = await geminiToolExecutor.executeRound({
+        conversationId: params.conversationId,
         detectedFunctionCalls,
         syntheticImageCalls: toolBlockBuffer.syntheticImageCalls,
         rawModelParts,

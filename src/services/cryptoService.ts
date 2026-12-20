@@ -344,13 +344,29 @@ async function decryptSingleStage(
   return decoder.decode(plainBuf);
 }
 
+const secondaryE2EEPassphrases = new Set<string>();
+
+export function setSecondaryE2EEPassphrases(passphrases: string[]): void {
+  const clean = passphrases.map((p) => (p || '').trim()).filter(Boolean);
+  const prev = Array.from(secondaryE2EEPassphrases).join('\n');
+  const next = clean.join('\n');
+  if (prev === next) return;
+  secondaryE2EEPassphrases.clear();
+  for (const p of clean) secondaryE2EEPassphrases.add(p);
+}
+
 export async function decryptTextIfNeeded(maybeCipherText: string): Promise<string> {
   if (typeof maybeCipherText !== 'string' || !maybeCipherText.startsWith(E2EE_PREFIX)) {
     return maybeCipherText;
   }
 
-  const passphrase = getE2EEPassphrase().trim();
-  if (!passphrase) {
+  const primary = getE2EEPassphrase().trim();
+  const candidates: string[] = [];
+  if (primary) candidates.push(primary);
+  for (const sec of secondaryE2EEPassphrases) {
+    if (sec && !candidates.includes(sec)) candidates.push(sec);
+  }
+  if (candidates.length === 0) {
     return E2EE_LOCKED_PLACEHOLDER;
   }
 
@@ -359,30 +375,30 @@ export async function decryptTextIfNeeded(maybeCipherText: string): Promise<stri
     return E2EE_LOCKED_PLACEHOLDER;
   }
 
-  try {
-    const key = await getDerivedAesKey(passphrase);
-    let current = maybeCipherText;
+  for (const candidatePass of candidates) {
+    try {
+      const key = await getDerivedAesKey(candidatePass);
+      let current = maybeCipherText;
 
-    // Rekursive Selbstheilung (bis zu 3 Stufen), falls ein Text versehentlich mehrfach verschlüsselt wurde
-    for (let stage = 0; stage < 3; stage += 1) {
-      if (!current.startsWith(E2EE_PREFIX)) {
-        break;
-      }
-      try {
-        current = await decryptSingleStage(current, key, subtle, utf8Decoder);
-      } catch (stageErr) {
-        if (stage === 0) {
-          throw stageErr;
+      for (let stage = 0; stage < 3; stage += 1) {
+        if (!current.startsWith(E2EE_PREFIX)) {
+          break;
         }
-        // Stufe 0 war regulärer Klartext, der zufällig mit 'e2ee:v1:' begann
-        break;
+        try {
+          current = await decryptSingleStage(current, key, subtle, utf8Decoder);
+        } catch (stageErr) {
+          if (stage === 0) {
+            throw stageErr;
+          }
+          break;
+        }
       }
+      return current;
+    } catch {
+      // Nächsten Schlüssel aus dem Mehr-Schlüssel-Bund probieren (z. B. Haus-Key vs. Privat-Key)
     }
-
-    return current;
-  } catch {
-    return E2EE_LOCKED_PLACEHOLDER;
   }
+  return E2EE_LOCKED_PLACEHOLDER;
 }
 
 export const decryptText = decryptTextIfNeeded;

@@ -29,6 +29,7 @@ export interface LlmStreamMutableState {
 }
 
 export interface LlmStreamContext {
+  conversationId?: string;
   profile: EngineProfile;
   model: string;
   messages: ChatMessage[];

@@ -31,16 +31,30 @@ const nativeMediaBlobUrlCache = new Map<string, string>();
 function computeChatSig(c: Record<string, unknown>): string {
   const msgs = Array.isArray(c.messages) ? (c.messages as Array<Record<string, unknown>>) : [];
   const last = msgs[msgs.length - 1];
-  const mem = c.memory as { summaryBlocks?: unknown[]; lastCompressedIndex?: number } | undefined;
+  const prev = msgs.length > 1 ? msgs[msgs.length - 2] : undefined;
+  const mem = c.memory as {
+    summaryBlocks?: unknown[];
+    lastCompressedMsgIndex?: number;
+    lastCompressedIndex?: number;
+  } | undefined;
   return [
     msgs.length,
     c.updatedAt ?? 0,
     last?.id ?? '',
     typeof last?.content === 'string' ? last.content.length : 0,
+    prev?.id ?? '',
+    typeof prev?.content === 'string' ? prev.content.length : 0,
     Boolean(last?.isError),
     Array.isArray(mem?.summaryBlocks) ? mem!.summaryBlocks.length : 0,
-    mem?.lastCompressedIndex ?? 0,
+    mem?.lastCompressedMsgIndex ?? mem?.lastCompressedIndex ?? 0,
   ].join(':');
+}
+
+export function isChatPersistedInVault(conv: Conversation): boolean {
+  if (!conv?.id) return true;
+  if (conv._messagesLoaded === false) return true;
+  const sig = computeChatSig(conv as unknown as Record<string, unknown>);
+  return savedChatSignatures.get(conv.id) === sig;
 }
 
 function computeCatalogMetaSig(state: LocalVaultState): string {
@@ -565,6 +579,15 @@ export async function searchVaultOfflineChats(query: string): Promise<string[]> 
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSnapshot: LocalVaultState | null = null;
+let activeFlushPromise: Promise<void> = Promise.resolve();
+
+function enqueueVaultFlush(snap: LocalVaultState): Promise<void> {
+  activeFlushPromise = activeFlushPromise
+    .catch(() => {})
+    .then(() => flushDiffToVault(snap))
+    .catch(() => {});
+  return activeFlushPromise;
+}
 
 async function flushDiffToVault(state: LocalVaultState): Promise<void> {
   const convs = Array.isArray(state.conversations) ? (state.conversations as Conversation[]) : [];
@@ -680,9 +703,12 @@ async function flushDiffToVault(state: LocalVaultState): Promise<void> {
   }
 }
 
-export function saveStateToLocalVault(state: Omit<LocalVaultState, 'savedAt'>): void {
+export function saveStateToLocalVault(
+  state: Omit<LocalVaultState, 'savedAt'>,
+  options?: { immediate?: boolean }
+): void {
   const totalMsgs = countMessagesInVaultConversations(state.conversations);
-  if (state.conversations.length <= 1 && totalMsgs <= 1) return;
+  if (state.conversations.length === 0 || (state.conversations.length === 1 && totalMsgs === 0)) return;
 
   pendingSnapshot = {
     savedAt: Date.now(),
@@ -692,14 +718,48 @@ export function saveStateToLocalVault(state: Omit<LocalVaultState, 'savedAt'>): 
     ...(state.settings !== undefined ? { settings: state.settings } : {}),
   };
 
+  if (options?.immediate) {
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    const snap = pendingSnapshot;
+    pendingSnapshot = null;
+    if (snap) void enqueueVaultFlush(snap);
+    return;
+  }
+
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
     const snap = pendingSnapshot;
     pendingSnapshot = null;
     if (!snap) return;
-    void flushDiffToVault(snap);
-  }, 1200);
+    void enqueueVaultFlush(snap);
+  }, 350);
+}
+
+export function flushPendingLocalVaultNow(): Promise<void> {
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  const snap = pendingSnapshot;
+  pendingSnapshot = null;
+  if (snap) {
+    return enqueueVaultFlush(snap);
+  }
+  return activeFlushPromise;
+}
+
+if (typeof window !== 'undefined') {
+  const flushOnHide = () => {
+    void flushPendingLocalVaultNow();
+  };
+  window.addEventListener('pagehide', flushOnHide);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushOnHide();
+  });
 }
 
 

@@ -56,6 +56,10 @@ import {
   isProjectInspectorToolName,
   probeWorkbenchInspectorAvailable,
 } from '../utils/projectInspectorTool';
+import {
+  TERMINAL_AUTOPILOT_SYSTEM_HINT,
+  isTerminalAutopilotUnlocked,
+} from '../utils/terminalAutopilotTool';
 
 export { nativeFetch } from './nativeHttp';
 
@@ -254,6 +258,7 @@ export {
 } from './llm/SystemPromptBuilder';
 
 export async function streamChatCompletion(params: {
+  conversationId?: string;
   profile: EngineProfile;
   model: string;
   messages: ChatMessage[];
@@ -281,6 +286,7 @@ export async function streamChatCompletion(params: {
 }): Promise<void> {
   params = { ...params, messages: await hydrateMessagesMediaForLlm(params.messages) };
   const {
+    conversationId,
     profile,
     model,
     messages: rawInputMessages,
@@ -417,7 +423,10 @@ export async function streamChatCompletion(params: {
           memoryBlocks,
           allowArchiveAccess,
           onLoadArchiveMessages,
-          systemPrompt,
+          systemPrompt: isTerminalAutopilotUnlocked(conversationId)
+            ? `${systemPrompt}\n\n${TERMINAL_AUTOPILOT_SYSTEM_HINT}`
+            : systemPrompt,
+          conversationId,
           thinkingLevel,
           maxOutputTokens,
           forceImage,
@@ -471,7 +480,10 @@ export async function streamChatCompletion(params: {
           memoryBlocks,
           allowArchiveAccess,
           onLoadArchiveMessages,
-          systemPrompt,
+          systemPrompt: isTerminalAutopilotUnlocked(conversationId)
+            ? `${systemPrompt}\n\n${TERMINAL_AUTOPILOT_SYSTEM_HINT}`
+            : systemPrompt,
+          conversationId,
           thinkingLevel,
           maxOutputTokens,
           forceImage,
@@ -605,13 +617,16 @@ export async function streamChatCompletion(params: {
         memoryBlocks,
         allowArchiveAccess,
         onLoadArchiveMessages,
-        systemPrompt,
+        systemPrompt: isTerminalAutopilotUnlocked(conversationId)
+          ? `${systemPrompt}\n\n${TERMINAL_AUTOPILOT_SYSTEM_HINT}`
+          : systemPrompt,
         thinkingLevel,
         maxOutputTokens,
         forceImage,
         webSearchEnabled,
         localWebSearch,
         allowInspectorForCall,
+        conversationId,
         signal,
         callbacks,
         cloudTarget,

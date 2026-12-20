@@ -21,9 +21,21 @@ export interface ZoellnerPruefBericht {
   kurzZusammenfassungEn: string;
 }
 
+function hatEchtesKartenPraefix(rein: string): boolean {
+  // Echte ISO/IEC-7812 Zahlungskarten: Visa (4), Mastercard (51-55, 2221-2720), Amex (34, 37), Diners/JCB (30,35,36,38,39), Discover/Maestro (6)
+  // Schließt 13-stellige Unix-Timestamps & Chat-IDs (17...) zu 100 % aus!
+  if (/^4/.test(rein)) return rein.length === 13 || rein.length === 16 || rein.length === 19;
+  if (/^5[1-5]/.test(rein)) return rein.length === 16;
+  if (/^2(?:22[1-9]|2[3-9]\d|[3-6]\d{2}|7[01]\d|720)/.test(rein)) return rein.length === 16;
+  if (/^3[47]/.test(rein)) return rein.length === 15;
+  if (/^3(?:0[0-5]|[5689])/.test(rein)) return rein.length >= 14 && rein.length <= 19;
+  if (/^6/.test(rein)) return rein.length >= 16 && rein.length <= 19;
+  return false;
+}
+
 function bestehtLuhnPruefung(ziffern: string): boolean {
   const rein = ziffern.replace(/\D+/g, '');
-  if (rein.length < 13 || rein.length > 19) return false;
+  if (!hatEchtesKartenPraefix(rein)) return false;
   let summe = 0;
   let doppelt = false;
   for (let i = rein.length - 1; i >= 0; i--) {
@@ -85,7 +97,7 @@ export class DatenschutzZoellnerEngine {
     );
 
     // 4) Kreditkartennummern (nur bei gültiger Luhn-Prüfsumme -> 0 Fehlalarme bei normalen Zahlen!)
-    text = text.replace(/\b(?:\d[ -]*?){13,19}\b/g, (kandidat) => {
+    text = text.replace(/(?<![A-Za-z0-9_-])\d(?:[ -]?\d){12,18}(?![A-Za-z0-9_-])/g, (kandidat) => {
       if (!bestehtLuhnPruefung(kandidat)) return kandidat;
       merke('kreditkarte', '[KARTE-GESCHÜTZT]');
       return '[KARTE-GESCHÜTZT]';

@@ -3,7 +3,9 @@ import {
   getE2EEPassphrase,
   setE2EEEnabled,
   setE2EEPassphrase,
+  setSecondaryE2EEPassphrases,
 } from '../../services/cryptoService';
+import { defaultSyncKeyRing } from '../sync/SyncKeyRing';
 import { setSupabaseRoomId } from '../../supabase';
 import { defaultSyncRaumWaechter } from '../../services/heimSync/SyncRaumWaechter';
 import { defaultVerbindungenNetzwerkDomain } from '../settings/VerbindungenNetzwerkDomain';
@@ -205,13 +207,23 @@ export class OsBenutzerDomain {
     const zielRaum = this.gibEffektivenSyncRaum();
     setSupabaseRoomId(zielRaum);
 
+    const hausKey = this.holeHausSchluessel().trim();
+    const persKey = this.holePersoenlichenSchluessel().trim();
     const passenderKey =
       this.zustand.aktiverRaumModus === 'gemeinsam'
-        ? this.holeHausSchluessel()
-        : this.holePersoenlichenSchluessel() || this.holeHausSchluessel();
+        ? hausKey || persKey
+        : persKey || hausKey;
 
-    if (passenderKey.trim().length > 0) {
-      setE2EEPassphrase(passenderKey.trim());
+    setSecondaryE2EEPassphrases([hausKey, persKey].filter(Boolean));
+    defaultSyncKeyRing.configure({
+      enabled: Boolean(passenderKey),
+      housePassphrase: hausKey,
+      personalByUser: { [this.zustand.aktiverBenutzerId]: persKey },
+      legacyFallbackPassphrase: passenderKey,
+    });
+
+    if (passenderKey.length > 0) {
+      setE2EEPassphrase(passenderKey);
       setE2EEEnabled(true);
     }
   }

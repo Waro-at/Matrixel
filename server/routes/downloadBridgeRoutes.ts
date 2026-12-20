@@ -273,6 +273,8 @@ export function registerDownloadBridgeRoutes(app: Express): void {
     res.status(200).send(html);
   };
 
+  app.get('/dowloads', (_req: Request, res: Response) => res.redirect(302, '/downloads/'));
+  app.get('/dowloads/', (_req: Request, res: Response) => res.redirect(302, '/downloads/'));
   app.get('/downloads', renderDownloadsPage);
   app.get('/downloads/', renderDownloadsPage);
   app.get('/downloads/index.html', renderDownloadsPage);
