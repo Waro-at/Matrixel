@@ -306,18 +306,24 @@ QVariantList MxWindowBase::beadButtons() const {
                 m_kiLocked ? QStringLiteral("window.tipAiLocked") : QStringLiteral("window.tipAiDisabled"),
                 QStringLiteral("tools"), 55);
     }
+    const bool isSideDocked = (m_windowRealm == QLatin1String("left-column")
+                               || m_windowRealm == QLatin1String("right-column"));
     if (m_dockVisible) {
-        pushBtn(QStringLiteral("left-column"), QStringLiteral("windowBead.dockLeft"), QStringLiteral("winDockLeft"),
-                QStringLiteral("window.tipDockLeft"), m_dockEnabled, QStringLiteral("window.tipDockDisabled"),
-                QStringLiteral("dock"), 72, m_windowRealm == QLatin1String("left-column"));
+        if (!isSideDocked) {
+            pushBtn(QStringLiteral("left-column"), QStringLiteral("windowBead.dockLeft"), QStringLiteral("winDockLeft"),
+                    QStringLiteral("window.tipDockLeft"), m_dockEnabled, QStringLiteral("window.tipDockDisabled"),
+                    QStringLiteral("dock"), 72, false);
+        }
         if (m_windowRealm != QLatin1String("grid")) {
             pushBtn(QStringLiteral("grid"), QStringLiteral("windowBead.dockGrid"), QStringLiteral("winDockGrid"),
                     QStringLiteral("window.tipDockGrid"), m_dockEnabled, QStringLiteral("window.tipDockDisabled"),
                     QStringLiteral("dock"), 74, false);
         }
-        pushBtn(QStringLiteral("right-column"), QStringLiteral("windowBead.dockRight"), QStringLiteral("winDockRight"),
-                QStringLiteral("window.tipDockRight"), m_dockEnabled, QStringLiteral("window.tipDockDisabled"),
-                QStringLiteral("dock"), 72, m_windowRealm == QLatin1String("right-column"));
+        if (!isSideDocked) {
+            pushBtn(QStringLiteral("right-column"), QStringLiteral("windowBead.dockRight"), QStringLiteral("winDockRight"),
+                    QStringLiteral("window.tipDockRight"), m_dockEnabled, QStringLiteral("window.tipDockDisabled"),
+                    QStringLiteral("dock"), 72, false);
+        }
     }
     if (m_maximizeVisible) {
         pushBtn(QStringLiteral("full-stage"), QStringLiteral("windowBead.maximize"), QStringLiteral("winMaximize"),
@@ -325,7 +331,12 @@ QVariantList MxWindowBase::beadButtons() const {
                 QStringLiteral("stage"), 35, m_fullStageMode);
     }
     if (m_foldVisible) {
-        pushBtn(QStringLiteral("fold"), QStringLiteral("windowBead.fold"), QStringLiteral("winFold"),
+        const QString foldShape = (m_windowRealm == QLatin1String("left-column"))
+                                  ? QStringLiteral("winFoldLeft")
+                                  : ((m_windowRealm == QLatin1String("right-column"))
+                                     ? QStringLiteral("winFoldRight")
+                                     : QStringLiteral("winFold"));
+        pushBtn(QStringLiteral("fold"), QStringLiteral("windowBead.fold"), foldShape,
                 QStringLiteral("window.tipFold"), m_foldEnabled, QStringLiteral("window.tipFoldDisabled"),
                 QStringLiteral("life"), 92);
     }

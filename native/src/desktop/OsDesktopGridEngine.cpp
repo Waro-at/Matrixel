@@ -287,6 +287,9 @@ QString OsDesktopGridEngine::spawnCapsule(const QString& appType,
                                           const QString& icon,
                                           const QString& targetPath,
                                           bool forceNewInstance) {
+    if (!forceNewInstance && appType == QLatin1String("easel-stage")) {
+        return spawnFullStageCapsule(appType, title.isEmpty() ? QStringLiteral("Atelier") : title, icon, targetPath);
+    }
     if (!forceNewInstance) {
         for (size_t i = 0; i < m_capsules.size(); ++i) {
             auto& existing = m_capsules[i];
@@ -299,7 +302,7 @@ QString OsDesktopGridEngine::spawnCapsule(const QString& appType,
                 }
                 if (existing.realm == QLatin1String("full-stage")) {
                     m_activeFullStageId = existing.instanceId;
-                } else {
+                } else if (existing.realm == QLatin1String("grid")) {
                     m_activeFullStageId.clear();
                     enforceZeroOverlap(static_cast<int>(i), false);
                 }
@@ -398,7 +401,10 @@ void OsDesktopGridEngine::toggleFoldCapsule(const QString& instanceId) {
         expandCapsule(instanceId);
     } else {
         auto& c = m_capsules[static_cast<size_t>(idx)];
-        collapseCapsuleToWall(instanceId, c.collapseWall, c.posRatio);
+        QString targetWall = c.collapseWall;
+        if (c.realm == QLatin1String("left-column")) targetWall = QStringLiteral("center-left");
+        else if (c.realm == QLatin1String("right-column")) targetWall = QStringLiteral("center-right");
+        collapseCapsuleToWall(instanceId, targetWall, c.posRatio);
     }
 }
 
@@ -463,7 +469,7 @@ void OsDesktopGridEngine::expandCapsule(const QString& instanceId) {
             placeInPreferredOrFreeSlot(c, idx, edgePrefC, 0, 1, std::min(2, m_gridRows), true);
             applyPuzzleSlide(m_capsules, idx, c.col, c.row, true);
         }
-    } else if (targetRealm == QLatin1String("full-stage") && c.appType != QLatin1String("chat-menu")) {
+    } else if (targetRealm == QLatin1String("full-stage")) {
         c.realm = QStringLiteral("full-stage");
         m_activeFullStageId = c.instanceId;
     } else {
@@ -521,7 +527,7 @@ void OsDesktopGridEngine::setCapsuleRealm(const QString& instanceId, const QStri
         c.collapseWall = (targetRealm == QLatin1String("left-column")) ? QStringLiteral("center-left") : QStringLiteral("center-right");
         enforceSideColumnLimit(targetRealm, instanceId);
         reconcileActiveFullStage();
-    } else if (targetRealm == QLatin1String("full-stage") && c.appType != QLatin1String("chat-menu")) {
+    } else if (targetRealm == QLatin1String("full-stage")) {
         c.collapseWall = QStringLiteral("center-top");
         m_activeFullStageId = instanceId;
     } else {

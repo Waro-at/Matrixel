@@ -1,3 +1,6 @@
+import { ComposerThinkingAmpelFrame } from './ComposerThinkingAmpelFrame';
+import type { Conversation, ThinkingMode } from '../../types/chat';
+import type { ComposerThinkingSelection } from './ChatComposerTypes';
 import type { ComposerCloudMeta } from './ChatComposerTypes';
 import type { ComposerTranslateFn } from './ChatComposerTypes';
 import React from 'react';
@@ -5,6 +8,10 @@ import type { EngineProfile } from '../../types/chat';
 import type { ResolvedLocalRouteInfo } from '../../services/llmClient';
 
 export interface ComposerFooterBarProps {
+  activeConversation?: Conversation | null;
+  effectiveThinkingSelection?: ComposerThinkingSelection;
+  onChangeThinkingMode?: (mode: ThinkingMode) => void;
+  onChangeThinkingSelection?: (selection: ComposerThinkingSelection) => void;
   simpleMode?: boolean;
   isNoAiMode: boolean;
   activeProfile: EngineProfile;
@@ -32,9 +39,22 @@ export const ComposerFooterBar: React.FC<ComposerFooterBarProps> = ({
   attachmentCount = 0,
   onOpenSettings,
   t,
+  activeConversation,
+  effectiveThinkingSelection,
+  onChangeThinkingMode,
+  onChangeThinkingSelection,
 }) => {
   return (
     <>
+      {!isNoAiMode && effectiveThinkingSelection && onChangeThinkingMode && (
+        <ComposerThinkingAmpelFrame
+          activeConversation={activeConversation}
+          effectiveThinkingSelection={effectiveThinkingSelection}
+          onChangeThinkingMode={onChangeThinkingMode}
+          onChangeThinkingSelection={onChangeThinkingSelection}
+          attachmentCount={attachmentCount}
+        />
+      )}
       {!simpleMode && !isNoAiMode && (
         <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-[11px] text-[#5F6368] dark:text-[#9AA0A6] px-2 text-center">
           <button

@@ -80,7 +80,7 @@ Rectangle {
         else if (act === "cockpit") paletteOverlay.jumpRightTabRequested(1);
         else if (act === "files") { paletteOverlay.jumpRightTabRequested(2); paletteOverlay.toggleFileSplitRequested(); }
         else if (act === "calendar") DesktopGrid.spawnCapsule("calendar", "Kalender", "📅", "", false);
-        else if (act === "atelier") DesktopGrid.spawnCapsule("easel", Easel.activePortfolioName, "🎨", "", false);
+        else if (act === "atelier") DesktopGrid.openAtelierWorkspace(Easel.activePortfolioName, "🎨");
         else if (act === "memory") DesktopGrid.spawnCapsule("memory", "KI-Gedächtnis", "🧠", "", false);
         else if (act === "sketch") { StageCtrl.focusMode = 0; DesktopGrid.spawnCapsule("sketch", "Skizzenatelier", "🖌️", "", false); }
         else if (act === "librarian") { StageCtrl.focusMode = 0; DesktopGrid.spawnCapsule("librarian", "Bibliothekar", "📚", "", false); }

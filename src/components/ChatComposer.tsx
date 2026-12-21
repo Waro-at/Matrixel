@@ -578,7 +578,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         </div>
       </div>
 
-      <ComposerFooterBar simpleMode={simpleMode} isNoAiMode={isNoAiMode} activeProfile={activeProfile} activeModel={activeModel} activeCloudMeta={activeCloudMeta} activeLocalRoute={activeLocalRoute} webEnabled={webEnabled} allowArchiveAccess={allowArchiveAccess} onOpenSettings={onOpenSettings} t={t} />
+      <ComposerFooterBar simpleMode={simpleMode} isNoAiMode={isNoAiMode} activeProfile={activeProfile} activeModel={activeModel} activeCloudMeta={activeCloudMeta} activeLocalRoute={activeLocalRoute} webEnabled={webEnabled} allowArchiveAccess={allowArchiveAccess} onOpenSettings={onOpenSettings} t={t} activeConversation={activeConversation} effectiveThinkingSelection={effectiveThinkingSelection} onChangeThinkingMode={onChangeThinkingMode} onChangeThinkingSelection={onChangeThinkingSelection} attachmentCount={attachments.length} />
 
       <ContextMenu
         menu={contextMenu}

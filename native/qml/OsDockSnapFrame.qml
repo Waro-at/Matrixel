@@ -37,7 +37,7 @@ MxAppCapsuleWindow {
     }
     kiLocked: !!capsuleData.kiLocked
     fullStageMode: inFullStage
-    bodyDragEnabled: (capsuleData.appType !== "chat-menu" && capsuleData.appType !== "sketch" && capsuleData.appType !== "easel" && capsuleData.appType !== "atelier" && capsuleData.appType !== "wayland")
+    bodyDragEnabled: (capsuleData.appType !== "system-menu" && capsuleData.appType !== "chat-menu" && capsuleData.appType !== "sketch" && capsuleData.appType !== "easel" && capsuleData.appType !== "easel-stage" && capsuleData.appType !== "atelier" && capsuleData.appType !== "wayland")
 
     onSendToAiRequested: function(wid) { snapWin.requestChatAboutWindow(wid); }
     onExtraActionTriggered: function(actId) {
@@ -51,12 +51,14 @@ MxAppCapsuleWindow {
         anchors.fill: parent
         sourceComponent: {
             const t = snapWin.capsuleData.appType || "files";
+            if (t === "system-menu") return systemMenuComp;
             if (t === "chat-menu") return chatMenuComp;
             if (t === "wayland") return waylandComp;
             if (t === "terminal") return termComp;
             if (t === "cockpit") return cockpitComp;
             if (t === "notes") return notesComp;
             if (t === "sketch") return sketchComp;
+            if (t === "easel-stage") return easelStageComp;
             if (t === "easel" || t === "atelier") return easelComp;
             if (t === "librarian" || t === "bibliothekar") return libComp;
             if (t === "calendar") return calComp;
@@ -71,6 +73,8 @@ MxAppCapsuleWindow {
             if (t === "trash") return trashComp;
             if (t === "tigerente") return tigComp;
             if (t === "apps") return appsComp;
+            if (t === "ai-center") return aiCenterComp;
+            if (t === "network-center") return networkCenterComp;
             if (t === "settings") return settingsComp;
             return filesComp;
         }
@@ -98,7 +102,7 @@ MxAppCapsuleWindow {
             onOpenBgImagePickerRequested: snapWin.openPhotoPickerRequested("sketch")
             onTransferToAtelierRequested: function(imgPath) {
                 Easel.importPhotoToAtelier(imgPath);
-                DesktopGrid.spawnCapsule("easel", Easel.activePortfolioName, Design.icon("os.atelier", "🎨"), "", false);
+                DesktopGrid.openAtelierWorkspace(Easel.activePortfolioName, Design.icon("os.atelier", "🎨"));
                 StageCtrl.showOsToast("Skizze direkt ans Atelier-Fenster übergeben!");
             }
         }
@@ -109,7 +113,13 @@ MxAppCapsuleWindow {
             instanceId: snapWin.windowId
             onOpenModelSelectorRequested: snapWin.openModelSelectorRequested()
             onOpenStudioPhotoPickerRequested: snapWin.openPhotoPickerRequested("studio")
-            onClaimFullStageRequested: DesktopGrid.setCapsuleRealm(snapWin.windowId, "full-stage")
+        }
+    }
+    Component {
+        id: easelStageComp
+        EaselMainStage {
+            onOpenModelSelectorRequested: snapWin.openModelSelectorRequested()
+            onOpenStudioPhotoPickerRequested: snapWin.openPhotoPickerRequested("studio")
         }
     }
     Component { id: libComp; HausBibliothekarCapsuleView {} }
@@ -120,8 +130,30 @@ MxAppCapsuleWindow {
     Component { id: tigComp; TigerentenCapsuleView {} }
     Component { id: appsComp; PluggedAppsCapsuleView {} }
     Component {
+        id: aiCenterComp
+        NativeSettingsWorkspace {
+            centerId: "ai-center"
+            initialBranch: snapWin.capsuleData.targetPath || ""
+            onBackToDesktopRequested: DesktopGrid.activateFullStageCapsule("")
+            onOpenModelSelectorRequested: snapWin.openModelSelectorRequested()
+            onOpenMemoryInspectorRequested: snapWin.openMemoryInspectorRequested()
+        }
+    }
+    Component {
+        id: networkCenterComp
+        NativeSettingsWorkspace {
+            centerId: "network-center"
+            initialBranch: snapWin.capsuleData.targetPath || ""
+            onBackToDesktopRequested: DesktopGrid.activateFullStageCapsule("")
+            onOpenModelSelectorRequested: snapWin.openModelSelectorRequested()
+            onOpenMemoryInspectorRequested: snapWin.openMemoryInspectorRequested()
+        }
+    }
+    Component {
         id: settingsComp
         NativeSettingsWorkspace {
+            centerId: "settings"
+            initialBranch: snapWin.capsuleData.targetPath || ""
             onBackToDesktopRequested: DesktopGrid.activateFullStageCapsule("")
             onOpenModelSelectorRequested: snapWin.openModelSelectorRequested()
             onOpenMemoryInspectorRequested: snapWin.openMemoryInspectorRequested()
@@ -153,5 +185,6 @@ MxAppCapsuleWindow {
             onChatSelected: StageCtrl.chatSheetCollapsed = false
         }
     }
+    Component { id: systemMenuComp; SystemMenuCapsuleView {} }
     Component { id: memoryComp; MemoryCapsuleView {} }
 }

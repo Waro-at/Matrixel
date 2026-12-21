@@ -347,12 +347,16 @@ bool OsDesktopGridEngine::chatMenuOpen() const {
     return false;
 }
 
+bool OsDesktopGridEngine::systemMenuOpen() const {
+    for (const auto& c : m_capsules) {
+        if (c.appType == QLatin1String("system-menu") && !c.folded) return true;
+    }
+    return false;
+}
+
 void OsDesktopGridEngine::ensureChatMenuCapsuleExists() {
     for (auto& c : m_capsules) {
         if (c.appType == QLatin1String("chat-menu")) {
-            if (c.realm == QLatin1String("full-stage")) c.realm = QStringLiteral("left-column");
-            if (c.savedRealm == QLatin1String("full-stage")) c.savedRealm = QStringLiteral("left-column");
-            reconcileActiveFullStage();
             return;
         }
     }
@@ -376,21 +380,62 @@ void OsDesktopGridEngine::ensureChatMenuCapsuleExists() {
     enforceSideColumnLimit(QStringLiteral("left-column"), cm.instanceId);
 }
 
-void OsDesktopGridEngine::toggleChatMenuCapsule() {
+void OsDesktopGridEngine::summonOrToggleChatMenuLeft() {
     for (auto& c : m_capsules) {
-        if (c.appType == QLatin1String("chat-menu")) {
-            if (c.realm == QLatin1String("full-stage")) c.realm = QStringLiteral("left-column");
-            if (c.savedRealm == QLatin1String("full-stage") || c.savedRealm.isEmpty()) {
-                c.savedRealm = QStringLiteral("left-column");
-            }
-            const QString cid = c.instanceId;
-            toggleFoldCapsule(cid);
-            return;
+        if (c.appType != QLatin1String("chat-menu")) continue;
+        if (c.folded) {
+            c.folded = false;
+            c.realm = c.savedRealm = QStringLiteral("left-column");
+            c.collapseWall = QStringLiteral("center-left");
+            enforceSideColumnLimit(c.realm, c.instanceId);
+            reconcileActiveFullStage();
+            emit capsulesChanged(); saveCapsulesToVault();
+        } else if (c.realm != QLatin1String("left-column")) {
+            setCapsuleRealm(c.instanceId, QStringLiteral("left-column"));
+            emit toastRequested(QStringLiteral("🦉 Chat-Liste wieder links eingehängt"));
+        } else {
+            collapseCapsuleToWall(c.instanceId, QStringLiteral("center-left"), c.posRatio);
         }
+        return;
     }
     ensureChatMenuCapsuleExists();
-    emit capsulesChanged();
-    saveCapsulesToVault();
+    emit capsulesChanged(); saveCapsulesToVault();
+}
+
+void OsDesktopGridEngine::toggleChatMenuCapsule() { summonOrToggleChatMenuLeft(); }
+
+void OsDesktopGridEngine::summonOrToggleSystemMenuLeft() {
+    for (auto& c : m_capsules) {
+        if (c.appType != QLatin1String("system-menu")) continue;
+        if (c.folded) {
+            c.folded = false;
+            c.realm = c.savedRealm = QStringLiteral("left-column");
+            c.collapseWall = QStringLiteral("center-left");
+            enforceSideColumnLimit(c.realm, c.instanceId);
+            reconcileActiveFullStage();
+            emit capsulesChanged(); saveCapsulesToVault();
+        } else if (c.realm != QLatin1String("left-column")) {
+            setCapsuleRealm(c.instanceId, QStringLiteral("left-column"));
+            emit toastRequested(QStringLiteral("🦉 Systemmenü wieder links eingehängt"));
+        } else {
+            collapseCapsuleToWall(c.instanceId, QStringLiteral("center-left"), c.posRatio);
+        }
+        return;
+    }
+    DesktopCapsule sm;
+    sm.instanceId = QStringLiteral("cap-system-menu");
+    sm.appType = QStringLiteral("system-menu");
+    sm.title = QStringLiteral("Systemmenü");
+    sm.icon = QStringLiteral("🦉");
+    sm.colSpan = sm.savedColSpan = 1;
+    sm.rowSpan = sm.savedRowSpan = 2;
+    sm.realm = sm.savedRealm = QStringLiteral("left-column");
+    sm.collapseWall = QStringLiteral("center-left");
+    sm.posRatio = 0.14;
+    m_capsules.insert(m_capsules.begin(), sm);
+    enforceSideColumnLimit(sm.realm, sm.instanceId);
+    reconcileActiveFullStage();
+    emit capsulesChanged(); saveCapsulesToVault();
 }
 
 QVariantList OsDesktopGridEngine::capsulesInRealm(const QString& realm) const {
@@ -512,6 +557,25 @@ void OsDesktopGridEngine::demoteFullStageCapsule(const QString& instanceId) {
                                ? QStringLiteral("grid")
                                : c.prevRealm;
     setCapsuleRealm(instanceId, target);
+}
+
+
+void OsDesktopGridEngine::openAtelierWorkspace(const QString& portfolioTitle, const QString& icon) {
+    const QString wbTitle = portfolioTitle.isEmpty() ? QStringLiteral("Allgemeines Atelier") : portfolioTitle;
+    const QString wbIcon = icon.isEmpty() ? QStringLiteral("🎨") : icon;
+
+    bool hadWorkbench = false;
+    for (const auto& c : m_capsules) {
+        if (c.appType == QLatin1String("easel")) {
+            hadWorkbench = true;
+            break;
+        }
+    }
+    const QString wbId = spawnCapsule(QStringLiteral("easel"), wbTitle, wbIcon, QString(), false);
+    if (!hadWorkbench && !wbId.isEmpty()) {
+        setCapsuleRealm(wbId, QStringLiteral("right-column"));
+    }
+    spawnFullStageCapsule(QStringLiteral("easel-stage"), QStringLiteral("Atelier"), wbIcon, QString());
 }
 
 } // namespace mx

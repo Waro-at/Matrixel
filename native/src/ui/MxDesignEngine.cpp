@@ -1,4 +1,5 @@
 #include "ui/MxDesignEngine.hpp"
+#include "ui/MxPaletteSynthesizer.hpp"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -87,6 +88,8 @@ void MxDesignEngine::loadBackdropStates() {
         const QString acc = o.value(QStringLiteral("customAccent")).toString();
         if (!acc.isEmpty()) st.customAccent = QColor(acc);
         st.customRadius = o.value(QStringLiteral("customRadius")).toInt(-1);
+        st.patternId = o.value(QStringLiteral("patternId")).toString();
+        st.patternOpacity = o.value(QStringLiteral("patternOpacity")).toDouble(-1.0);
         m_backdropByTheme.insert(it.key(), st);
     }
 }
@@ -102,6 +105,8 @@ void MxDesignEngine::saveBackdropStates() const {
         o.insert(QStringLiteral("blur"), it.value().blur);
         o.insert(QStringLiteral("customAccent"), it.value().customAccent.isValid() ? it.value().customAccent.name() : QString());
         o.insert(QStringLiteral("customRadius"), it.value().customRadius);
+        o.insert(QStringLiteral("patternId"), it.value().patternId);
+        o.insert(QStringLiteral("patternOpacity"), it.value().patternOpacity);
         root.insert(it.key(), o);
     }
     QFile f(backdropStatePath());
@@ -140,7 +145,9 @@ void MxDesignEngine::reloadUserDesigns() {
         }
     }
     m_previewIndex = -1;
+    m_hasTransientPack = false;
     rebuildActiveAdjustedPalette();
+    emit catalogChanged();
     emit themeChanged();
 }
 
@@ -150,6 +157,7 @@ const DesignPackSpec& MxDesignEngine::committedPack() const {
 }
 
 const DesignPackSpec& MxDesignEngine::currentPack() const {
+    if (m_hasTransientPack) return m_transientPack;
     if (m_packs.empty()) return m_fallbackPack;
     if (m_previewIndex >= 0 && static_cast<std::size_t>(m_previewIndex) < m_packs.size()) {
         return m_packs.at(static_cast<std::size_t>(m_previewIndex));
@@ -175,6 +183,8 @@ void MxDesignEngine::rebuildActiveAdjustedPalette() {
         MxDesignCatalog::applyAccentOverride(m_effectiveLight, st.customAccent, false);
         MxDesignCatalog::applyAccentOverride(m_effectiveDark, st.customAccent, true);
     }
+    MxPaletteSynthesizer::sanitizePalette(m_effectiveLight, false);
+    MxPaletteSynthesizer::sanitizePalette(m_effectiveDark, true);
 }
 
 const DesignPaletteVariant& MxDesignEngine::pal() const {
@@ -212,6 +222,9 @@ QVariantList MxDesignEngine::availableThemes() const {
         m[QStringLiteral("icon")] = p.icon;
         m[QStringLiteral("accent")] = (m_darkMode ? p.dark.accent : p.light.accent).name();
         m[QStringLiteral("bg")] = (m_darkMode ? p.dark.bg : p.light.bg).name();
+        m[QStringLiteral("cardBg")] = (m_darkMode ? p.dark.cardBg : p.light.cardBg).name();
+        m[QStringLiteral("text")] = (m_darkMode ? p.dark.text : p.light.text).name();
+        m[QStringLiteral("textMuted")] = (m_darkMode ? p.dark.textMuted : p.light.textMuted).name();
         m[QStringLiteral("radiusCard")] = p.radiusCard;
         list.append(m);
     }
@@ -267,7 +280,69 @@ qreal MxDesignEngine::wallpaperDimming() const { return currentBackdropState().d
 int MxDesignEngine::wallpaperBlur() const { return currentBackdropState().blur; }
 bool MxDesignEngine::chameleonActive() const { return currentBackdropState().customAccent.isValid(); }
 
+QString MxDesignEngine::activePatternId() const {
+    const PerThemeBackdropState st = currentBackdropState();
+    return st.patternId.isEmpty() ? currentPack().defaultPatternId : st.patternId;
+}
+
+qreal MxDesignEngine::activePatternOpacity() const {
+    const PerThemeBackdropState st = currentBackdropState();
+    return (st.patternOpacity >= 0.0) ? st.patternOpacity : currentPack().defaultPatternOpacity;
+}
+
+QString MxDesignEngine::activePatternUrl() const {
+    const QString pid = activePatternId();
+    if (pid.isEmpty() || pid == QLatin1String("none") || activePatternOpacity() <= 0.005) return QString();
+    const QString hex = accent().name(QColor::HexRgb).mid(1);
+    return QStringLiteral("image://mxpattern/%1/%2/128").arg(pid, hex);
+}
+
+void MxDesignEngine::setCustomAccentHex(const QString& hexColor) {
+    m_hasTransientPack = false;
+    PerThemeBackdropState st = currentBackdropState();
+    const QString trimmed = hexColor.trimmed();
+    st.customAccent = trimmed.isEmpty() ? QColor() : QColor(trimmed);
+    m_backdropByTheme.insert(committedPack().id, st);
+    saveBackdropStates();
+    rebuildActiveAdjustedPalette();
+    emit catalogChanged();
+    emit themeChanged();
+}
+
+QString MxDesignEngine::customAccentHex() const {
+    const PerThemeBackdropState st = currentBackdropState();
+    return st.customAccent.isValid() ? st.customAccent.name(QColor::HexRgb) : QString();
+}
+
+void MxDesignEngine::setActivePatternId(const QString& patternId) {
+    PerThemeBackdropState st = currentBackdropState();
+    st.patternId = patternId;
+    if (patternId != QLatin1String("none") && st.patternOpacity < 0.02 && currentPack().defaultPatternOpacity < 0.02) {
+        st.patternOpacity = 0.11;
+    }
+    m_backdropByTheme.insert(committedPack().id, st);
+    saveBackdropStates();
+    emit themeChanged();
+}
+
+void MxDesignEngine::setActivePatternOpacity(qreal opacity) {
+    PerThemeBackdropState st = currentBackdropState();
+    st.patternOpacity = qBound(0.0, opacity, 0.38);
+    m_backdropByTheme.insert(committedPack().id, st);
+    saveBackdropStates();
+    emit themeChanged();
+}
+
+void MxDesignEngine::applyTransientPack(const DesignPackSpec& pack) {
+    m_transientPack = pack;
+    m_hasTransientPack = true;
+    m_previewIndex = -1;
+    rebuildActiveAdjustedPalette();
+    emit themeChanged();
+}
+
 void MxDesignEngine::setActiveId(const QString& id) {
+    m_hasTransientPack = false;
     m_previewIndex = -1;
     m_previewPresetId.clear();
     for (std::size_t i = 0; i < m_packs.size(); ++i) {
@@ -281,6 +356,7 @@ void MxDesignEngine::setActiveId(const QString& id) {
 }
 
 void MxDesignEngine::previewTheme(const QString& id) {
+    m_hasTransientPack = false;
     for (std::size_t i = 0; i < m_packs.size(); ++i) {
         if (m_packs[i].id == id) {
             const int want = static_cast<int>(i);
@@ -295,7 +371,8 @@ void MxDesignEngine::previewTheme(const QString& id) {
 }
 
 void MxDesignEngine::clearThemePreview() {
-    if (m_previewIndex == -1) return;
+    if (m_previewIndex == -1 && !m_hasTransientPack) return;
+    m_hasTransientPack = false;
     m_previewIndex = -1;
     rebuildActiveAdjustedPalette();
     emit themeChanged();
@@ -340,38 +417,8 @@ void MxDesignEngine::setWallpaperBlur(int blurPx) {
 }
 
 QColor MxDesignEngine::extractVibrantColorFromImage(const QString& filePath) const {
-    QImage img(filePath);
-    if (img.isNull()) return {};
-    img = img.scaled(48, 48, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-             .convertToFormat(QImage::Format_RGB32);
-
-    qreal bestScore = -1.0;
-    QColor best;
-    long sumR = 0, sumG = 0, sumB = 0, count = 0;
-
-    for (int y = 0; y < img.height(); ++y) {
-        for (int x = 0; x < img.width(); ++x) {
-            const QColor px = img.pixelColor(x, y);
-            float h = 0.f, s = 0.f, v = 0.f;
-            px.getHsvF(&h, &s, &v);
-            sumR += px.red(); sumG += px.green(); sumB += px.blue(); ++count;
-            if (s < 0.18f || v < 0.22f || v > 0.96f) continue;
-            const qreal score = static_cast<qreal>(s) * (1.0 - qAbs(static_cast<qreal>(v) - 0.68));
-            if (score > bestScore) {
-                bestScore = score;
-                best = px;
-            }
-        }
-    }
-    if (!best.isValid() && count > 0) {
-        best = QColor(static_cast<int>(sumR / count), static_cast<int>(sumG / count), static_cast<int>(sumB / count));
-    }
-    if (best.isValid()) {
-        float h = 0.f, s = 0.f, v = 0.f;
-        best.getHsvF(&h, &s, &v);
-        best = QColor::fromHsvF(qMax(0.f, h), qBound(0.45f, s, 0.88f), m_darkMode ? qBound(0.68f, v, 0.94f) : qBound(0.42f, v, 0.78f));
-    }
-    return best;
+    const ImageStyleSignature sig = MxPaletteSynthesizer::extractFromImage(QImage(filePath));
+    return sig.valid ? sig.primaryAccent : QColor();
 }
 
 void MxDesignEngine::setCustomWallpaperFile(const QString& filePath, bool autoChameleon) {
@@ -454,9 +501,12 @@ void MxDesignEngine::setCustomCornerRadius(int radiusPx) {
 }
 
 void MxDesignEngine::resetDesignCustomizations() {
+    m_hasTransientPack = false;
     PerThemeBackdropState st = currentBackdropState();
     st.customAccent = QColor();
     st.customRadius = -1;
+    st.patternId.clear();
+    st.patternOpacity = -1.0;
     m_backdropByTheme.insert(committedPack().id, st);
     saveBackdropStates();
     rebuildActiveAdjustedPalette();
@@ -492,6 +542,7 @@ QString MxDesignEngine::saveAsCustomDesign(const QString& customName, const QStr
 void MxDesignEngine::setDarkMode(bool dark) {
     if (m_darkMode == dark) return;
     m_darkMode = dark;
+    emit catalogChanged();
     emit themeChanged();
 }
 

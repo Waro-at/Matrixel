@@ -6,10 +6,17 @@ import "../components"
 ColumnLayout {
     id: deck
     spacing: 8
+    property string centerId: "settings"
+    property string activeBranch: "appearance"
+
     signal closeRequested()
+    signal branchSelected(string branchId)
+    signal switchOrSpawnCenterRequested(string targetCenterId, string targetBranchId, bool sideBySide)
 
     property string searchQuery: ""
     property var searchHits: []
+
+    readonly property var centerInfo: ConfigEngine.centerMeta(deck.centerId)
 
     MxCard {
         Layout.fillWidth: true
@@ -20,68 +27,77 @@ ColumnLayout {
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 6
 
-                Text {
-                    text: "⚙️ Matrixel-OS System-Zentrale"
-                    color: Design.text
-                    font.pixelSize: 16
-                    font.bold: true
-                }
-
-                Rectangle { width: 1; height: 22; color: Design.divider }
-
-                // Zwei-Welten-Schalter (NUR Detailtiefe der Einstellungen!)
-                MxButton {
-                    label: "🏠 Wohnzimmer"
-                    variant: SettingsEngine.settingsDepth === "wohnzimmer" ? "primary" : "soft"
-                    tooltip: "Übersichtliche Alltagssprache · zeigt die 8 KI-Hauptberufe"
-                    onClicked: SettingsEngine.settingsDepth = "wohnzimmer"
-                }
-                MxButton {
-                    label: "🎛️ Cockpit"
-                    variant: SettingsEngine.settingsDepth === "cockpit" ? "primary" : "soft"
-                    tooltip: "Maschinenraum · Telemetrie-Deck + alle 28 KI-Stationen + Hex-Codes"
-                    onClicked: SettingsEngine.settingsDepth = "cockpit"
-                }
-
-                // Lotsen-Volltextsuche
-                MxInput {
-                    id: lotseField
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 180
-                    placeholderText: "🔍 Schalter suchen (z. B. PIN, Tailscale, Tremor, Ollama, Backup)…"
-                    text: deck.searchQuery
-                    onTextEdited: {
-                        deck.searchQuery = text;
-                        deck.searchHits = SettingsEngine.searchSettings(text);
+                // 3-Säulen-Direktwahl (Linksklick = öffnen/wechseln · Rechtsklick = als 2. Fenster daneben!)
+                Repeater {
+                    model: ConfigEngine.centers()
+                    delegate: MxButton {
+                        compact: true
+                        variant: modelData.id === deck.centerId ? "primary" : "soft"
+                        label: modelData.fallbackIcon + " " + modelData.title
+                        tooltip: modelData.sub + " (Rechtsklick: als eigenes Fenster daneben öffnen)"
+                        onClicked: deck.switchOrSpawnCenterRequested(modelData.id, modelData.defaultBranch, false)
+                        onRightClicked: deck.switchOrSpawnCenterRequested(modelData.id, modelData.defaultBranch, true)
                     }
                 }
 
-                // Angst-Bremse (SettingsChangeJournal 1-Klick-Undo)
+                Rectangle { width: 1; height: 20; color: Design.divider }
+
+                MxButton {
+                    compact: true
+                    label: "🏠 Wohnzimmer"
+                    variant: SettingsEngine.settingsDepth === "wohnzimmer" ? "primary" : "soft"
+                    tooltip: "Ruhige Alltagsansicht mit den wichtigsten Schaltern"
+                    onClicked: SettingsEngine.settingsDepth = "wohnzimmer"
+                }
+                MxButton {
+                    compact: true
+                    label: "🎛️ Cockpit"
+                    variant: SettingsEngine.settingsDepth === "cockpit" ? "primary" : "soft"
+                    tooltip: "Maschinenraum mit Telemetrie, Profi- & Kernel-Schrauben"
+                    onClicked: SettingsEngine.settingsDepth = "cockpit"
+                }
+
+                // Reiner Delta-Filter
+                MxButton {
+                    compact: true
+                    variant: ConfigEngine.onlyModifiedFilter ? "warning" : "soft"
+                    label: "● Geändert (" + ConfigEngine.modifiedCount + ")"
+                    tooltip: "Zeigt nur Einstellungen, die vom Standard abweichen"
+                    onClicked: ConfigEngine.onlyModifiedFilter = !ConfigEngine.onlyModifiedFilter
+                }
+
+                MxInput {
+                    id: lotseField
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 160
+                    placeholderText: "🔍 Übergreifend suchen (KI, Netzwerk, Linux-Root, PIN, Zoom)…"
+                    text: deck.searchQuery
+                    onTextEdited: {
+                        deck.searchQuery = text;
+                        deck.searchHits = ConfigEngine.searchAll(text);
+                    }
+                }
+
                 MxButton {
                     visible: SettingsEngine.undoHistoryCount > 0
+                    compact: true
                     variant: "success"
-                    label: "↺ Zurückstellen (" + SettingsEngine.undoHistoryCount + ")"
+                    label: "↺ Undo (" + SettingsEngine.undoHistoryCount + ")"
                     tooltip: "Zuletzt geändert: " + SettingsEngine.lastChangeLabel
                     onClicked: SettingsEngine.undoLastChange()
                 }
 
-                // Rollo vs. Zentrierte Bühne
                 MxButton {
-                    label: SettingsEngine.presentationMode === "rollo" ? "⛶ Vollbühne" : "▼ Panorama-Rollo"
-                    variant: "soft"
-                    onClicked: SettingsEngine.presentationMode = (SettingsEngine.presentationMode === "rollo" ? "stage" : "rollo")
-                }
-
-                MxButton {
+                    compact: true
                     label: "🖥️ Schreibtisch"
-                    variant: "primary"
+                    variant: "soft"
                     onClicked: deck.closeRequested()
                 }
             }
 
-            // Suchtreffer-Schnellsprungleiste
+            // Übergreifende Suchtreffer (springt bei Bedarf nahtlos in die andere Zentrale!)
             Flow {
                 visible: deck.searchHits.length > 0
                 Layout.fillWidth: true
@@ -90,10 +106,15 @@ ColumnLayout {
                     model: deck.searchHits
                     delegate: MxButton {
                         compact: true
-                        variant: "primary"
-                        label: modelData.icon + " " + modelData.title + " →"
+                        variant: modelData.center === deck.centerId ? "primary" : "soft"
+                        label: modelData.centerIcon + " " + modelData.title + (modelData.center !== deck.centerId ? (" (" + modelData.centerTitle + ") →") : " →")
+                        tooltip: String(modelData.sub || "")
                         onClicked: {
-                            SettingsEngine.activeBranch = modelData.id;
+                            if (modelData.center === deck.centerId) {
+                                deck.branchSelected(modelData.id);
+                            } else {
+                                deck.switchOrSpawnCenterRequested(modelData.center, modelData.id, false);
+                            }
                             deck.searchQuery = "";
                             deck.searchHits = [];
                         }
@@ -101,7 +122,7 @@ ColumnLayout {
                 }
             }
 
-            // 4-Kachel-Live-Telemetrie-Deck (nur im 🎛️ Cockpit-Modus!)
+            // Live-Telemetrie im Cockpit-Modus
             RowLayout {
                 visible: SettingsEngine.settingsDepth === "cockpit"
                 Layout.fillWidth: true
@@ -110,15 +131,15 @@ ColumnLayout {
                     model: SettingsEngine.cockpitTelemetry
                     delegate: Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: 46
+                        implicitHeight: 42
                         radius: Design.radiusInput
                         color: Design.bg
                         border.width: 1
                         border.color: Design.border
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 6
-                            spacing: 2
+                            anchors.margins: 5
+                            spacing: 1
                             Text {
                                 text: modelData.code || ""
                                 color: Design.accent
@@ -128,7 +149,7 @@ ColumnLayout {
                             }
                             Text {
                                 text: modelData.value || ""
-                                color: Design.text
+                                color: Design.textPrimary
                                 font.pixelSize: 11
                                 font.bold: true
                                 elide: Text.ElideRight

@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "namespace": "linux-root",
+  "settings": [
+    {
+      "key": "linux.rootSessionMinutes",
+      "center": "settings",
+      "branch": "linux-root",
+      "scope": "user",
+      "tier": "wohnzimmer",
+      "type": "int",
+      "default": 10,
+      "min": 1,
+      "max": 60,
+      "step": 1,
+      "unit": "Min.",
+      "title": "Sudo-RAM-Freigabedauer (mlock)",
+      "description": "Nach Ablauf dieser Zeit wird das Root-Passwort im RAM automatisch per Zero-Wipe gelöscht.",
+      "keywords": "sudo root passwort ram mlock sicherheit"
+    },
+    {
+      "key": "linux.hostname",
+      "center": "network-center",
+      "branch": "linux-net",
+      "scope": "root",
+      "tier": "wohnzimmer",
+      "type": "string",
+      "default": "matrixel-pc",
+      "title": "Linux-Gerätename (/etc/hostname)",
+      "description": "Sichtbarer Rechnername im Heimnetz & Tailscale (wird mit Backup via hostnamectl gesetzt).",
+      "keywords": "hostname geraetename etc linux netzwerk root"
+    },
+    {
+      "key": "linux.ufwEnabled",
+      "center": "network-center",
+      "branch": "linux-net",
+      "scope": "root",
+      "tier": "wohnzimmer",
+      "type": "bool",
+      "default": false,
+      "title": "Linux-Firewall (UFW) aktiv",
+      "description": "Schützt eingehende Ports auf Kernel-Ebene.",
+      "keywords": "firewall ufw schutz ports sicherheit root"
+    },
+    {
+      "key": "linux.swappiness",
+      "center": "settings",
+      "branch": "linux-root",
+      "scope": "root",
+      "tier": "wohnzimmer",
+      "type": "int",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "title": "Kernel RAM-Vorrang (vm.swappiness)",
+      "description": "Niedrige Werte (z. B. 10) halten lokale KI-Modelle & UI länger im schnellen RAM statt auf Swap.",
+      "keywords": "swappiness kernel sysctl ram swap ki geschwindigkeit root"
+    },
+    {
+      "key": "linux.inotifyWatches",
+      "center": "settings",
+      "branch": "linux-root",
+      "scope": "root",
+      "tier": "cockpit",
+      "type": "int",
+      "default": 524288,
+      "min": 65536,
+      "max": 1048576,
+      "step": 65536,
+      "title": "Max. Datei-Wächter (fs.inotify.max_user_watches)",
+      "description": "Verhindert Engpässe bei Live-Überwachung großer Code- & Heimat-Ordner.",
+      "keywords": "inotify watcher dateisystem kernel sysctl root"
+    }
+  ]
+}

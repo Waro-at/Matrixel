@@ -29,7 +29,9 @@ MxPopover {
         { appType: "tigerente",  icon: ic("os.tigerente", "🐯"), title: "Tigerente & Stimme",   sub: "Barrierefreie Hilfe & 6 Sprachen" },
         { appType: "snake",      icon: "🐍",                     title: "2P Glas-Snake",        sub: "Wohnzimmer-Spiel im Fenster" },
         { appType: "trash",      icon: "🗑",                     title: "Papierkorb & Umzug",   sub: "Alles-Retter & 7-Tage-Backup" },
-        { appType: "settings",   icon: ic("os.settings", "⚙"),   title: "Einstellungen",        sub: "Alle 11 System- & KI-Äste" }
+        { appType: "ai-center",      icon: ic("model.thinking","🎻"),title: "KI-Zentrale & Orchester",sub: "Rollen, 28 Musiker, Motoren & Stimme" },
+        { appType: "network-center", icon: ic("os.network", "🌐"),   title: "Haus & Netzwerk",       sub: "1-TB-Pi, Tailscale, Funk & Firewall" },
+        { appType: "settings",       icon: ic("os.settings", "⚙"),   title: "System-Einstellungen",  sub: "Aussehen, Profile/Delta & Linux-Root" }
     ]
 
     contentItem: ColumnLayout {
@@ -96,7 +98,8 @@ MxPopover {
                         z: 3
                         onClicked: {
                             appsPop.close();
-                            DesktopGrid.spawnFullStageCapsule(modelData.appType, modelData.title, modelData.icon, "");
+                            if (modelData.appType === "easel") DesktopGrid.openAtelierWorkspace(Easel.activePortfolioName, modelData.icon);
+                        else DesktopGrid.spawnFullStageCapsule(modelData.appType, modelData.title, modelData.icon, "");
                         }
                     }
                 }
@@ -109,7 +112,8 @@ MxPopover {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         appsPop.close();
-                        DesktopGrid.spawnCapsule(modelData.appType, modelData.title, modelData.icon, "", false);
+                        if (modelData.appType === "easel") DesktopGrid.openAtelierWorkspace(Easel.activePortfolioName, modelData.icon);
+                        else DesktopGrid.spawnCapsule(modelData.appType, modelData.title, modelData.icon, "", false);
                     }
                 }
             }

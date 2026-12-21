@@ -35,11 +35,13 @@ Rectangle {
     }
 
     function tabMeta(tabId) {
-        if (tabId === "atelier") return { id: "atelier", icon: ic("os.atelier"), title: tr("os.tab.atelier"), appType: "easel" }
+        if (tabId === "atelier") return { id: "atelier", icon: ic("os.atelier"), title: tr("os.tab.atelier"), appType: "easel-stage" }
         if (tabId === "sketch") return { id: "sketch", icon: ic("os.sketch"), title: tr("os.tab.sketch"), appType: "sketch" }
         if (tabId === "notes") return { id: "notes", icon: ic("os.notes"), title: tr("os.tab.notes"), appType: "notes" }
         if (tabId === "tools") return { id: "tools", icon: ic("os.tools"), title: tr("os.tab.tools"), appType: "tools" }
         if (tabId === "bibliothekar") return { id: "bibliothekar", icon: ic("os.bibliothekar"), title: tr("os.tab.bibliothekar"), appType: "librarian" }
+        if (tabId === "ai-center") return { id: "ai-center", icon: ic("model.thinking", "🎻"), title: "KI-Zentrale", appType: "ai-center" }
+        if (tabId === "network-center") return { id: "network-center", icon: ic("os.network", "🌐"), title: "Haus & Netzwerk", appType: "network-center" }
         if (tabId === "settings") return { id: "settings", icon: ic("os.settings"), title: tr("os.tab.settings"), appType: "settings" }
         return { id: tabId, icon: ic("ui.window"), title: tabId, appType: tabId }
     }
@@ -61,13 +63,56 @@ Rectangle {
         anchors.rightMargin: 10
         spacing: 6
 
-        MxButton {
-            compact: true
-            variant: DesktopGrid.chatMenuOpen ? "soft" : "icon"
-            iconText: barRoot.ic("os.sidebar")
-            tooltip: "Chat-Liste ein-/ausblenden"
-            onClicked: DesktopGrid.toggleChatMenuCapsule()
-            MxLauflichtMagnet { anchors.fill: parent; magnetId: "top:chatmenu"; zoneId: "top-bar"; label: "Chat-Liste"; orientationDeg: 0; onTriggered: DesktopGrid.toggleChatMenuCapsule() }
+        Rectangle {
+            id: owlSystemBtn
+            width: 34
+            height: 32
+            radius: 16
+            color: (DesktopGrid.systemMenuOpen || owlHoverArea.containsMouse)
+                   ? Design.withAlpha(Design.accent, 0.18)
+                   : "transparent"
+            border.width: (owlHoverArea.containsMouse || DesktopGrid.systemMenuOpen) ? 1.5 : 0
+            border.color: Design.accent
+            scale: owlHoverArea.pressed ? 0.93 : (owlHoverArea.containsMouse ? 1.07 : 1.0)
+            Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutQuad } }
+            Behavior on color { ColorAnimation { duration: 120 } }
+
+            Image {
+                anchors.centerIn: parent
+                width: 28
+                height: 28
+                source: "qrc:/assets/matrixel-owl.png"
+                sourceSize.width: 64
+                sourceSize.height: 64
+                mipmap: true
+                smooth: true
+                fillMode: Image.PreserveAspectFit
+            }
+
+            MouseArea {
+                id: owlHoverArea
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                cursorShape: Qt.PointingHandCursor
+                onClicked: function(m) {
+                    if (m.button === Qt.RightButton) DesktopGrid.summonOrToggleChatMenuLeft();
+                    else DesktopGrid.summonOrToggleSystemMenuLeft();
+                }
+            }
+
+            ToolTip.visible: owlHoverArea.containsMouse
+            ToolTip.delay: 240
+            ToolTip.text: "Linksklick: Matrixel Systemmenü (öffnen / hierher holen) · Rechtsklick: Chat-Liste (öffnen / hierher holen)"
+
+            MxLauflichtMagnet {
+                anchors.fill: parent
+                magnetId: "top:systemmenu"
+                zoneId: "top-bar"
+                label: "Matrixel Systemmenü"
+                orientationDeg: 0
+                onTriggered: DesktopGrid.summonOrToggleSystemMenuLeft()
+            }
         }
 
         MxModelSelector {
@@ -76,7 +121,7 @@ Rectangle {
             slotId: "chat.haupt"
             capability: "chat"
             selectorPreset: "topHeader"
-            onOpenEnginesSettingsRequested: barRoot.openMainTabRequested("settings")
+            onOpenEnginesSettingsRequested: barRoot.openMainTabRequested("ai-center")
         }
 
         // ─── EINGEFASSTE HAUPTBÜHNEN-PILLENSCHIENE (Schreibtisch + alle Modus-3-Fenster) ───
@@ -288,6 +333,7 @@ Rectangle {
 
         MxButton {
             id: appsLauncherBtn
+            visible: false
             compact: true
             activeState: barRoot.appsPopoverOpen
             variant: barRoot.appsPopoverOpen ? "primary" : "soft"
@@ -324,12 +370,6 @@ Rectangle {
         Item { Layout.fillWidth: true }
 
         MxButton {
-            compact: true; variant: "soft"
-            iconText: Design.activeIcon; text: Design.activeName
-            onClicked: barRoot.openDesignSwitcherRequested()
-            onRightClicked: Design.nextTheme()
-        }
-        MxButton {
             compact: true; variant: "icon"
             iconText: Design.darkMode ? barRoot.ic("os.darkMode") : barRoot.ic("os.lightMode")
             onClicked: Design.toggleDarkMode()
@@ -357,21 +397,7 @@ Rectangle {
             compact: true; variant: "icon"; iconText: barRoot.ic("os.screenshot")
             onClicked: AiEngine.captureAndAttachScreenshot()
         }
-        MxButton {
-            id: personalOsBtn
-            compact: true
-            variant: PersonalOs.isAdapted ? "primary" : "soft"
-            iconText: "🧬"
-            text: PersonalOs.isAdapted ? PersonalOs.profileLabel : "OS anpassen"
-            tooltip: "Betriebssystem persönlich für Motorik, Sehfeld oder Tremor umbauen"
-            onClicked: barRoot.openPersonalOsRequested(personalOsBtn)
-        }
-        MxButton {
-            compact: true
-            variant: VoiceTig.tigerenteActive ? "warning" : "icon"
-            iconText: barRoot.ic("os.tigerente")
-            onClicked: barRoot.openTigerenteRequested()
-        }
+
         MxButton {
             compact: true; variant: "primary"; iconText: barRoot.ic("os.command"); text: "^K"
             onClicked: barRoot.openCommandPaletteRequested()
@@ -392,6 +418,25 @@ Rectangle {
                     var step = wheel.angleDelta.y > 0 ? 5 : -5
                     Cockpit.setAudioVolume(Math.max(0, Math.min(130, Cockpit.audioVolume + step)))
                 }
+            }
+        }
+
+        Rectangle {
+            height: 22
+            width: verTopTxt.implicitWidth + 12
+            radius: 11
+            color: Design.withAlpha(Design.cardBg, 0.72)
+            border.width: 1
+            border.color: Design.withAlpha(Design.accent, 0.45)
+
+            Text {
+                id: verTopTxt
+                anchors.centerIn: parent
+                text: "v" + Qt.application.version
+                color: Design.accent
+                font.family: Design.fontMono
+                font.pixelSize: 10
+                font.bold: true
             }
         }
 

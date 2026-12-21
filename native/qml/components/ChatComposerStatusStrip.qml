@@ -113,7 +113,7 @@ RowLayout {
                 visible: MemoryEngine.cacheWarm
                 text: stripRoot.tr("composer.cachePillWarm").replace("{time}", pearlsPill.shortClock)
                 font.family: Design.fontMono
-                font.pixelSize: 9.5
+                font.pixelSize: 10
                 font.bold: true
                 color: Design.accent
             }
@@ -161,7 +161,7 @@ RowLayout {
             Text {
                 text: MemoryEngine.cacheTimerLabel + " · " + MemoryEngine.compressedBlockCount + " " + stripRoot.tr("composer.cacheBlocks")
                 font.family: Design.fontMono
-                font.pixelSize: 10.5
+                font.pixelSize: 10
                 color: Design.accent
             }
 

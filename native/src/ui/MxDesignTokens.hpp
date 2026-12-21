@@ -105,6 +105,10 @@ struct DesignPackSpec {
     bool hasCardGradient {false};
     int pressOffsetY {0};
 
+    QString defaultPatternId {QStringLiteral("none")};
+    double defaultPatternOpacity {0.0};
+    double cardGrainOpacity {0.0};
+
     QHash<QString, QString> iconOverrides;
     std::vector<DesignWallpaperPreset> wallpapers;
     DesignPaletteVariant light;

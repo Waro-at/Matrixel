@@ -1,6 +1,6 @@
 # Matrixel-OS Repo-Inhaltsverzeichnis (Auto-Build)
 
-Stand: 20.12.2026, 20:22:32 | Dateien: **498** | OOP-Dateien: **159** | Monolithen (>600Z): **46**
+Stand: 21.12.2026, 02:34:04 | Dateien: **500** | OOP-Dateien: **160** | Monolithen (>600Z): **46**
 
 ## 1. Monolithen (> 600 Zeilen – Aufräum-Liste)
 - `src/App.tsx` (**3857 Zeilen**)
@@ -31,7 +31,7 @@ Stand: 20.12.2026, 20:22:32 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `src/hooks/useConferenceP2PEngine.ts` (**873 Zeilen**)
 - `src/components/header/AppTopHeaderBar.tsx` (**857 Zeilen**)
 - `src/modules/hebamme/HebammeGuideOverlay.tsx` (**826 Zeilen**)
-- `src/components/MarkdownRenderer.tsx` (**795 Zeilen**)
+- `src/components/MarkdownRenderer.tsx` (**796 Zeilen**)
 - `src/components/settings/VerbindungenNetzwerkStage.tsx` (**766 Zeilen**)
 - `server/routes/localAndSystemRoutes.ts` (**747 Zeilen**)
 - `src/components/settings/SettingsConferenceTab.tsx` (**718 Zeilen**)
@@ -50,7 +50,7 @@ Stand: 20.12.2026, 20:22:32 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `src/supabase.ts` (**614 Zeilen**)
 - `src/components/notes/useNotesBoardTodoAndListActions.ts` (**610 Zeilen**)
 
-## 2. OOP-Klassen (164)
+## 2. OOP-Klassen (165)
 - `class AppFrame` → `src/core/apps/AppFrame.tsx` (109Z)
 - `class ArchitectureGuard` → `server/core/ArchitectureGuard.ts` (310Z)
 - `class BibliothekarDockApp` → `src/apps/bibliothekar/BibliothekarDockApp.tsx` (29Z)
@@ -202,10 +202,11 @@ Stand: 20.12.2026, 20:22:32 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `class SyncRaumWaechter` → `src/services/heimSync/SyncRaumWaechter.ts` (91Z)
 - `class SyncReconciler` → `src/core/sync/SyncReconciler.ts` (210Z)
 - `class SyncRoomPolicy` → `src/core/sync/SyncRoomPolicy.ts` (124Z)
-- `class SystemPromptBuilder` → `src/services/llm/SystemPromptBuilder.ts` (149Z)
+- `class SystemPromptBuilder` → `src/services/llm/SystemPromptBuilder.ts` (154Z)
 - `class TabletHomeVaultAdapter` → `src/modules/fileManager/tabletHomeVaultAdapter.ts` (588Z)
 - `class TerminalBrueckeClient` → `src/modules/terminalBruecke/TerminalBrueckeClient.ts` (360Z)
 - `class TerminalBrueckeDienst` → `server/terminal/TerminalBrueckeDienst.ts` (343Z)
+- `class ThinkingAmpelEngine` → `src/components/chatComposer/ThinkingAmpelEngine.ts` (182Z)
 - `class TigerentenAppStarter` → `src/modules/tigerente/TigerentenAppStarter.ts` (74Z)
 - `class TigerentenMotorikEngine` → `src/modules/tigerente/TigerentenMotorikEngine.ts` (294Z)
 - `class UeberGedaechtnisDatenbank` → `server/memory/UeberGedaechtnisDatenbank.ts` (467Z)
@@ -491,11 +492,13 @@ Stand: 20.12.2026, 20:22:32 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `src/components/chatComposer/ChatComposerTypes.ts` (89Z) — Exporte: DEEP_WEB_LABELS, LOW_THINKING_LABELS
 - `src/components/chatComposer/ComposerActionToolbar.tsx` (478Z) — Exporte: ComposerActionToolbar
 - `src/components/chatComposer/ComposerAttachmentStrip.tsx` (154Z) — Exporte: ComposerAttachmentStrip
-- `src/components/chatComposer/ComposerFooterBar.tsx` (86Z) — Exporte: ComposerFooterBar
+- `src/components/chatComposer/ComposerFooterBar.tsx` (106Z) — Exporte: ComposerFooterBar
 - `src/components/chatComposer/ComposerKiRucksackPill.tsx` (391Z) — Exporte: ComposerKiRucksackPill
 - `src/components/chatComposer/ComposerOptionsHelper.ts` (119Z) — Klassen: ComposerOptionsBuilder | Exporte: buildComposerOptions
 - `src/components/chatComposer/ComposerSendControls.tsx` (93Z) — Exporte: ComposerSendControls
 - `src/components/chatComposer/ComposerStatusBanners.tsx` (389Z) — Exporte: ComposerStatusBanners
+- `src/components/chatComposer/ComposerThinkingAmpelFrame.tsx` (156Z) — Exporte: ComposerThinkingAmpelFrame
+- `src/components/chatComposer/ThinkingAmpelEngine.ts` (182Z) — Klassen: ThinkingAmpelEngine | Exporte: defaultThinkingAmpelEngine
 - `src/components/chatComposer/useComposerAttachmentsAndDrop.ts` (361Z) — Exporte: useComposerAttachmentsAndDrop
 - `src/components/chatComposer/useComposerContextMenuAndSpellcheck.tsx` (457Z) — Exporte: useComposerContextMenuAndSpellcheck
 - `src/components/chatComposer/useComposerLifecycleEffects.ts` (180Z) — Exporte: useComposerLifecycleEffects
@@ -534,7 +537,7 @@ Stand: 20.12.2026, 20:22:32 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `src/components/header/osTray/OsTrayAudioPanel.tsx` (335Z) — Exporte: OsTrayAudioPanel
 - `src/components/header/osTray/OsTrayConnectPanel.tsx` (245Z) — Exporte: OsTrayConnectPanel
 - `src/components/LuminaMark.tsx` (94Z) — Exporte: LuminaMark
-- `src/components/MarkdownRenderer.tsx` (795Z ⚠️>600Z) — Exporte: MarkdownRenderer
+- `src/components/MarkdownRenderer.tsx` (796Z ⚠️>600Z) — Exporte: MarkdownRenderer
 - `src/components/memory/GlobalArchitectureDirectiveField.tsx` (64Z) — Exporte: GlobalArchitectureDirectiveField
 - `src/components/MemoryInspectorModal.tsx` (2446Z ⚠️>600Z) — Exporte: MemoryInspectorModal
 - `src/components/modals/AppModalsAndWorkbench.tsx` (456Z) — Exporte: AppModalsHost, LazyEaselPane
@@ -825,7 +828,7 @@ Stand: 20.12.2026, 20:22:32 | Dateien: **498** | OOP-Dateien: **159** | Monolith
 - `src/services/llm/providers/LlmStreamProviderTypes.ts` (72Z)
 - `src/services/llm/providers/OllamaStreamProvider.ts` (334Z) — Klassen: OllamaStreamProvider | Exporte: defaultOllamaStreamProvider
 - `src/services/llm/providers/OpenAiCompatProvider.ts` (453Z) — Klassen: OpenAiCompatProvider | Exporte: defaultOpenAiCompatProvider
-- `src/services/llm/SystemPromptBuilder.ts` (149Z) — Klassen: SystemPromptBuilder | Exporte: formatCurrentGermanDate, detectModelHandoff, buildDynamicSystemPrompt, defaultSystemPromptBuilder
+- `src/services/llm/SystemPromptBuilder.ts` (154Z) — Klassen: SystemPromptBuilder | Exporte: formatCurrentGermanDate, detectModelHandoff, buildDynamicSystemPrompt, defaultSystemPromptBuilder
 - `src/services/llm/WakeOnLanService.ts` (322Z) — Klassen: WakeOnLanService | Exporte: subscribeWolConfigChange, loadWolConfig, saveWolConfig, triggerWakePc, WOL_ENABLED_STORAGE_KEY, WOL_URL_VPN_STORAGE_KEY, WOL_URL_LAN_STORAGE_KEY, WOL_MAC_STORAGE_KEY, WOL_DEVICES_STORAGE_KEY, DEFAULT_WOL_URL_LAN, DEFAULT_WOL_URL_VPN, DEFAULT_WOL_MAC
 - `src/services/llmClient.ts` (695Z ⚠️>600Z) — Exporte: checkCloudHealth, checkGeminiHealth, fetchCloudProviderModels, streamChatCompletion
 - `src/services/localDiskVault.ts` (958Z ⚠️>600Z) — Exporte: isChatPersistedInVault, countMessagesInVaultConversations, storeMediaInIdbV2, getMediaBase64FromVault, getVaultMediaSyncUrl, hydrateMessagesMediaForLlm, offloadConversationMediaToVault, loadStateFromLocalVault, loadSingleChatFromVault, searchVaultOfflineChats, saveStateToLocalVault, flushPendingLocalVaultNow

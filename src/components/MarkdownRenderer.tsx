@@ -142,7 +142,8 @@ function extractDisplayAndBoardActions(rawText: string): {
     (!/<board_action/i.test(rawText) &&
       !/<board_receipt/i.test(rawText) &&
       !/<memory_db_action/i.test(rawText) &&
-      !/<os_action/i.test(rawText))
+      !/<os_action/i.test(rawText) &&
+      !/<thinking_ampel/i.test(rawText))
   ) {
     return { cleanContent: rawText, closedActionCount: 0, hasOpenBoardActionTail: false, receipts: [] };
   }
@@ -163,7 +164,7 @@ function extractDisplayAndBoardActions(rawText: string): {
   );
 
   working = working.replace(
-    /^\s*<(?:board_action|memory_db_action|os_action)>\s*(\{[^\n]*?\})\s*<\/(?:board_action|memory_db_action|os_action)>\s*$/gim,
+    /^\s*<(?:board_action|memory_db_action|os_action|thinking_ampel)>\s*(\{[^\n]*?\})\s*<\/(?:board_action|memory_db_action|os_action|thinking_ampel)>\s*$/gim,
     () => {
       closedActionCount += 1;
       return '';
@@ -171,10 +172,10 @@ function extractDisplayAndBoardActions(rawText: string): {
   );
 
   let hasOpenBoardActionTail = false;
-  const openIdx = working.search(/(?:^|\n)\s*<(?:board_action|board_receipt|memory_db_action|os_action)\b[^\n`]*$/i);
+  const openIdx = working.search(/(?:^|\n)\s*<(?:board_action|board_receipt|memory_db_action|os_action|thinking_ampel)\b[^\n`]*$/i);
   if (openIdx >= 0) {
     const tail = working.slice(openIdx);
-    if (!/<\/(?:board_action|board_receipt|memory_db_action|os_action)>/i.test(tail)) {
+    if (!/<\/(?:board_action|board_receipt|memory_db_action|os_action|thinking_ampel)>/i.test(tail)) {
       hasOpenBoardActionTail = true;
       working = working.slice(0, openIdx);
     }

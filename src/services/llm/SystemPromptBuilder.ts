@@ -114,6 +114,10 @@ export function buildDynamicSystemPrompt(
       : `Identity: You are ${modelLabel} (${providerLabel}). Respond from your own perspective without adopting prefixes from earlier turns.`;
 
   const noPrefixDirective = translateKey(lang, 'llm.sysNoPrefixDirective');
+  const thinkingAmpelDirective = isGerman
+    ? 'TOKEN- & THINKING-AMPEL (PFLICHT AM ANTWORTENDE): Hänge ganz am Ende jeder Antwort in einer eigenen letzten Zeile genau EIN Steuer-Tag im Format <thinking_ampel>{"level":"green|yellow|red","next":"Kurze Begründung, welche Denktiefe der nächste Schritt braucht","save":"Konkreter Tipp zum Token-Sparen"}</thinking_ampel> an. Wähle "green" (Niedrig/Minimal) für reine Befehls-Ausführungen, kurze Rückfragen oder Bestätigungen; "yellow" (Mittel) für normale Code-/Text-Aufgaben; "red" (Hoch/Maximal) nur für komplexe Mehrdatei-Architektur oder schwierige Fehlersuche.'
+    : 'TOKEN & THINKING TRAFFIC LIGHT: Append exactly one final line <thinking_ampel>{"level":"green|yellow|red","next":"Short reason for next turn thinking depth","save":"Concrete token-saving tip"}</thinking_ampel> at the very end of every reply.';
+
 
   return [
     basePrompt.trim(),
@@ -125,6 +129,7 @@ export function buildDynamicSystemPrompt(
     thinkingLangDirective,
     identityDirective,
     noPrefixDirective,
+    thinkingAmpelDirective,
   ]
     .filter(Boolean)
     .join('\n\n');

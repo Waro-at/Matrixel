@@ -1,0 +1,51 @@
+{
+  "centers": [
+    {
+      "id": "ai-center",
+      "appType": "ai-center",
+      "iconKey": "model.thinking",
+      "fallbackIcon": "🎻",
+      "title": "KI-Zentrale & Orchester",
+      "sub": "Hauptberufe, 28 Stationen, Motoren, Schlüssel & Stimme",
+      "defaultBranch": "intelligence"
+    },
+    {
+      "id": "network-center",
+      "appType": "network-center",
+      "iconKey": "os.network",
+      "fallbackIcon": "🌐",
+      "title": "Haus & Netzwerk",
+      "sub": "1-TB-Pi, Tailscale, Funk/Audio, SSH, WoL & Firewall",
+      "defaultBranch": "network"
+    },
+    {
+      "id": "settings",
+      "appType": "settings",
+      "iconKey": "os.settings",
+      "fallbackIcon": "⚙️",
+      "title": "System-Einstellungen",
+      "sub": "Aussehen, Profile/Delta, Konto, Räume, Linux-Root & Backup",
+      "defaultBranch": "appearance"
+    }
+  ],
+  "branches": [
+    { "id": "intelligence",  "center": "ai-center",      "group": "KI & ORCHESTER",     "hex": "0x06", "icon": "🎻", "title": "Rollen & 28er KI-Orchester",   "sub": "8 Hauptberufe, lokale Musiker & Stimmbuch",        "keywords": "ki modell orchester ollama hausgeist baumeister zoellner stimmbuch" },
+    { "id": "engines",       "center": "ai-center",      "group": "KI & ORCHESTER",     "hex": "0x06B","icon": "🔌", "title": "Motoren, Schlüssel & GPU",     "sub": "5 Cloud-APIs, Ollama-Profile & Bild-Server",       "keywords": "api key schluessel openrouter gemini openai anthropic mistral comfyui vram" },
+    { "id": "voice",         "center": "ai-center",      "group": "STIMME & RUNDE",     "hex": "0x03", "icon": "🗣️", "title": "Stimme, Sprache & Charakter",  "sub": "Piper TTS, Whisper STT, Denktiefe & Systemprompt", "keywords": "sprache stimme vorlesen piper whisper mikrofon denktiefe prompt" },
+    { "id": "conference",    "center": "ai-center",      "group": "STIMME & RUNDE",     "hex": "NET",  "icon": "🎙️", "title": "Multi-KI & Konferenz-Runde",   "sub": "Raum-Code, Stühle & KI-Personas",                  "keywords": "konferenz p2p raum persona multi ki debatte" },
+
+    { "id": "network",       "center": "network-center", "group": "HAUS & WELTWEIT",    "hex": "0x05", "icon": "🍓", "title": "1-TB-Pi, Tailscale & WoL",     "sub": "Heim-Sync, Kopplungscode, SSH & PC-Aufwecken",     "keywords": "raspberry pi tailscale sync kopplung ssh wake on lan wol supabase raum" },
+    { "id": "cockpit-live",  "center": "network-center", "group": "HAUS & WELTWEIT",    "hex": "0x05B","icon": "🎛️", "title": "WLAN, Bluetooth & Audio-Pult", "sub": "Live-Verbindungen, Lautstärke & Hardware-Takt",    "keywords": "wlan wifi bluetooth audio lautstaerke nmcli wpctl" },
+    { "id": "linux-net",     "center": "network-center", "group": "LINUX-NETZ (ROOT)",  "hex": "ROOT", "icon": "🛡️", "title": "Firewall, SSH-Dienst & Host",  "sub": "UFW-Schutz, Systemd-Netzwerkdienste & Hostname",   "keywords": "firewall ufw sshd tailscaled hostname cups dienst sudo root" },
+
+    { "id": "appearance",    "center": "settings",       "group": "ICH & DARSTELLUNG",  "hex": "0x02", "icon": "🎨", "title": "Aussehen, 12 Welten & Zoom",   "sub": "Design-Pakete, Licht, Lebenswelt & 15s-Airbag",    "keywords": "design theme dunkel hell zoom skalierung lebenswelt cosmos matrix" },
+    { "id": "profiles",      "center": "settings",       "group": "ICH & DARSTELLUNG",  "hex": "DLTA", "icon": "📸", "title": "Profile & Meine Änderungen",   "sub": "Schnappschüsse, Diff-Vorschau & reines Delta",     "keywords": "profil schnappschuss snapshot delta geaendert standard reset" },
+    { "id": "account",       "center": "settings",       "group": "ICH & DARSTELLUNG",  "hex": "0x01", "icon": "👤", "title": "Mein Konto, E2EE & PIN",       "sub": "Identität, 2-Schlüssel-Tresor & Auto-Sperre",      "keywords": "konto profil avatar pin passwort e2ee schluessel sperre" },
+    { "id": "users",         "center": "settings",       "group": "HAUS & LINUX-OS",    "hex": "0x04", "icon": "👥", "title": "Benutzer & Linux-Räume",       "sub": "Admin, Mitglied, Kind, Gast & chmod 0700",         "keywords": "benutzer familie gast kind chmod 0700 gemeinsam privat" },
+    { "id": "storage",       "center": "settings",       "group": "HAUS & LINUX-OS",    "hex": "0x07", "icon": "📁", "title": "Speicher, Mounts & KI-Schloss","sub": "Zimmer-Schlösser, Laufwerke & Über-Gedächtnis",    "keywords": "speicher mount usb ki schloss gedaechtnis wissenskarten" },
+    { "id": "linux-root",    "center": "settings",       "group": "HAUS & LINUX-OS",    "hex": "SUDO", "icon": "🐧", "title": "Linux-System & Root-Steuerung","sub": "mlock-Sudo-Tresor, Kernel, Dienste & /etc-Backups","keywords": "linux root sudo swappiness sysctl systemd dienst etc backup polkit" },
+    { "id": "modules",       "center": "settings",       "group": "SYSTEM & HILFE",     "hex": "MOD",  "icon": "🧩", "title": "Module & Steckdosen-Apps",     "sub": "Bühnen-Schalter, .mxapp & App-Schemas",            "keywords": "module apps mxapp steckdose sdk erweiterung" },
+    { "id": "system",        "center": "settings",       "group": "SYSTEM & HILFE",     "hex": "0x08", "icon": "🛟", "title": "Airbag, Backup & Linux-Umzug", "sub": "Notfall-Rettung, OpenSSL-Paket & Energie",         "keywords": "airbag backup umzug export import neustart" },
+    { "id": "accessibility", "center": "settings",       "group": "SYSTEM & HILFE",     "hex": "A11Y", "icon": "🐯", "title": "Barrierefreiheit (Tigerente)", "sub": "Einrast-Maus, Tremor-Schutz & 1-Taster-Scan",      "keywords": "barrierefrei tigerente tremor spastik dwell taster lebenshilfe" }
+  ]
+}

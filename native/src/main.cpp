@@ -30,8 +30,11 @@
 #include "files/MxFileManager.hpp"
 #include "desktop/OsDesktopGridEngine.hpp"
 #include "os/MxMiniSdkBridge.hpp"
+#include "os/MxSuperDeckController.hpp"
 #include "os/MxDisplayAndPolkit.hpp"
 #include "os/MxVoiceAndTigerente.hpp"
+#include "config/MxRootBroker.hpp"
+#include "config/MxConfigEngine.hpp"
 #include "os/MxSettingsEngine.hpp"
 #include "os/MxSystemVaultAndMigration.hpp"
 #include "os/MxOrchesterKatalog.hpp"
@@ -43,6 +46,7 @@
 #include "sync/MxNotesAndSyncEngine.hpp"
 #include "terminal/MxPtyTerminal.hpp"
 #include "ui/MxDesignEngine.hpp"
+#include "ui/MxPatternImageProvider.hpp"
 #include "vault/MxSqliteVault.hpp"
 
 namespace {
@@ -85,7 +89,7 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Matrixel Native OS"));
     app.setOrganizationName(QStringLiteral("Matrixel"));
-    app.setApplicationVersion(QStringLiteral("2.38.1"));
+    app.setApplicationVersion(QStringLiteral("2.38.2"));
 
     if (!qEnvironmentVariableIsEmpty("DISPLAY")) {
         QProcess::startDetached(QStringLiteral("setxkbmap"), {sysKeyLayout});
@@ -152,8 +156,18 @@ int main(int argc, char* argv[]) {
     mx::MxSprachDienst sprachDienst(&sqliteVault);
     mx::MxOsToolsEngine osTools(&sqliteVault);
     settingsEngine.attachSubsystems(&designEngine, &systemCockpit, &voiceTig, &osTools, &conferenceEngine);
+    mx::MxRootBroker rootBroker;
+    mx::MxConfigEngine configEngine(&settingsEngine, &rootBroker);
     mx::MxMemoryEngine memoryEngine(&sqliteVault, &aiEngine, &orchesterKatalog);
     aiEngine.setMemoryEngine(&memoryEngine);
+    mx::MxSuperDeckDeps superDeckDeps{
+        &sqliteVault, &desktopGrid, &miniSdkBridge, &fileManager,
+        &systemCockpit, &notesAndSync, &trashBackup, &memoryEngine,
+        &osTools, &voiceTig, &settingsEngine, &configEngine, &designEngine,
+        &aiEngine, &stageController
+    };
+    mx::MxSuperDeckController superDeck(superDeckDeps);
+    app.installEventFilter(&superDeck);
     QObject::connect(&orchesterKatalog, &mx::MxOrchesterKatalog::assignmentRecorded,
                      &settingsEngine, &mx::MxSettingsEngine::recordExternalChange);
 
@@ -162,6 +176,7 @@ int main(int argc, char* argv[]) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("mxmedia"), new mx::MxEaselMediaImageProvider());
+    engine.addImageProvider(QStringLiteral("mxpattern"), new mx::MxPatternImageProvider());
     engine.addImageProvider(QStringLiteral("easelmedia"), new mx::MxEaselMediaImageProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("SystemKeymapLayout"), sysKeyLayout);
     engine.rootContext()->setContextProperty(QStringLiteral("Vault"), &sqliteVault);
@@ -179,6 +194,8 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("Orchester"), &orchester);
     engine.rootContext()->setContextProperty(QStringLiteral("VoiceTig"), &voiceTig);
     engine.rootContext()->setContextProperty(QStringLiteral("SettingsEngine"), &settingsEngine);
+    engine.rootContext()->setContextProperty(QStringLiteral("RootBroker"), &rootBroker);
+    engine.rootContext()->setContextProperty(QStringLiteral("ConfigEngine"), &configEngine);
     engine.rootContext()->setContextProperty(QStringLiteral("OrchesterKatalog"), &orchesterKatalog);
     engine.rootContext()->setContextProperty(QStringLiteral("SystemVault"), &systemVault);
     engine.rootContext()->setContextProperty(QStringLiteral("WinCfg"), &windowConfig);
@@ -187,6 +204,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("WaylandHub"), &waylandHub);
     engine.rootContext()->setContextProperty(QStringLiteral("DesktopGrid"), &desktopGrid);
     engine.rootContext()->setContextProperty(QStringLiteral("MiniSdk"), &miniSdkBridge);
+    engine.rootContext()->setContextProperty(QStringLiteral("SuperDeck"), &superDeck);
     engine.rootContext()->setContextProperty(QStringLiteral("Bibliothekar"), &bibliothekar);
     engine.rootContext()->setContextProperty(QStringLiteral("DocExporter"), &docExporter);
     engine.rootContext()->setContextProperty(QStringLiteral("Conference"), &conferenceEngine);

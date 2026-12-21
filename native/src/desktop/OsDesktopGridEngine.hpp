@@ -82,6 +82,7 @@ public:
                                               const QString& icon = QString(),
                                               const QString& targetPath = QString());
     Q_INVOKABLE void demoteFullStageCapsule(const QString& instanceId);
+    Q_INVOKABLE void openAtelierWorkspace(const QString& portfolioTitle = QString(), const QString& icon = QString());
     QVariantList leftColumnCapsules() const;
     QVariantList rightColumnCapsules() const;
     Q_INVOKABLE QVariantList capsulesInRealm(const QString& realm) const;
@@ -116,8 +117,12 @@ public:
     Q_INVOKABLE void foldColumnCapsules(const QString& columnRealm);
     Q_INVOKABLE void expandCapsule(const QString& instanceId);
     Q_INVOKABLE void toggleChatMenuCapsule();
+    Q_INVOKABLE void summonOrToggleChatMenuLeft();
+    Q_INVOKABLE void summonOrToggleSystemMenuLeft();
     Q_PROPERTY(bool chatMenuOpen READ chatMenuOpen NOTIFY capsulesChanged)
+    Q_PROPERTY(bool systemMenuOpen READ systemMenuOpen NOTIFY capsulesChanged)
     bool chatMenuOpen() const;
+    bool systemMenuOpen() const;
     Q_INVOKABLE void setCapsuleRealm(const QString& instanceId, const QString& targetRealm);
     Q_INVOKABLE void toggleMaximizeCapsule(const QString& instanceId);
     Q_INVOKABLE QString buildWindowChatContext(const QString& instanceId) const;

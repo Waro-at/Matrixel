@@ -173,14 +173,14 @@ MxStripChartBase {
                         Text {
                             text: chartRoot.tr("stripChart.olderNewer").replace("{peak}", chartRoot.formattedPeak)
                             font.family: Design.fontMono
-                            font.pixelSize: 9.5
+                            font.pixelSize: 10
                             color: Design.textMuted
                             Layout.fillWidth: true
                         }
                         Text {
                             text: "Max " + chartRoot.formattedLimit
                             font.family: Design.fontMono
-                            font.pixelSize: 9.5
+                            font.pixelSize: 10
                             color: Design.textMuted
                         }
                     }
@@ -221,7 +221,7 @@ MxStripChartBase {
                         Text {
                             text: chartRoot.subtitleText
                             font.family: Design.fontMono
-                            font.pixelSize: 9.5
+                            font.pixelSize: 10
                             color: Design.textMuted
                             Layout.fillWidth: true
                             elide: Text.ElideRight
@@ -229,7 +229,7 @@ MxStripChartBase {
                         Text {
                             text: chartRoot.tr("stripChart.occupied").replace("{pct}", chartRoot.percentBadge)
                             font.family: Design.fontMono
-                            font.pixelSize: 9.5
+                            font.pixelSize: 10
                             font.bold: true
                             color: Design.accent
                         }

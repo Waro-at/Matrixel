@@ -1,0 +1,35 @@
+{
+  "lifeworlds": {
+    "wohnzimmer": {
+      "label": "🏠 Wohnzimmer",
+      "presets": {
+        "ui.settingsDepth": "wohnzimmer",
+        "appearance.uiScale": 1.0
+      }
+    },
+    "kinder": {
+      "label": "🧸 Kinder-Welt",
+      "presets": {
+        "ui.settingsDepth": "wohnzimmer",
+        "appearance.uiScale": 1.08,
+        "voice.autoReadAloud": true
+      }
+    },
+    "cockpit": {
+      "label": "🎛️ Cockpit / Profi",
+      "presets": {
+        "ui.settingsDepth": "cockpit",
+        "appearance.warnThinking": true
+      }
+    },
+    "barrierefrei": {
+      "label": "🐯 Barrierefrei",
+      "presets": {
+        "ui.settingsDepth": "wohnzimmer",
+        "appearance.uiScale": 1.15,
+        "accessibility.tigSnapRadiusPx": 64,
+        "accessibility.tigClickSound": true
+      }
+    }
+  }
+}

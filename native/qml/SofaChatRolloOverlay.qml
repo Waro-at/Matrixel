@@ -7,140 +7,276 @@ import "components"
 Item {
     id: rolloHost
     anchors.fill: parent
-    z: 60
 
     property string contextTitle: ""
-    property bool centeredMode: false
-    property real centerWidthRatio: 0.76
-    property real centerHeightRatio: 0.74
+    property bool gripDragging: false
+    property real liveDragRatio: StageCtrl.chatSnapRatio
+    property bool collapsedProzenteOffen: false
 
     signal openModelSelectorRequested()
     signal openFilePickerRequested()
 
-    readonly property bool isHorizontalEdge: StageCtrl.chatPillEdge === "top" || StageCtrl.chatPillEdge === "bottom"
+    Connections {
+        target: AiEngine
+        function onAttachmentChanged() {
+            if (AiEngine.hasAttachment && StageCtrl.chatSheetCollapsed) {
+                StageCtrl.chatSheetCollapsed = false;
+            }
+        }
+    }
+
+    readonly property string edge: StageCtrl.chatPillEdge
+    readonly property bool isHorizontalEdge: edge === "top" || edge === "bottom"
     readonly property bool windowDragActive: DesktopGrid.draggingInstanceId.length > 0
     readonly property bool windowDropHovered: windowDragActive
                                               && DesktopGrid.activeDragOutcome
                                               && String(DesktopGrid.activeDragOutcome.kind || "") === "chat-drop"
+    readonly property bool sheetVisible: !StageCtrl.chatSheetCollapsed || gripDragging
+    readonly property var collapsedPresets: [0.35, 0.55, 0.80, 1.00]
+    readonly property var quickSnapSteps: [0.0, 0.35, 0.55, 0.80, 1.00]
 
-    readonly property real pillCenterX: collapsedPill.visible
+    readonly property real pillCenterX: !sheetVisible
                                         ? (collapsedPill.x + collapsedPill.width * 0.5)
-                                        : (rolloWin.x + rolloWin.width * 0.5)
-    readonly property real pillCenterY: collapsedPill.visible
+                                        : (rolloSheet.x + rolloGripBar.x + rolloGripBar.width * 0.5)
+    readonly property real pillCenterY: !sheetVisible
                                         ? (collapsedPill.y + collapsedPill.height * 0.5)
-                                        : (rolloWin.y + WinCfg.beadHeight * 0.5)
+                                        : (rolloSheet.y + rolloGripBar.y + rolloGripBar.height * 0.5)
 
-    function applyRolloWindowMove(globalX, globalY) {
+    function computeRatioFromGlobal(globalX, globalY) {
         const pt = rolloHost.mapFromGlobal(globalX, globalY);
-        const rx = Math.max(0.0, Math.min(1.0, pt.x / Math.max(1, rolloHost.width)));
-        const ry = Math.max(0.0, Math.min(1.0, pt.y / Math.max(1, rolloHost.height)));
-
-        if (rx > 0.26 && rx < 0.74 && ry > 0.22 && ry < 0.76) {
-            rolloHost.centeredMode = true;
-            return;
-        }
-        rolloHost.centeredMode = false;
-        StageCtrl.snapChatPillToNearestEdge(rx, ry);
+        if (edge === "bottom") return (rolloHost.height - pt.y) / Math.max(1, rolloHost.height);
+        if (edge === "top") return pt.y / Math.max(1, rolloHost.height);
+        if (edge === "left") return pt.x / Math.max(1, rolloHost.width);
+        return (rolloHost.width - pt.x) / Math.max(1, rolloHost.width);
     }
 
-    function applyRolloEdgeResize(globalX, globalY) {
-        const pt = rolloHost.mapFromGlobal(globalX, globalY);
-        if (rolloHost.centeredMode) {
-            const dx = Math.abs(pt.x - rolloHost.width * 0.5) * 2.0 / Math.max(1, rolloHost.width);
-            const dy = Math.abs(pt.y - rolloHost.height * 0.5) * 2.0 / Math.max(1, rolloHost.height);
-            rolloHost.centerWidthRatio = Math.max(0.46, Math.min(0.94, dx));
-            rolloHost.centerHeightRatio = Math.max(0.42, Math.min(0.92, dy));
-            return;
-        }
-        let newRatio = StageCtrl.chatSnapRatio;
-        if (StageCtrl.chatPillEdge === "bottom") newRatio = (rolloHost.height - pt.y) / Math.max(1, rolloHost.height);
-        else if (StageCtrl.chatPillEdge === "top") newRatio = pt.y / Math.max(1, rolloHost.height);
-        else if (StageCtrl.chatPillEdge === "left") newRatio = pt.x / Math.max(1, rolloHost.width);
-        else newRatio = (rolloHost.width - pt.x) / Math.max(1, rolloHost.width);
+    function beginLivePull() {
+        liveDragRatio = StageCtrl.chatSheetCollapsed ? 0.08 : StageCtrl.chatSnapRatio;
+        StageCtrl.chatSheetCollapsed = false;
+        gripDragging = true;
+    }
 
-        if (newRatio < WinCfg.rolloCollapseRatio) {
+    function updateLivePull(globalX, globalY) {
+        const r = computeRatioFromGlobal(globalX, globalY);
+        liveDragRatio = Math.max(0.04, Math.min(1.0, r));
+        if (r >= 0.22) StageCtrl.chatSnapRatio = Math.min(1.0, r);
+    }
+
+    function finishLivePull() {
+        const finalR = liveDragRatio;
+        gripDragging = false;
+        if (finalR < 0.16) {
             StageCtrl.chatSheetCollapsed = true;
+            collapsedProzenteOffen = false;
         } else {
-            StageCtrl.chatSnapRatio = Math.max(WinCfg.rolloMinRatio, Math.min(WinCfg.rolloMaxRatio, newRatio));
+            StageCtrl.chatSnapRatio = Math.max(0.24, Math.min(1.0, finalR));
+            StageCtrl.chatSheetCollapsed = false;
         }
     }
 
-    Item {
-        id: collapsedPill
-        visible: StageCtrl.chatSheetCollapsed
-        readonly property bool expandForDropHint: rolloHost.windowDragActive
-        readonly property real stScale: PersonalOs.stripScale
+    function acceptExternalDrop(drop) {
+        let attached = false;
+        if (drop.hasUrls && drop.urls.length > 0) {
+            for (let i = 0; i < drop.urls.length; ++i) {
+                let p = String(drop.urls[i]).replace(/^file:\/\//, "");
+                if (p.length > 0) {
+                    AiEngine.attachFileForContext(decodeURIComponent(p), false);
+                    attached = true;
+                }
+            }
+        } else if (drop.hasText && String(drop.text).trim().length > 0) {
+            AiEngine.attachWindowContext("Ablage", String(drop.text));
+            attached = true;
+        }
+        if (attached) {
+            StageCtrl.chatSheetCollapsed = false;
+            StageCtrl.showOsToast("In Chateingabe übernommen");
+        }
+    }
 
-        width: expandForDropHint ? 300 : (rolloHost.isHorizontalEdge ? Math.round(WinCfg.stripLength * stScale) : Math.round((WinCfg.stripHoverThickness + 34) * stScale))
-        height: expandForDropHint ? 42 : (rolloHost.isHorizontalEdge ? Math.round((WinCfg.stripHoverThickness + 34) * stScale) : Math.round(WinCfg.stripLength * stScale))
+    // ─── 1. MITTIGE EINGEKLAPPTE CHAT-LASCHE (0% Zustand) ───
+    Rectangle {
+        id: collapsedPill
+        visible: !rolloHost.sheetVisible
+        readonly property bool dropMode: rolloHost.windowDragActive || extPillDrop.containsDrag
+        readonly property bool showPcts: !dropMode && rolloHost.collapsedProzenteOffen
+
+        width: dropMode
+               ? 268
+               : (rolloHost.isHorizontalEdge
+                  ? (showPcts ? (collapsedRow.implicitWidth + 24) : 68)
+                  : 32)
+        height: dropMode
+                ? 34
+                : (rolloHost.isHorizontalEdge
+                   ? 30
+                   : (showPcts ? (collapsedCol.implicitHeight + 24) : 68))
+        radius: 15
 
         x: {
-            if (pillDragArea.dragging) return pillDragArea.dragX;
-            if (StageCtrl.chatPillEdge === "left") return 2;
-            if (StageCtrl.chatPillEdge === "right") return Math.max(2, rolloHost.width - width - 2);
-            return Math.max(10, Math.min(rolloHost.width - width - 10, StageCtrl.chatPillRatio * rolloHost.width - width * 0.5));
+            if (collapsedDragMa.edgeMoving) return collapsedDragMa.dragX;
+            if (rolloHost.edge === "left") return 6;
+            if (rolloHost.edge === "right") return Math.max(6, rolloHost.width - width - 6);
+            return Math.round((rolloHost.width - width) * 0.5);
         }
         y: {
-            if (pillDragArea.dragging) return pillDragArea.dragY;
-            if (StageCtrl.chatPillEdge === "top") return 2;
-            if (StageCtrl.chatPillEdge === "bottom") return Math.max(2, rolloHost.height - height - 2);
-            return Math.max(10, Math.min(rolloHost.height - height - 10, StageCtrl.chatPillRatio * rolloHost.height - height * 0.5));
+            if (collapsedDragMa.edgeMoving) return collapsedDragMa.dragY;
+            if (rolloHost.edge === "top") return 6;
+            if (rolloHost.edge === "bottom") return Math.max(6, rolloHost.height - height - 6);
+            return Math.round((rolloHost.height - height) * 0.5);
         }
 
-        // Schmaler Wand-Leuchtstrich (oder Drop-Ziel beim aktiven Fenster-Ziehen)
-        Rectangle {
-            visible: !collapsedPill.expandForDropHint
-            width: rolloHost.isHorizontalEdge
-                   ? collapsedPill.width
-                   : Math.round((pillDragArea.containsMouse ? WinCfg.stripHoverThickness : WinCfg.stripThickness) * collapsedPill.stScale)
-            height: rolloHost.isHorizontalEdge
-                    ? Math.round((pillDragArea.containsMouse ? WinCfg.stripHoverThickness : WinCfg.stripThickness) * collapsedPill.stScale)
-                    : collapsedPill.height
-            radius: Math.min(width, height) * 0.5
-            color: Design.accent
-            opacity: pillDragArea.containsMouse ? 1.0 : 0.88
-            anchors.left: StageCtrl.chatPillEdge === "left" ? parent.left : undefined
-            anchors.right: StageCtrl.chatPillEdge === "right" ? parent.right : undefined
-            anchors.top: StageCtrl.chatPillEdge === "top" ? parent.top : undefined
-            anchors.bottom: StageCtrl.chatPillEdge === "bottom" ? parent.bottom : undefined
-            anchors.horizontalCenter: rolloHost.isHorizontalEdge ? parent.horizontalCenter : undefined
-            anchors.verticalCenter: rolloHost.isHorizontalEdge ? undefined : parent.verticalCenter
-        }
+        Behavior on width { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+        Behavior on height { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
 
-        // Freischwebendes Chat-Symbol (+50 % größer, OHNE Ring & ohne Bindungsschleife!)
-        MxVectorIcon {
-            visible: !collapsedPill.expandForDropHint
-            width: Math.round(21 * collapsedPill.stScale)
-            height: Math.round(21 * collapsedPill.stScale)
-            shape: "winAi"
-            lineWidth: 1.7
-            strokeColor: pillDragArea.containsMouse ? Design.accent : Design.textPrimary
-            x: StageCtrl.chatPillEdge === "left" ? Math.round((WinCfg.stripHoverThickness + 7) * collapsedPill.stScale)
-               : (StageCtrl.chatPillEdge === "right" ? (collapsedPill.width - width - Math.round((WinCfg.stripHoverThickness + 7) * collapsedPill.stScale))
-                  : Math.round((collapsedPill.width - width) * 0.5))
-            y: StageCtrl.chatPillEdge === "top" ? Math.round((WinCfg.stripHoverThickness + 5) * collapsedPill.stScale)
-               : (StageCtrl.chatPillEdge === "bottom" ? (collapsedPill.height - height - Math.round((WinCfg.stripHoverThickness + 5) * collapsedPill.stScale))
-                  : Math.round((collapsedPill.height - height) * 0.5))
-        }
+        color: (rolloHost.windowDropHovered || extPillDrop.containsDrag)
+               ? Design.activeItemBg
+               : (collapsedDragMa.containsMouse || showPcts ? Design.surfaceElevated : Design.surface)
+        border.width: (rolloHost.windowDropHovered || extPillDrop.containsDrag || collapsedDragMa.containsMouse || showPcts) ? 1.5 : 1
+        border.color: (rolloHost.windowDropHovered || extPillDrop.containsDrag)
+                      ? Design.emerald
+                      : (collapsedDragMa.containsMouse || showPcts ? Design.accent : Design.border)
 
-        // Nur während ein Fenster aktiv zur KI gezogen wird: deutliche grüne Drop-Zone
-        Rectangle {
-            visible: collapsedPill.expandForDropHint
+        DropArea {
+            id: extPillDrop
             anchors.fill: parent
-            radius: height * 0.5
-            color: rolloHost.windowDropHovered ? Design.activeItemBg : Design.beadGlassBg
-            border.width: 1.5
-            border.color: rolloHost.windowDropHovered ? Design.emerald : Design.accent
-            RowLayout {
-                anchors.centerIn: parent
-                spacing: 6
-                MxVectorIcon { width: 14; height: 14; shape: "winAi"; strokeColor: Design.emerald }
-                Text {
-                    text: rolloHost.windowDropHovered ? I18n.t("rollo.dropRelease") : I18n.t("rollo.dropDragHere")
-                    color: Design.textPrimary
-                    font.family: Design.fontSans
-                    font.pixelSize: 12
-                    font.bold: true
+            onDropped: function(drop) { rolloHost.acceptExternalDrop(drop); }
+        }
+
+        MouseArea {
+            id: collapsedDragMa
+            anchors.fill: parent
+            hoverEnabled: true
+            preventStealing: true
+            acceptedButtons: Qt.AllButtons
+            enabled: !rolloHost.windowDragActive
+            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+            property point pressG: Qt.point(0, 0)
+            property bool edgeMoving: false
+            property real dragX: 0
+            property real dragY: 0
+
+            onWheel: function(w) { w.accepted = true; }
+            onPressed: function(m) {
+                pressG = collapsedDragMa.mapToGlobal(m.x, m.y);
+                edgeMoving = false;
+                dragX = collapsedPill.x;
+                dragY = collapsedPill.y;
+            }
+            onPositionChanged: function(m) {
+                if (!pressed) return;
+                const g = collapsedDragMa.mapToGlobal(m.x, m.y);
+                const dx = g.x - pressG.x;
+                const dy = g.y - pressG.y;
+                if (!edgeMoving && !rolloHost.gripDragging && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+                    const pullInward = (rolloHost.edge === "bottom" && dy < -8 && Math.abs(dy) > Math.abs(dx))
+                                       || (rolloHost.edge === "top" && dy > 8 && Math.abs(dy) > Math.abs(dx))
+                                       || (rolloHost.edge === "left" && dx > 8 && Math.abs(dx) > Math.abs(dy))
+                                       || (rolloHost.edge === "right" && dx < -8 && Math.abs(dx) > Math.abs(dy));
+                    if (pullInward) rolloHost.beginLivePull();
+                    else edgeMoving = true;
+                }
+                if (rolloHost.gripDragging) {
+                    rolloHost.updateLivePull(g.x, g.y);
+                } else if (edgeMoving) {
+                    const cur = rolloHost.mapFromGlobal(g.x, g.y);
+                    dragX = Math.max(4, Math.min(rolloHost.width - collapsedPill.width - 4, cur.x - collapsedPill.width * 0.5));
+                    dragY = Math.max(4, Math.min(rolloHost.height - collapsedPill.height - 4, cur.y - collapsedPill.height * 0.5));
+                }
+            }
+            onReleased: function(m) {
+                if (rolloHost.gripDragging) {
+                    rolloHost.finishLivePull();
+                } else if (edgeMoving) {
+                    const g = collapsedDragMa.mapToGlobal(m.x, m.y);
+                    const cur = rolloHost.mapFromGlobal(g.x, g.y);
+                    StageCtrl.snapChatPillToNearestEdge(cur.x / Math.max(1, rolloHost.width), cur.y / Math.max(1, rolloHost.height));
+                    edgeMoving = false;
+                } else if (m.button === Qt.LeftButton) {
+                    StageCtrl.chatSheetCollapsed = false;
+                    rolloHost.collapsedProzenteOffen = false;
+                } else {
+                    rolloHost.collapsedProzenteOffen = !rolloHost.collapsedProzenteOffen;
+                }
+            }
+        }
+
+        Row {
+            visible: collapsedPill.dropMode
+            anchors.centerIn: parent
+            spacing: 6
+            MxVectorIcon { y: 2; width: 15; height: 15; shape: "winAi"; strokeColor: Design.emerald }
+            Text {
+                text: (rolloHost.windowDropHovered || extPillDrop.containsDrag)
+                      ? "Loslassen → In Chateingabe"
+                      : "Hierher ziehen → In Chateingabe"
+                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true
+            }
+        }
+
+        Row {
+            id: collapsedRow
+            visible: !collapsedPill.dropMode && rolloHost.isHorizontalEdge
+            x: Math.round((parent.width - width) * 0.5)
+            y: Math.round((parent.height - height) * 0.5)
+            height: 20
+            spacing: 6
+
+            MxVectorIcon {
+                y: 2; width: 16; height: 16; shape: "winAi"; lineWidth: 1.6; strokeColor: Design.accent
+            }
+
+            Repeater {
+                model: collapsedPill.showPcts ? rolloHost.collapsedPresets : []
+                delegate: Rectangle {
+                    readonly property bool act: Math.abs(StageCtrl.chatSnapRatio - modelData) < 0.04
+                    width: cpTxt.implicitWidth + 10; height: 20; radius: 10
+                    color: act ? Design.withAlpha(Design.accent, 0.22) : (cpMa.containsMouse ? Design.withAlpha(Design.accent, 0.12) : "transparent")
+                    Text {
+                        id: cpTxt; anchors.centerIn: parent
+                        text: Math.round(modelData * 100) + "%"
+                        color: parent.act ? Design.accent : Design.textPrimary
+                        font.family: Design.fontMono; font.pixelSize: 11; font.bold: parent.act
+                    }
+                    MouseArea {
+                        id: cpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            StageCtrl.chatSnapRatio = modelData;
+                            StageCtrl.chatSheetCollapsed = false;
+                            rolloHost.collapsedProzenteOffen = false;
+                        }
+                    }
+                }
+            }
+        }
+
+        Column {
+            id: collapsedCol
+            visible: !collapsedPill.dropMode && !rolloHost.isHorizontalEdge
+            x: Math.round((parent.width - width) * 0.5)
+            y: Math.round((parent.height - height) * 0.5)
+            spacing: 5
+            MxVectorIcon {
+                x: Math.round((parent.width - width) * 0.5)
+                width: 16; height: 16; shape: "winAi"; lineWidth: 1.6; strokeColor: Design.accent
+            }
+            Repeater {
+                model: collapsedPill.showPcts ? rolloHost.collapsedPresets : []
+                delegate: Rectangle {
+                    width: 24; height: 18; radius: 8
+                    color: Math.abs(StageCtrl.chatSnapRatio - modelData) < 0.04 ? Design.withAlpha(Design.accent, 0.22) : "transparent"
+                    Text {
+                        anchors.centerIn: parent; text: Math.round(modelData * 100)
+                        color: Design.textPrimary; font.family: Design.fontMono; font.pixelSize: 9
+                    }
+                    MouseArea {
+                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            StageCtrl.chatSnapRatio = modelData;
+                            StageCtrl.chatSheetCollapsed = false;
+                            rolloHost.collapsedProzenteOffen = false;
+                        }
+                    }
                 }
             }
         }
@@ -148,133 +284,166 @@ Item {
         MxLauflichtMagnet {
             anchors.fill: parent
             magnetId: "strip:chat-rollo"
-            zoneId: StageCtrl.chatPillEdge === "bottom" ? "bottom-strip" : "center-stage"
+            zoneId: rolloHost.edge === "bottom" ? "bottom-strip" : "center-stage"
             magnetKind: "folded-strip"
-            label: "💬 KI-Chat öffnen"
+            label: "KI-Chat öffnen"
             orientationDeg: rolloHost.isHorizontalEdge ? 0 : 90
             onTriggered: StageCtrl.chatSheetCollapsed = false
         }
-
-        MouseArea {
-            id: pillDragArea
-            anchors.fill: parent
-            hoverEnabled: true
-            enabled: !rolloHost.windowDragActive
-            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-            property bool dragging: false
-            property point pressHost: Qt.point(0, 0)
-            property real dragX: 0
-            property real dragY: 0
-
-            onPressed: function(m) {
-                dragging = false;
-                pressHost = pillDragArea.mapToItem(rolloHost, m.x, m.y);
-                dragX = collapsedPill.x;
-                dragY = collapsedPill.y;
-            }
-            onPositionChanged: function(m) {
-                if (!pressed) return;
-                const cur = pillDragArea.mapToItem(rolloHost, m.x, m.y);
-                if (!dragging && (Math.abs(cur.x - pressHost.x) > WinCfg.dragThresholdPx || Math.abs(cur.y - pressHost.y) > WinCfg.dragThresholdPx))
-                    dragging = true;
-                if (dragging) {
-                    dragX = Math.max(4, Math.min(rolloHost.width - collapsedPill.width - 4, cur.x - collapsedPill.width * 0.5));
-                    dragY = Math.max(4, Math.min(rolloHost.height - collapsedPill.height - 4, cur.y - collapsedPill.height * 0.5));
-                }
-            }
-            onReleased: function(m) {
-                if (dragging) {
-                    const cur = pillDragArea.mapToItem(rolloHost, m.x, m.y);
-                    const rx = cur.x / Math.max(1, rolloHost.width);
-                    const ry = cur.y / Math.max(1, rolloHost.height);
-                    if (rx > 0.28 && rx < 0.72 && ry > 0.24 && ry < 0.74) {
-                        rolloHost.centeredMode = true;
-                        StageCtrl.chatSheetCollapsed = false;
-                    } else {
-                        rolloHost.centeredMode = false;
-                        StageCtrl.snapChatPillToNearestEdge(rx, ry);
-                    }
-                    dragging = false;
-                } else {
-                    StageCtrl.chatSheetCollapsed = false;
-                }
-            }
-        }
     }
 
-    MxChatRolloWindow {
-        id: rolloWin
-        visible: !StageCtrl.chatSheetCollapsed
-        readonly property real ratio: Math.max(WinCfg.rolloMinRatio, Math.min(WinCfg.rolloMaxRatio, StageCtrl.chatSnapRatio))
+    // ─── 2. AUFGEZOGENES ROLLO (Durchgehende, 100 % klickdichte Griffkante OHNE störende Prozent-Pille!) ───
+    Rectangle {
+        id: rolloSheet
+        visible: rolloHost.sheetVisible
+        readonly property real ratio: rolloHost.gripDragging
+                                      ? rolloHost.liveDragRatio
+                                      : Math.max(0.22, Math.min(1.0, StageCtrl.chatSnapRatio))
 
-        width: rolloHost.centeredMode
-               ? Math.round(rolloHost.width * rolloHost.centerWidthRatio)
-               : (rolloHost.isHorizontalEdge ? (rolloHost.width - 12) : Math.round(rolloHost.width * ratio))
-        height: rolloHost.centeredMode
-                ? Math.round(rolloHost.height * rolloHost.centerHeightRatio)
-                : (rolloHost.isHorizontalEdge ? Math.round(rolloHost.height * ratio) : (rolloHost.height - 8))
-        x: rolloHost.centeredMode
-           ? Math.round((rolloHost.width - width) * 0.5)
-           : (StageCtrl.chatPillEdge === "right" ? (rolloHost.width - width - 6) : 6)
-        y: rolloHost.centeredMode
-           ? Math.round((rolloHost.height - height) * 0.5)
-           : (StageCtrl.chatPillEdge === "bottom" ? (rolloHost.height - height - 4) : 4)
+        x: rolloHost.edge === "right" ? Math.round(rolloHost.width - width) : 0
+        y: rolloHost.edge === "bottom" ? Math.round(rolloHost.height - height) : 0
+        width: rolloHost.isHorizontalEdge ? rolloHost.width : Math.max(36, Math.round(rolloHost.width * ratio))
+        height: rolloHost.isHorizontalEdge ? Math.max(34, Math.round(rolloHost.height * ratio)) : rolloHost.height
+        clip: true
 
-        Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on x { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on width { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-        windowId: "chat-rollo"
-        windowTitle: AiEngine.welcomeDraftActive ? I18n.t("sidebar.newChat") : AiEngine.activeConversationTitle
-        windowIconKey: "window.sendToAi"
-        centeredMode: rolloHost.centeredMode
-        activeSnapRatio: StageCtrl.chatSnapRatio
-        highlightDropBorder: rolloHost.windowDropHovered
+        radius: ratio >= 0.99 ? 0 : Design.radiusCard
+        opacity: (rolloHost.gripDragging && ratio < 0.16) ? Math.max(0.45, ratio / 0.16) : 1.0
+        color: Design.surface
+        border.width: rolloHost.windowDropHovered ? 2 : 1
+        border.color: rolloHost.windowDropHovered ? Design.emerald : Design.border
 
-        gridManaged: false
-        windowPreset: "rollo"
-
-        onFoldRequested: StageCtrl.chatSheetCollapsed = true
-        onToggleCenterRequested: { rolloHost.centeredMode = !rolloHost.centeredMode; }
-        onSnapRatioSelected: function(r) { rolloHost.centeredMode = false; StageCtrl.chatSnapRatio = r; }
-        onCustomBeadDragged: function(gx, gy) { rolloHost.applyRolloWindowMove(gx, gy); }
-
-        NativeChatWorkspace {
+        // Fängt sämtliche Klicks & Mausräder im Rollo-Körper ab -> 0% Durchgreifen auf darunterliegende Fenster!
+        MouseArea {
             anchors.fill: parent
-            embeddedInSnapDock: true
-            onOpenModelSelectorRequested: rolloHost.openModelSelectorRequested()
-            onOpenFilePickerRequested: rolloHost.openFilePickerRequested()
-            onOpenSketchRequested: DesktopGrid.spawnCapsule("sketch", "Skizzenbrett", "✒️", "", false)
+            preventStealing: true
+            acceptedButtons: Qt.AllButtons
+            onWheel: function(w) { w.accepted = true; }
         }
 
-        MxSchiebeGriff {
-            visible: rolloHost.centeredMode || StageCtrl.chatPillEdge === "left"
-            orientation: Qt.Vertical
-            anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right; anchors.rightMargin: -5
-            onDragMoved: function(gx, gy) { rolloHost.applyRolloEdgeResize(gx, gy); }
-            onDoubleClickedGrip: StageCtrl.chatSheetCollapsed = true
+        DropArea {
+            anchors.fill: parent
+            onDropped: function(drop) { rolloHost.acceptExternalDrop(drop); }
         }
-        MxSchiebeGriff {
-            visible: rolloHost.centeredMode || StageCtrl.chatPillEdge === "right"
-            orientation: Qt.Vertical
-            anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.leftMargin: -5
-            onDragMoved: function(gx, gy) { rolloHost.applyRolloEdgeResize(gx, gy); }
-            onDoubleClickedGrip: StageCtrl.chatSheetCollapsed = true
+
+        Item {
+            anchors.fill: parent
+            anchors.topMargin: rolloHost.edge === "bottom" ? rolloGripBar.height : 0
+            anchors.bottomMargin: rolloHost.edge === "top" ? rolloGripBar.height : 0
+            anchors.leftMargin: rolloHost.edge === "right" ? rolloGripBar.width : 0
+            anchors.rightMargin: rolloHost.edge === "left" ? rolloGripBar.width : 0
+
+            NativeChatWorkspace {
+                anchors.fill: parent
+                embeddedInSnapDock: true
+                onOpenModelSelectorRequested: rolloHost.openModelSelectorRequested()
+                onOpenFilePickerRequested: rolloHost.openFilePickerRequested()
+                onOpenSketchRequested: DesktopGrid.spawnCapsule("sketch", "Skizzenbrett", "✒️", "", false)
+            }
         }
-        MxSchiebeGriff {
-            visible: rolloHost.centeredMode || StageCtrl.chatPillEdge === "top"
-            orientation: Qt.Horizontal
-            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.bottomMargin: -5
-            onDragMoved: function(gx, gy) { rolloHost.applyRolloEdgeResize(gx, gy); }
-            onDoubleClickedGrip: StageCtrl.chatSheetCollapsed = true
-        }
-        MxSchiebeGriff {
-            visible: rolloHost.centeredMode || StageCtrl.chatPillEdge === "bottom"
-            orientation: Qt.Horizontal
-            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.topMargin: -5
-            onDragMoved: function(gx, gy) { rolloHost.applyRolloEdgeResize(gx, gy); }
-            onDoubleClickedGrip: StageCtrl.chatSheetCollapsed = true
+
+        // Ruhige, durchgehende Zieh-Kante über die volle Breite/Höhe (ersetzt die alte Prozent-Pille komplett)
+        Rectangle {
+            id: rolloGripBar
+            z: 30
+            readonly property bool horiz: rolloHost.isHorizontalEdge
+            x: rolloHost.edge === "left" ? (parent.width - width) : 0
+            y: rolloHost.edge === "top" ? (parent.height - height) : 0
+            width: horiz ? parent.width : 22
+            height: horiz ? 20 : parent.height
+            color: gripMa.containsMouse || rolloHost.gripDragging
+                   ? Design.surfaceElevated
+                   : Design.surface
+
+            Rectangle {
+                visible: parent.horiz
+                anchors.bottom: rolloHost.edge === "bottom" ? parent.bottom : undefined
+                anchors.top: rolloHost.edge === "top" ? parent.top : undefined
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 1
+                color: Design.divider
+            }
+
+            // Dezente Zieh-Rille in der Mitte (wie bei einer echten Schublade)
+            Rectangle {
+                anchors.centerIn: parent
+                width: rolloGripBar.horiz ? (gripMa.containsMouse || rolloHost.gripDragging ? 64 : 44) : 4
+                height: rolloGripBar.horiz ? 4 : (gripMa.containsMouse || rolloHost.gripDragging ? 64 : 44)
+                radius: 2
+                color: (gripMa.containsMouse || rolloHost.gripDragging)
+                       ? Design.accent
+                       : Design.withAlpha(Design.textMuted, 0.42)
+                Behavior on width { NumberAnimation { duration: 110 } }
+                Behavior on height { NumberAnimation { duration: 110 } }
+            }
+
+            MouseArea {
+                id: gripMa
+                anchors.fill: parent
+                hoverEnabled: true
+                preventStealing: true
+                acceptedButtons: Qt.AllButtons
+                cursorShape: rolloGripBar.horiz ? Qt.SplitVCursor : Qt.SplitHCursor
+                property point startG: Qt.point(0, 0)
+                property bool movedEnough: false
+
+                onWheel: function(w) { w.accepted = true; }
+                onPressed: function(m) {
+                    if (m.button !== Qt.LeftButton) return;
+                    startG = gripMa.mapToGlobal(m.x, m.y);
+                    movedEnough = false;
+                }
+                onPositionChanged: function(m) {
+                    if (!(m.buttons & Qt.LeftButton)) return;
+                    const g = gripMa.mapToGlobal(m.x, m.y);
+                    const delta = rolloGripBar.horiz ? Math.abs(g.y - startG.y) : Math.abs(g.x - startG.x);
+                    if (!movedEnough && delta > 3) {
+                        movedEnough = true;
+                        rolloHost.beginLivePull();
+                    }
+                    if (movedEnough) {
+                        rolloHost.updateLivePull(g.x, g.y);
+                    }
+                }
+                onReleased: {
+                    if (movedEnough || rolloHost.gripDragging) {
+                        rolloHost.finishLivePull();
+                    }
+                    movedEnough = false;
+                }
+                onDoubleClicked: {
+                    StageCtrl.chatSheetCollapsed = true;
+                }
+            }
+
+            // Dezente Einklapp-Taste rechts außen auf der Griffleiste (nur bei Hover sichtbar, 0 Zahlenlärm!)
+            Rectangle {
+                visible: rolloGripBar.horiz && (gripMa.containsMouse || foldBtnMa.containsMouse)
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: 24; height: 16; radius: 8
+                color: foldBtnMa.containsMouse ? Design.withAlpha(Design.accent, 0.22) : "transparent"
+                Text {
+                    anchors.centerIn: parent
+                    text: rolloHost.edge === "bottom" ? "▾" : "▴"
+                    color: foldBtnMa.containsMouse ? Design.accent : Design.textMuted
+                    font.pixelSize: 11; font.bold: true
+                }
+                MouseArea {
+                    id: foldBtnMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: StageCtrl.chatSheetCollapsed = true
+                }
+            }
         }
     }
 }

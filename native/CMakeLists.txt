@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(matrixel-native VERSION 2.38.1 LANGUAGES CXX)
+project(matrixel-native VERSION 2.39.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,6 +14,10 @@ add_executable(matrixel-native
     src/ui/MxDesignCatalog.cpp
     src/ui/MxDesignEngine.hpp
     src/ui/MxDesignEngine.cpp
+    src/ui/MxPatternImageProvider.hpp
+    src/ui/MxPatternImageProvider.cpp
+    src/ui/MxPaletteSynthesizer.hpp
+    src/ui/MxPaletteSynthesizer.cpp
     src/core/MxUmschichtungsController.hpp
     src/core/MxUmschichtungsController.cpp
     src/compositor/MxWaylandAppLauncher.hpp
@@ -40,6 +44,9 @@ add_executable(matrixel-native
     src/os/MxPersonalOsAdapter.cpp
     src/os/MxStageZoneNavigator.cpp
     src/os/MxLauflichtMagnet.cpp
+    src/os/MxSuperDeckController.hpp
+    src/os/MxSuperDeckController.cpp
+    src/os/MxSuperDeckInstantCards.cpp
     src/compositor/MxWaylandSurfaceHub.cpp
     src/desktop/OsDesktopGridPuzzle.cpp
     src/desktop/OsDesktopPuzzleSolver.cpp
@@ -78,6 +85,14 @@ add_executable(matrixel-native
     src/os/MxDisplayAndPolkit.cpp
     src/os/MxVoiceAndTigerente.hpp
     src/os/MxVoiceAndTigerente.cpp
+    src/config/MxRootBroker.hpp
+    src/config/MxRootBroker.cpp
+    src/config/MxConfigSchema.hpp
+    src/config/MxConfigSchema.cpp
+    src/config/MxConfigSnapshotStore.hpp
+    src/config/MxConfigSnapshotStore.cpp
+    src/config/MxConfigEngine.hpp
+    src/config/MxConfigEngine.cpp
     src/os/MxSettingsEngine.hpp
     src/os/MxSettingsEngine.cpp
     src/os/MxSettingsEngineNetworkRooms.cpp
@@ -110,4 +125,10 @@ target_link_libraries(matrixel-native PRIVATE
     Qt6::Network
     Qt6::Sql
     util
+)
+
+add_custom_command(TARGET matrixel-native POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/bin"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:matrixel-native>" "${CMAKE_SOURCE_DIR}/bin/matrixel-native"
+    COMMENT "Synchronisiere matrixel-native nach native/bin"
 )

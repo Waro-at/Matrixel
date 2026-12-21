@@ -1,4 +1,5 @@
 #include "ui/MxDesignTokens.hpp"
+#include "ui/MxPaletteSynthesizer.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -201,6 +202,9 @@ bool parsePackObject(const QJsonObject& o, DesignPackSpec& out) {
     out.glassBlurRadius = o.value(QStringLiteral("glassBlurRadius")).toInt(0);
     out.hasCardGradient = o.value(QStringLiteral("hasCardGradient")).toBool(false);
     out.pressOffsetY = o.value(QStringLiteral("pressOffsetY")).toInt(0);
+    out.defaultPatternId = o.value(QStringLiteral("defaultPatternId")).toString(QStringLiteral("none"));
+    out.defaultPatternOpacity = o.value(QStringLiteral("defaultPatternOpacity")).toDouble(0.0);
+    out.cardGrainOpacity = o.value(QStringLiteral("cardGrainOpacity")).toDouble(0.0);
 
     out.iconOverrides.clear();
     const QJsonObject ov = o.value(QStringLiteral("iconOverrides")).toObject();
@@ -221,6 +225,8 @@ bool parsePackObject(const QJsonObject& o, DesignPackSpec& out) {
 
     out.light = parsePalette(o.value(QStringLiteral("light")).toObject());
     out.dark = parsePalette(o.value(QStringLiteral("dark")).toObject());
+    MxPaletteSynthesizer::sanitizePalette(out.light, false);
+    MxPaletteSynthesizer::sanitizePalette(out.dark, true);
     return true;
 }
 
@@ -287,7 +293,9 @@ std::vector<DesignPackSpec> MxDesignCatalog::loadPacksFromDirectories(const QStr
         QDir d(dirs[i]);
         if (!d.exists()) continue;
         const QFileInfoList files = d.entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
+        const bool isUserDir = dirs[i].contains(QStringLiteral("/.local/share/matrixel/designs"));
         for (const QFileInfo& fi : files) {
+            if (isUserDir && !fi.fileName().startsWith(QStringLiteral("9"))) continue;
             QFile f(fi.absoluteFilePath());
             if (!f.open(QIODevice::ReadOnly)) continue;
             const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
@@ -316,6 +324,8 @@ std::vector<DesignPackSpec> MxDesignCatalog::loadPacksFromDirectories(const QStr
             if (rootAcc.isValid()) {
                 applyAccentOverride(spec.light, rootAcc, false);
                 applyAccentOverride(spec.dark, rootAcc, true);
+                MxPaletteSynthesizer::sanitizePalette(spec.light, false);
+                MxPaletteSynthesizer::sanitizePalette(spec.dark, true);
             }
             byId.insert(spec.id, std::move(spec));
         }
@@ -394,6 +404,9 @@ bool MxDesignCatalog::savePackToJsonFile(const DesignPackSpec& pack, const QStri
     o.insert(QStringLiteral("glassBlurRadius"), pack.glassBlurRadius);
     o.insert(QStringLiteral("hasCardGradient"), pack.hasCardGradient);
     o.insert(QStringLiteral("pressOffsetY"), pack.pressOffsetY);
+    o.insert(QStringLiteral("defaultPatternId"), pack.defaultPatternId);
+    o.insert(QStringLiteral("defaultPatternOpacity"), pack.defaultPatternOpacity);
+    o.insert(QStringLiteral("cardGrainOpacity"), pack.cardGrainOpacity);
 
     QJsonObject ov;
     for (auto it = pack.iconOverrides.cbegin(); it != pack.iconOverrides.cend(); ++it) {

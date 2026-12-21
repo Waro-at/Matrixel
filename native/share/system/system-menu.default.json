@@ -1,0 +1,218 @@
+{
+  "defaultLeftColumnWidth": 392,
+  "compassSplitWidth": 620,
+  "superHoldMs": 420,
+  "maxFileHits": 8,
+  "maxRecentFiles": 6,
+  "categories": [
+    {
+      "id": "all",
+      "iconKey": "windowBead.dockGrid",
+      "fallbackIcon": "🦉",
+      "label": "Alle"
+    },
+    {
+      "id": "daily",
+      "iconKey": "os.folderNew",
+      "fallbackIcon": "📁",
+      "label": "Alltag"
+    },
+    {
+      "id": "creative",
+      "iconKey": "os.atelier",
+      "fallbackIcon": "🎨",
+      "label": "Kreativ"
+    },
+    {
+      "id": "ai",
+      "iconKey": "model.thinking",
+      "fallbackIcon": "🧠",
+      "label": "KI & Wissen"
+    },
+    {
+      "id": "system",
+      "iconKey": "os.settings",
+      "fallbackIcon": "⚙️",
+      "label": "System & Pi"
+    },
+    {
+      "id": "apps",
+      "iconKey": "os.tools",
+      "fallbackIcon": "🧩",
+      "label": "Apps"
+    }
+  ],
+  "programs": [
+    {
+      "appType": "files",
+      "category": "daily",
+      "iconKey": "os.folderNew",
+      "fallbackIcon": "📁",
+      "title": "Dateimanager",
+      "sub": "Heimat, Split-Commander (F3) & Vorschau",
+      "keywords": "ordner datei explorer commander usb heimat"
+    },
+    {
+      "appType": "calendar",
+      "category": "daily",
+      "iconKey": "",
+      "fallbackIcon": "📅",
+      "title": "Kalender",
+      "sub": "Wohnzimmer, Privat & AT-Feiertage",
+      "keywords": "termin woche monat geburtstag feiertag"
+    },
+    {
+      "appType": "notes",
+      "category": "daily",
+      "iconKey": "os.notes",
+      "fallbackIcon": "📋",
+      "title": "Notizen & To-Do",
+      "sub": "Aufgaben, Pinwand & 1-TB-Pi-Sync",
+      "keywords": "todo liste aufgabe pinwand ideen"
+    },
+    {
+      "appType": "easel",
+      "category": "creative",
+      "iconKey": "os.atelier",
+      "fallbackIcon": "🎨",
+      "title": "Bild-Atelier",
+      "sub": "Werkbank & Hauptbühnen-Leinwand",
+      "keywords": "foto bild leuchttisch galerie bearbeiten"
+    },
+    {
+      "appType": "sketch",
+      "category": "creative",
+      "iconKey": "os.sketch",
+      "fallbackIcon": "✒️",
+      "title": "Skizzenbrett",
+      "sub": "4 Welten: Kind, Philosoph, Technik & Frei",
+      "keywords": "zeichnen malen stift skizze romana"
+    },
+    {
+      "appType": "librarian",
+      "category": "ai",
+      "iconKey": "os.bibliothekar",
+      "fallbackIcon": "📚",
+      "title": "Haus-Bibliothekar",
+      "sub": "Volltext-Suche über Chats, Notizen & Heimat",
+      "keywords": "suche archiv wissen finden"
+    },
+    {
+      "appType": "memory",
+      "category": "ai",
+      "iconKey": "model.thinking",
+      "fallbackIcon": "🧠",
+      "title": "KI-Gedächtnis",
+      "sub": "3 Schichten & Über-Gedächtnis-Tresor",
+      "keywords": "wissenskarten erinnerung kontext"
+    },
+    {
+      "appType": "conference",
+      "category": "ai",
+      "iconKey": "os.conference",
+      "fallbackIcon": "🎙️",
+      "title": "KI-Konferenz",
+      "sub": "Runder Tisch mit mehreren KIs gleichzeitig",
+      "keywords": "debatte runde mehrere kis"
+    },
+    {
+      "appType": "orchester",
+      "category": "ai",
+      "iconKey": "",
+      "fallbackIcon": "🎻",
+      "title": "Lokales KI-Orchester",
+      "sub": "0-€-Musiker (Ollama) & Datenschutz-Zöllner",
+      "keywords": "ollama lokal hausgeist baumeister zoellner"
+    },
+    {
+      "appType": "terminal",
+      "category": "system",
+      "iconKey": "",
+      "fallbackIcon": "💻",
+      "title": "Kernel-Terminal",
+      "sub": "Natives C++20 PTY-Terminal",
+      "keywords": "bash shell konsole befehl linux ssh"
+    },
+    {
+      "appType": "cockpit",
+      "category": "system",
+      "iconKey": "",
+      "fallbackIcon": "🎛️",
+      "title": "System & 1-TB-Pi",
+      "sub": "RX 9070 XT, Audio, WLAN, Tailscale & WoL",
+      "keywords": "gpu cpu ram netzwerk lautstaerke raspberry"
+    },
+    {
+      "appType": "tools",
+      "category": "daily",
+      "iconKey": "os.tools",
+      "fallbackIcon": "🧮",
+      "title": "Rechner & Wecker",
+      "sub": "Taschenrechner, Countdown-Timer & Prozesse",
+      "keywords": "uhr stoppuhr alarm taschenrechner"
+    },
+    {
+      "appType": "apps",
+      "category": "apps",
+      "iconKey": "",
+      "fallbackIcon": "🧩",
+      "title": "Steckdosen-Apps",
+      "sub": "Erweiterungen aus ~/Matrixel/apps/",
+      "keywords": "sdk plugin modul baukasten"
+    },
+    {
+      "appType": "tigerente",
+      "category": "daily",
+      "iconKey": "os.tigerente",
+      "fallbackIcon": "🐯",
+      "title": "Tigerente & Stimme",
+      "sub": "Einrast-Hilfe, 6-Sprachen-Stimme & Vorlesen",
+      "keywords": "barrierefrei lebenshilfe sprache kinder"
+    },
+    {
+      "appType": "snake",
+      "category": "creative",
+      "iconKey": "",
+      "fallbackIcon": "🐍",
+      "title": "2P Glas-Snake",
+      "sub": "Wohnzimmer-Spiel für 1–2 Spieler",
+      "keywords": "spiel pause"
+    },
+    {
+      "appType": "trash",
+      "category": "system",
+      "iconKey": "",
+      "fallbackIcon": "🗑️",
+      "title": "Papierkorb & Umzug",
+      "sub": "Alles-Retter, 7-Tage-Backup & Linux-Umzug",
+      "keywords": "wiederherstellen sicherung backup"
+    },
+    {
+      "appType": "ai-center",
+      "category": "ai",
+      "iconKey": "model.thinking",
+      "fallbackIcon": "🎻",
+      "title": "KI-Zentrale & Orchester",
+      "sub": "8 Hauptberufe, 28 Stationen, API-Schlüssel & Stimme",
+      "keywords": "ki zentrale orchester api schluessel ollama openrouter gemini claude stimme"
+    },
+    {
+      "appType": "network-center",
+      "category": "system",
+      "iconKey": "os.network",
+      "fallbackIcon": "🌐",
+      "title": "Haus & Netzwerk",
+      "sub": "1-TB-Pi, Tailscale, WLAN/Audio, SSH, WoL & Firewall",
+      "keywords": "netzwerk haus raspberry pi tailscale wlan bluetooth ssh wol firewall ufw"
+    },
+    {
+      "appType": "settings",
+      "category": "system",
+      "iconKey": "os.settings",
+      "fallbackIcon": "⚙️",
+      "title": "System-Einstellungen",
+      "sub": "Aussehen, Profile/Delta, Konto, Räume, Linux-Root & Backup",
+      "keywords": "einstellungen design profil schnappschuss benutzer linux root sudo swappiness backup"
+    }
+  ]
+}

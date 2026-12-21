@@ -26,7 +26,7 @@ Popup {
     function openBelow(targetItem) {
         var host = resolveOverlayHost(targetItem);
         if (host && targetItem) {
-            pop.parent = host;
+            if (pop.parent !== host) pop.parent = host;
             var pt = targetItem.mapToItem(host, 0, 0);
             var w = Math.max(220, Math.min(pop.preferredWidth, host.width - 16));
             pop.width = w;
@@ -57,7 +57,7 @@ Popup {
     function openAbove(targetItem) {
         var host = resolveOverlayHost(targetItem);
         if (host && targetItem) {
-            pop.parent = host;
+            if (pop.parent !== host) pop.parent = host;
             var pt = targetItem.mapToItem(host, 0, 0);
             var w = Math.max(220, Math.min(pop.preferredWidth, host.width - 16));
             pop.width = w;
@@ -88,7 +88,7 @@ Popup {
     function openAtPoint(sourceItem, localX, localY) {
         var host = resolveOverlayHost(sourceItem);
         if (host && sourceItem) {
-            pop.parent = host;
+            if (pop.parent !== host) pop.parent = host;
             var pt = sourceItem.mapToItem(host, localX, localY);
             var w = Math.max(240, Math.min(pop.preferredWidth, host.width - 16));
             var h = Math.max(160, Math.min(pop.maxHeight, pop.desiredContentHeight + pop.topPadding + pop.bottomPadding));
@@ -107,7 +107,7 @@ Popup {
         var h = Math.max(44, Math.min(pop.maxHeight, pop.desiredContentHeight + pop.topPadding + pop.bottomPadding));
         pop.width = w;
         if (host) {
-            pop.parent = host;
+            if (pop.parent !== host) pop.parent = host;
             pop.height = Math.min(h, host.height - 16);
             pop.x = Math.max(8, Math.min(ox, host.width - w - 8));
             pop.y = Math.max(8, Math.min(oy, host.height - pop.height - 8));

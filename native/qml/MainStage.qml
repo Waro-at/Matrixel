@@ -20,7 +20,7 @@ WaylandCompositor {
             height: 1010
             visible: true
             color: Design.bg
-            title: "Matrixel Native OS v2.37.0 — " + SettingsEngine.activeUserName + " (" + Design.activeName + " · " + Design.modeLabel + ")"
+            title: "Matrixel Native OS v" + Qt.application.version + " — " + SettingsEngine.activeUserName + " (" + Design.activeName + " · " + Design.modeLabel + ")"
 
             function tabMeta(tabId) {
                 return topHeaderBar.tabMeta(tabId)
@@ -73,7 +73,7 @@ WaylandCompositor {
                 }
             }
 
-            Shortcut { sequence: "Ctrl+K"; onActivated: cmdPalette.openPalette() }
+            Shortcut { sequence: "Ctrl+K"; onActivated: SuperDeck.openAndFocusSearch() }
             Shortcut { sequence: "Ctrl+N"; onActivated: { AiEngine.startWelcomeDraft(""); StageCtrl.chatSheetCollapsed = false } }
             Shortcut { sequence: "Ctrl+Tab"; onActivated: { AiEngine.swapWithPreviousConversation(); StageCtrl.chatSheetCollapsed = false } }
             Shortcut { sequence: "Ctrl+M"; onActivated: modelSelector.visible = true }
@@ -97,14 +97,14 @@ WaylandCompositor {
                     onOpenMainTabRequested: function(tid) { root.openMainTab(tid) }
                     onSpawnDesktopAppRequested: function(at, t, ic, tp) { root.spawnOrFocusApp(at, t, ic, tp) }
                     onOpenModelSelectorRequested: topHeaderBar.openPrimaryModelPopup()
-                    onOpenDesignSwitcherRequested: designSwitcher.visible = true
+                    onOpenDesignSwitcherRequested: { SettingsEngine.activeBranch = "appearance"; root.openMainTab("settings"); }
                     appsPopoverOpen: appsLauncherPopover.visible
                     onToggleAppsPopoverRequested: function(btn) { appsLauncherPopover.toggleAtItem(btn) }
                     onOpenMemoryInspectorRequested: root.spawnOrFocusApp("memory", "KI-Gedächtnis", "🧠", "")
                     onOpenConferenceRequested: root.spawnOrFocusApp("conference", "KI-Konferenz", "🎙️", "")
                     onOpenTigerenteRequested: tigerentenOverlay.visible = true
                     onOpenPersonalOsRequested: function(btn) { if (personalOsPopover.visible) personalOsPopover.close(); else personalOsPopover.openBelow(btn, 0, 6); }
-                    onOpenCommandPaletteRequested: cmdPalette.openPalette()
+                    onOpenCommandPaletteRequested: SuperDeck.openAndFocusSearch()
                     onToggleQuickPopoverRequested: quickControlPopover.visible = !quickControlPopover.visible
                 }
 
@@ -119,7 +119,7 @@ WaylandCompositor {
                     Layout.bottomMargin: Math.round(root.height * PersonalOs.safeBottomRatio)
                     clip: true
 
-                    property real leftDockCustomWidth: 320
+                    property real leftDockCustomWidth: SuperDeck.defaultLeftColumnWidth
                     property real rightDockCustomWidth: 345
                     property real atelierRailCustomWidth: 390
 
@@ -242,7 +242,7 @@ WaylandCompositor {
                             // MODUS 1: SCHREIBTISCH + VERSCHIEBBARE RASTER-FENSTER (nur aktiv, wenn kein Modus-3-Fenster die Bühne besetzt!)
                             OsDesktopWorkspace {
                                 onPickWallpaperImageRequested: { filePicker.pickerTarget = "wallpaper"; filePicker.visible = true }
-                                onOpenDesignGalleryRequested: designSwitcher.visible = true
+                                onOpenDesignGalleryRequested: { SettingsEngine.activeBranch = "appearance"; root.openMainTab("settings"); }
                                 visible: DesktopGrid.activeFullStageId === ""
                                 anchors.fill: parent
                                 globalStageItem: mainCenterStage
@@ -302,14 +302,14 @@ WaylandCompositor {
                             onOpenSettingsRequested: root.openMainTab("settings")
                         }
 
-                        // 2f) ZENTRALES SOFA-CHAT-ROLLO (mit MxSchiebeGriff an allen 4 freien Kanten!)
+                        // 2f) ZENTRALES SOFA-CHAT-ROLLO (deckt mit z: 690 alle zusammengefalteten Randfenster dahinter ab!)
                         Item {
                             id: centralRolloBounds
                             x: arenaSpace.centerX
                             y: 0
                             width: arenaSpace.centerW
                             height: parent.height
-                            z: 320
+                            z: (DesktopGrid.draggingInstanceId !== "") ? 320 : 690
 
                             SofaChatRolloOverlay {
                                 id: centralSofaRollo
@@ -414,9 +414,9 @@ WaylandCompositor {
             OsQuickControlPopover {
                 id: quickControlPopover
                 onOpenFullSettingsRequested: root.openMainTab("settings")
-                onOpenDesignGalleryRequested: designSwitcher.visible = true
+                onOpenDesignGalleryRequested: { SettingsEngine.activeBranch = "appearance"; root.openMainTab("settings"); }
             }
-            MxDesignSwitcherOverlay { id: designSwitcher }
+
             MxPersonalOsPopover { id: personalOsPopover }
             MemoryInspectorModal { id: memInspector }
             OsVirtualKeyboardOverlay {}
@@ -451,6 +451,7 @@ WaylandCompositor {
                 onFileChosen: function(filePath, kiLocked) {
                     if (filePicker.pickerTarget === "studio") {
                         if (!kiLocked) Easel.importPhotoToAtelier(filePath)
+
                     } else if (filePicker.pickerTarget === "wallpaper") {
                         Design.setCustomWallpaperFile(filePath, true)
                     } else {
@@ -462,7 +463,7 @@ WaylandCompositor {
             OsCommandPalette {
                 id: cmdPalette
                 onOpenModelSelectorRequested: topHeaderBar.openPrimaryModelPopup()
-                onOpenDesignSwitcherRequested: designSwitcher.visible = true
+                onOpenDesignSwitcherRequested: { SettingsEngine.activeBranch = "appearance"; root.openMainTab("settings"); }
                 onOpenConferenceRequested: root.spawnOrFocusApp("conference", "KI-Konferenz", "🎙️", "")
                 onOpenSnakeRequested: root.spawnOrFocusApp("snake", "2P Glas-Snake", "🐍", "")
                 onJumpRightTabRequested: function(tabIdx) {

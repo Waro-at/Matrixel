@@ -5,13 +5,21 @@ import "../components"
 
 Rectangle {
     id: navRoot
-    width: 286
+    width: 276
     radius: Design.radiusCard
     color: Design.surface
     border.width: 1
     border.color: Design.border
 
+    property string centerId: "settings"
+    property string activeBranch: "appearance"
+    signal branchClicked(string branchId)
+
     readonly property bool isCockpit: SettingsEngine.settingsDepth === "cockpit"
+    readonly property var branchList: {
+        void(ConfigEngine.revision);
+        return ConfigEngine.branchesForCenter(navRoot.centerId);
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -35,14 +43,14 @@ Rectangle {
                     spacing: 1
                     Text {
                         text: SettingsEngine.greetingLine
-                        color: Design.text
+                        color: Design.textPrimary
                         font.pixelSize: 12
                         font.bold: true
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
                     Text {
-                        text: "Lebenswelt: " + SettingsEngine.lifeWorld + " · Raum: " + SettingsEngine.activeWorkspaceRealm
+                        text: "Lebenswelt: " + SettingsEngine.lifeWorld + " · Delta: " + ConfigEngine.modifiedCount
                         color: Design.textMuted
                         font.pixelSize: 10
                         elide: Text.ElideRight
@@ -60,34 +68,34 @@ Rectangle {
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             ColumnLayout {
-                width: Math.max(220, trunkScroll.availableWidth - 4)
+                width: Math.max(210, trunkScroll.availableWidth - 4)
                 spacing: 5
 
                 Repeater {
-                    model: SettingsEngine.orderedBranches()
+                    model: navRoot.branchList
                     delegate: ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 4
 
-                        // Dezente Gruppen-Zwischenüberschriften wie im Original-Stammbaum
+                        readonly property string prevGroup: index > 0 ? String(navRoot.branchList[index - 1].group || "") : ""
+                        readonly property bool showHeader: String(modelData.group || "") !== prevGroup
+
                         Text {
-                            visible: modelData.id === "account" || modelData.id === "users" || modelData.id === "modules"
-                            text: modelData.id === "account"
-                                  ? "ICH & MEINE KI"
-                                  : (modelData.id === "users" ? "HAUS, NETZ & LINUX-OS" : "MODULE, KONFERENZ & HILFE")
+                            visible: showHeader
+                            text: String(modelData.group || "")
                             color: Design.textMuted
                             font.pixelSize: 10
                             font.bold: true
-                            topPadding: 6
+                            topPadding: index === 0 ? 2 : 6
                             leftPadding: 4
                         }
 
                         Rectangle {
                             id: branchBtn
                             Layout.fillWidth: true
-                            implicitHeight: 50
+                            implicitHeight: 48
                             radius: Design.radiusBtn
-                            readonly property bool selected: SettingsEngine.activeBranch === modelData.id
+                            readonly property bool selected: navRoot.activeBranch === modelData.id
                             color: selected ? Design.selectionBg : (rowHover.containsMouse ? Design.cardBg : "transparent")
                             border.width: selected ? 1.5 : 1
                             border.color: selected ? Design.accent : (rowHover.containsMouse ? Design.border : "transparent")
@@ -98,7 +106,7 @@ Rectangle {
                                 anchors.rightMargin: 9
                                 spacing: 8
 
-                                Text { text: modelData.icon; font.pixelSize: 17 }
+                                Text { text: modelData.icon; font.pixelSize: 16 }
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
@@ -108,9 +116,9 @@ Rectangle {
                                         spacing: 6
                                         Text {
                                             text: modelData.title
-                                            color: Design.text
+                                            color: Design.textPrimary
                                             font.pixelSize: 12
-                                            font.bold: branchBtn.selected || index === 0
+                                            font.bold: branchBtn.selected
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
                                         }
@@ -138,7 +146,7 @@ Rectangle {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: SettingsEngine.activeBranch = modelData.id
+                                onClicked: navRoot.branchClicked(modelData.id)
                             }
                         }
                     }

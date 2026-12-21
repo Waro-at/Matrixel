@@ -81,11 +81,12 @@ Item {
         Rectangle {
             visible: !Design.hasBevel && card.tintRole !== "studio"
             anchors.top: parent.top
+            anchors.topMargin: Math.max(1, Design.borderWidth)
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.margins: Math.max(1, Design.borderWidth)
+            anchors.leftMargin: Math.max(2, Design.radiusCard)
+            anchors.rightMargin: Math.max(2, Design.radiusCard)
             height: 1
-            radius: Design.radiusCard
             color: Design.topHighlightColor
         }
 

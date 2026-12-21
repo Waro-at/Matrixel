@@ -44,19 +44,19 @@ Rectangle {
                         spacing: 5
                         Text {
                             text: (modelData.icon || "📋") + " " + modelData.name
-                            color: active ? "#04140a" : Design.textPrimary
+                            color: active ? Design.btnPrimaryFg : Design.textPrimary
                             font.pixelSize: Math.round(12 * SettingsEngine.uiScale)
                             font.bold: active
                         }
                         Rectangle {
                             visible: (modelData.openCount || 0) > 0
                             height: 18; width: Math.max(18, cntTxt.implicitWidth + 8); radius: 9
-                            color: active ? "#04140a" : Design.surface
+                            color: active ? Qt.rgba(0, 0, 0, 0.22) : Design.surface
                             Text {
                                 id: cntTxt
                                 anchors.centerIn: parent
                                 text: String(modelData.openCount || 0)
-                                color: active ? Design.accent : Design.textSecondary
+                                color: active ? Design.btnPrimaryFg : Design.textSecondary
                                 font.pixelSize: 10; font.bold: true
                             }
                         }
@@ -226,7 +226,7 @@ Rectangle {
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.done ? "✓" : ""
-                                        color: "#04140a"; font.pixelSize: 11; font.bold: true
+                                        color: Design.btnPrimaryFg; font.pixelSize: 11; font.bold: true
                                     }
                                     MouseArea {
                                         anchors.fill: parent

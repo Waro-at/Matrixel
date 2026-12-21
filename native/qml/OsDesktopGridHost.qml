@@ -90,6 +90,14 @@ Item {
             smooth: true
         }
 
+        Image {
+            visible: Design.activePatternUrl.length > 0 && Design.activePatternOpacity > 0.005
+            anchors.fill: parent
+            source: Design.activePatternUrl
+            fillMode: Image.Tile
+            opacity: Design.activePatternOpacity
+        }
+
         Rectangle {
             anchors.fill: parent
             color: Qt.rgba(0, 0, 0, Design.wallpaperDimming)
@@ -103,14 +111,35 @@ Item {
         z: 1
         acceptedButtons: Qt.RightButton
         onClicked: function(mouse) {
-            desktopContextMenu.openAtPoint(desktopRightClickCatcher, mouse.x, mouse.y);
+            desktopContextMenu.openAt(mouse.x, mouse.y, [
+                { id: "new-folder", icon: Design.icon("os.folderNew", "📁"), label: I18n.t("desktopMenu.newFolder") },
+                { id: "new-note",   icon: Design.icon("os.fileNew", "📝"),   label: I18n.t("desktopMenu.newNoteFile"), separatorAfter: true },
+                { id: "terminal",   icon: "💻",                              label: "Terminal öffnen" },
+                { id: "files",      icon: "📂",                              label: "Heimat-Dateien öffnen", separatorAfter: true },
+                { id: "toggle-dark",icon: Design.darkMode ? "☀️" : "🌙",     label: Design.darkMode ? "Zu Hell wechseln" : "Zu Dunkel wechseln" },
+                { id: "appearance", icon: "🎨",                              label: "Aussehen & Hintergrund …" },
+                { id: "wallpaper",  icon: "🖼️",                              label: "Hintergrundbild wählen …", separatorAfter: true },
+                { id: "settings",   icon: Design.icon("os.settings", "⚙️"),  label: "System-Einstellungen" }
+            ]);
         }
     }
 
-    OsDesktopContextPopover {
+    MxKontextMenu {
         id: desktopContextMenu
-        onPickWallpaperImageRequested: gridHost.pickWallpaperImageRequested()
-        onOpenDesignGalleryRequested: gridHost.openDesignGalleryRequested()
+        anchorSpace: desktopRightClickCatcher
+        onTriggered: function(act) {
+            if (act === "new-folder") DesktopGrid.createDesktopFolder(I18n.t("desktopMenu.newFolder"));
+            else if (act === "new-note") DesktopGrid.createDesktopNote(I18n.t("os.tab.notes"));
+            else if (act === "terminal") DesktopGrid.spawnCapsule("terminal", "Kernel-Terminal", "💻", "", false);
+            else if (act === "files") DesktopGrid.spawnCapsule("files", "Dateimanager", "📁", "", false);
+            else if (act === "toggle-dark") Design.toggleDarkMode();
+            else if (act === "appearance") {
+                SettingsEngine.activeBranch = "appearance";
+                gridHost.openDesignGalleryRequested();
+            }
+            else if (act === "wallpaper") gridHost.pickWallpaperImageRequested();
+            else if (act === "settings") DesktopGrid.spawnCapsule("settings", "System-Einstellungen", "⚙️", "", false);
+        }
     }
 
     // ─── BERECHNETE RASTER-BLÖCKE: NUR BEIM SCHIEBEN ODER ZIEHEN SICHTBAR! ───

@@ -33,6 +33,43 @@ Canvas {
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
 
+        if (shape === "matrixelOwl") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.22, h * 0.34); ctx.lineTo(w * 0.15, h * 0.12); ctx.lineTo(w * 0.38, h * 0.24);
+            ctx.quadraticCurveTo(w * 0.50, h * 0.20, w * 0.62, h * 0.24);
+            ctx.lineTo(w * 0.85, h * 0.12); ctx.lineTo(w * 0.78, h * 0.34);
+            ctx.bezierCurveTo(w * 0.88, h * 0.55, w * 0.78, h * 0.85, w * 0.50, h * 0.89);
+            ctx.bezierCurveTo(w * 0.22, h * 0.85, w * 0.12, h * 0.55, w * 0.22, h * 0.34);
+            ctx.closePath(); ctx.stroke();
+            var er = Math.min(w, h) * 0.13;
+            ctx.beginPath(); ctx.arc(w * 0.37, h * 0.48, er, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(w * 0.63, h * 0.48, er, 0, Math.PI * 2); ctx.stroke();
+            var pr = Math.max(1.1, Math.min(w, h) * 0.055);
+            ctx.beginPath();
+            ctx.arc(w * 0.37, h * 0.48, pr, 0, Math.PI * 2);
+            ctx.arc(w * 0.63, h * 0.48, pr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(w * 0.45, h * 0.58); ctx.lineTo(w * 0.50, h * 0.69); ctx.lineTo(w * 0.55, h * 0.58);
+            ctx.closePath(); ctx.fill();
+            return;
+        }
+        if (shape === "winFoldLeft") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.20, h * 0.22); ctx.lineTo(w * 0.20, h * 0.78);
+            ctx.moveTo(w * 0.82, h * 0.50); ctx.lineTo(w * 0.32, h * 0.50);
+            ctx.moveTo(w * 0.52, h * 0.28); ctx.lineTo(w * 0.30, h * 0.50); ctx.lineTo(w * 0.52, h * 0.72);
+            ctx.stroke();
+            return;
+        }
+        if (shape === "winFoldRight") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.80, h * 0.22); ctx.lineTo(w * 0.80, h * 0.78);
+            ctx.moveTo(w * 0.18, h * 0.50); ctx.lineTo(w * 0.68, h * 0.50);
+            ctx.moveTo(w * 0.48, h * 0.28); ctx.lineTo(w * 0.70, h * 0.50); ctx.lineTo(w * 0.48, h * 0.72);
+            ctx.stroke();
+            return;
+        }
         if (shape === "winClone") {
             ctx.strokeRect(w * 0.18, h * 0.30, w * 0.46, h * 0.48);
             ctx.beginPath();

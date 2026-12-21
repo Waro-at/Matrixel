@@ -173,6 +173,82 @@ MxCard {
             }
         }
 
+
+        Rectangle {
+            id: nativeAmpelFrame
+            visible: !composerCard.isNoAiDraftMode
+            Layout.fillWidth: true
+            readonly property var ampel: {
+                void(SuperDeck.revision);
+                return SuperDeck.evaluateThinkingAmpel(promptArea.text.length, AiEngine.attachedFileLabel.length > 0);
+            }
+            readonly property color frameCol: ampel.color === "red"
+                                              ? Qt.rgba(0.94, 0.27, 0.27, 1.0)
+                                              : (ampel.color === "yellow" ? Qt.rgba(0.96, 0.62, 0.04, 1.0)
+                                                                          : Qt.rgba(0.06, 0.73, 0.51, 1.0))
+            implicitHeight: ampelCol.implicitHeight + 14
+            radius: Design.radiusCard
+            color: Qt.rgba(frameCol.r, frameCol.g, frameCol.b, Design.darkMode ? 0.22 : 0.16)
+            border.width: 2
+            border.color: Qt.rgba(frameCol.r, frameCol.g, frameCol.b, 0.78)
+
+            ColumnLayout {
+                id: ampelCol
+                anchors.fill: parent
+                anchors.margins: 7
+                spacing: 3
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Rectangle {
+                        height: 20
+                        width: ampelBadgeTxt.implicitWidth + 14
+                        radius: 10
+                        color: nativeAmpelFrame.frameCol
+                        Text {
+                            id: ampelBadgeTxt
+                            anchors.centerIn: parent
+                            text: nativeAmpelFrame.ampel.badge || ""
+                            color: "#ffffff"
+                            font.family: Design.fontSans
+                            font.pixelSize: 10
+                            font.bold: true
+                        }
+                    }
+
+                    Text {
+                        text: nativeAmpelFrame.ampel.nextReason || ""
+                        color: Design.textPrimary
+                        font.family: Design.fontSans
+                        font.pixelSize: 11
+                        font.bold: true
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+
+                    MxButton {
+                        visible: !Boolean(nativeAmpelFrame.ampel.optimal)
+                        compact: true
+                        variant: "primary"
+                        text: "Stufe übernehmen"
+                        onClicked: AiEngine.thinkingDepth = nativeAmpelFrame.ampel.targetDepth
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "💡 Token-Wächter: " + (nativeAmpelFrame.ampel.saveTip || "")
+                    color: Design.textPrimary
+                    opacity: 0.88
+                    font.family: Design.fontSans
+                    font.pixelSize: 10
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: 8

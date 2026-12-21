@@ -101,19 +101,11 @@ void MxUmschichtungsController::snapChatPillToNearestEdge(double normX, double n
     const double dLeft = nx;
     const double dRight = 1.0 - nx;
     const double minD = std::min({dTop, dBottom, dLeft, dRight});
-    if (minD == dBottom) {
-        setChatPillEdge(QStringLiteral("bottom"));
-        setChatPillRatio(nx);
-    } else if (minD == dTop) {
-        setChatPillEdge(QStringLiteral("top"));
-        setChatPillRatio(nx);
-    } else if (minD == dLeft) {
-        setChatPillEdge(QStringLiteral("left"));
-        setChatPillRatio(ny);
-    } else {
-        setChatPillEdge(QStringLiteral("right"));
-        setChatPillRatio(ny);
-    }
+    if (minD == dBottom) setChatPillEdge(QStringLiteral("bottom"));
+    else if (minD == dTop) setChatPillEdge(QStringLiteral("top"));
+    else if (minD == dLeft) setChatPillEdge(QStringLiteral("left"));
+    else setChatPillEdge(QStringLiteral("right"));
+    setChatPillRatio(0.5);
 }
 
 void MxUmschichtungsController::openAtelierStage() {

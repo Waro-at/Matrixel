@@ -55,7 +55,18 @@ void MxSettingsEngine::attachSubsystems(MxDesignEngine* design, MxSystemCockpit*
                                         MxConferenceEngine* conference) {
     m_design = design; m_cockpit = cockpit; m_voiceTig = voiceTig;
     m_osTools = osTools; m_conference = conference;
+    if (m_design) {
+        m_state[QStringLiteral("lightMood")] = m_design->darkMode() ? QStringLiteral("dark") : QStringLiteral("light");
+        connect(m_design, &MxDesignEngine::themeChanged, this, [this]() {
+            if (!m_design) return;
+            const QString synced = m_design->darkMode() ? QStringLiteral("dark") : QStringLiteral("light");
+            if (m_state.value(QStringLiteral("lightMood")).toString() != synced) {
+                m_state[QStringLiteral("lightMood")] = synced;
                 emit settingsChanged();
+            }
+        });
+    }
+    emit settingsChanged();
 }
 
 QString MxSettingsEngine::systemConfigDir() const {

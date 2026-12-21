@@ -17,6 +17,8 @@ struct PerThemeBackdropState {
     int blur {0};
     QColor customAccent;
     int customRadius {-1};
+    QString patternId;
+    qreal patternOpacity {-1.0};
 };
 
 class MxDesignEngine : public QObject {
@@ -132,7 +134,11 @@ class MxDesignEngine : public QObject {
     Q_PROPERTY(bool tooltipVisible READ tooltipVisible NOTIFY tooltipChanged)
 
     // Designs, Symbole & Schreibtisch-Atmosphären (v2.38.0)
-    Q_PROPERTY(QVariantList availableThemes READ availableThemes NOTIFY themeChanged)
+    Q_PROPERTY(QVariantList availableThemes READ availableThemes NOTIFY catalogChanged)
+    Q_PROPERTY(QString activePatternId READ activePatternId WRITE setActivePatternId NOTIFY themeChanged)
+    Q_PROPERTY(qreal activePatternOpacity READ activePatternOpacity WRITE setActivePatternOpacity NOTIFY themeChanged)
+    Q_PROPERTY(QString activePatternUrl READ activePatternUrl NOTIFY themeChanged)
+    Q_PROPERTY(qreal cardGrainOpacity READ cardGrainOpacity NOTIFY themeChanged)
     Q_PROPERTY(QVariantList currentWallpapers READ currentWallpapers NOTIFY themeChanged)
     Q_PROPERTY(QString activeWallpaperPreset READ activeWallpaperPreset WRITE setActiveWallpaperPreset NOTIFY themeChanged)
     Q_PROPERTY(QString customWallpaperUrl READ customWallpaperUrl NOTIFY themeChanged)
@@ -252,6 +258,10 @@ public:
     qreal wallpaperDimming() const;
     int wallpaperBlur() const;
     bool chameleonActive() const;
+    QString activePatternId() const;
+    qreal activePatternOpacity() const;
+    QString activePatternUrl() const;
+    qreal cardGrainOpacity() const { return currentPack().cardGrainOpacity; }
     int iconRevision() const { return m_iconRev; }
 
     Q_INVOKABLE QString icon(const QString& key, const QString& fallback = QString()) const;
@@ -277,6 +287,11 @@ public:
     Q_INVOKABLE void setCustomAccentColor(const QString& hexColor);
     Q_INVOKABLE void setCustomCornerRadius(int radiusPx);
     Q_INVOKABLE void resetDesignCustomizations();
+    Q_INVOKABLE void setCustomAccentHex(const QString& hexColor);
+    Q_INVOKABLE QString customAccentHex() const;
+    Q_INVOKABLE void setActivePatternId(const QString& patternId);
+    Q_INVOKABLE void setActivePatternOpacity(qreal opacity);
+    void applyTransientPack(const DesignPackSpec& pack);
     Q_INVOKABLE QString saveAsCustomDesign(const QString& customName, const QString& customIcon = QString());
 
     Q_INVOKABLE QColor resolveCardTintBg(const QString& tintRole, bool bottomStop = false) const;
@@ -289,6 +304,7 @@ public:
 
 signals:
     void themeChanged();
+    void catalogChanged();
     void tooltipChanged();
 
 private:
@@ -315,6 +331,8 @@ private:
 
     std::size_t m_activeIndex {0};
     int m_previewIndex {-1};
+    bool m_hasTransientPack {false};
+    DesignPackSpec m_transientPack;
     QString m_previewPresetId;
     bool m_darkMode {true};
     int m_iconRev {1};

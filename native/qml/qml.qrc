@@ -39,7 +39,6 @@
         <file>FileManagerPane.qml</file>
         <file>SketchStudioView.qml</file>
         <file>NotesAndSyncView.qml</file>
-        <file>MxDesignSwitcherOverlay.qml</file>
         <file>MxModelSelectorOverlay.qml</file>
         <file>MxNativeFileDialogOverlay.qml</file>
         <file>OrchesterOverlay.qml</file>
@@ -61,6 +60,10 @@
         <file>MemoryInspectorModal.qml</file>
         <file>OsVirtualKeyboardOverlay.qml</file>
         <file>OsAppLockOverlay.qml</file>
+        <file>settings/MxSettingRow.qml</file>
+        <file>settings/MxAirbagBanner.qml</file>
+        <file>settings/ProfileSnapshotsStage.qml</file>
+        <file>settings/LinuxRootStage.qml</file>
         <file>settings/SettingsControlDeckBar.qml</file>
         <file>settings/SettingsTreeTrunkNav.qml</file>
         <file>settings/KiOrchesterStage.qml</file>
@@ -85,7 +88,6 @@
         <file>components/MxVectorIcon.qml</file>
         <file>components/MxModelSelector.qml</file>
         <file>components/MxModelSelectorRow.qml</file>
-        <file>OsDesktopContextPopover.qml</file>
         <file>components/MxWindow.qml</file>
         <file>components/MxPersonalOsPopover.qml</file>
         <file>components/MxWindowChrome.qml</file>
@@ -94,5 +96,8 @@
         <file>components/ChatComposerStatusStrip.qml</file>
         <file>WaylandClientCapsuleView.qml</file>
         <file>chat/ChatFoldersPanel.qml</file>
+        <file>assets/matrixel-owl.png</file>
+        <file>SystemMenuCapsuleView.qml</file>
+        <file>SystemMenuCompassPane.qml</file>
     </qresource>
 </RCC>
