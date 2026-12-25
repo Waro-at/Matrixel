@@ -26,6 +26,7 @@ import {
 import { BoardTodoAttachmentsStrip } from './BoardTodoAttachmentsStrip';
 import { MxSelect } from '../../core/ui/MxSelect';
 import { TodoActionMenu } from './BoardItemActionMenu';
+import { TodoSkizzenBlattPickerModal, hatTodoBildDropDaten, verarbeiteTodoBildDrop } from './TodoSkizzenBlattPickerModal';
 
 export interface BoardTodoItemCardProps {
   todo: TodoItem;
@@ -103,6 +104,8 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
   onPreviewAttachment,
 }) => {
   const quickFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [sketchPickerOpen, setSketchPickerOpen] = React.useState(false);
+  const [fileDropHighlight, setFileDropHighlight] = React.useState(false);
                     const hasDesc = Boolean(todo.description?.trim());
                     const isExpanded = Boolean(expandedTodoIds[todo.id]);
                     const isEditing = editingTodoId === todo.id;
@@ -117,14 +120,25 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
                           e.dataTransfer.effectAllowed = 'move';
                         }}
                         onDragOver={(e) => {
+                          if (!dragTodoId && handleAttachTodoImage && hatTodoBildDropDaten(e.dataTransfer)) {
+                            e.preventDefault();
+                            if (!fileDropHighlight) setFileDropHighlight(true);
+                            return;
+                          }
                           if (!dragTodoId || dragTodoId === todo.id) return;
                           e.preventDefault();
                           if (dragOverTodoId !== todo.id) setDragOverTodoId(todo.id);
                         }}
                         onDragLeave={() => {
+                          if (fileDropHighlight) setFileDropHighlight(false);
                           if (dragOverTodoId === todo.id) setDragOverTodoId(null);
                         }}
                         onDrop={(e) => {
+                          setFileDropHighlight(false);
+                          if (!dragTodoId && handleAttachTodoImage && verarbeiteTodoBildDrop(e.dataTransfer, (f) => handleAttachTodoImage(todo.id, f))) {
+                            e.preventDefault();
+                            return;
+                          }
                           e.preventDefault();
                           handleDropTodoOn(todo.id);
                           setDragTodoId(null);
@@ -138,7 +152,7 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
                           todo.done
                             ? 'bg-[var(--lumina-bg)]/45 opacity-65'
                             : 'bg-[var(--lumina-bg)] hover:shadow-sm'
-                        } ${isTodoDragOver ? 'ring-2 ring-[var(--lumina-accent)]' : ''}`}
+                        } ${isTodoDragOver || fileDropHighlight ? 'ring-2 ring-[var(--lumina-accent)]' : ''}`}
                       >
                         <div className="flex flex-wrap items-center gap-2 w-full">
                           <span
@@ -309,7 +323,7 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
                                       .openFile({
                                         title: 'Bild an Aufgabe anhängen',
                                         initialDir: 'Screenshots',
-                                        acceptExtensions: ['.png', '.jpg', '.jpeg', '.webp'],
+                                        acceptExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg'],
                                       })
                                       .then((r) => {
                                         if (r?.file && handleAttachTodoImage) {
@@ -318,6 +332,7 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
                                       });
                                   } : undefined
                               }
+                              onAttachFromSketch={handleAttachTodoImage ? () => setSketchPickerOpen(true) : undefined}
                               onDelete={() => handleDeleteTodo(todo.id)}
                             />
                           </div>
@@ -551,9 +566,16 @@ export const BoardTodoItemCard: React.FC<BoardTodoItemCardProps> = ({
                                   ? (attId) => handleRemoveTodoAttachment(todo.id, attId)
                                   : undefined
                               }
+                              onOpenSketchPicker={handleAttachTodoImage ? () => setSketchPickerOpen(true) : undefined}
                               onPreviewAttachment={onPreviewAttachment}
                             />
                           </div>
+                        )}
+                        {sketchPickerOpen && handleAttachTodoImage && (
+                          <TodoSkizzenBlattPickerModal
+                            onSelectSketchFile={(f) => handleAttachTodoImage(todo.id, f)}
+                            onClose={() => setSketchPickerOpen(false)}
+                          />
                         )}
                       </div>
                     );

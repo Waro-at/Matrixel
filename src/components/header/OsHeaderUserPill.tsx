@@ -63,20 +63,12 @@ export const OsHeaderUserPill: React.FC<OsHeaderUserPillProps> = ({ onOpenUsersS
   return (
     <div ref={menuRef} className="relative hidden sm:inline-flex items-center">
       <div className="inline-flex items-center rounded-full border border-black/10 dark:border-white/15 bg-black/[0.03] dark:bg-white/[0.05] p-0.5 text-xs">
-        <button
-          type="button"
-          onClick={() =>
-            defaultOsBenutzerDomain.setzeRaumModus(isShared ? 'mein-raum' : 'gemeinsam')
-          }
-          className="px-2 py-1 rounded-full font-semibold hover:bg-[var(--lumina-accent-soft)]/50 transition-colors"
-          title={
-            isShared
-              ? 'Aktuell: 🏠 Gemeinsamer Haus-Raum (Klicken für 👤 Nur mein Raum)'
-              : 'Aktuell: 👤 Persönlicher Raum (Klicken für 🏠 Gemeinsam)'
-          }
+        <span
+          className="px-2 py-1 rounded-full font-semibold select-none"
+          title="👤 Persönlicher E2EE-Tresor (room:matrixel-privat)"
         >
-          {isShared ? '🏠' : '👤'}
-        </button>
+          👤
+        </span>
         <button
           type="button"
           onClick={onOpenUsersSettings}

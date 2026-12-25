@@ -289,23 +289,39 @@ export class MatrixelFileManagerClient {
       `/api/files/user-open?relPath=${encodeURIComponent(relPath)}&forAi=${forAi ? '1' : '0'}`,
       { headers: this.gibHeaders(false) }
     );
-    const payload = (await res.json()) as {
+    let payload: {
       ok?: boolean;
       error?: string;
       fileName?: string;
       relPath?: string;
       mimeType?: string;
       dataBase64?: string;
-    };
-    if (!res.ok || !payload.ok || !payload.dataBase64 || !payload.fileName) {
-      return { ok: false, error: payload.error || 'Datei konnte nicht geöffnet werden.' };
+    } | null = null;
+    try {
+      payload = await res.json();
+    } catch {
+      return { ok: false, error: `Server-Antwort ungültig (HTTP ${res.status}).` };
     }
-    const bin = window.atob(payload.dataBase64);
-    const arr = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-    const file = new File([arr], payload.fileName, {
-      type: payload.mimeType || 'application/octet-stream',
-    });
+    if (!res.ok || !payload?.ok || typeof payload.dataBase64 !== 'string' || !payload.fileName) {
+      return { ok: false, error: payload?.error || 'Datei konnte nicht geöffnet werden.' };
+    }
+    const ext = (payload.fileName.split('.').pop() || '').toLowerCase();
+    const extMimeMap: Record<string, string> = {
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      webp: 'image/webp',
+      gif: 'image/gif',
+      bmp: 'image/bmp',
+      svg: 'image/svg+xml',
+    };
+    const safeMime =
+      payload.mimeType && payload.mimeType !== 'application/octet-stream'
+        ? payload.mimeType
+        : extMimeMap[ext] || 'application/octet-stream';
+    const dataResp = await fetch(`data:${safeMime};base64,${payload.dataBase64}`);
+    const blob = await dataResp.blob();
+    const file = new File([blob], payload.fileName, { type: safeMime });
     return { ok: true, file, relPath: payload.relPath || relPath };
   }
 

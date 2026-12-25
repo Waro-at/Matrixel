@@ -129,40 +129,13 @@ export const BenutzerUndRaeumeStage: React.FC<BenutzerUndRaeumeStageProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => handleRaumWechsel('mein-raum')}
-            className={`rounded-2xl border p-4 text-left transition-all ${
-              zustand.aktiverRaumModus === 'mein-raum'
-                ? 'border-emerald-500 bg-emerald-500/12 shadow-sm'
-                : 'border-black/10 dark:border-white/12 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
-            }`}
-          >
-            <div className="text-sm font-bold text-[#1F1F1F] dark:text-white">
-              👤 Nur mein Raum ({defaultOsBenutzerDomain.gibAktivenBenutzer().name})
-            </div>
-            <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
-              Eigene Chats, eigenes KI-Gedächtnis & eigener Linux-Ordner (chmod 700).
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleRaumWechsel('gemeinsam')}
-            className={`rounded-2xl border p-4 text-left transition-all ${
-              zustand.aktiverRaumModus === 'gemeinsam'
-                ? 'border-[var(--lumina-accent)] bg-[var(--lumina-accent-soft)]/40 shadow-sm'
-                : 'border-black/10 dark:border-white/12 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
-            }`}
-          >
-            <div className="text-sm font-bold text-[#1F1F1F] dark:text-white">
-              🏠 Gemeinsam (Wohnzimmer & Haus)
-            </div>
-            <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
-              Geteilter Raum für gemeinsame Projekte, Pinwand & Familien-Gespräche.
-            </div>
-          </button>
+        <div className="rounded-2xl border border-emerald-500 bg-emerald-500/12 p-4 text-left shadow-sm">
+          <div className="text-sm font-bold text-[#1F1F1F] dark:text-white">
+            👤 Persönlicher Tresor ({defaultOsBenutzerDomain.gibAktivenBenutzer().name})
+          </div>
+          <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
+            Eigene E2EE-verschlüsselte Chats (room:matrixel-privat), eigenes KI-Gedächtnis & eigener Linux-Ordner (chmod 700).
+          </div>
         </div>
 
         {meldung && (

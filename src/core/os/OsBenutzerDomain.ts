@@ -86,18 +86,16 @@ export class OsBenutzerDomain {
   private zustand: OsBenutzerZustand;
 
   public constructor() {
-    const migriert = defaultSyncRaumWaechter.stelleGemeinsamEinmaligSicher();
+    defaultSyncRaumWaechter.stelleGemeinsamEinmaligSicher();
     this.zustand = this.ladeLokalenZustand();
-    if (migriert) {
-      this.aktivierePassendenRaumUndSchluessel();
-    }
+    this.aktivierePassendenRaumUndSchluessel();
     void defaultOsZustandsClient.setzeAktiveSitzung(this.zustand.aktiverBenutzerId);
   }
 
   private ladeLokalenZustand(): OsBenutzerZustand {
     const standard: OsBenutzerZustand = {
       aktiverBenutzerId: 'walter',
-      aktiverRaumModus: 'gemeinsam',
+      aktiverRaumModus: 'mein-raum',
       basisHeimatPfad: '~/Matrixel-Heimat',
       gemeinsamPfad: '~/Matrixel-Heimat/Gemeinsam',
       benutzer: DEMO_FALLBACK_USERS,
@@ -118,7 +116,7 @@ export class OsBenutzerDomain {
           : benutzer[0].id;
       return {
         aktiverBenutzerId,
-        aktiverRaumModus: parsed.aktiverRaumModus === 'mein-raum' ? 'mein-raum' : 'gemeinsam',
+        aktiverRaumModus: 'mein-raum',
         basisHeimatPfad: parsed.basisHeimatPfad || standard.basisHeimatPfad,
         gemeinsamPfad: parsed.gemeinsamPfad || standard.gemeinsamPfad,
         benutzer,
@@ -184,7 +182,11 @@ export class OsBenutzerDomain {
   public holePersoenlichenSchluessel(userId?: string): string {
     if (typeof window === 'undefined') return '';
     const id = userId || this.zustand.aktiverBenutzerId;
-    return window.localStorage.getItem(`${KEY_PERSONAL_PREFIX}${id}`) || '';
+    const direct = window.localStorage.getItem(`${KEY_PERSONAL_PREFIX}${id}`);
+    if (direct && direct.trim()) return direct;
+    const legacyHouse = window.localStorage.getItem(KEY_HOUSE_SHARED);
+    if (legacyHouse && legacyHouse.trim()) return legacyHouse;
+    return getE2EEEnabled() ? getE2EEPassphrase() : '';
   }
 
   public holeHausSchluessel(): string {
@@ -226,10 +228,17 @@ export class OsBenutzerDomain {
       setE2EEPassphrase(passenderKey);
       setE2EEEnabled(true);
     }
+    if (typeof window !== "undefined" && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost") && (persKey.length > 0 || hausKey.length > 0)) {
+      void fetch("/api/home-sync/v2/local-keyring", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ personalKey: persKey, houseKey: hausKey, userId: this.zustand.aktiverBenutzerId }),
+      }).catch(() => {});
+    }
   }
 
-  public setzeRaumModus(modus: OsRaumModus): void {
-    this.zustand = { ...this.zustand, aktiverRaumModus: modus };
+  public setzeRaumModus(_modus: OsRaumModus): void {
+    this.zustand.aktiverRaumModus = 'mein-raum';
     this.speichereLokal();
     this.aktivierePassendenRaumUndSchluessel();
     this.benachrichtige();

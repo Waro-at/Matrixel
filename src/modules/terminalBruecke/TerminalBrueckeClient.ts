@@ -76,6 +76,19 @@ export class TerminalBrueckeClient {
 
   private static readonly AUTOPILOT_SESSION_KEY = 'mx.termBridge.autopilotChats.v1';
   private aktiverEinmalBlockKey: string | null = null;
+  private _aktiverChatId: string | null = null;
+
+  public get aktiverChatId(): string | null {
+    return this._aktiverChatId;
+  }
+
+  public setzeAktivenChatId(id: string | null | undefined): void {
+    const norm = id && id.trim() ? id : null;
+    if (this._aktiverChatId !== norm) {
+      this._aktiverChatId = norm;
+      this.benachrichtige();
+    }
+  }
   private freigegebeneAutopilotChats = new Set<string>();
 
   private sichereAutopilotSession(): void {
@@ -106,6 +119,21 @@ export class TerminalBrueckeClient {
     this.sichereAutopilotSession();
     this.benachrichtige();
     return true;
+  }
+
+  public sperreAlleFreigaben(conversationId?: string | null): void {
+    let changed = false;
+    if (conversationId && this.freigegebeneAutopilotChats.delete(conversationId)) {
+      this.sichereAutopilotSession();
+      changed = true;
+    }
+    if (this.aktiverEinmalBlockKey !== null) {
+      this.aktiverEinmalBlockKey = null;
+      changed = true;
+    }
+    if (changed) {
+      this.benachrichtige();
+    }
   }
 
   public sperreChatAutopilot(conversationId: string): void {

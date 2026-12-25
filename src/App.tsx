@@ -10,6 +10,7 @@ import { SKIZZEN_GESPRÄCHE_ORDNER } from './modules/skizzenatelier/SkizzenModel
 import { compressImageFileForAi } from './utils/imageCompressor';
 import { MxGlobalTooltip } from './core/ui/MxGlobalTooltip';
 import { modelRegistry } from './core/models/ModelRegistry';
+import { defaultModelCapabilityRegistry } from './core/models/ModelCapabilityRegistry';
 import { defaultKiStimmbuchClient } from './core/orchester/KiStimmbuchClient';
 import { UiInspectorOverlay } from './components/UiInspectorOverlay';
 import { ScreenCaptureToolModal } from './components/ScreenCaptureToolModal';
@@ -31,6 +32,7 @@ import {
   HEBAMME_WELCOMED_KEY,
   type HebammeOpenEventDetail,
 } from './modules/hebamme/hebammeService';
+import { terminalBrueckeClient } from './modules/terminalBruecke/TerminalBrueckeClient';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { installGlobalFlightRecorder, logFlightEvent } from './utils/flightRecorder';
 import './services/notesTodoStorage';
@@ -958,6 +960,9 @@ export default function App() {
   conversationsRef.current = conversations;
   const activeConversationIdRef = useRef<string | null>(activeConversationId);
   activeConversationIdRef.current = activeConversationId;
+  useEffect(() => {
+    terminalBrueckeClient.setzeAktivenChatId(activeConversationId);
+  }, [activeConversationId]);
   const profilesRef = useRef<EngineProfile[]>(profiles);
   profilesRef.current = profiles;
   const settingsRef = useRef<AppSettings>(settings);
@@ -2017,11 +2022,40 @@ export default function App() {
     auftrag: SkizzenRollerStartAuftrag;
     readyToSend: boolean;
   } | null>(null);
+  const [skizzenRollerSeq, setSkizzenRollerSeq] = useState(0);
   const activeSkizzenWatchRef = useRef<{ pageId: string; convId: string } | null>(null);
 
   const wendeSkizzenKiModellAn = (rawKey: string): EngineProfile | undefined => {
-      const mKey = (rawKey || '').trim();
-      if (!mKey || mKey === 'auto') return undefined;
+    const mKey = (rawKey || '').trim();
+    const applyTarget = (prof: EngineProfile, selectedModel: string): EngineProfile => {
+      if (activeConversation) {
+        applyActiveChatConfigChange({ profileId: prof.id, model: selectedModel });
+      } else {
+        setDraftChatConfig({
+          profileId: prof.id,
+          modelOverride: selectedModel,
+          temperatureOverride: prof.temperature,
+          numCtxOverride: prof.numCtx,
+        });
+      }
+      return { ...prof, selectedModel };
+    };
+
+    // 1) Explizite KI-Auswahl im Gedankenbuch (OpenRouter, Claude, OpenAI, Gemini, Ollama, LM Studio)
+    if (mKey && mKey !== 'auto') {
+      const entry = modelRegistry.resolveEntry(mKey);
+      if (entry && entry.capability !== 'image') {
+        const targetProf =
+          profiles.find((p) => p.id === entry.profileId) ??
+          profiles.find((p) =>
+            entry.source === 'local'
+              ? p.provider === (entry.providerId === 'ollama' ? 'ollama' : 'openai-compatible')
+              : p.provider === 'gemini'
+          );
+        if (targetProf) {
+          return applyTarget(targetProf, entry.selectModelId);
+        }
+      }
       if (
         mKey.startsWith('ollama::') ||
         mKey.startsWith('lmstudio::') ||
@@ -2032,40 +2066,52 @@ export default function App() {
         const targetProf = profiles.find((p) =>
           prov === 'ollama' ? p.provider === 'ollama' : p.provider === 'openai-compatible'
         );
-        if (targetProf && modelId) {
-          applyActiveChatConfigChange({ profileId: targetProf.id, model: modelId });
-          return { ...targetProf, selectedModel: modelId };
-        }
-        return undefined;
+        if (targetProf && modelId) return applyTarget(targetProf, modelId);
       }
-      const cleanCloudKey = mKey.startsWith('gemini::') ? mKey.slice('gemini::'.length) : mKey;
-      const cloudProf = profiles.find((p) => p.provider === 'gemini');
-      if (cloudProf && cleanCloudKey) {
-        applyActiveChatConfigChange({ profileId: cloudProf.id, model: cleanCloudKey });
-        return { ...cloudProf, selectedModel: cleanCloudKey };
-      }
-      return undefined;
+    }
+
+    // 2) Modus 'auto': Aktive Hauptchat-KI nutzen – aber NIEMALS ein reines Bildmodell (wie Nano Banana)!
+    const currentIsImageOnly =
+      defaultModelCapabilityRegistry.isImageGenerationModel(activeProfile.selectedModel) ||
+      /nano[- ]banana/i.test(activeProfile.selectedModel);
+    if (!currentIsImageOnly && activeProfile.provider !== 'none' && activeProfile.selectedModel !== 'none') {
+      return applyTarget(activeProfile, activeProfile.selectedModel);
+    }
+
+    // Schutz-Fallback: Erstes verfügbares Text-/Vision-Modell aus der Registry wählen
+    const fallbackText =
+      modelRegistry.query({ capability: 'text' }).find((e) => e.supportsVision) ??
+      modelRegistry.query({ capability: 'text' })[0];
+    if (fallbackText) {
+      const fbProf =
+        profiles.find((p) => p.id === fallbackText.profileId) ??
+        profiles.find((p) => p.provider === (fallbackText.source === 'local' ? 'ollama' : 'gemini'));
+      if (fbProf) return applyTarget(fbProf, fallbackText.selectModelId);
+    }
+    return undefined;
   };
 
   useEffect(() => {
     const unsubStart = skizzenRollerBruecke.abonniereStart((auftrag) => {
       setChatSheetCollapsed(false);
+      setChatSheetHeightPct((h) => (h < 45 ? 58 : h));
       const existing = auftrag.linkedConversationId
         ? conversationsRef.current.find((c) => c.id === auftrag.linkedConversationId)
         : null;
 
       if (existing) {
         setActiveConversationId(existing.id);
-        pendingSkizzenRollerRef.current = { auftrag, readyToSend: true };
       } else {
         handleNewChat(SKIZZEN_GESPRÄCHE_ORDNER);
-        pendingSkizzenRollerRef.current = { auftrag, readyToSend: true };
       }
+      pendingSkizzenRollerRef.current = { auftrag, readyToSend: true };
+      setSkizzenRollerSeq((n) => n + 1);
     });
 
     const unsubOpen = skizzenRollerBruecke.abonniereOeffnen((convId) => {
       if (conversationsRef.current.some((c) => c.id === convId)) {
         setChatSheetCollapsed(false);
+        setChatSheetHeightPct((h) => (h < 45 ? 58 : h));
         setActiveConversationId(convId);
       }
     });
@@ -2102,6 +2148,9 @@ export default function App() {
     ) {
       return;
     }
+    if (!expectedExisting && activeConversationId !== null) {
+      return;
+    }
     pending.readyToSend = false;
     const auftrag = pending.auftrag;
     pendingSkizzenRollerRef.current = null;
@@ -2119,21 +2168,28 @@ export default function App() {
         });
         const comma = dataUrl.indexOf(',');
         const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
-        const att = {
+        const att: Attachment = {
           id: 'sk-' + Date.now(),
           name: compressed.file.name,
           mimeType: compressed.file.type || 'image/png',
-          data: base64,
-          url: dataUrl,
+          dataBase64: base64,
+          previewUrl: dataUrl,
+          byteSize: compressed.file.size,
         };
         activeSkizzenWatchRef.current = {
           pageId: auftrag.pageId,
           convId: activeConversationId || '',
         };
-        await handleSend(auftrag.prompt, [att as any], skizzenZielProfil ? { oneTimeProfile: skizzenZielProfil } : undefined);
-      } catch {}
+        await handleSend(
+          auftrag.prompt,
+          [att],
+          skizzenZielProfil ? { oneTimeProfile: skizzenZielProfil } : undefined
+        );
+      } catch (err) {
+        console.error('[SkizzenRoller] Senden fehlgeschlagen:', err);
+      }
     })();
-  }, [activeConversationId, draftCategory, isGenerating, handleSend, profiles, applyActiveChatConfigChange]);
+  }, [skizzenRollerSeq, activeConversationId, draftCategory, isGenerating, handleSend, profiles, applyActiveChatConfigChange]);
 
   useEffect(() => {
     if (isGenerating || !activeSkizzenWatchRef.current) return;

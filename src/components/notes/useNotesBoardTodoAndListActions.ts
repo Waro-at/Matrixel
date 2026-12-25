@@ -526,7 +526,7 @@ export function useNotesBoardTodoAndListActions({
   };
 
   const handleAttachTodoImage = async (todoId: string, file: File) => {
-    if (!activeCategory || !file.type.startsWith('image/')) return;
+    if (!activeCategory || !NotesBoardActionReceiptBus.isLikelyImageFile(file)) return;
     try {
       const dataUrl = await NotesBoardActionReceiptBus.compressImageFileToWebpDataUrl(file);
       const now = Date.now();

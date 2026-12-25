@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { ComposerMemoryLimitPopover } from '.././chat/ComposerMemoryLimitPopover';
 import { ComposerKiRucksackPill } from './ComposerKiRucksackPill';
+import { ComposerTerminalWarnPill } from './ComposerTerminalWarnPill';
+import { terminalBrueckeClient } from '../../modules/terminalBruecke/TerminalBrueckeClient';
 import type { Conversation, EngineProfile } from '../../types/chat';
 import { setMemoryBlocksLimit } from '../../services/memoryService';
 import { setManualHelpActive } from '../../utils/systemManualMemory';
@@ -73,6 +75,7 @@ export interface ComposerStatusBannersProps {
 }
 
 export const ComposerStatusBanners: React.FC<ComposerStatusBannersProps> = ({
+
   fileError,
   setFileError,
   micIssue,
@@ -118,6 +121,10 @@ export const ComposerStatusBanners: React.FC<ComposerStatusBannersProps> = ({
   onOpenSettings,
   t,
 }) => {
+  const [, setTermLockRev] = React.useState(0);
+  React.useEffect(() => terminalBrueckeClient.abonniere(() => setTermLockRev((r) => r + 1)), []);
+  const activeConvId = activeConversation?.id ?? null;
+  const showTermWarn = !isNoAiMode && (terminalBrueckeClient.istChatAutopilotFreigegeben(activeConvId) || terminalBrueckeClient.hatEinmalFreigabe);
   return (
     <>
       {fileError && (
@@ -224,7 +231,7 @@ export const ComposerStatusBanners: React.FC<ComposerStatusBannersProps> = ({
         const showWb = false;
         const showThink = canShowWarners && (isDemoWarn || Boolean(warnerPrefs.thinking && activeProfile.provider === 'gemini' && !imageMode && activeCloudMeta?.category !== 'image' && activeCloudMeta?.supportsThinking && (effectiveThinkingSelection === 'medium' || effectiveThinkingSelection === 'high')));
         const showHelpWarn = canShowWarners && manualHelpOn;
-        const hasAnyWarner = showArc || showWeb || showWb || showThink || showHelpWarn;
+        const hasAnyWarner = showTermWarn || showArc || showWeb || showWb || showThink || showHelpWarn;
         const showPearls = !simpleMode && !isNoAiMode && cachePrefs.showComposerPearls;
         const showRucksack = !simpleMode && !isNoAiMode;
         if (!hasAnyWarner && !showPearls && !showRucksack) return null;
@@ -242,6 +249,7 @@ export const ComposerStatusBanners: React.FC<ComposerStatusBannersProps> = ({
         return (
           <div className="mb-1.5 px-2 flex flex-wrap items-center justify-between gap-2">
             <div data-hebamme-spot="main-cmp-warners" className="flex flex-wrap items-center gap-1.5">
+              {showTermWarn && <ComposerTerminalWarnPill conversationId={activeConvId} />}
               {showArc && (
                 <button
                   type="button"

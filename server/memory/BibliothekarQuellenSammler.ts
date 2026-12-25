@@ -4,7 +4,7 @@ import { MatrixelFileGuard } from '../core/MatrixelFileGuard.ts';
 import { osBenutzerEngine } from '../os/OsBenutzerEngine.ts';
 import { osPfadArchitektur } from '../os/OsPfadArchitektur.ts';
 import type { OsSpeicherDokument } from '../os/OsZustandsSpeicherEngine.ts';
-import { getVaultV2Paths } from '../vaultV2Engine.ts';
+import { getChatDbAdapter } from '../chatDb/MxChatDbRegistry.ts';
 import type {
   BibliothekarKapitelEintrag,
   BibliothekarQuellTyp,
@@ -280,35 +280,22 @@ export class BibliothekarQuellenSammler {
     stat: Record<BibliothekarQuellTyp, BibliothekarQuellenStatistik>
   ): BibliothekarKapitelEintrag[] {
     const eintraege: BibliothekarKapitelEintrag[] = [];
-    let chatsDir = '';
+    let catalog: Array<{ id: string; title: string; updatedAt: number; messageCount: number }> = [];
     try {
-      chatsDir = getVaultV2Paths().chatsDir;
+      catalog = getChatDbAdapter().listCatalog().slice(0, 150);
     } catch {
       return eintraege;
     }
-    if (!chatsDir || !fs.existsSync(chatsDir)) return eintraege;
+    const db = getChatDbAdapter();
 
-    let dateien: string[] = [];
-    try {
-      dateien = fs.readdirSync(chatsDir).filter((f) => f.endsWith('.json')).slice(0, 120);
-    } catch {
-      return eintraege;
-    }
-
-    for (const datei of dateien) {
-      const vollPfad = path.join(chatsDir, datei);
+    for (const cat of catalog) {
       try {
-        const fStat = fs.statSync(vollPfad);
-        if (fStat.size > 12 * 1024 * 1024) continue;
-        const parsed = JSON.parse(fs.readFileSync(vollPfad, 'utf8')) as {
-          id?: string;
-          title?: string;
-          updatedAt?: number;
-          messages?: Array<{ msgIndex?: number; role?: string; content?: string }>;
-        };
-        const convId = String(parsed.id || path.basename(datei, '.json'));
-        const titel = String(parsed.title || convId).trim();
-        const msgs = Array.isArray(parsed.messages) ? parsed.messages : [];
+        const convId = cat.id;
+        const titel = String(cat.title || convId).trim();
+        const conv = db.loadConversation(convId);
+        const msgs = Array.isArray(conv?.messages)
+          ? (conv!.messages as Array<{ msgIndex?: number; role?: string; content?: string }>)
+          : [];
         this.zaehleStatistik(stat, 'chats', true);
 
         let trefferMsgIdx: number | undefined;
@@ -349,7 +336,7 @@ export class BibliothekarQuellenSammler {
           kapitelPfad: 'Gespräche / Tresor-Archiv',
           vorschau: trefferAuszug || 'Gespräch ohne Textvorschau',
           ...(trefferAuszug ? { volltext: trefferAuszug } : {}),
-          aktualisiertAm: Number(parsed.updatedAt || Math.round(fStat.mtimeMs)),
+          aktualisiertAm: Number(cat.updatedAt || Date.now()),
           kiSichtbar: true,
           score,
           sprungZiel: { typ: 'chat', zielId: convId, messageIndex: trefferMsgIdx },

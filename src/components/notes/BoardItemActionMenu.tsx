@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   ArrowRightLeft,
   ImagePlus,
+  Palette,
   Archive,
   ArchiveRestore,
   ArrowUpToLine,
@@ -30,6 +31,7 @@ export interface TodoActionMenuProps {
   onMove: (dir: -1 | 1) => void;
   onConvertToNote?: () => void;
   onAttachImage?: () => void;
+  onAttachFromSketch?: () => void;
   onDelete: () => void;
 }
 
@@ -42,6 +44,7 @@ export const TodoActionMenu: React.FC<TodoActionMenuProps> = ({
   onMove,
   onConvertToNote,
   onAttachImage,
+  onAttachFromSketch,
   onDelete,
 }) => {
   const { t } = useTranslation();
@@ -91,6 +94,16 @@ export const TodoActionMenu: React.FC<TodoActionMenuProps> = ({
             label: '🖼️ Bild / Screenshot anhängen',
             icon: <ImagePlus className="w-3.5 h-3.5" />,
             onSelect: onAttachImage,
+          },
+        ]
+      : []),
+    ...(onAttachFromSketch
+      ? [
+          {
+            id: 'attach-sketch',
+            label: '🎨 Aus Skizzenbrett einfügen',
+            icon: <Palette className="w-3.5 h-3.5" />,
+            onSelect: onAttachFromSketch,
           },
         ]
       : []),

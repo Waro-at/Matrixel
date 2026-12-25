@@ -169,7 +169,7 @@ export const GedankenBuchLeiste: React.FC<GedankenBuchLeisteProps> = ({
           <MxModelSelector
             value={kiModell === 'auto' ? '' : kiModell}
             onChange={(val) => handleModellWechsel(val || 'auto')}
-            autoOptionLabel="Automatisch (Aktive Chat- / Bild-KI)"
+            autoOptionLabel="Automatisch (Aktive Hauptchat-KI)"
             autoOptionValue=""
             capability="text"
             slotId="skizzen-gedankenbuch"

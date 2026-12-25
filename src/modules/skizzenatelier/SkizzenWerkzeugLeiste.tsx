@@ -5,13 +5,15 @@ import {
   BookOpen,
   Check,
   Circle,
+  Crop,
   Download,
   Eraser,
   FolderOpen,
   Grid,
   Hand,
   ImagePlus,
-  Maximize2,
+  ChevronUp,
+  Minus,
   MessageSquarePlus,
   Pencil,
   Plus,
@@ -72,6 +74,7 @@ export interface SkizzenWerkzeugLeisteProps {
   onSendToCurrentChat: () => void;
   onStartRollerModeDialog: () => void;
   onEnterZenMode: () => void;
+  isFullscreenTop?: boolean;
   containerRef: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -83,6 +86,11 @@ const WERKZEUG_METADATEN: Record<
     label: 'Stift',
     tipp: 'Freihand zeichnen · Tipp: Am Strichende 0,4 Sek. ruhig halten glättet Kreise, Rahmen & Linien!',
     icon: <Pencil className="w-4 h-4" />,
+  },
+  line: {
+    label: 'Linie',
+    tipp: 'Exakt gerade Linie ziehen · Tipp: Shift gedrückt halten rastet auf 0° / 45° / 90° ein!',
+    icon: <Minus className="w-4 h-4 -rotate-45" />,
   },
   arrow: {
     label: 'Pfeil',
@@ -114,9 +122,14 @@ const WERKZEUG_METADATEN: Record<
     tipp: 'Nummerierungen, Symbole oder Kinder-Zauberstempel mit 1 Klick aufs Blatt setzen',
     icon: <Sparkles className="w-4 h-4" />,
   },
+  crop: {
+    label: 'Ausschnitt',
+    tipp: 'Rechteck aufziehen zum Kopieren (Strg+C) oder Ausschneiden (Strg+X) als frei verschieb- & skalierbares Bild!',
+    icon: <Crop className="w-4 h-4" />,
+  },
   select: {
     label: 'Auswählen',
-    tipp: 'Jeden Strich, Kreis, Pfeil oder Text anklicken zum Verschieben oder Komplett-Löschen (Entf / 🗑️)!',
+    tipp: 'Striche, Texte & Bilder anklicken zum Verschieben oder an den 8 Ecken/Kanten größer/kleiner ziehen!',
     icon: <Hand className="w-4 h-4" />,
   },
   eraser: {
@@ -163,6 +176,7 @@ export const SkizzenWerkzeugLeiste: React.FC<SkizzenWerkzeugLeisteProps> = (prop
     onSendToCurrentChat,
     onStartRollerModeDialog,
     onEnterZenMode,
+    isFullscreenTop = false,
     containerRef,
   } = props;
 
@@ -177,7 +191,14 @@ export const SkizzenWerkzeugLeiste: React.FC<SkizzenWerkzeugLeisteProps> = (prop
   const istKind = modus === 'kind';
 
   return (
-    <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 z-20 flex flex-col gap-1.5">
+    <div
+      style={{
+        top: isFullscreenTop
+          ? 'max(2.85rem, calc(env(safe-area-inset-top, 0px) + 1.65rem))'
+          : '0.625rem',
+      }}
+      className="pointer-events-none absolute left-2.5 right-2.5 z-20 flex flex-col gap-1.5 transition-[top] duration-150"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         {/* LINKS: Mappen-Album, 4 Erlebnis-Modi, Werkzeuge & echte Farbtoepfe */}
         <div
@@ -623,10 +644,11 @@ export const SkizzenWerkzeugLeiste: React.FC<SkizzenWerkzeugLeisteProps> = (prop
             type="button"
             data-insel-btn="werkzeug"
             onClick={onEnterZenMode}
-            title="Freies Blatt (Tab-Taste)"
-            className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold"
+            title="Menüleiste ausblenden (Tab-Taste)"
+            aria-label="Menüleiste ausblenden"
+            className="inline-flex items-center justify-center rounded-xl px-2 py-1.5 text-xs font-bold"
           >
-            <Maximize2 className="w-4 h-4" />
+            <ChevronUp className="w-4 h-4" />
           </button>
         </div>
       </div>

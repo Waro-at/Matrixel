@@ -258,6 +258,43 @@ export class SyncKeyRing {
     }
     return { value: fallback, locked: false };
   }
+  public static async computeKeyCheckId(passphrase: string): Promise<string> {
+    const clean = (passphrase || '').trim();
+    if (!clean) return '';
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle) return '';
+    const digest = await subtle.digest('SHA-256', encoder.encode(`matrixel-e2ee-check-v1:${clean}`));
+    const bytes = new Uint8Array(digest);
+    return `#${Array.from(bytes.slice(0, 2))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()}`;
+  }
+
+  public static async canDecryptSample(sampleCipher: string, passphrase: string): Promise<boolean> {
+    const cipher = (sampleCipher || '').trim();
+    const clean = (passphrase || '').trim();
+    if (!cipher.startsWith(SYNC_E2EE_PREFIX) || !clean) return false;
+    const probe = new SyncKeyRing();
+    try {
+      await probe.decryptOnceWithPassphrase(cipher, clean);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public static async createSealCanary(
+    ownerId: string,
+    keyId: string,
+    passphrase: string
+  ): Promise<string> {
+    const clean = (passphrase || '').trim();
+    if (!clean) return '';
+    const probe = new SyncKeyRing();
+    probe.configure({ enabled: true, housePassphrase: clean });
+    return probe.encryptTextForScope(`matrixel-seal-v1:${ownerId}:${keyId}`, 'shared');
+  }
 }
 
 export const defaultSyncKeyRing = new SyncKeyRing();

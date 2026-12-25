@@ -1,3 +1,4 @@
+import { defaultChatSyncProviderRouter } from './services/syncProviders/ChatSyncProviderRouter';
 import { createClient, type SupabaseClient, type User as SupabaseAuthUser } from '@supabase/supabase-js';
 import { SecureStorage } from '@aparajita/capacitor-secure-storage';
 import { isNativeApp } from './services/secureKeyStore';
@@ -527,6 +528,9 @@ export async function testSupabaseConnection(): Promise<{
   tablesReady?: boolean;
 }> {
   const cfg = getSupabaseConfigInfo();
+  if (cfg.url && defaultChatSyncProviderRouter.isLocalBlockSyncEndpoint(cfg.url)) {
+    return defaultChatSyncProviderRouter.getBlockSyncProvider().testConnection();
+  }
   if (!isValidSupabaseUrl(cfg.url)) {
     return {
       ok: false,

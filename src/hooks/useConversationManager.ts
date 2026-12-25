@@ -1,3 +1,4 @@
+import { terminalBrueckeClient } from '../modules/terminalBruecke/TerminalBrueckeClient';
 import { defaultOsUniversalTrashClient } from '../core/os/trash/OsUniversalTrashClient';
 import { hydrateAllConversationsFromVaultForBackup, persistImportedConversationsToVault, hydrateMessagesMediaForLlm } from '../services/localDiskVault';
 import React, { useMemo } from 'react';
@@ -447,6 +448,7 @@ export function useConversationManager({
       saveDeviceChatConfigs(nextMap);
     }
     const next = conversationsRef.current.filter((c) => c.id !== id);
+    terminalBrueckeClient.sperreChatAutopilot(id);
     conversationsRef.current = next;
     setConversations(next);
     if (activeConversationId === id) {

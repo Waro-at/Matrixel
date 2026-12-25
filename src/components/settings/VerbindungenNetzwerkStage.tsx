@@ -296,7 +296,7 @@ export const VerbindungenNetzwerkStage: React.FC<VerbindungenNetzwerkStageProps>
                   tailscaleUrl: 'http://100.122.208.56:3000',
                   autoRoamingTailscale: true,
                   raspberrySshZiel: 'matrixel@192.168.0.145',
-                  heimRaumName: prev.heimRaumName || 'waro-heimat',
+                  heimRaumName: 'matrixel-privat',
                 }))
               }
               className="rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20"
@@ -330,19 +330,6 @@ export const VerbindungenNetzwerkStage: React.FC<VerbindungenNetzwerkStageProps>
                   setZustand({ ...zustand, tailscaleUrl: e.target.value, autoRoamingTailscale: true })
                 }
                 placeholder="http://100.122.208.56:3000"
-                className={inputStil}
-              />
-            </label>
-
-            <label className="space-y-1.5 block">
-              <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
-                Gemeinsamer Haus-Raum (mind. 4 Zeichen, auf PC & Tablet gleich!)
-              </span>
-              <input
-                type="text"
-                value={zustand.heimRaumName}
-                onChange={(e) => setZustand({ ...zustand, heimRaumName: e.target.value })}
-                placeholder="waro-heimat"
                 className={inputStil}
               />
             </label>
@@ -430,19 +417,6 @@ export const VerbindungenNetzwerkStage: React.FC<VerbindungenNetzwerkStageProps>
                 value={zustand.tailscaleUrl}
                 onChange={(e) => setZustand({ ...zustand, tailscaleUrl: e.target.value })}
                 placeholder="http://100.x.y.z:3000"
-                className={inputStil}
-              />
-            </label>
-
-            <label className="space-y-1.5 block">
-              <span className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]">
-                Gemeinsamer Haus-Raum
-              </span>
-              <input
-                type="text"
-                value={zustand.heimRaumName}
-                onChange={(e) => setZustand({ ...zustand, heimRaumName: e.target.value })}
-                placeholder="waro-heimat"
                 className={inputStil}
               />
             </label>

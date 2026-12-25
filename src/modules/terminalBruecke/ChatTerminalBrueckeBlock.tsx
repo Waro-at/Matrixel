@@ -175,7 +175,9 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
 
   const ziel = terminalBrueckeClient.ziel;
   const piSsh = terminalBrueckeClient.piSsh;
-  const schlossOffen = terminalBrueckeClient.istBlockEinmalFrei(blockKey);
+  const chatDauerOffen = terminalBrueckeClient.istChatAutopilotFreigegeben(terminalBrueckeClient.aktiverChatId);
+  const einmalOffen = terminalBrueckeClient.istBlockEinmalFrei(blockKey);
+  const schlossOffen = chatDauerOffen || einmalOffen;
   const diagnose = terminalBrueckeClient.pruefeBefehl(code);
   const laufSekunden = startMs ? Math.max(0.1, (Date.now() - startMs) / 1000).toFixed(1) : '0.1';
 
@@ -214,7 +216,8 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
 
   const klickAusfuehren = () => {
     if (kiSchreibt || laeuft) return;
-    if (!terminalBrueckeClient.verbraucheEinmalFreigabe(blockKey) || diagnose.kritisch) {
+    const darfOhneRueckfrage = chatDauerOffen || terminalBrueckeClient.verbraucheEinmalFreigabe(blockKey);
+    if (!darfOhneRueckfrage || diagnose.kritisch) {
       schreibeZustand(blockKey, { zeigeBestaetigung: true });
       return;
     }
@@ -280,9 +283,17 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
             type="button"
             disabled={laeuft}
             onClick={() => {
-              terminalBrueckeClient.schalteEinmalFreigabe(blockKey);
+              if (chatDauerOffen && terminalBrueckeClient.aktiverChatId) {
+                terminalBrueckeClient.sperreAlleFreigaben(terminalBrueckeClient.aktiverChatId);
+              } else {
+                terminalBrueckeClient.schalteEinmalFreigabe(blockKey);
+              }
             }}
-            title="Nur für 1 Ausführung freigeben – schnappt danach sofort wieder zu"
+            title={
+              chatDauerOffen
+                ? 'KI-Systemzugriff ist für diesen Chat dauerhaft offen – Klick sperrt sofort!'
+                : 'Nur für 1 Ausführung freigeben – schnappt danach sofort wieder zu'
+            }
             className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium border transition-colors disabled:opacity-50 ${
               schlossOffen
                 ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
@@ -290,7 +301,7 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
             }`}
           >
             {schlossOffen ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-            <span>{schlossOffen ? '1× frei' : 'Nur 1×'}</span>
+            <span>{chatDauerOffen ? 'Chat frei' : einmalOffen ? '1× frei' : 'Nur 1×'}</span>
           </button>
 
           {laeuft && (

@@ -7,13 +7,53 @@ import {
   type SkizzenMappe,
   type SkizzenMappenSpeicher,
   type SkizzenModusId,
+  type ZeichenElement,
 } from './SkizzenModelle';
 
-export class MappenVerwaltung {
-  private readonly speicherSchluessel: string;
+const OS_MAPPEN_STORE_KEY = 'skizzen-mappen-v2';
+const LEGACY_MIGRIERT_FLAG = 'matrixel.whiteboard.notebooks.migrated.v2';
 
-  constructor(speicherSchluessel = MAPPEN_SPEICHER_SCHLUESSEL) {
-    this.speicherSchluessel = speicherSchluessel;
+export class MappenVerwaltung {
+  private readonly speicherSchluessel = MAPPEN_SPEICHER_SCHLUESSEL;
+  private initialisiert = false;
+
+  public constructor() {
+    this.stelleHydrierungSicher();
+  }
+
+  private stelleHydrierungSicher(): void {
+    if (this.initialisiert || typeof window === 'undefined') return;
+    this.initialisiert = true;
+
+    try {
+      if (window.localStorage.getItem(LEGACY_MIGRIERT_FLAG) !== '1') {
+        const legacyRaw = window.localStorage.getItem(this.speicherSchluessel);
+        if (legacyRaw) {
+          const parsed = JSON.parse(legacyRaw) as SkizzenMappenSpeicher;
+          if (Array.isArray(parsed?.pages) && parsed.pages.length > 0) {
+            const norm = this.normalisiereSpeicher(parsed);
+            defaultOsZustandsClient.schreibe('user', OS_MAPPEN_STORE_KEY, norm, Date.now());
+          }
+        }
+        window.localStorage.setItem(LEGACY_MIGRIERT_FLAG, '1');
+        // Grossen 5-MB-Klotz aus localStorage entfernen, sobald sicher im OS-Store hinterlegt
+        window.localStorage.removeItem(this.speicherSchluessel);
+      }
+    } catch {
+      // Ignoriere WebStorage-Restriktionen
+    }
+
+    defaultOsZustandsClient.abonniereSchluessel('user', OS_MAPPEN_STORE_KEY, () => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('matrixel:sketch-store-restored'));
+      }
+    });
+
+    void defaultOsZustandsClient.hydriereSchluessel('user', OS_MAPPEN_STORE_KEY).then(() => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('matrixel:sketch-store-restored'));
+      }
+    });
   }
 
   public erstelleStartSpeicher(): SkizzenMappenSpeicher {
@@ -22,7 +62,7 @@ export class MappenVerwaltung {
     const f3: SkizzenMappe = { id: 'fld-arch', name: '🛠️ Architektur & Technik' };
     const f4: SkizzenMappe = { id: 'fld-kids', name: '🖍️ Kinder-Kunstwerke' };
     const p1: SkizzenBlatt = {
-      id: 'pg-' + Date.now(),
+      id: `pg-${Date.now()}`,
       title: 'Blatt 1',
       folderId: f1.id,
       updatedAt: Date.now(),
@@ -36,73 +76,100 @@ export class MappenVerwaltung {
       aiReflection: '',
       previewDataUrl: null,
     };
+    return { folders: [f1, f2, f3, f4], pages: [p1], activeFolderId: f1.id, activePageId: p1.id };
+  }
+
+  private wandleLegacyHintergrundInBildObjekt(p: SkizzenBlatt): SkizzenBlatt {
+    if (!p.bgDataUrl) return p;
+    const hatSchonBild = Array.isArray(p.elements) && p.elements.some((e) => e.tool === 'image' && e.imageDataUrl === p.bgDataUrl);
+    if (hatSchonBild) {
+      return { ...p, bgDataUrl: null, bgLayout: null };
+    }
+    const lay = p.bgLayout || { x: 40, y: 64, width: 720, height: 480 };
+    const bildEl: ZeichenElement = {
+      id: `img-legacy-${p.id}`,
+      tool: 'image',
+      color: '#38BDF8',
+      width: 3,
+      imageDataUrl: p.bgDataUrl,
+      points: [
+        { x: lay.x, y: lay.y },
+        { x: lay.x + lay.width, y: lay.y + lay.height },
+      ],
+    };
     return {
-      folders: [f1, f2, f3, f4],
-      pages: [p1],
-      activeFolderId: f1.id,
-      activePageId: p1.id,
+      ...p,
+      elements: [bildEl, ...(Array.isArray(p.elements) ? p.elements : [])],
+      bgDataUrl: null,
+      bgLayout: null,
+    };
+  }
+
+  private normalisiereSpeicher(parsed: SkizzenMappenSpeicher): SkizzenMappenSpeicher {
+    const folders = [...(Array.isArray(parsed.folders) ? parsed.folders : [])];
+    if (!folders.some((f) => f.id === 'fld-philo' || f.name.includes('Philosophie'))) {
+      folders.unshift({ id: 'fld-philo', name: '🌿 Philosophie & Gedanken' });
+    }
+    if (!folders.some((f) => f.id === 'fld-kids' || f.name.includes('Kinder'))) {
+      folders.push({ id: 'fld-kids', name: '🖍️ Kinder-Kunstwerke' });
+    }
+    const pages = (Array.isArray(parsed.pages) ? parsed.pages : []).map((rawPage) => {
+      const upgraded = this.wandleLegacyHintergrundInBildObjekt(rawPage);
+      return {
+        ...upgraded,
+        elements: Array.isArray(upgraded.elements) ? upgraded.elements : [],
+        paperMood: upgraded.paperMood || ('ivory' as PapierStimmungId),
+        paperPattern: upgraded.paperPattern || ('dots' as PapierLineaturId),
+        modus: upgraded.modus || ('philosoph' as SkizzenModusId),
+        linkedConversationId: upgraded.linkedConversationId ?? null,
+        myThoughts: upgraded.myThoughts ?? '',
+        aiReflection: upgraded.aiReflection ?? '',
+      };
+    });
+    if (pages.length === 0) return this.erstelleStartSpeicher();
+    const aktivesBlatt = pages.find((p) => p.id === parsed.activePageId) || pages[0];
+    return {
+      folders,
+      pages,
+      activeFolderId: aktivesBlatt.folderId,
+      activePageId: aktivesBlatt.id,
     };
   }
 
   public laden(): SkizzenMappenSpeicher {
+    this.stelleHydrierungSicher();
     try {
-      const raw = window.localStorage.getItem(this.speicherSchluessel);
-      if (!raw) return this.erstelleStartSpeicher();
-      const parsed = JSON.parse(raw) as SkizzenMappenSpeicher;
-      if (
-        !Array.isArray(parsed.folders) ||
-        parsed.folders.length === 0 ||
-        !Array.isArray(parsed.pages) ||
-        parsed.pages.length === 0
-      ) {
-        return this.erstelleStartSpeicher();
+      const osPaket = defaultOsZustandsClient.leseSynchron<SkizzenMappenSpeicher>('user', OS_MAPPEN_STORE_KEY);
+      const osDok = osPaket?.data;
+      if (osDok && Array.isArray(osDok.pages) && osDok.pages.length > 0) {
+        const geladenerSpeicher = this.normalisiereSpeicher(osDok);
+        this.spiegeleGedankenIndexAufOs(geladenerSpeicher);
+        return geladenerSpeicher;
       }
-      const folders = [...parsed.folders];
-      if (!folders.some((f) => f.id === 'fld-philo' || f.name.includes('Philosophie'))) {
-        folders.unshift({ id: 'fld-philo', name: '🌿 Philosophie & Gedanken' });
+
+      if (typeof window !== 'undefined') {
+        const raw = window.localStorage.getItem(this.speicherSchluessel);
+        if (raw) {
+          const parsed = JSON.parse(raw) as SkizzenMappenSpeicher;
+          if (Array.isArray(parsed?.pages) && parsed.pages.length > 0) {
+            const norm = this.normalisiereSpeicher(parsed);
+            defaultOsZustandsClient.schreibe('user', OS_MAPPEN_STORE_KEY, norm, Date.now());
+            return norm;
+          }
+        }
       }
-      if (!folders.some((f) => f.id === 'fld-kids' || f.name.includes('Kinder'))) {
-        folders.push({ id: 'fld-kids', name: '🖍️ Kinder-Kunstwerke' });
-      }
-      const pages = parsed.pages.map((p) => ({
-        ...p,
-        paperMood: p.paperMood || ('ivory' as PapierStimmungId),
-        paperPattern: p.paperPattern || ('dots' as PapierLineaturId),
-        modus: p.modus || ('philosoph' as SkizzenModusId),
-        linkedConversationId: p.linkedConversationId ?? null,
-        myThoughts: p.myThoughts ?? '',
-        aiReflection: p.aiReflection ?? '',
-      }));
-      const aktivesBlatt = pages.find((p) => p.id === parsed.activePageId) || pages[0];
-      const geladenerSpeicher: SkizzenMappenSpeicher = {
-        folders,
-        pages,
-        activeFolderId: aktivesBlatt.folderId,
-        activePageId: aktivesBlatt.id,
-      };
-      this.spiegeleGedankenIndexAufOs(geladenerSpeicher);
-      return geladenerSpeicher;
+      return this.erstelleStartSpeicher();
     } catch {
       return this.erstelleStartSpeicher();
     }
   }
 
   public speichern(store: SkizzenMappenSpeicher): SkizzenMappenSpeicher {
-    try {
-      window.localStorage.setItem(this.speicherSchluessel, JSON.stringify(store));
-    } catch {
-      try {
-        const kompakt: SkizzenMappenSpeicher = {
-          ...store,
-          pages: store.pages.map((p, idx) =>
-            idx < store.pages.length - 24 ? { ...p, previewDataUrl: null } : p
-          ),
-        };
-        window.localStorage.setItem(this.speicherSchluessel, JSON.stringify(kompakt));
-      } catch {}
-    }
-    this.spiegeleGedankenIndexAufOs(store);
-    return store;
+    const norm = this.normalisiereSpeicher(store);
+    const now = Date.now();
+    defaultOsZustandsClient.schreibe('user', OS_MAPPEN_STORE_KEY, norm, now);
+    this.spiegeleGedankenIndexAufOs(norm);
+    return norm;
   }
 
   private spiegeleGedankenIndexAufOs(store: SkizzenMappenSpeicher): void {
@@ -130,48 +197,42 @@ export class MappenVerwaltung {
     pageId: string,
     patch: Partial<SkizzenBlatt>
   ): SkizzenMappenSpeicher {
-    return this.speichern({
+    const next: SkizzenMappenSpeicher = {
       ...store,
-      pages: store.pages.map((p) =>
-        p.id === pageId ? { ...p, ...patch, updatedAt: Date.now() } : p
-      ),
-    });
+      pages: store.pages.map((p) => (p.id === pageId ? { ...p, ...patch, updatedAt: Date.now() } : p)),
+    };
+    return this.speichern(next);
   }
 
-  /**
-   * Aktualisiert ein Blatt direkt im Hintergrund-Speicher (z. B. wenn der Roller-Chat fertig gestreamt hat)
-   */
   public hintergrundBlattPatch(
     pageId: string,
-    patchFn: (blatt: SkizzenBlatt) => Partial<SkizzenBlatt> | null
-  ): SkizzenBlatt | null {
+    updater: (blatt: SkizzenBlatt) => Partial<SkizzenBlatt>
+  ): boolean {
     const store = this.laden();
     const ziel = store.pages.find((p) => p.id === pageId);
-    if (!ziel) return null;
-    const patch = patchFn(ziel);
-    if (!patch) return ziel;
-    const next = this.blattAktualisieren(store, pageId, patch);
-    return next.pages.find((p) => p.id === pageId) || null;
+    if (!ziel) return false;
+    const patch = updater(ziel);
+    this.blattAktualisieren(store, pageId, patch);
+    return true;
   }
 
   public neuesBlattAnlegen(
     store: SkizzenMappenSpeicher,
-    folderId = store.activeFolderId,
-    stimmung: PapierStimmungId = 'ivory',
-    lineatur: PapierLineaturId = 'dots',
+    folderId: string,
+    paperMood: PapierStimmungId = 'ivory',
+    paperPattern: PapierLineaturId = 'dots',
     modus: SkizzenModusId = 'philosoph'
   ): { store: SkizzenMappenSpeicher; page: SkizzenBlatt } {
-    const anzahl = store.pages.filter((p) => p.folderId === folderId).length + 1;
-    const neu: SkizzenBlatt = {
-      id: 'pg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-      title: `Blatt ${anzahl}`,
+    const countInFolder = store.pages.filter((p) => p.folderId === folderId).length;
+    const page: SkizzenBlatt = {
+      id: `pg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: `Blatt ${countInFolder + 1}`,
       folderId,
       updatedAt: Date.now(),
       elements: [],
       bgDataUrl: null,
-      bgLayout: null,
-      paperMood: stimmung,
-      paperPattern: lineatur,
+      paperMood,
+      paperPattern,
       modus,
       linkedConversationId: null,
       myThoughts: '',
@@ -180,38 +241,37 @@ export class MappenVerwaltung {
     };
     const next: SkizzenMappenSpeicher = {
       ...store,
-      pages: [...store.pages, neu],
+      pages: [...store.pages, page],
       activeFolderId: folderId,
-      activePageId: neu.id,
+      activePageId: page.id,
     };
-    return { store: this.speichern(next), page: neu };
+    return { store: this.speichern(next), page };
   }
 
   public blattDuplizieren(
     store: SkizzenMappenSpeicher,
     pageId: string
   ): { store: SkizzenMappenSpeicher; page: SkizzenBlatt | null } {
-    const quelle = store.pages.find((p) => p.id === pageId);
-    if (!quelle) return { store, page: null };
-    const kopie: SkizzenBlatt = {
-      ...quelle,
-      id: 'pg-' + Date.now() + '-dup',
-      title: `${quelle.title} (Variante)`,
-      linkedConversationId: null,
+    const orig = store.pages.find((p) => p.id === pageId);
+    if (!orig) return { store, page: null };
+    const copy: SkizzenBlatt = {
+      ...orig,
+      id: `pg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: `${orig.title} (Kopie)`,
       updatedAt: Date.now(),
-      elements: quelle.elements.map((el) => ({
+      elements: orig.elements.map((el) => ({
         ...el,
-        id: el.id + '-c',
+        id: `${el.id}-cp`,
         points: el.points.map((pt) => ({ ...pt })),
       })),
     };
     const next: SkizzenMappenSpeicher = {
       ...store,
-      pages: [...store.pages, kopie],
-      activeFolderId: kopie.folderId,
-      activePageId: kopie.id,
+      pages: [...store.pages, copy],
+      activeFolderId: copy.folderId,
+      activePageId: copy.id,
     };
-    return { store: this.speichern(next), page: kopie };
+    return { store: this.speichern(next), page: copy };
   }
 
   public blattInMappeVerschieben(
@@ -220,54 +280,46 @@ export class MappenVerwaltung {
     zielFolderId: string
   ): SkizzenMappenSpeicher {
     if (!store.folders.some((f) => f.id === zielFolderId)) return store;
-    const nextPages = store.pages.map((p) =>
-      p.id === pageId ? { ...p, folderId: zielFolderId, updatedAt: Date.now() } : p
-    );
-    const activePage = nextPages.find((p) => p.id === store.activePageId) || nextPages[0];
-    return this.speichern({
+    const next: SkizzenMappenSpeicher = {
       ...store,
-      pages: nextPages,
-      activeFolderId: pageId === store.activePageId ? zielFolderId : activePage.folderId,
-    });
+      pages: store.pages.map((p) =>
+        p.id === pageId ? { ...p, folderId: zielFolderId, updatedAt: Date.now() } : p
+      ),
+      activeFolderId: store.activePageId === pageId ? zielFolderId : store.activeFolderId,
+    };
+    return this.speichern(next);
   }
 
   public blattLoeschen(store: SkizzenMappenSpeicher, pageId: string): SkizzenMappenSpeicher {
-    if (store.pages.length <= 1) {
-      const einziges = store.pages[0];
-      const geleert: SkizzenBlatt = {
-        ...einziges,
-        elements: [],
-        bgDataUrl: null,
-        bgLayout: null,
-        linkedConversationId: null,
-        myThoughts: '',
-        aiReflection: '',
-        previewDataUrl: null,
-        updatedAt: Date.now(),
-      };
-      return this.speichern({ ...store, pages: [geleert], activePageId: geleert.id });
+    const uebrig = store.pages.filter((p) => p.id !== pageId);
+    if (uebrig.length === 0) {
+      const neu = this.neuesBlattAnlegen(
+        { ...store, pages: [] },
+        store.activeFolderId,
+        'ivory',
+        'dots',
+        'philosoph'
+      );
+      return neu.store;
     }
-    const ziel = store.pages.find((p) => p.id === pageId);
-    const verbleibend = store.pages.filter((p) => p.id !== pageId);
-    const ordnerRef = ziel?.folderId || store.activeFolderId;
-    const gleicherOrdner = verbleibend.filter((p) => p.folderId === ordnerRef);
-    const naechstesAktiv =
+    const gleichesFach = uebrig.filter((p) => p.folderId === store.activeFolderId);
+    const ersatz =
       store.activePageId === pageId
-        ? gleicherOrdner[gleicherOrdner.length - 1] || verbleibend[verbleibend.length - 1]
-        : verbleibend.find((p) => p.id === store.activePageId) || verbleibend[0];
+        ? gleichesFach[gleichesFach.length - 1] || uebrig[uebrig.length - 1]
+        : uebrig.find((p) => p.id === store.activePageId) || uebrig[0];
     return this.speichern({
       ...store,
-      pages: verbleibend,
-      activeFolderId: naechstesAktiv.folderId,
-      activePageId: naechstesAktiv.id,
+      pages: uebrig,
+      activePageId: ersatz.id,
+      activeFolderId: ersatz.folderId,
     });
   }
 
   public mappeAnlegen(store: SkizzenMappenSpeicher, rohName: string): SkizzenMappenSpeicher {
     const clean = rohName.trim();
     if (!clean) return store;
-    const folderId = 'fld-' + Date.now();
-    const hatSymbol = (clean.codePointAt(0) ?? 0) > 0x2000;
+    const folderId = `fld-${Date.now()}`;
+    const hatSymbol = /^[\p{Emoji}]/u.test(clean);
     const folder: SkizzenMappe = { id: folderId, name: `${hatSymbol ? '' : '📁 '}${clean}` };
     const angelegt = this.neuesBlattAnlegen(
       { ...store, folders: [...store.folders, folder] },
@@ -279,12 +331,13 @@ export class MappenVerwaltung {
   public blaetterDurchsuchen(store: SkizzenMappenSpeicher, suchbegriff: string): SkizzenBlatt[] {
     const q = suchbegriff.trim().toLowerCase();
     if (!q) return store.pages;
-    return store.pages.filter((p) => {
-      if (p.title.toLowerCase().includes(q)) return true;
-      if ((p.myThoughts || '').toLowerCase().includes(q)) return true;
-      if ((p.aiReflection || '').toLowerCase().includes(q)) return true;
-      return p.elements.some((el) => (el.text || '').toLowerCase().includes(q));
-    });
+    return store.pages.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        (p.myThoughts || '').toLowerCase().includes(q) ||
+        (p.aiReflection || '').toLowerCase().includes(q) ||
+        p.elements.some((el) => (el.text || '').toLowerCase().includes(q))
+    );
   }
 }
 

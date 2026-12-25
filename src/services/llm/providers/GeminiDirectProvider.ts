@@ -1,3 +1,6 @@
+import { terminalBrueckeClient } from '../../../modules/terminalBruecke/TerminalBrueckeClient';
+function terminalAutopilotTarget() { return { target: terminalBrueckeClient.ziel, sshTarget: terminalBrueckeClient.piSsh }; }
+import { isTerminalAutopilotUnlocked } from '../../../utils/terminalAutopilotTool';
 import { defaultModelCapabilityRegistry } from '../../../core/models/ModelCapabilityRegistry';
 import type { ChatMessage, RecalledRangeMetadata } from '../../../types/chat';
 import { getFirebaseAuthHeaders } from '../../../firebase';
@@ -197,6 +200,8 @@ export class GeminiDirectProvider implements ILlmStreamProvider {
             forceImage,
             webSearchEnabled: isWebEnabled,
             projectInspectorEnabled: !isDirectImage && allowInspectorForCall,
+            terminalAutopilotEnabled: !isDirectImage && isTerminalAutopilotUnlocked(ctx.conversationId),
+            terminalTarget: terminalAutopilotTarget(),
           }),
           signal,
         });

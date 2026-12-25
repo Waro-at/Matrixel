@@ -12,6 +12,7 @@ export class StiftZeiger {
     modus: SkizzenModusId = 'philosoph'
   ): string {
     if (schiebtBlatt) return 'grabbing';
+    if (werkzeug === 'crop') return 'crosshair';
     if (werkzeug === 'select') return ueberAnklickbaremObjekt ? 'pointer' : 'grab';
     if (ueberAnklickbaremObjekt && (werkzeug === 'text' || werkzeug === 'card' || werkzeug === 'stamp')) {
       return 'grab';

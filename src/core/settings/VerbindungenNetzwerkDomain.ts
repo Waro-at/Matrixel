@@ -155,7 +155,7 @@ export class VerbindungenNetzwerkDomain {
     const standard: MatrixelNetzwerkZustand = {
       aktiverModus: 'lokal',
       heimServerUrl: 'http://192.168.0.145:3000',
-      heimRaumName: 'waro-heimat',
+      heimRaumName: 'matrixel-privat',
       heimBenutzerName: '',
       heimServerSchluessel: DEFAULT_HEIM_KEY,
       tailscaleUrl: 'http://100.122.208.56:3000',
@@ -392,7 +392,7 @@ export class VerbindungenNetzwerkDomain {
       mxPairingV1: true,
       aktiverModus: z.aktiverModus === 'tailscale' ? 'tailscale' : 'heim-server',
       heimServerUrl: z.heimServerUrl,
-      heimRaumName: z.heimRaumName || 'waro-heimat',
+      heimRaumName: z.heimRaumName || 'matrixel-privat',
       heimServerSchluessel: z.heimServerSchluessel || DEFAULT_HEIM_KEY,
       tailscaleUrl: z.tailscaleUrl,
       autoRoamingTailscale: z.autoRoamingTailscale,

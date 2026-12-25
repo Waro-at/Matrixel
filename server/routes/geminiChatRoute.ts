@@ -1,6 +1,7 @@
+import { terminalBrueckeDienst } from '../terminal/TerminalBrueckeDienst';
 import fs from 'fs';
 import path from 'path';
-import { getVaultV2Paths } from '../vaultV2Engine';
+import { getChatDbAdapter } from '../chatDb/MxChatDbRegistry.ts';
 import type { Express, Request, Response } from 'express';
 import { FunctionCallingConfigMode, ThinkingLevel, Type } from '@google/genai';
 import type { FunctionDeclaration, Part } from '@google/genai';
@@ -27,28 +28,22 @@ function loadVaultV2ArchiveForChat(
     return ramArchive;
   }
   try {
-    const v2 = getVaultV2Paths();
-    if (!fs.existsSync(v2.chatsDir)) return ramArchive;
-    const files = fs
-      .readdirSync(v2.chatsDir)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => ({ f, mtime: fs.statSync(path.join(v2.chatsDir, f)).mtimeMs }))
-      .sort((a, b) => b.mtime - a.mtime);
-
+    const db = getChatDbAdapter();
     const probes = activeMessages
       .filter((m) => m.role !== 'system' && typeof m.content === 'string' && m.content.trim().length > 12)
       .slice(0, 4)
       .map((m) => m.content.trim().slice(0, 90));
 
-    for (const item of files) {
-      const fullPath = path.join(v2.chatsDir, item.f);
-      const raw = fs.readFileSync(fullPath, 'utf8');
-      if (probes.length > 0 && !probes.some((p) => raw.includes(JSON.stringify(p).slice(1, -1)))) {
+    for (const cat of db.listCatalog()) {
+      const conv = db.loadConversation(cat.id);
+      const rawMsgs = Array.isArray(conv?.messages) ? (conv!.messages as Array<any>) : [];
+      if (rawMsgs.length === 0) continue;
+      if (
+        probes.length > 0 &&
+        !probes.some((p) => rawMsgs.some((m) => typeof m?.content === 'string' && m.content.includes(p)))
+      ) {
         continue;
       }
-      const conv = JSON.parse(raw);
-      const rawMsgs = Array.isArray(conv?.messages) ? conv.messages : [];
-      if (rawMsgs.length === 0) continue;
 
       let realCounter = 0;
       const indexedPool: ArchivedMessageInput[] = [];
@@ -99,6 +94,8 @@ export function registerGeminiChatRoute(app: Express): void {
      webSearchEnabled?: boolean;
      allowArchiveAccess?: boolean;
      projectInspectorEnabled?: boolean;
+        terminalAutopilotEnabled?: boolean;
+        terminalTarget?: { target?: 'local' | 'pi-ssh'; sshTarget?: string };
      projectId?: string;
    };
    const webSearchEnabled = body.webSearchEnabled !== false;
@@ -643,6 +640,21 @@ export function registerGeminiChatRoute(app: Express): void {
           body.thinkingLevel ?? 'MEDIUM'
         );
 
+        const terminalAutopilotEnabled = Boolean(body.terminalAutopilotEnabled);
+        const runTerminalServerDeclaration: FunctionDeclaration = {
+          name: 'run_terminal',
+          description: 'Führt einen Linux-Shell-Befehl direkt über die Matrixel-Terminal-Brücke im Autopilot aus (nur aktiv, solange der Nutzer das Terminal-Schloss für diesen Chat geöffnet hat). Niemals pkill -f oder zerstörerische Befehle ausführen!',
+          parameters: {
+            type: Type.OBJECT,
+            properties: {
+              command: { type: Type.STRING, description: 'Auszuführender Bash-Befehl (niemals pkill -f!).' },
+              cwd: { type: Type.STRING, description: 'Optionales Arbeitsverzeichnis (Standard: /home/matrixel/Matrixel).' },
+              reason: { type: Type.STRING, description: 'Kurze 1-Zeilen-Beschreibung für die Live-Timeline.' },
+            },
+            required: ['command'],
+          },
+        };
+
         const lookupKnowledgeServerDeclaration: FunctionDeclaration = {
           name: 'lookup_knowledge',
           description:
@@ -703,6 +715,9 @@ export function registerGeminiChatRoute(app: Express): void {
           const fnDecls: FunctionDeclaration[] = [];
           if (!opts?.disableTools) {
             fnDecls.push(lookupKnowledgeServerDeclaration);
+            if (terminalAutopilotEnabled) {
+              fnDecls.push(runTerminalServerDeclaration);
+            }
             fnDecls.push(delegateMusicianServerDeclaration);
             if (!opts?.disableImage && allowImageToolForModel) {
               fnDecls.push(generateImageDeclaration);
@@ -1124,12 +1139,16 @@ export function registerGeminiChatRoute(app: Express): void {
            const musicianCalls = detectedFunctionCalls.filter(
              (c) => c.name === 'delegate_to_musician'
            );
+           const terminalCalls = terminalAutopilotEnabled
+             ? detectedFunctionCalls.filter((c) => c.name === 'run_terminal')
+             : [];
            const imageCalls = detectedFunctionCalls.filter((c) => c.name === 'generate_image');
            const totalImageRequests = imageCalls.length + syntheticImageCalls.length;
 
            // Execute lookup_knowledge, recall_chat_history, project_inspector and/or generate_image calls
            if (
-             (musicianCalls.length > 0 ||
+             (terminalCalls.length > 0 ||
+               musicianCalls.length > 0 ||
                knowledgeCalls.length > 0 ||
                recallCalls.length > 0 ||
                inspectorCalls.length > 0 ||
@@ -1144,6 +1163,43 @@ export function registerGeminiChatRoute(app: Express): void {
              const functionResponseParts: Part[] = [];
              const extraMultimodalParts: Part[] = [];
              let generatedInRound = 0;
+
+             for (const call of terminalCalls) {
+               const cmd = String(call.args?.command || '').trim();
+               const cwd = typeof call.args?.cwd === 'string' && call.args.cwd.trim() ? call.args.cwd.trim() : '/home/matrixel/Matrixel';
+               const reason = typeof call.args?.reason === 'string' && call.args.reason.trim() ? call.args.reason.trim() : cmd.slice(0, 70);
+               const selbstschutz = /\bpkill\s+-f\b|\bsystemctl\s+(stop|restart)\s+matrixel\b|\bkillall\s+(-9\s+)?node\b|\brm\s+-rf\s+\/\b|\bmkfs\b|\bdd\s+if=|\bshutdown\b|\breboot\b|\bpoweroff\b/i;
+               if (!cmd || selbstschutz.test(cmd)) {
+                 functionResponseParts.push({
+                   functionResponse: {
+                     id: call.id,
+                     name: 'run_terminal',
+                     response: { ok: false, result: '⛔ Sicherheits-Airbag: Befehl im KI-Autopilot blockiert.' },
+                   },
+                 });
+                 continue;
+               }
+               const stepId = 'term-auto-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+               sendStep(stepId, '💻 Autopilot · ' + reason, 'active');
+               sendStatus('💻 Autopilot-Terminal: ' + reason);
+               const tTarget = body.terminalTarget?.target === 'pi-ssh' ? 'pi-ssh' : 'local';
+               const erg = await terminalBrueckeDienst.fuehreAus({
+                 command: cmd,
+                 cwd,
+                 jobKey: stepId,
+                 target: tTarget,
+                 sshTarget: tTarget === 'pi-ssh' ? body.terminalTarget?.sshTarget : undefined,
+               });
+               sendStep(stepId, '💻 Autopilot · ' + reason + ' (EXIT=' + (erg.exitCode ?? '?') + ')', erg.ok ? 'done' : 'error');
+               const outTxt = ((erg.stdout || '') + (erg.stderr ? '\n[STDERR]\n' + erg.stderr : '')).slice(-14000) || '(leer)';
+               functionResponseParts.push({
+                 functionResponse: {
+                   id: call.id,
+                   name: 'run_terminal',
+                   response: { ok: erg.ok, exitCode: erg.exitCode, result: outTxt },
+                 },
+               });
+             }
 
              for (const call of musicianCalls) {
                const mRole = String(call.args?.role || 'hausgeist');

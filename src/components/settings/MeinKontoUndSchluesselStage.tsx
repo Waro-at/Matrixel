@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Eye, EyeOff, KeyRound, ShieldCheck, UserCheck } from 'lucide-react';
+import { AlertTriangle, Check, Eye, EyeOff, KeyRound, RefreshCw, ShieldCheck, UserCheck } from 'lucide-react';
+import { SyncKeyRing } from '../../core/sync/SyncKeyRing';
 import {
   COSMOS_AVATARS,
   DEFAULT_USER_AVATAR,
@@ -40,8 +41,98 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
     defaultOsBenutzerDomain.holePersoenlichenSchluessel()
   );
   const [houseKey, setHouseKey] = useState(() => defaultOsBenutzerDomain.holeHausSchluessel());
-  const [showKeys, setShowKeys] = useState(false);
+  const [showPersonalKey, setShowPersonalKey] = useState(false);
+  const [showHouseKey, setShowHouseKey] = useState(false);
   const [savedToast, setSavedToast] = useState<string | null>(null);
+  const [personalKeyId, setPersonalKeyId] = useState('');
+  const [houseKeyId, setHouseKeyId] = useState('');
+  const [piSeals, setPiSeals] = useState<{
+    ok: boolean;
+    endpoint: string;
+    personal: { ownerId: string; state: string; piKeyId: string; sampleCipher: string };
+    family: { ownerId: string; state: string; piKeyId: string; sampleCipher: string };
+  } | null>(null);
+  const [personalPiEval, setPersonalPiEval] = useState<{ tone: 'ok' | 'err' | 'warn' | 'muted'; text: string }>({
+    tone: 'muted',
+    text: '🍓 Prüfe 1-TB-Pi…',
+  });
+  const [housePiEval, setHousePiEval] = useState<{ tone: 'ok' | 'err' | 'warn' | 'muted'; text: string }>({
+    tone: 'muted',
+    text: '🍓 Prüfe 1-TB-Pi…',
+  });
+
+  const loadPiSeals = async () => {
+    try {
+      const res = await fetch('/api/home-sync/v2/client-seals');
+      if (res.ok) setPiSeals(await res.json());
+    } catch {
+      setPiSeals(null);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) void loadPiSeals();
+    else {
+      setShowPersonalKey(false);
+      setShowHouseKey(false);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const pId = await SyncKeyRing.computeKeyCheckId(personalKey);
+      const hId = await SyncKeyRing.computeKeyCheckId(houseKey);
+      if (cancelled) return;
+      setPersonalKeyId(pId);
+      setHouseKeyId(hId);
+
+      const evaluateField = async (
+        pass: string,
+        localId: string,
+        seal?: { state: string; piKeyId: string; sampleCipher: string }
+      ): Promise<{ tone: 'ok' | 'err' | 'warn' | 'muted'; text: string }> => {
+        if (!piSeals || !piSeals.ok || !seal || seal.state === 'offline') {
+          return { tone: 'muted', text: '⚪ 🍓 1-TB-Pi momentan nicht erreichbar' };
+        }
+        if (seal.sampleCipher) {
+          if (!pass.trim()) {
+            return {
+              tone: 'warn',
+              text: `🔒 🍓 Pi enthält Daten ${seal.piKeyId || '(verschlüsselt)'} · Bitte Passwort eingeben`,
+            };
+          }
+          const ok = await SyncKeyRing.canDecryptSample(seal.sampleCipher, pass);
+          if (ok) {
+            return {
+              tone: 'ok',
+              text: `✅ Passt zu 🍓 1-TB-Pi (${seal.piKeyId || localId})`,
+            };
+          }
+          return {
+            tone: 'err',
+            text: `❌ Abweichung! Lokal ${localId} ≠ 🍓 1-TB-Pi ${seal.piKeyId || '(bestehende Daten)'}`,
+          };
+        }
+        if (pass.trim()) {
+          return { tone: 'ok', text: `🟢 🍓 Pi-Raum noch leer · Setzt Siegel ${localId}` };
+        }
+        return { tone: 'muted', text: '⚪ 🍓 Pi-Raum noch unversiegelt' };
+      };
+
+      const [pEv, hEv] = await Promise.all([
+        evaluateField(personalKey, pId, piSeals?.personal),
+        evaluateField(houseKey, hId, piSeals?.family),
+      ]);
+      if (!cancelled) {
+        setPersonalPiEval(pEv);
+        setHousePiEval(hEv);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [personalKey, houseKey, piSeals]);
 
   useEffect(() => {
     void defaultOsBenutzerDomain.ladeVomServer();
@@ -72,10 +163,27 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
     window.setTimeout(() => setSavedToast(null), 2000);
   };
 
-  const handleSaveTwoKeys = () => {
-    defaultOsBenutzerDomain.speichereZweiSchluessel(personalKey, houseKey);
-    setSavedToast('2-Schlüssel-Tresor aktiviert');
-    window.setTimeout(() => setSavedToast(null), 2200);
+  const hasMismatch = personalPiEval.tone === 'err';
+
+  const handleSaveTwoKeys = async (forceOverwrite = false) => {
+    defaultOsBenutzerDomain.speichereZweiSchluessel(personalKey, personalKey);
+    try {
+      await fetch('/api/home-sync/v2/local-keyring', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          personalKey,
+          houseKey: personalKey,
+          userId: activeOsUser.id,
+          forceOverwriteSeals: forceOverwrite,
+        }),
+      });
+    } catch {
+      // Browser-Fallback bleibt aktiv
+    }
+    setSavedToast('2-Schlüssel-Tresor synchronisiert');
+    void loadPiSeals();
+    window.setTimeout(() => setSavedToast(null), 2400);
   };
 
   return (
@@ -99,12 +207,7 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
                 </span>
               </div>
               <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                Aktiver Raum:{' '}
-                <strong>
-                  {osState.aktiverRaumModus === 'gemeinsam'
-                    ? '🏠 Gemeinsam (Haus-Raum)'
-                    : '👤 Nur mein persönlicher Raum'}
-                </strong>{' '}
+                Aktiver Raum: <strong>👤 Persönlicher E2EE-Tresor</strong>{' '}
                 · Sync-ID: <code className="font-mono">{defaultOsBenutzerDomain.gibEffektivenSyncRaum()}</code>
               </div>
             </div>
@@ -171,56 +274,70 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
           <div>
             <div className="flex items-center gap-2 text-sm sm:text-base font-bold text-[#1F1F1F] dark:text-white">
               <KeyRound className="w-4 h-4 text-emerald-500" />
-              <span>🔑 2-Schlüssel-E2EE (Mein Raum vs. 🏠 Gemeinsam)</span>
+              <span>🔑 Persönlicher E2EE-Tresor-Schlüssel (1-TB-Pi & Mobil-Sync)</span>
             </div>
             <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
-              Matrixel trennt dein privates Tresor-Passwort sauber vom gemeinsamen Haus-Passwort.
-              Beim Umschalten zwischen <strong>👤 Mein Raum</strong> und <strong>🏠 Gemeinsam</strong>{' '}
-              wird automatisch der passende Schlüssel geladen.
+              Dein Ende-zu-Ende-Passwort für <strong>room:matrixel-privat</strong> auf PC, 1-TB-Pi, AppImage und Android-APK. Anhand der 4-stelligen Prüf-ID (<strong>#XXXX</strong>) siehst du sofort, ob überall exakt dasselbe Passwort aktiv ist.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setShowKeys((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-lg border border-black/10 dark:border-white/15 px-2.5 py-1.5 text-xs text-[#475569] dark:text-[#CBD5E1]"
+            onClick={() => void loadPiSeals()}
+            className="inline-flex items-center gap-1 rounded-lg border border-black/10 dark:border-white/15 px-2.5 py-1.5 text-xs text-[#475569] dark:text-[#CBD5E1] hover:border-[var(--lumina-accent)]"
+            title="Raum-Siegel vom 1-TB-Pi neu prüfen"
           >
-            {showKeys ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            <span>{showKeys ? 'Verbergen' : 'Zeigen'}</span>
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>🍓 Pi-Siegel prüfen</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.05] p-3.5 space-y-1.5">
-            <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-              1. Persönlicher Schlüssel ({activeOsUser.emoji} {activeOsUser.name})
+        <div className="grid grid-cols-1 gap-4">
+          <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.05] p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                Persönlicher E2EE-Schlüssel ({activeOsUser.emoji} {activeOsUser.name})
+              </div>
+              <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-300">
+                🔑 {personalKeyId || 'Nicht gesetzt'}
+              </span>
             </div>
-            <input
-              type={showKeys ? 'text' : 'password'}
-              value={personalKey}
-              onChange={(e) => setPersonalKey(e.target.value)}
-              placeholder="Nur für deinen eigenen Raum…"
-              className="w-full rounded-xl px-3 py-2 text-xs font-mono bg-white/90 dark:bg-black/45 border border-black/12 dark:border-white/15 text-[#1F1F1F] dark:text-white"
-            />
-          </div>
-
-          <div className="rounded-2xl border border-sky-500/25 bg-sky-500/[0.05] p-3.5 space-y-1.5">
-            <div className="text-xs font-bold text-sky-700 dark:text-sky-300">
-              2. Gemeinsamer Haus-Schlüssel (🏠 Gemeinsam & P2P)
+            <div className="relative">
+              <input
+                type={showPersonalKey ? 'text' : 'password'}
+                value={personalKey}
+                onChange={(e) => setPersonalKey(e.target.value)}
+                placeholder="Nur für deinen eigenen Raum…"
+                className="w-full rounded-xl pl-3 pr-9 py-2 text-xs font-mono bg-white/90 dark:bg-black/45 border border-black/12 dark:border-white/15 text-[#1F1F1F] dark:text-white"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPersonalKey((v) => !v)}
+                title={showPersonalKey ? 'Passwort verbergen' : 'Passwort im Klartext prüfen'}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#64748B] hover:text-[#1F1F1F] dark:text-[#94A3B8] dark:hover:text-white"
+              >
+                {showPersonalKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
             </div>
-            <input
-              type={showKeys ? 'text' : 'password'}
-              value={houseKey}
-              onChange={(e) => setHouseKey(e.target.value)}
-              placeholder="Gemeinsames Passwort (z. B. Walter & Romana)…"
-              className="w-full rounded-xl px-3 py-2 text-xs font-mono bg-white/90 dark:bg-black/45 border border-black/12 dark:border-white/15 text-[#1F1F1F] dark:text-white"
-            />
+            <div
+              className={`text-[11px] font-medium ${
+                personalPiEval.tone === 'ok'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : personalPiEval.tone === 'err'
+                  ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                  : personalPiEval.tone === 'warn'
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-[#64748B] dark:text-[#94A3B8]'
+              }`}
+            >
+              {personalPiEval.text}
+            </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
             <ShieldCheck className="w-3.5 h-3.5 inline mr-1 text-emerald-500" />
-            AES-256-GCM Ende-zu-Ende · Server & Cloud sehen niemals Klartext.
+            AES-256-GCM Ende-zu-Ende · Prüf-ID #XXXX ist auf Web, C++20 & 1-TB-Pi identisch.
           </span>
           <div className="flex items-center gap-2">
             {savedToast && (
@@ -228,13 +345,24 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
                 ✓ {savedToast}
               </span>
             )}
-            <button
-              type="button"
-              onClick={handleSaveTwoKeys}
-              className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 text-xs font-semibold"
-            >
-              Schlüssel-Paar übernehmen
-            </button>
+            {hasMismatch ? (
+              <button
+                type="button"
+                onClick={() => void handleSaveTwoKeys(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 text-xs font-semibold"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Trotz Pi-Abweichung neu versiegeln</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleSaveTwoKeys(false)}
+                className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 text-xs font-semibold"
+              >
+                E2EE-Schlüssel speichern
+              </button>
+            )}
           </div>
         </div>
       </div>

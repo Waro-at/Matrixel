@@ -96,6 +96,12 @@ export class NotesBoardActionReceiptBus {
     return `<board_receipt>${JSON.stringify(payload)}</board_receipt>`;
   }
 
+  public static isLikelyImageFile(file: File | Blob): boolean {
+    if (file.type && file.type.startsWith('image/')) return true;
+    const name = 'name' in file && typeof file.name === 'string' ? file.name.toLowerCase() : '';
+    return /\.(png|jpe?g|webp|gif|bmp|svg|avif)$/i.test(name);
+  }
+
   public static async compressImageFileToWebpDataUrl(
     file: Blob,
     maxEdgePx = 960,

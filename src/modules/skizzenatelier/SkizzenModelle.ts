@@ -2,12 +2,14 @@ export type SkizzenModusId = 'kritzeln' | 'philosoph' | 'technik' | 'kind';
 
 export type SkizzenWerkzeug =
   | 'pen'
+  | 'line'
   | 'arrow'
   | 'rect'
   | 'circle'
   | 'text'
   | 'card'
   | 'stamp'
+  | 'crop'
   | 'select'
   | 'eraser';
 
@@ -22,12 +24,13 @@ export interface Punkt {
 
 export interface ZeichenElement {
   id: string;
-  tool: Exclude<SkizzenWerkzeug, 'select'>;
+  tool: Exclude<SkizzenWerkzeug, 'select' | 'crop'> | 'image' | 'fillRect';
   color: string;
   width: number;
   points: Punkt[];
   text?: string;
   fontSize?: number;
+  imageDataUrl?: string;
 }
 
 export interface HintergrundBildLayout {

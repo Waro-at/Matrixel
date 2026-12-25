@@ -7,8 +7,10 @@ import {
   type SkizzenModusId,
   type ZeichenElement,
 } from './SkizzenModelle';
+import { skizzenBildEngine, type AuswahlRechteck } from './SkizzenBildUndAusschnittEngine';
 
 export class LeinwandZeichenEngine {
+  private tinteCanvas: HTMLCanvasElement | null = null;
   public messeTextBlock(
     ctx: CanvasRenderingContext2D,
     el: ZeichenElement
@@ -53,6 +55,9 @@ export class LeinwandZeichenEngine {
     el: ZeichenElement,
     ctx: CanvasRenderingContext2D | null
   ): { x: number; y: number; width: number; height: number } {
+    if (el.tool === 'image') {
+      return skizzenBildEngine.berechneBildBox(el);
+    }
     if ((el.tool === 'text' || el.tool === 'card' || el.tool === 'stamp') && el.text && ctx) {
       const b = this.messeTextBlock(ctx, el);
       return { x: b.x, y: b.y, width: b.width, height: b.height };
@@ -65,7 +70,7 @@ export class LeinwandZeichenEngine {
       if (pt.y > maxY) maxY = pt.y;
     }
     if (!Number.isFinite(minX)) return { x: 0, y: 0, width: 0, height: 0 };
-    const pad = Math.max(6, el.width);
+    const pad = el.tool === 'rect' || el.tool === 'circle' ? 0 : Math.max(6, el.width);
     return {
       x: minX - pad,
       y: minY - pad,
@@ -74,9 +79,6 @@ export class LeinwandZeichenEngine {
     };
   }
 
-  /**
-   * Findet JEDES gezeichnete Element (Freihand-Strich, Pfeil, Rahmen, Kreis, Text, Kaertchen, Stempel) per Klick!
-   */
   public findeGetroffenesElement(
     elements: ZeichenElement[],
     pt: Punkt,
@@ -85,7 +87,7 @@ export class LeinwandZeichenEngine {
   ): number {
     for (let i = elements.length - 1; i >= 0; i--) {
       const el = elements[i];
-      if (el.tool === 'eraser') continue;
+      if (el.tool === 'eraser' || el.tool === 'fillRect') continue;
 
       if ((el.tool === 'text' || el.tool === 'card' || el.tool === 'stamp') && el.text && el.points[0]) {
         if (ctx) {
@@ -105,7 +107,12 @@ export class LeinwandZeichenEngine {
       if (nurTexte || el.points.length === 0) continue;
       const tol = Math.max(11, el.width + 7);
 
-      if (el.tool === 'pen') {
+      if (el.tool === 'image' && el.points.length >= 2) {
+        const b = skizzenBildEngine.berechneBildBox(el);
+        if (pt.x >= b.x - 6 && pt.x <= b.x + b.width + 6 && pt.y >= b.y - 6 && pt.y <= b.y + b.height + 6) {
+          return i;
+        }
+      } else if (el.tool === 'pen') {
         if (el.points.length === 1) {
           if (Math.hypot(pt.x - el.points[0].x, pt.y - el.points[0].y) <= tol) return i;
         } else {
@@ -113,7 +120,7 @@ export class LeinwandZeichenEngine {
             if (this.abstandPunktZuStrecke(pt, el.points[j], el.points[j + 1]) <= tol) return i;
           }
         }
-      } else if (el.tool === 'arrow' && el.points.length >= 2) {
+      } else if ((el.tool === 'arrow' || el.tool === 'line') && el.points.length >= 2) {
         if (this.abstandPunktZuStrecke(pt, el.points[0], el.points[el.points.length - 1]) <= tol) return i;
       } else if (el.tool === 'rect' && el.points.length >= 2) {
         const p0 = el.points[0];
@@ -170,7 +177,7 @@ export class LeinwandZeichenEngine {
 
     const luftlinie = Math.hypot(ende.x - start.x, ende.y - start.y);
     if (luftlinie / Math.max(1, pfadLaenge) > 0.89) {
-      return { ...entwurf, points: [start, ende] };
+      return { ...entwurf, tool: 'line', points: [start, ende] };
     }
 
     if (luftlinie < diag * 0.34 && boxW > 20 && boxH > 20) {
@@ -195,7 +202,8 @@ export class LeinwandZeichenEngine {
     ctx: CanvasRenderingContext2D,
     el: ZeichenElement,
     dunklesPapier: boolean,
-    markierteId?: string | null
+    markierteId?: string | null,
+    papierBgHex = '#FDFBF7'
   ): void {
     if (!el.points || el.points.length === 0) return;
     ctx.save();
@@ -212,13 +220,38 @@ export class LeinwandZeichenEngine {
       return;
     }
 
+    if (el.tool === 'fillRect' && el.points.length >= 2) {
+      const b = skizzenBildEngine.berechneBildBox(el);
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = papierBgHex;
+      ctx.fillRect(b.x, b.y, b.width, b.height);
+      ctx.restore();
+      return;
+    }
+
     ctx.globalCompositeOperation = 'source-over';
     ctx.strokeStyle = el.color;
     ctx.fillStyle = el.color;
     ctx.lineWidth = el.width;
 
-    if (el.tool === 'pen') {
+    if (el.tool === 'image' && el.points.length >= 2) {
+      const b = skizzenBildEngine.berechneBildBox(el);
+      const img = skizzenBildEngine.holeGeladenesBild(el.imageDataUrl);
+      if (img) {
+        ctx.drawImage(img, b.x, b.y, b.width, b.height);
+      } else {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
+        ctx.fillRect(b.x, b.y, b.width, b.height);
+      }
+    } else if (el.tool === 'pen') {
       this.zeichneWeicheKurve(ctx, el.points, el.width);
+    } else if (el.tool === 'line' && el.points.length >= 2) {
+      const p0 = el.points[0];
+      const p1 = el.points[el.points.length - 1];
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
     } else if (el.tool === 'arrow' && el.points.length >= 2) {
       const p0 = el.points[0];
       const p1 = el.points[el.points.length - 1];
@@ -275,19 +308,31 @@ export class LeinwandZeichenEngine {
 
     if (markierteId && markierteId === el.id) {
       const sBox = this.berechneRahmenBox(el, ctx);
-      ctx.strokeStyle = '#38BDF8';
+      ctx.strokeStyle = '#0284C7';
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 4]);
-      this.rundeBox(ctx, sBox.x - 4, sBox.y - 4, sBox.width + 8, sBox.height + 8, 10);
+      this.rundeBox(ctx, sBox.x - 4, sBox.y - 4, sBox.width + 8, sBox.height + 8, 8);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      if (el.tool === 'image' || el.tool === 'rect' || el.tool === 'circle') {
+        for (const g of skizzenBildEngine.gibSkalierGriffe(sBox)) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.strokeStyle = '#0284C7';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.rect(g.x - 5, g.y - 5, 10, 10);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
     }
     ctx.restore();
   }
 
   private zeichneTechnikMassband(ctx: CanvasRenderingContext2D, draft: ZeichenElement): void {
     if (draft.points.length < 2) return;
-    if (draft.tool !== 'rect' && draft.tool !== 'circle' && draft.tool !== 'arrow') return;
+    if (draft.tool !== 'rect' && draft.tool !== 'circle' && draft.tool !== 'arrow' && draft.tool !== 'line') return;
     const p0 = draft.points[0];
     const p1 = draft.points[draft.points.length - 1];
     const dx = Math.round(Math.abs(p1.x - p0.x));
@@ -295,7 +340,7 @@ export class LeinwandZeichenEngine {
     if (dx < 8 && dy < 8) return;
 
     let label = `${dx} × ${dy} px`;
-    if (draft.tool === 'arrow') {
+    if (draft.tool === 'arrow' || draft.tool === 'line') {
       const dist = Math.round(Math.hypot(p1.x - p0.x, p1.y - p0.y));
       const deg = Math.round((Math.atan2(p1.y - p0.y, p1.x - p0.x) * 180) / Math.PI);
       label = `${dist} px · ${deg}°`;
@@ -362,6 +407,7 @@ export class LeinwandZeichenEngine {
     paperPattern: PapierLineaturId;
     panOffset: Punkt;
     selectedId?: string | null;
+    cropRect?: AuswahlRechteck | null;
     hidePattern?: boolean;
     modus?: SkizzenModusId;
   }): void {
@@ -377,6 +423,7 @@ export class LeinwandZeichenEngine {
       paperPattern,
       panOffset,
       selectedId,
+      cropRect,
       hidePattern,
       modus,
     } = params;
@@ -388,32 +435,10 @@ export class LeinwandZeichenEngine {
     if (!ctx) return;
     const spec = PAPIER_STIMMUNGEN[paperMood] || PAPIER_STIMMUNGEN.ivory;
 
+    // Ebene 1: Papier, Lineatur & alle Hintergrund-/Foto-Objekte (geschützt vor Radiergummi!)
     ctx.globalCompositeOperation = 'source-over';
-    ctx.clearRect(0, 0, width, height);
-
-    ctx.save();
-    ctx.translate(panOffset.x, panOffset.y);
-    for (const el of elements) this.zeichneElement(ctx, el, spec.isDark, selectedId);
-    if (activeDraft) {
-      this.zeichneElement(ctx, activeDraft, spec.isDark, null);
-      if (modus === 'technik') this.zeichneTechnikMassband(ctx, activeDraft);
-    }
-    ctx.restore();
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-over';
-    if (bgImage) {
-      const natW = bgImage.naturalWidth || bgImage.width || 1;
-      const natH = bgImage.naturalHeight || bgImage.height || 1;
-      const layout =
-        bgLayout || {
-          x: 40,
-          y: 64,
-          width: Math.round(natW * Math.min(1, 1100 / natW, 720 / natH)),
-          height: Math.round(natH * Math.min(1, 1100 / natW, 720 / natH)),
-        };
-      ctx.drawImage(bgImage, layout.x + panOffset.x, layout.y + panOffset.y, layout.width, layout.height);
-    }
+    ctx.fillStyle = spec.bgHex;
+    ctx.fillRect(0, 0, width, height);
 
     if (!hidePattern && paperPattern !== 'blank') {
       const step = 24;
@@ -422,28 +447,70 @@ export class LeinwandZeichenEngine {
       if (paperPattern === 'dots') {
         ctx.fillStyle = spec.dotHex;
         for (let gx = offX; gx < width; gx += step) {
-          for (let gy = offY; gy < height; gy += step) {
-            ctx.fillRect(gx, gy, 1.6, 1.6);
-          }
+          for (let gy = offY; gy < height; gy += step) ctx.fillRect(gx, gy, 1.6, 1.6);
         }
       } else if (paperPattern === 'grid') {
         ctx.strokeStyle = spec.gridHex;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        for (let gx = offX; gx < width; gx += step) {
-          ctx.moveTo(gx, 0);
-          ctx.lineTo(gx, height);
-        }
-        for (let gy = offY; gy < height; gy += step) {
-          ctx.moveTo(0, gy);
-          ctx.lineTo(width, gy);
-        }
+        for (let gx = offX; gx < width; gx += step) { ctx.moveTo(gx, 0); ctx.lineTo(gx, height); }
+        for (let gy = offY; gy < height; gy += step) { ctx.moveTo(0, gy); ctx.lineTo(width, gy); }
         ctx.stroke();
       }
     }
 
-    ctx.fillStyle = spec.bgHex;
-    ctx.fillRect(0, 0, width, height);
+    if (bgImage) {
+      const natW = bgImage.naturalWidth || bgImage.width || 1;
+      const natH = bgImage.naturalHeight || bgImage.height || 1;
+      const scale = Math.min(1, 1100 / natW, 720 / natH);
+      const layout = bgLayout || { x: 40, y: 64, width: Math.round(natW * scale), height: Math.round(natH * scale) };
+      ctx.drawImage(bgImage, layout.x + panOffset.x, layout.y + panOffset.y, layout.width, layout.height);
+    }
+
+    ctx.save();
+    ctx.translate(panOffset.x, panOffset.y);
+    for (const el of elements) {
+      if (el.tool === 'image') this.zeichneElement(ctx, el, spec.isDark, selectedId, spec.bgHex);
+    }
+    if (activeDraft?.tool === 'image') this.zeichneElement(ctx, activeDraft, spec.isDark, null, spec.bgHex);
+    ctx.restore();
+
+    // Ebene 2: Separate Tinte-Schicht -> Radiergummi (destination-out) löscht NUR Vordergrund-Striche!
+    if (!this.tinteCanvas && typeof document !== 'undefined') this.tinteCanvas = document.createElement('canvas');
+    const inkCanvas = this.tinteCanvas;
+    const inkCtx = inkCanvas ? inkCanvas.getContext('2d') : null;
+    if (inkCanvas && inkCtx) {
+      if (inkCanvas.width !== width || inkCanvas.height !== height) {
+        inkCanvas.width = width;
+        inkCanvas.height = height;
+      }
+      inkCtx.globalCompositeOperation = 'source-over';
+      inkCtx.clearRect(0, 0, width, height);
+      inkCtx.save();
+      inkCtx.translate(panOffset.x, panOffset.y);
+      for (const el of elements) {
+        if (el.tool !== 'image') this.zeichneElement(inkCtx, el, spec.isDark, selectedId, spec.bgHex);
+      }
+      if (activeDraft && activeDraft.tool !== 'image') {
+        this.zeichneElement(inkCtx, activeDraft, spec.isDark, null, spec.bgHex);
+      }
+      inkCtx.restore();
+      ctx.drawImage(inkCanvas, 0, 0);
+    }
+
+    // Ebene 3: UI-Overlays (Technik-Maßband & Ausschnitt-Rahmen)
+    ctx.save();
+    ctx.translate(panOffset.x, panOffset.y);
+    if (activeDraft && modus === 'technik') this.zeichneTechnikMassband(ctx, activeDraft);
+    if (cropRect && cropRect.width > 3 && cropRect.height > 3) {
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.12)';
+      ctx.fillRect(cropRect.x, cropRect.y, cropRect.width, cropRect.height);
+      ctx.strokeStyle = '#0284C7';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(cropRect.x, cropRect.y, cropRect.width, cropRect.height);
+      ctx.setLineDash([]);
+    }
     ctx.restore();
   }
 
@@ -484,15 +551,10 @@ export class LeinwandZeichenEngine {
       }
     }
 
-    const effectiveBgLayout: HintergrundBildLayout | null =
-      bgImage && !bgLayout
-        ? {
-            x: 40,
-            y: 64,
-            width: Math.round((bgImage.naturalWidth || bgImage.width || 800) * Math.min(1, 1100 / Math.max(1, bgImage.naturalWidth || bgImage.width || 800), 720 / Math.max(1, bgImage.naturalHeight || bgImage.height || 600))),
-            height: Math.round((bgImage.naturalHeight || bgImage.height || 600) * Math.min(1, 1100 / Math.max(1, bgImage.naturalWidth || bgImage.width || 800), 720 / Math.max(1, bgImage.naturalHeight || bgImage.height || 600))),
-          }
-        : bgLayout;
+    const bw = Math.max(1, bgImage?.naturalWidth || bgImage?.width || 800);
+    const bh = Math.max(1, bgImage?.naturalHeight || bgImage?.height || 600);
+    const bs = Math.min(1, 1100 / bw, 720 / bh);
+    const effectiveBgLayout = bgImage && !bgLayout ? { x: 40, y: 64, width: Math.round(bw * bs), height: Math.round(bh * bs) } : bgLayout;
     if (bgImage && effectiveBgLayout) {
       if (effectiveBgLayout.x - 24 < minX) minX = Math.floor(effectiveBgLayout.x - 24);
       if (effectiveBgLayout.y - 24 < minY) minY = Math.floor(effectiveBgLayout.y - 24);
@@ -503,19 +565,7 @@ export class LeinwandZeichenEngine {
     const shiftX = minX < 0 ? -minX : 0;
     const shiftY = minY < 0 ? -minY : 0;
     const expCanvas = document.createElement('canvas');
-    this.zeichneSzene({
-      canvas: expCanvas,
-      width: maxX + shiftX,
-      height: maxY + shiftY,
-      elements,
-      activeDraft: null,
-      bgImage,
-      bgLayout: effectiveBgLayout,
-      paperMood,
-      paperPattern: 'blank',
-      panOffset: { x: shiftX, y: shiftY },
-      hidePattern: true,
-    });
+    this.zeichneSzene({ canvas: expCanvas, width: maxX + shiftX, height: maxY + shiftY, elements, activeDraft: null, bgImage, bgLayout: effectiveBgLayout, paperMood, paperPattern: 'blank', panOffset: { x: shiftX, y: shiftY }, hidePattern: true });
     return expCanvas;
   }
 

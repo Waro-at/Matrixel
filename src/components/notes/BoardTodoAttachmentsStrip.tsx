@@ -1,13 +1,14 @@
 import { Capacitor } from '@capacitor/core';
 import { defaultMxDateiDialog } from '../../modules/fileManager/MxDateiDialog';
 import React, { useRef } from 'react';
-import { ImagePlus, X } from 'lucide-react';
+import { ImagePlus, Palette, X } from 'lucide-react';
 import type { TodoImageAttachment } from '../../services/notesTodoStorage';
 
 export interface BoardTodoAttachmentsStripProps {
   attachments?: TodoImageAttachment[];
   showUploadButton?: boolean;
   onAttachFile?: (file: File) => void;
+  onOpenSketchPicker?: () => void;
   onRemoveAttachment?: (attachmentId: string) => void;
   onPreviewAttachment?: (attachment: TodoImageAttachment) => void;
 }
@@ -16,6 +17,7 @@ export const BoardTodoAttachmentsStrip: React.FC<BoardTodoAttachmentsStripProps>
   attachments,
   showUploadButton = false,
   onAttachFile,
+  onOpenSketchPicker,
   onRemoveAttachment,
   onPreviewAttachment,
 }) => {
@@ -82,7 +84,7 @@ export const BoardTodoAttachmentsStrip: React.FC<BoardTodoAttachmentsStripProps>
                 .openFile({
                   title: 'Bild an Aufgabe anhängen',
                   initialDir: 'Screenshots',
-                  acceptExtensions: ['.png', '.jpg', '.jpeg', '.webp'],
+                  acceptExtensions: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg'],
                 })
                 .then((r) => {
                   if (r?.file) onAttachFile(r.file);
@@ -94,6 +96,17 @@ export const BoardTodoAttachmentsStrip: React.FC<BoardTodoAttachmentsStripProps>
             <ImagePlus className="w-3.5 h-3.5" />
             <span>Bild anhängen</span>
           </button>
+          {onOpenSketchPicker && (
+            <button
+              type="button"
+              onClick={onOpenSketchPicker}
+              title="Fertige Zeichnung direkt aus deinen Skizzenbrett-Mappen als WebP anhängen"
+              className="mx-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium bg-[var(--lumina-bg)] text-[var(--lumina-text-muted)] hover:text-[var(--lumina-text)] transition-colors cursor-pointer"
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span>Skizzenbrett</span>
+            </button>
+          )}
         </>
       )}
     </div>

@@ -85,28 +85,7 @@ import {
   isE2EEEncryptedValue,
   isE2EELockedPlaceholder,
 } from './cryptoService';
-import {
-  batchSetConversationsCategoryInCloudSupabase,
-  deleteConversationInCloudSupabase,
-  deleteMessagesInCloudSupabase,
-  fetchAllRemainingOlderMessagesSupabase,
-  fetchConversationMessagesDeltaOnceSupabase,
-  fetchConversationMessagesOnceSupabase,
-  fetchConversationsOnceSupabase,
-  fetchOlderConversationMessagesSupabase,
-  renameConversationInCloudSupabase,
-  saveConversationMemoryToCloudSupabase,
-  saveConversationSettingsToCloudSupabase,
-  saveTurnMessageToCloudSupabase,
-  setConversationCategoryInCloudSupabase,
-  subscribeConversationMessagesSupabase,
-  subscribeConversationsSupabase,
-  toggleArchiveConversationInCloudSupabase,
-  togglePinConversationInCloudSupabase,
-  uploadCompleteConversationToSupabase,
-  saveNotesTodoBoardToSupabase,
-  fetchNotesTodoBoardFromSupabase,
-} from './supabaseChatSync';
+import { defaultChatSyncProviderRouter } from './syncProviders/ChatSyncProviderRouter';
 
 export {
   clearConversationSyncWatermark,
@@ -638,7 +617,7 @@ export async function fetchConversationsOnce(uid: string): Promise<CloudConversa
   const provider = getSyncProvider();
   if (provider === 'none' || provider === 'p2p') return [];
   if (provider === 'supabase') {
-    return fetchConversationsOnceSupabase(uid);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().fetchConversationsOnce(uid);
   }
   if (!db) return [];
   if (isFirestoreQuotaMuted()) {
@@ -682,7 +661,7 @@ export function subscribeConversations(
   const provider = getSyncProvider();
   if (provider === 'none' || provider === 'p2p') return () => {};
   if (provider === 'supabase') {
-    return subscribeConversationsSupabase(uid, onUpdate, onError);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().subscribeConversations(uid, onUpdate, onError);
   }
   if (!db) return () => {};
   if (isFirestoreQuotaMuted()) {
@@ -788,7 +767,7 @@ export function subscribeConversationMessages(
   const provider = getSyncProvider();
   if (provider === 'none' || provider === 'p2p') return () => {};
   if (provider === 'supabase') {
-    return subscribeConversationMessagesSupabase(uid, conversationId, options, onDelta, onError);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().subscribeConversationMessages(uid, conversationId, options, onDelta, onError);
   }
   if (!db) return () => {};
   if (isFirestoreQuotaMuted()) {
@@ -1012,7 +991,7 @@ export async function fetchConversationMessagesDeltaOnce(
     return { mode: 'delta_append', upserted: [], removedIds: [] };
   }
   if (provider === 'supabase') {
-    return fetchConversationMessagesDeltaOnceSupabase(uid, conversationId, options);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().fetchConversationMessagesDeltaOnce(uid, conversationId, options);
   }
   if (!db) {
     return { mode: 'delta_append', upserted: [], removedIds: [] };
@@ -1146,7 +1125,7 @@ export async function fetchOlderConversationMessages(
   const provider = getSyncProvider();
   if (provider === 'none' || provider === 'p2p') return { messages: [], hasMoreOlder: false };
   if (provider === 'supabase') {
-    return fetchOlderConversationMessagesSupabase(uid, conversationId, fallbackBeforeMs, pageSize);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().fetchOlderConversationMessages(uid, conversationId, fallbackBeforeMs, pageSize);
   }
   if (!db) return { messages: [], hasMoreOlder: false };
   if (isFirestoreQuotaMuted()) {
@@ -1241,7 +1220,7 @@ export async function fetchAllRemainingOlderMessages(
   const provider = getSyncProvider();
   if (provider === 'none' || provider === 'p2p') return [];
   if (provider === 'supabase') {
-    return fetchAllRemainingOlderMessagesSupabase(uid, conversationId, fallbackBeforeMs);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().fetchAllRemainingOlderMessages(uid, conversationId, fallbackBeforeMs);
   }
   const accumulated: ChatMessage[] = [];
   let currentFallbackMs = fallbackBeforeMs;
@@ -1268,7 +1247,7 @@ export async function fetchConversationMessagesOnce(
   const provider = getSyncProvider();
   if (provider === 'none' || provider === 'p2p') return [];
   if (provider === 'supabase') {
-    return fetchConversationMessagesOnceSupabase(uid, conversationId);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().fetchConversationMessagesOnce(uid, conversationId);
   }
   if (!db) return [];
   if (isFirestoreQuotaMuted()) {
@@ -1332,7 +1311,7 @@ export async function fetchConversationMessagesFromProvider(
 ): Promise<ChatMessage[]> {
   if (!uid || !conversationId) return [];
   if (sourceProvider === 'supabase') {
-    return fetchConversationMessagesOnceSupabase(uid, conversationId);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().fetchConversationMessagesOnce(uid, conversationId);
   }
   if (!db || isFirestoreQuotaMuted()) return [];
   const firestore = db;
@@ -1386,7 +1365,7 @@ export async function saveTurnMessageToCloud(params: {
 }): Promise<void> {
   if (isSyncBlockedByCircuitBreaker()) return;
   if (getSyncProvider() === 'supabase') {
-    return saveTurnMessageToCloudSupabase(params);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().saveTurnMessage(params);
   }
 
   const firestore = requireDb();
@@ -1742,7 +1721,7 @@ export async function togglePinConversationInCloud(
 ): Promise<void> {
   if (isSyncBlockedByCircuitBreaker()) return;
   if (getSyncProvider() === 'supabase') {
-    return togglePinConversationInCloudSupabase(uid, conversationId, pinned);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().togglePinConversation(uid, conversationId, pinned);
   }
   const firestore = requireDb();
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
@@ -1768,7 +1747,7 @@ export async function setConversationCategoryInCloud(
 ): Promise<void> {
   if (isSyncBlockedByCircuitBreaker()) return;
   if (getSyncProvider() === 'supabase') {
-    return setConversationCategoryInCloudSupabase(uid, conversationId, category);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().setConversationCategory(uid, conversationId, category);
   }
   const firestore = requireDb();
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
@@ -1794,7 +1773,7 @@ export async function batchSetConversationsCategoryInCloud(
 ): Promise<void> {
   if (isSyncBlockedByCircuitBreaker()) return;
   if (getSyncProvider() === 'supabase') {
-    return batchSetConversationsCategoryInCloudSupabase(uid, conversationIds, category);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().batchSetConversationsCategory(uid, conversationIds, category);
   }
   const firestore = requireDb();
   const uniqueIds = Array.from(new Set(conversationIds)).filter(Boolean);
@@ -1831,7 +1810,7 @@ export async function toggleArchiveConversationInCloud(
 ): Promise<void> {
   if (isSyncBlockedByCircuitBreaker()) return;
   if (getSyncProvider() === 'supabase') {
-    return toggleArchiveConversationInCloudSupabase(uid, conversationId, archived, archivedAt);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().toggleArchiveConversation(uid, conversationId, archived, archivedAt);
   }
   const firestore = requireDb();
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
@@ -1860,7 +1839,7 @@ export async function renameConversationInCloud(
 ): Promise<void> {
   if (isSyncBlockedByCircuitBreaker()) return;
   if (getSyncProvider() === 'supabase') {
-    return renameConversationInCloudSupabase(uid, conversationId, title, profileId);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().renameConversation(uid, conversationId, title, profileId);
   }
   const firestore = requireDb();
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
@@ -1898,7 +1877,7 @@ export async function deleteMessagesInCloud(
 ): Promise<void> {
   if (isSyncBlockedByCircuitBreaker()) return;
   if (getSyncProvider() === 'supabase') {
-    return deleteMessagesInCloudSupabase(uid, conversationId, messageIds, nextMessageCount);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().deleteMessages(uid, conversationId, messageIds, nextMessageCount);
   }
   const firestore = requireDb();
   const uniqueIds = Array.from(new Set(messageIds)).filter((id) => Boolean(id));
@@ -1949,7 +1928,7 @@ export async function deleteConversationInCloud(
 ): Promise<void> {
   if (isSyncBlockedByCircuitBreaker()) return;
   if (getSyncProvider() === 'supabase') {
-    return deleteConversationInCloudSupabase(uid, conversationId);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().deleteConversation(uid, conversationId);
   }
   const firestore = requireDb();
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
@@ -1992,7 +1971,7 @@ export async function saveConversationMemoryToCloud(
 ): Promise<void> {
   if (isSyncBlockedByCircuitBreaker()) return;
   if (getSyncProvider() === 'supabase') {
-    return saveConversationMemoryToCloudSupabase(uid, conversationId, memory);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().saveConversationMemory(uid, conversationId, memory);
   }
   const firestore = requireDb();
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
@@ -2037,7 +2016,7 @@ export async function saveConversationSettingsToCloud(
 ): Promise<void> {
   if (isSyncBlockedByCircuitBreaker()) return;
   if (getSyncProvider() === 'supabase') {
-    return saveConversationSettingsToCloudSupabase(uid, conversationId, convSettings);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().saveConversationSettings(uid, conversationId, convSettings);
   }
   const firestore = requireDb();
   const safeConvId = toSafeFirestoreId(conversationId, 'chat');
@@ -2385,7 +2364,7 @@ export async function transferAllConversationsToCloud(
       : conv.messages;
 
     if (provider === 'supabase') {
-      await uploadCompleteConversationToSupabase(uid, conv, messagesToUpload);
+      await defaultChatSyncProviderRouter.resolveActiveProvider().uploadCompleteConversation(uid, conv, messagesToUpload);
     } else {
       await uploadCompleteConversationToFirebase(uid, conv, messagesToUpload);
     }
@@ -2424,7 +2403,7 @@ export async function saveNotesTodoBoardToCloud(
   const provider = getSyncProvider();
   if (provider === 'none' || provider === 'p2p') return;
   if (provider === 'supabase') {
-    return saveNotesTodoBoardToSupabase(uid, rawJsonPayload, updatedAt);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().saveNotesTodoBoard(uid, rawJsonPayload, updatedAt);
   }
   const firestore = requireDb();
   if (!rawJsonPayload || isE2EELockedPlaceholder(rawJsonPayload)) return;
@@ -2466,7 +2445,7 @@ export async function fetchNotesTodoBoardFromCloud(
     return { payload: null, locked: false, updatedAt: 0 };
   }
   if (provider === 'supabase') {
-    return fetchNotesTodoBoardFromSupabase(uid);
+    return defaultChatSyncProviderRouter.resolveActiveProvider().fetchNotesTodoBoard(uid);
   }
   if (!db) return { payload: null, locked: false, updatedAt: 0 };
   if (isFirestoreQuotaMuted()) {
@@ -2497,4 +2476,13 @@ export async function fetchNotesTodoBoardFromCloud(
     handleFirestoreError(error, OperationType.GET, path);
     return { payload: null, locked: false, updatedAt: 0 };
   }
+}
+
+export function fetchAttachmentFromActiveSyncVault(params: {
+  uid: string;
+  conversationId: string;
+  attachmentId: string;
+  messageId?: string;
+}): Promise<{ mimeType: string; dataBase64: string; name?: string } | null> {
+  return defaultChatSyncProviderRouter.resolveActiveProvider().fetchAttachmentFromVault(params);
 }

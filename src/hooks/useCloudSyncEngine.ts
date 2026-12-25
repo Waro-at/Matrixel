@@ -93,7 +93,7 @@ import {
   fetchNotesTodoBoardFromCloud,
 } from '../services/chatSync';
 import { defaultLocalVaultBootGate } from '../core/sync/LocalVaultBootGate';
-import { defaultHeimSyncDeltaCache } from '../core/sync/HeimSyncDeltaCache';
+import { defaultChatSyncProviderRouter } from '../services/syncProviders/ChatSyncProviderRouter';
 import {
   hasEncryptedOrLockedPrefix,
   hydrateE2EEPersistentStorage,
@@ -701,8 +701,9 @@ export function useCloudSyncEngine({
         if (pendingLocalIdsRef.current.has(c.id)) return true;
         if (activeTurnRef.current?.conversationId === c.id) return true;
         // Heim-Sync Tombstone-Gesetz: Gelöscht wird NUR bei echtem Server-Tombstone!
-        if (defaultHeimSyncDeltaCache.istAktivFuerOwner(uid)) {
-          return !defaultHeimSyncDeltaCache.wurdeKonversationGeloescht(uid, safeId, c.updatedAt);
+        const activeSyncProvider = defaultChatSyncProviderRouter.resolveActiveProvider();
+        if (activeSyncProvider.isActiveForOwner(uid)) {
+          return !activeSyncProvider.wasConversationDeletedOnServer(uid, safeId, c.updatedAt);
         }
         if (!meta?.fromCache && prevKnownRemoteIds?.has(safeId)) {
           return false;

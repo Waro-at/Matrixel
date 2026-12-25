@@ -33,7 +33,7 @@ export class SkizzenModusKatalog {
       standardLineatur: 'dots',
       standardStaerke: 6,
       standardFarbe: '#0F172A',
-      sichtbareWerkzeuge: ['pen', 'arrow', 'rect', 'circle', 'text', 'card', 'select', 'eraser'],
+      sichtbareWerkzeuge: ['pen', 'line', 'arrow', 'rect', 'circle', 'text', 'card', 'crop', 'select', 'eraser'],
       stempel: ['①', '②', '③', '?', '!', '⚡', '★', '✅'],
       rollerKnopfText: '💡 Ideen im Roller zusammenfassen',
       baueRollerPrompt: (titel, mappe, gedanken) =>
@@ -55,7 +55,7 @@ export class SkizzenModusKatalog {
       standardLineatur: 'dots',
       standardStaerke: 6,
       standardFarbe: '#1E293B',
-      sichtbareWerkzeuge: ['pen', 'arrow', 'rect', 'circle', 'text', 'card', 'select', 'eraser'],
+      sichtbareWerkzeuge: ['pen', 'line', 'arrow', 'rect', 'circle', 'text', 'card', 'crop', 'select', 'eraser'],
       stempel: ['☯', '★', '∞', '①', '②', '③', '?', '!'],
       rollerKnopfText: '✨ Im Roller philosophieren & spiegeln',
       baueRollerPrompt: (titel, mappe, gedanken) =>
@@ -80,7 +80,7 @@ export class SkizzenModusKatalog {
       standardLineatur: 'grid',
       standardStaerke: 3,
       standardFarbe: '#38BDF8',
-      sichtbareWerkzeuge: ['pen', 'arrow', 'rect', 'circle', 'text', 'card', 'select', 'eraser'],
+      sichtbareWerkzeuge: ['pen', 'line', 'arrow', 'rect', 'circle', 'text', 'card', 'crop', 'select', 'eraser'],
       stempel: ['⚙️', '⚡', '🗄️', '🔒', '①', '②', '③', '✅'],
       rollerKnopfText: '🛠️ Im Roller technisch analysieren',
       baueRollerPrompt: (titel, mappe, gedanken) =>
@@ -105,7 +105,7 @@ export class SkizzenModusKatalog {
       standardLineatur: 'blank',
       standardStaerke: 12,
       standardFarbe: '#EF4444',
-      sichtbareWerkzeuge: ['pen', 'circle', 'select', 'eraser'],
+      sichtbareWerkzeuge: ['pen', 'line', 'circle', 'select', 'eraser'],
       stempel: ['🌟', '🦋', '🚀', '🐱', '🌈', '❤️', '👑', '🦖'],
       rollerKnopfText: '🧚 Geschichte zu meinem Bild erzählen!',
       baueRollerPrompt: (titel, _mappe, gedanken) =>
