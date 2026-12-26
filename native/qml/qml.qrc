@@ -24,6 +24,8 @@
         <file>OsFensterDragOverlay.qml</file>
         <file>OsLauflichtOverlay.qml</file>
         <file>OsDesktopGridHost.qml</file>
+        <file>components/MxDockedWindowSeams.qml</file>
+        <file>components/MxFullStageSplitSeam.qml</file>
         <file>NativeSettingsWorkspace.qml</file>
         <file>OsQuickControlPopover.qml</file>
         <file>NativeChatWorkspace.qml</file>
@@ -38,6 +40,10 @@
         <file>FileManagerView.qml</file>
         <file>FileManagerPane.qml</file>
         <file>SketchStudioView.qml</file>
+        <file>sketch/SketchActionOverlays.qml</file>
+        <file>sketch/SketchMappenDrawer.qml</file>
+        <file>sketch/SketchColorWheelPopup.qml</file>
+        <file>SketchSammelmappeDrawer.qml</file>
         <file>NotesAndSyncView.qml</file>
         <file>MxModelSelectorOverlay.qml</file>
         <file>MxNativeFileDialogOverlay.qml</file>
@@ -99,5 +105,37 @@
         <file>assets/matrixel-owl.png</file>
         <file>SystemMenuCapsuleView.qml</file>
         <file>SystemMenuCompassPane.qml</file>
+        <file>components/MxCheckBox.qml</file>
+        <file>components/MxSlider.qml</file>
+        <file>notes/NotesBoardCategoryBar.qml</file>
+        <file>TodosCapsuleView.qml</file>
+        <file>PinwandCapsuleView.qml</file>
+        <file>chat/ChatPearlRail.qml</file>
+        <file>chat/ChatStatusNoticePill.qml</file>
+        <file>chat/ChatMessageFooterAndMedia.qml</file>
+        <file>chat/ChatComposerGuardBanners.qml</file>
+        <file>ManualCapsuleView.qml</file>
+        <file>settings/RechtschreibungStage.qml</file>
+        <file>chat/ChatSpellStrip.qml</file>
+            <file>components/MxVectorPaths.js</file>
+            <file>GalleryCapsuleView.qml</file>
+        <file>components/MxRasterIcon.qml</file>
+        <file>icons/sketch-atelier/pen.png</file>
+        <file>icons/sketch-atelier/marker.png</file>
+        <file>icons/sketch-atelier/brush.png</file>
+        <file>icons/sketch-atelier/eraser.png</file>
+        <file>icons/sketch-atelier/pipette.png</file>
+        <file>icons/sketch-atelier/palette.png</file>
+        <file>icons/sketch-atelier/line.png</file>
+        <file>icons/sketch-atelier/arrow.png</file>
+        <file>icons/sketch-atelier/rect.png</file>
+        <file>icons/sketch-atelier/circle.png</file>
+        <file>icons/sketch-atelier/text.png</file>
+        <file>icons/sketch-atelier/card.png</file>
+        <file>icons/sketch-atelier/select.png</file>
+        <file>icons/sketch-atelier/crop.png</file>
+        <file>icons/sketch-atelier/layers.png</file>
+        <file>icons/sketch-atelier/add-image.png</file>
+        <file>sketch/SketchSettingsBar.qml</file>
     </qresource>
 </RCC>

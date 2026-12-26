@@ -84,6 +84,10 @@ void MxWindowBase::triggerBeadDoubleClick() {
 
 void MxWindowBase::beginSceneDrag(qreal sceneX, qreal sceneY) {
     if (!m_dragEnabled) return;
+    if (m_gridManaged && s_grid && !s_grid->draggingInstanceId().isEmpty()
+        && s_grid->draggingInstanceId() != m_windowId) {
+        return;
+    }
     m_pressScene = QPointF(sceneX, sceneY);
     if (m_dragOffsetX != 0.0 || m_dragOffsetY != 0.0) {
         m_dragOffsetX = 0.0;

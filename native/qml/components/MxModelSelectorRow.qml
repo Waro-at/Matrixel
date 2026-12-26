@@ -188,9 +188,7 @@ ColumnLayout {
                         cursorShape: rowRoot.pinEnabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
                         onClicked: if (rowRoot.pinEnabled) rowRoot.togglePinRequested()
                     }
-                    ToolTip.visible: pinArea.containsMouse
-                    ToolTip.delay: rowRoot.tipDelay
-                    ToolTip.text: rowRoot.tr("modelSelector.pinTip")
+                    
                 }
 
                 Rectangle {
@@ -213,9 +211,7 @@ ColumnLayout {
                         cursorShape: rowRoot.favoriteEnabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
                         onClicked: if (rowRoot.favoriteEnabled) rowRoot.toggleFavoriteRequested()
                     }
-                    ToolTip.visible: favArea.containsMouse
-                    ToolTip.delay: rowRoot.tipDelay
-                    ToolTip.text: rowRoot.tr("modelSelector.favoriteTip")
+                    
                 }
             }
         }

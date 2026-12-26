@@ -161,6 +161,8 @@ Item {
                             id: optMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            onEntered: { if (!optEn && (modelData.disabledTip || "").length > 0) Design.showGlobalTooltip(optMouse, modelData.disabledTip); }
+                            onExited: Design.hideGlobalTooltip()
                             cursorShape: optEn ? Qt.PointingHandCursor : Qt.ForbiddenCursor
                             onClicked: {
                                 if (!optEn) return;
@@ -171,9 +173,7 @@ Item {
                             }
                         }
 
-                        ToolTip.visible: optMouse.containsMouse && !optEn && (modelData.disabledTip || "").length > 0
-                        ToolTip.delay: WinCfg.tooltipDelayMs
-                        ToolTip.text: modelData.disabledTip || ""
+                        
                     }
                 }
             }

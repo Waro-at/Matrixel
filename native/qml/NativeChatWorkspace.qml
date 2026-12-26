@@ -8,6 +8,7 @@ MxCard {
     id: chatRoot
     property bool sidebarVisible: true
     property bool embeddedInSnapDock: false
+    property string staffeleiImagePath: ""
     signal openModelSelectorRequested()
     signal openFilePickerRequested()
     signal openSketchRequested()
@@ -115,6 +116,14 @@ MxCard {
         }
         function onActiveConversationChanged() {
             Qt.callLater(function() { msgList.positionViewAtEnd(); });
+        }
+        function onAssistantReplyCompleted(cleanTxt) {
+            if (AiEngine.autoReadAloud && cleanTxt.length > 0) VoiceTig.speakText(cleanTxt);
+        }
+        function onBoardActionReceived(actType, catName, titleTxt, descTxt) {
+            if (catName && catName.length > 0) NotesSync.selectCategoryByName(catName);
+            if (actType === "add_todo" && titleTxt.length > 0) NotesSync.addTodo(titleTxt, descTxt, false);
+            else if (actType === "add_note" && titleTxt.length > 0) NotesSync.addNote(titleTxt, descTxt, "amber");
         }
     }
 
@@ -271,13 +280,23 @@ MxCard {
                     delegate: Item {
                         id: msgRow
                         width: msgList.width
+                        readonly property bool isNotice: model.role === "notice"
                         readonly property bool isUser: model.role === "user"
-                        readonly property var blocks: chatRoot.splitMarkdownBlocks(model.content)
+                        readonly property var blocks: isNotice ? [] : chatRoot.splitMarkdownBlocks(model.content)
                         property bool showThoughts: false
-                        height: bubbleCard.implicitHeight
+                        height: isNotice ? noticePill.implicitHeight : bubbleCard.implicitHeight
+
+                        ChatStatusNoticePill {
+                            id: noticePill
+                            visible: msgRow.isNotice
+                            width: msgRow.width
+                            noticeText: model.content
+                            noticeKind: model.modelLabel
+                        }
 
                         MxCard {
                             id: bubbleCard
+                            visible: !msgRow.isNotice
                             width: Math.min(msgRow.width * 0.92, 920)
                             anchors.right: msgRow.isUser ? parent.right : undefined
                             anchors.left: msgRow.isUser ? undefined : parent.left
@@ -391,6 +410,14 @@ MxCard {
                                     }
                                 }
 
+                                ChatMessageFooterAndMedia {
+                                    Layout.fillWidth: true
+                                    aboveProse: true
+                                    boardReceipt: model.boardReceipt || ""
+                                    imagePath: model.imagePath || ""
+                                    onOpenStaffeleiRequested: function(p) { chatRoot.staffeleiImagePath = p; }
+                                }
+
                                 // Gerenderte Blöcke: Markdown-Prosa, Tabellen & interaktive Codeblöcke
                                 Repeater {
                                     model: msgRow.blocks
@@ -399,6 +426,25 @@ MxCard {
                                         property var seg: modelData
                                         sourceComponent: modelData.kind === "code" ? codeComp
                                                        : (modelData.kind === "table" ? tableComp : proseComp)
+                                    }
+                                }
+
+                                ChatMessageFooterAndMedia {
+                                    Layout.fillWidth: true
+                                    aboveProse: false
+                                    isUser: msgRow.isUser
+                                    msgId: model.msgId || ""
+                                    contentText: model.content || ""
+                                    timeLabel: model.timeLabel || ""
+                                    modelLabel: model.modelLabel || ""
+                                    tokenStats: model.tokenStats || ""
+                                    tokPerSec: model.tokPerSec || ""
+                                    durationSec: model.durationSec || ""
+                                    onSecondOpinionRequested: function(txt) {
+                                        secondOpinionBanner.replyText = "";
+                                        secondOpinionBanner.waitingReply = true;
+                                        Orchester.delegateScoreSheet("baumeister",
+                                            "Prüfe diese Antwort kritisch in 4 Stichpunkten auf Deutsch:", txt);
                                     }
                                 }
                             }
@@ -445,59 +491,14 @@ MxCard {
                     }
                 }
 
-                // RECHTE PERLEN-NAVIGATIONSLEISTE (O(1) Sprung an jede Stelle!)
-                MxCard {
-                    visible: msgList.count > 1
-                    Layout.preferredWidth: 26
-                    Layout.alignment: Qt.AlignVCenter
-                    surfaceRole: true
-                    padding: 4
-                    implicitHeight: pearlCol.implicitHeight + 8
-
-                    ColumnLayout {
-                        id: pearlCol
-                        width: parent.width
-                        spacing: 5
-
-                        MxButton {
-                            compact: true
-                            variant: "ghost"
-                            iconText: "↑"
-                            tooltip: "Zum Gesprächsanfang springen"
-                            onClicked: msgList.positionViewAtBeginning()
-                        }
-
-                        Repeater {
-                            model: Math.min(12, msgList.count)
-                            delegate: Rectangle {
-                                Layout.alignment: Qt.AlignHCenter
-                                width: 8
-                                height: 8
-                                radius: 4
-                                color: (index % 2 === 0) ? Design.accent : Design.textMuted
-                                opacity: pearlMouse.containsMouse ? 1.0 : 0.65
-
-                                MouseArea {
-                                    id: pearlMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        var targetIdx = Math.min(msgList.count - 1, Math.floor((index / Math.max(1, Math.min(12, msgList.count) - 1)) * (msgList.count - 1)));
-                                        msgList.positionViewAtIndex(targetIdx, ListView.Beginning);
-                                    }
-                                }
-                            }
-                        }
-
-                        MxButton {
-                            compact: true
-                            variant: "ghost"
-                            iconText: "↓"
-                            tooltip: "Ans aktuelle Gesprächsende springen"
-                            onClicked: msgList.positionViewAtEnd()
-                        }
-                    }
+                // EINHEITLICHE RECHTE PERLEN- & NAVIGATIONSSÄULE (0 Überlappungen!)
+                ChatPearlRail {
+                    visible: msgList.count > 0
+                    Layout.fillHeight: true
+                    Layout.topMargin: 8
+                    Layout.bottomMargin: 8
+                    targetList: msgList
+                    messagesModel: AiEngine.messages
                 }
             }
 
@@ -507,6 +508,67 @@ MxCard {
                 onOpenModelSelectorRequested: chatRoot.openModelSelectorRequested()
                 onOpenFilePickerRequested: chatRoot.openFilePickerRequested()
                 onOpenSketchRequested: chatRoot.openSketchRequested()
+                onOpenMemoryRequested: DesktopGrid.spawnCapsule("memory", "KI-Gedächtnis", "🧠", "", false)
+                onOpenArchiveRequested: {
+                    AiEngine.sidebarViewMode = "archive";
+                    DesktopGrid.summonOrToggleChatMenuLeft();
+                }
+            }
+        }
+    }
+
+    // 🖼️ STAFFELEI-LEUCHTTISCH-VOLLANSICHT FÜR CHAT-BILDER
+    Rectangle {
+        visible: chatRoot.staffeleiImagePath.length > 0
+        anchors.fill: parent
+        z: 90
+        color: Qt.rgba(0.03, 0.05, 0.08, 0.88)
+        radius: Design.radiusCard
+
+        MouseArea { anchors.fill: parent; onClicked: chatRoot.staffeleiImagePath = "" }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 14
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    text: "🖼️ Staffelei: " + chatRoot.staffeleiImagePath.split("/").pop()
+                    color: "#FFFFFF"
+                    font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Bold
+                    elide: Text.ElideMiddle
+                }
+                MxButton {
+                    compact: true; variant: "primary"; label: "✏️ Ins Skizzenbrett"
+                    onClicked: {
+                        var p = chatRoot.staffeleiImagePath;
+                        chatRoot.staffeleiImagePath = "";
+                        SketchStudio.importBackgroundImage(p);
+                        DesktopGrid.spawnCapsule("sketch", "Skizzen-Brett", "🎨", "", false);
+                    }
+                }
+                MxButton {
+                    compact: true; variant: "secondary"; label: "⬇️ Speichern"
+                    onClicked: {
+                        var dst = AiEngine.saveChatImageToPictures(chatRoot.staffeleiImagePath);
+                        StageCtrl.showOsToast("💾 Bild gespeichert: " + dst);
+                    }
+                }
+                MxButton {
+                    compact: true; variant: "danger"; label: "✕ Schließen"
+                    onClicked: chatRoot.staffeleiImagePath = ""
+                }
+            }
+
+            Image {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                fillMode: Image.PreserveAspectFit
+                source: chatRoot.staffeleiImagePath.length > 0 ? ("file://" + chatRoot.staffeleiImagePath) : ""
             }
         }
     }

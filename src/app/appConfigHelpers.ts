@@ -53,6 +53,8 @@ import {
   type DefaultAiConfig,
 } from '../constants/defaultAi';
 import { translateGlobal, useTranslation } from '../i18n/LanguageContext';
+import { modelRegistry } from '../core/models/ModelRegistry';
+import { defaultKiOrchesterRegistry } from '../core/orchester/KiOrchesterRegistry';
 
 export function mapFirebaseUserToCloudUser(user: FirebaseUser | null): CloudUser | null {
   if (!user) return null;
@@ -155,15 +157,39 @@ export function buildDraftConfigFromDefaultAi(
   profilesList: EngineProfile[],
   savedDefault: DefaultAiConfig | null = loadDefaultAi()
 ): DraftChatConfig | null {
+  const orchRaw =
+    defaultKiOrchesterRegistry.gibEffektivesModell('st.chat.haupt') ||
+    defaultKiOrchesterRegistry.gibEffektivesModell('hb.dirigent') ||
+    '';
+  if (orchRaw && orchRaw !== 'auto') {
+    const entry = modelRegistry.resolveEntry(orchRaw);
+    if (entry) {
+      const orchProf = profilesList.find((p) => p.id === entry.profileId || p.provider === entry.providerId);
+      if (orchProf) {
+        const defs = getModelDefaults(orchProf, entry.selectModelId);
+        return {
+          profileId: orchProf.id,
+          modelOverride: entry.selectModelId,
+          temperatureOverride: defs.temperature,
+          numCtxOverride: defs.numCtx,
+          ...(defs.thinkingMode ? { thinkingMode: defs.thinkingMode } : {}),
+        };
+      }
+    }
+  }
+
   if (!savedDefault) return null;
+  const resolvedEntry = modelRegistry.resolveEntry(savedDefault.model);
+  const effectiveProviderId = resolvedEntry?.profileId || savedDefault.providerId;
+  const effectiveModelId = resolvedEntry?.selectModelId || savedDefault.model;
   const target = profilesList.find(
-    (p) => p.id === savedDefault.providerId || p.provider === savedDefault.providerId
+    (p) => p.id === effectiveProviderId || p.provider === effectiveProviderId
   );
   if (!target) return null;
-  const defs = getModelDefaults(target, savedDefault.model);
+  const defs = getModelDefaults(target, effectiveModelId);
   return {
     profileId: target.id,
-    modelOverride: savedDefault.model,
+    modelOverride: effectiveModelId,
     temperatureOverride: defs.temperature,
     numCtxOverride: defs.numCtx,
     ...(defs.thinkingMode ? { thinkingMode: defs.thinkingMode } : {}),

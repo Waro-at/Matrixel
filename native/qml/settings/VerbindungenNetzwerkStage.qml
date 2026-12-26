@@ -32,21 +32,12 @@ ColumnLayout {
                 MxInput { Layout.fillWidth: true; text: SettingsEngine.piLanUrl; placeholderText: "http://192.168.0.145:3000"; onEditingFinished: SettingsEngine.setPiLanUrl(text) }
                 Text { text: "Feld 2 · Tailscale-Fallback:"; color: Design.textMuted; font.pixelSize: 12 }
                 MxInput { Layout.fillWidth: true; text: SettingsEngine.piTailscaleUrl; placeholderText: "http://100.122.208.56:3000"; onEditingFinished: SettingsEngine.setPiTailscaleUrl(text) }
-                Text { text: "Aktiver Sync-Raum:"; color: Design.textMuted; font.pixelSize: 12 }
-                RowLayout {
-                    spacing: 8
-                    MxSelect {
-                        Layout.preferredWidth: 220
-                        model: ["👤 Mein Raum (privat)", "🏠 Gemeinsam (Familie)"]
-                        currentIndex: SettingsEngine.activeWorkspaceRealm === "shared" ? 1 : 0
-                        onActivated: function(i) { SettingsEngine.setActiveWorkspaceRealm(i === 1 ? "shared" : "personal") }
-                    }
-                    CheckBox {
-                        text: "Echtzeit-SSE (/api/home-sync/events)"
-                        checked: SettingsEngine.syncAutoSse
-                        onToggled: SettingsEngine.setSyncAutoSse(checked)
-                        palette.windowText: Design.text
-                    }
+                Text { text: "Sync-Modus: 🔒 Persönlicher E2EE-Tresor (room:matrixel-privat)"; color: Design.textMuted; font.pixelSize: 12 }
+                CheckBox {
+                    text: "Echtzeit-SSE (/api/home-sync/events)"
+                    checked: SettingsEngine.syncAutoSse
+                    onToggled: SettingsEngine.setSyncAutoSse(checked)
+                    palette.windowText: Design.text
                 }
             }
         }

@@ -29,7 +29,7 @@
       "type": "enum",
       "default": "dark",
       "title": "Lichtstimmung",
-      "description": "Steuert Hell-/Dunkel-Atmosphäre für alle 12 Design-Pakete.",
+      "description": "Steuert Hell-/Dunkel-Atmosphäre für alle installierten Design-Welten.",
       "keywords": "dunkel hell nacht tag licht theme",
       "options": [
         { "id": "dark", "name": "🌙 Dunkel (Abend & Studio)" },

@@ -15,7 +15,6 @@ Rectangle {
         anchors.margins: 10
         spacing: 8
 
-        // KOPFZEILE MIT 3 REITERN (Gespräch · Über-Gedächtnis · Wissens-DB)
         RowLayout {
             Layout.fillWidth: true
             spacing: 6
@@ -25,6 +24,7 @@ Rectangle {
                 primary: memCapsule.activeTabIndex === 0
                 iconText: "💬"
                 text: "Gespräch (" + MemoryEngine.compressedBlockCount + ")"
+                tooltipText: "Kurzzeit-Fenster, Thermik-Cache & komprimierte Blöcke dieses Gesprächs"
                 onClicked: memCapsule.activeTabIndex = 0
             }
             MxButton {
@@ -32,25 +32,27 @@ Rectangle {
                 primary: memCapsule.activeTabIndex === 1
                 iconText: "🌐"
                 text: "Über-Gedächtnis"
+                tooltipText: "Chat-übergreifende Langzeit-Essenz & Architektur-Leitplanken (Ebene 3A)"
                 onClicked: memCapsule.activeTabIndex = 1
             }
             MxButton {
                 compact: true
                 primary: memCapsule.activeTabIndex === 2
                 iconText: "🗄️"
-                text: "Wissens-DB (" + MemoryEngine.knowledgeCardCount + ")"
+                text: "Wissens-DB (" + MemoryEngine.totalCardsCount + ")"
+                tooltipText: "Strukturierte Wissens-Datenbank & Token-Spar-Index (Ebene 3B)"
                 onClicked: memCapsule.activeTabIndex = 2
             }
 
             Item { Layout.fillWidth: true }
 
             Text {
-                visible: memCapsule.width > 520 && MemoryEngine.lastSyncStatus.length > 0
-                text: MemoryEngine.lastSyncStatus
+                visible: memCapsule.width > 480 && MemoryEngine.statusBanner.length > 0
+                text: MemoryEngine.statusBanner
                 color: Design.accent
-                font.pixelSize: 10
+                font.pixelSize: 11
                 elide: Text.ElideRight
-                Layout.maximumWidth: 210
+                Layout.maximumWidth: 220
             }
         }
 

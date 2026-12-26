@@ -145,8 +145,8 @@ void MxSystemCockpit::updateKernelTelemetry() {
         if (memFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
             uint64_t memTotalKb = 0;
             uint64_t memAvailKb = 0;
-            while (!memFile.atEnd()) {
-                const QString line = QString::fromUtf8(memFile.readLine());
+            const QStringList memLines = QString::fromUtf8(memFile.readAll()).split(QLatin1Char('\n'));
+            for (const QString& line : memLines) {
                 if (line.startsWith(QStringLiteral("MemTotal:"))) {
                     memTotalKb = line.simplified().split(QLatin1Char(' ')).value(1).toULongLong();
                 } else if (line.startsWith(QStringLiteral("MemAvailable:"))) {

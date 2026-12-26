@@ -1,3 +1,9 @@
+#include <QJsonDocument>
+#include <QJsonObject>
+#include "MxLocalWebResearcher.hpp"
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QTimer>
 #include "../os/MxPersonalOsAdapter.hpp"
 #include <QRegularExpression>
 #include "memory/MxMemoryEngine.hpp"
@@ -21,16 +27,6 @@
 namespace mx {
 
 namespace {
-bool isFileKiLockedOnDisk(const QString& absPath) {
-    const QFileInfo fi(absPath);
-    QFile lockFile(fi.absolutePath() + QStringLiteral("/.mx-ki-locks.json"));
-    if (!lockFile.exists() || !lockFile.open(QIODevice::ReadOnly)) return false;
-    const QJsonArray arr = QJsonDocument::fromJson(lockFile.readAll()).array();
-    for (const QJsonValue& v : arr) {
-        if (v.toString() == fi.fileName()) return true;
-    }
-    return false;
-}
 } // namespace
 
 MxNativeAiEngine::MxNativeAiEngine(MxSqliteVault* vault, MxPtyTerminal* pty, QObject* parent)
@@ -52,6 +48,14 @@ MxNativeAiEngine::MxNativeAiEngine(MxSqliteVault* vault, MxPtyTerminal* pty, QOb
     connect(&m_catalog, &MxNativeModelCatalog::mainChatModelSelected, this, &MxNativeAiEngine::setActiveModelId);
     connect(&m_catalog, &MxNativeModelCatalog::mainChatThinkingChanged, this, &MxNativeAiEngine::setThinkingDepth);
     connect(&m_catalog, &MxNativeModelCatalog::slotsChanged, this, &MxNativeAiEngine::activeModelChanged);
+    connect(m_vault, &MxSqliteVault::externalVaultChanged, this, [this](const QString& changedChatId) {
+        if (generating()) return;
+        reloadConversationList();
+        if (!m_activeConvId.isEmpty() && (changedChatId.isEmpty() || changedChatId == m_activeConvId)) {
+            m_msgModel.setMessages(m_vault->loadMessages(m_activeConvId));
+            emit activeConversationChanged();
+        }
+    });
     connect(&m_catalog, &MxNativeModelCatalog::catalogChanged, this, [this]() {
         if (m_activeModelId.isEmpty() || m_activeModelId.endsWith(QStringLiteral(":batch"))) {
             setActiveModelId(m_catalog.firstAvailableModelId());
@@ -61,6 +65,11 @@ MxNativeAiEngine::MxNativeAiEngine(MxSqliteVault* vault, MxPtyTerminal* pty, QOb
     });
 
     m_sidebarDockSide = m_vault->getSetting(QStringLiteral("ui.sidebarDockSide"), QStringLiteral("left"));
+    m_sidebarViewMode = m_vault->getSetting(QStringLiteral("ui.sidebarViewMode"), QStringLiteral("history"));
+    m_composerMode = m_vault->getSetting(QStringLiteral("ui.composerMode"), QStringLiteral("zentrale"));
+    m_webSearchMode = m_vault->getSetting(QStringLiteral("ai.webSearchMode"), QStringLiteral("off"));
+        if (m_webSearchMode == QLatin1String("auto")) m_webSearchMode = QStringLiteral("fast");
+        m_autoReadAloud = m_vault->getSetting(QStringLiteral("ai.autoReadAloud"), QStringLiteral("false")) == QStringLiteral("true");
     reloadWelcomeConfig();
     reloadConversationList();
     const QString savedConv = m_vault->getSetting(QStringLiteral("ai.lastConvId"));
@@ -174,38 +183,33 @@ void MxNativeAiEngine::splitChatUpTo(const QString& msgId) {
     }
 }
 
-bool MxNativeAiEngine::attachFileForContext(const QString& filePath, bool isKiLocked) {
-    if (isKiLocked || isFileKiLockedOnDisk(filePath)) {
-        m_statusText = QStringLiteral("🔒 KI-Schloss aktiv: Datei ist für jeden KI-Zugriff gesperrt!");
-        emit statusChanged();
-        return false;
-    }
-    const QFileInfo fi(filePath);
-    if (!fi.exists() || !fi.isFile()) {
-        m_statusText = QStringLiteral("⚠️ Datei existiert nicht: ") + filePath;
-        emit statusChanged();
-        return false;
-    }
+bool MxNativeAiEngine::rebuildImageAttachmentPayload() {
+    if (m_attachedFilePath.isEmpty()) return false;
+    QFileInfo fi(m_attachedFilePath);
+    if (!fi.exists()) return false;
+    QImage img(m_attachedFilePath);
+    if (img.isNull()) return false;
+    const int origW = img.width();
+    const int origH = img.height();
 
-    const QString ext = fi.suffix().toLower();
-    const QStringList imgExts = {
-        QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
-        QStringLiteral("webp"), QStringLiteral("bmp")
-    };
-    if (imgExts.contains(ext)) {
-        QImage img(filePath);
-        if (img.isNull()) {
-            m_statusText = QStringLiteral("⚠️ Bild konnte nicht dekodiert werden.");
-            emit statusChanged();
-            return false;
+    QByteArray encoded;
+    if (!m_attachedOriginalSize && (img.width() > 1600 || img.height() > 1600)) {
+        img = img.scaled(1600, 1600, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    if (m_attachedOriginalSize) {
+        QFile rawF(m_attachedFilePath);
+        if (rawF.open(QIODevice::ReadOnly)) {
+            encoded = rawF.readAll();
+            const QString ext = fi.suffix().toLower();
+            if (ext == QLatin1String("png")) m_attachedImageMime = QStringLiteral("image/png");
+            else if (ext == QLatin1String("webp")) m_attachedImageMime = QStringLiteral("image/webp");
+            else m_attachedImageMime = QStringLiteral("image/jpeg");
         }
-        if (img.width() > 1600 || img.height() > 1600) {
-            img = img.scaled(1600, 1600, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        }
-        QByteArray encoded;
+    }
+    if (encoded.isEmpty()) {
         QBuffer buf(&encoded);
         buf.open(QIODevice::WriteOnly);
-        if (!img.save(&buf, "WEBP", 86)) {
+        if (!img.save(&buf, "WEBP", m_attachedOriginalSize ? 96 : 86)) {
             encoded.clear();
             buf.seek(0);
             img.save(&buf, "PNG");
@@ -213,147 +217,14 @@ bool MxNativeAiEngine::attachFileForContext(const QString& filePath, bool isKiLo
         } else {
             m_attachedImageMime = QStringLiteral("image/webp");
         }
-        m_attachedImageBase64 = encoded.toBase64();
-        m_attachedFileContent.clear();
-        m_attachedFileLabel = QStringLiteral("🖼️ ") + fi.fileName()
-            + QStringLiteral(" (%1×%2 · %3 KB Vision)").arg(img.width()).arg(img.height()).arg(encoded.size() / 1024);
-        m_statusText = QStringLiteral("🖼️ Bild für Vision-KI im Rucksack: ") + fi.fileName();
-        emit attachmentChanged();
-        emit statusChanged();
-        return true;
     }
-
-    QFile f(filePath);
-    if (!f.open(QIODevice::ReadOnly)) return false;
-    const QByteArray raw = f.read(96 * 1024);
-    if (raw.contains('\0')) {
-        m_statusText = QStringLiteral("⚠️ Binärdatei – bitte Bild (.png/.webp/.jpg) oder Text-/Code-Datei anhängen.");
-        emit statusChanged();
-        return false;
-    }
-    m_attachedImageBase64.clear();
-    m_attachedImageMime.clear();
-    m_attachedFileLabel = QStringLiteral("📄 ") + fi.fileName()
-        + QStringLiteral(" (") + QString::number(raw.size() / 1024.0, 'f', 1) + QStringLiteral(" KB)");
-    m_attachedFileContent = QStringLiteral("\n\n[Lokale Datei im KI-Rucksack: ") + filePath + QStringLiteral("]\n```\n")
-        + QString::fromUtf8(raw) + QStringLiteral("\n```");
-    m_statusText = QStringLiteral("📎 Im KI-Rucksack bereit: ") + fi.fileName();
-    emit attachmentChanged();
-    emit statusChanged();
-    return true;
-}
-
-bool MxNativeAiEngine::captureAndAttachScreenshot() {
-    QScreen* scr = QGuiApplication::primaryScreen();
-    if (!scr) return false;
-    const QPixmap shot = scr->grabWindow(0);
-    if (shot.isNull()) return false;
-
-    const QString shotDir = QDir::homePath() + QStringLiteral("/Matrixel-Heimat/users/walter/Screenshots");
-    QDir().mkpath(shotDir);
-    const QString path = shotDir + QStringLiteral("/screenshot-")
-        + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")) + QStringLiteral(".webp");
-    if (!shot.save(path, "WEBP", 85)) {
-        const QString pngPath = path.left(path.size() - 5) + QStringLiteral(".png");
-        if (!shot.save(pngPath, "PNG")) return false;
-        return attachFileForContext(pngPath, false);
-    }
-    return attachFileForContext(path, false);
-}
-
-void MxNativeAiEngine::attachWindowContext(const QString& label, const QString& markdownContext) {
-    m_attachedImageMime.clear();
-    m_attachedImageBase64.clear();
-    m_attachedFileLabel = label.trimmed().isEmpty() ? QStringLiteral("🪟 Fenster-Kontext") : label.trimmed();
-    m_attachedFileContent = QStringLiteral("\n\n--- ANGEHÄNGTES MATRIXEL-OS FENSTER ---\n") + markdownContext + QStringLiteral("\n--- ENDE FENSTER-KONTEXT ---\n");
-    m_statusText = QStringLiteral("🪟 Fenster im KI-Rucksack bereit: ") + m_attachedFileLabel;
-    emit attachmentChanged();
-    emit statusChanged();
-}
-
-void MxNativeAiEngine::clearAttachment() {
-    m_attachedFileLabel.clear();
+    m_attachedImageBase64 = encoded.toBase64();
     m_attachedFileContent.clear();
-    m_attachedImageMime.clear();
-    m_attachedImageBase64.clear();
-    emit attachmentChanged();
-}
-
-QVariantList MxNativeAiEngine::pickerQuickPlaces() const {
-    const QString h = QDir::homePath();
-    auto mk = [](const QString& lbl, const QString& p) {
-        QDir().mkpath(p);
-        QVariantMap m;
-        m.insert(QStringLiteral("label"), lbl);
-        m.insert(QStringLiteral("path"), p);
-        return m;
-    };
-    return {
-        mk(QStringLiteral("👤 Heimat"), h + QStringLiteral("/Matrixel-Heimat/users/walter")),
-        mk(QStringLiteral("🏠 Gemeinsam"), h + QStringLiteral("/Matrixel-Heimat/Gemeinsam")),
-        mk(QStringLiteral("🎨 Skizzen"), h + QStringLiteral("/Matrixel-Heimat/users/walter/Skizzen")),
-        mk(QStringLiteral("📸 Screenshots"), h + QStringLiteral("/Matrixel-Heimat/users/walter/Screenshots")),
-        mk(QStringLiteral("📥 Downloads"), h + QStringLiteral("/Downloads")),
-        mk(QStringLiteral("⚙️ Matrixel-Repo"), h + QStringLiteral("/Matrixel"))
-    };
-}
-
-QVariantList MxNativeAiEngine::browsePickerEntries(const QString& dirPath, const QString& filterMode) const {
-    QVariantList out;
-    QDir dir(dirPath.isEmpty() ? (QDir::homePath() + QStringLiteral("/Matrixel-Heimat/users/walter")) : dirPath);
-    if (!dir.exists()) dir.setPath(QDir::homePath());
-
-    const QFileInfoList list = dir.entryInfoList(
-        QDir::AllEntries | QDir::NoDotAndDotDot,
-        QDir::DirsFirst | QDir::IgnoreCase | QDir::Name);
-
-    const QStringList imgExts = {QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("webp"), QStringLiteral("bmp")};
-    for (const QFileInfo& fi : list) {
-        if (fi.fileName().startsWith(QLatin1Char('.'))) continue;
-        const bool isDir = fi.isDir();
-        const QString ext = fi.suffix().toLower();
-        const bool isImg = imgExts.contains(ext);
-        if (!isDir && filterMode == QStringLiteral("images") && !isImg) continue;
-        if (!isDir && filterMode == QStringLiteral("docs") && isImg) continue;
-
-        const bool locked = !isDir && isFileKiLockedOnDisk(fi.absoluteFilePath());
-        QVariantMap m;
-        m.insert(QStringLiteral("name"), fi.fileName());
-        m.insert(QStringLiteral("path"), fi.absoluteFilePath());
-        m.insert(QStringLiteral("isDir"), isDir);
-        m.insert(QStringLiteral("isImage"), isImg);
-        m.insert(QStringLiteral("kiLocked"), locked);
-        m.insert(QStringLiteral("sizeLabel"), isDir ? QStringLiteral("Ordner") : QString::number(fi.size() / 1024.0, 'f', 1) + QStringLiteral(" KB"));
-        m.insert(QStringLiteral("icon"), isDir ? QStringLiteral("📁") : (locked ? QStringLiteral("🔒") : (isImg ? QStringLiteral("🖼️") : QStringLiteral("📄"))));
-        out.append(m);
-        if (out.size() >= 250) break;
-    }
-    return out;
-}
-
-void MxNativeAiEngine::copyToClipboard(const QString& text) const {
-    if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(text);
-}
-
-bool MxNativeAiEngine::executeSnippetInPty(const QString& bashCode, bool terminalUnlocked) {
-    if (!terminalUnlocked) {
-        m_statusText = QStringLiteral("🔒 PTY-Schloss ist verriegelt! Bitte oben rechts auf 🔓 klicken.");
-        emit statusChanged();
-        return false;
-    }
-    static const QRegularExpression dangerRe(
-        QStringLiteral("(\\brm\\s+-rf\\s+/|\\bmkfs|\\bdd\\s+if=|\\bpkill\\s+-f\\b|\\bshutdown\\b|\\breboot\\b)"),
-        QRegularExpression::CaseInsensitiveOption);
-    if (dangerRe.match(bashCode).hasMatch()) {
-        m_statusText = QStringLiteral("⛔ Sicherheits-Airbag: Kritischer Befehl wird nicht automatisch ans PTY übergeben!");
-        emit statusChanged();
-        return false;
-    }
-    if (!m_pty) return false;
-    m_pty->sendCommand(bashCode.trimmed());
-    m_statusText = QStringLiteral("💻 Befehl direkt an Kernel-PTY übergeben!");
-    emit statusChanged();
-    emit ptySwitchedRequested();
+    const QString modeLbl = m_attachedOriginalSize
+        ? QStringLiteral("Original %1×%2").arg(origW).arg(origH)
+        : QStringLiteral("KI-komprimiert %1×%2").arg(img.width()).arg(img.height());
+    m_attachedFileLabel = fi.fileName()
+        + QStringLiteral(" (%1 · %2 KB)").arg(modeLbl).arg(qMax(1, encoded.size() / 1024));
     return true;
 }
 
@@ -376,10 +247,13 @@ void MxNativeAiEngine::sendPrompt(const QString& userText) {
     }
 
     QString payloadText = trimmed;
-    const QString visMime = m_attachedImageMime;
-    const QByteArray visB64 = m_attachedImageBase64;
+    const bool imgAllowed = !m_attachedKiLocked;
+    const QString visMime = imgAllowed ? m_attachedImageMime : QString();
+    const QByteArray visB64 = imgAllowed ? m_attachedImageBase64 : QByteArray();
     if (!m_attachedFileLabel.isEmpty() && !visB64.isEmpty()) {
-        payloadText = QStringLiteral("[Angehängt: ") + m_attachedFileLabel + QStringLiteral("]\n") + payloadText;
+        payloadText = QStringLiteral("[Bild freigegeben: ") + m_attachedFileLabel + QStringLiteral("]\n") + payloadText;
+    } else if (!m_attachedFileLabel.isEmpty() && m_attachedKiLocked) {
+        payloadText = QStringLiteral("[🔒 Lokales Bild blieb gesperrt: ") + m_attachedFileLabel + QStringLiteral("]\n") + payloadText;
     } else if (!m_attachedFileContent.isEmpty()) {
         payloadText += m_attachedFileContent;
     }
@@ -392,30 +266,53 @@ void MxNativeAiEngine::sendPrompt(const QString& userText) {
         m_vault->renameConversation(m_activeConvId, autoTitle);
     }
 
+    const bool noAiMode = m_catalog.isSlotNoAi(QStringLiteral("chat.fenster"));
+    QString turnModelId = m_catalog.effectiveSlotModelId(QStringLiteral("chat.fenster"), QStringLiteral("chat"));
+    if (turnModelId.isEmpty() || turnModelId == QLatin1String("__none__")) turnModelId = m_activeModelId;
+    const NativeModelDescriptor desc = m_catalog.findModel(turnModelId);
+    const QString prevChatModelId = m_vault->chatModelId(m_activeConvId);
+    const bool hadPriorRealMsgs = m_msgModel.realMessageCount() > 0;
+
+    if (!noAiMode && m_orchester && desc.provider != QStringLiteral("ollama")) {
+        payloadText = m_orchester->scrubPromptForCloud(payloadText);
+    }
+
     VaultMessageRow userRow;
     userRow.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     userRow.convId = m_activeConvId;
+    userRow.blockId = QStringLiteral("blk-") + userRow.id;
     userRow.role = QStringLiteral("user");
     userRow.content = payloadText;
     userRow.createdAt = QDateTime::currentMSecsSinceEpoch();
     m_vault->insertOrUpdateMessage(userRow);
+
+    if (!noAiMode && hadPriorRealMsgs && !turnModelId.isEmpty() && prevChatModelId != turnModelId) {
+        const QString swLabel = QStringLiteral("Wechsel auf ") + (desc.cleanTitle.isEmpty() ? desc.displayName : desc.cleanTitle);
+        const QString repId = m_vault->recordModelSwitchBeforeBlock(m_activeConvId, userRow.blockId, userRow.id, swLabel, turnModelId);
+        if (!repId.isEmpty()) {
+            VaultMessageRow swRow;
+            swRow.id = repId;
+            swRow.convId = m_activeConvId;
+            swRow.blockId = userRow.blockId;
+            swRow.role = QStringLiteral("notice");
+            swRow.modelLabel = QStringLiteral("model_switch");
+            swRow.content = swLabel;
+            swRow.createdAt = userRow.createdAt;
+            m_msgModel.appendMessage(swRow);
+        }
+    }
     m_msgModel.appendMessage(userRow);
 
-    if (m_catalog.isSlotNoAi(QStringLiteral("chat.haupt"))) {
+    if (noAiMode) {
         m_statusText = QStringLiteral("0 Tokens · Lokal notiert");
         emit statusChanged();
         return;
     }
 
-    const NativeModelDescriptor desc = m_catalog.findModel(m_activeModelId);
-    if (m_orchester && desc.provider != QStringLiteral("ollama")) {
-        payloadText = m_orchester->scrubPromptForCloud(payloadText);
-        userRow.content = payloadText;
-        m_vault->insertOrUpdateMessage(userRow);
-    }
     m_liveAssistantRow = VaultMessageRow{};
     m_liveAssistantRow.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_liveAssistantRow.convId = m_activeConvId;
+    m_liveAssistantRow.blockId = userRow.blockId;
     m_liveAssistantRow.role = QStringLiteral("assistant");
     m_liveAssistantRow.modelLabel = desc.displayName;
     m_liveAssistantRow.createdAt = QDateTime::currentMSecsSinceEpoch() + 1;
@@ -423,9 +320,24 @@ void MxNativeAiEngine::sendPrompt(const QString& userText) {
 
     m_streamingConvId = m_activeConvId;
     m_readyFinishedConvId.clear();
+    if (!userText.trimmed().isEmpty() && (m_promptHistory.isEmpty() || m_promptHistory.last() != userText.trimmed())) {
+        m_promptHistory.push_back(userText.trimmed());
+        if (m_promptHistory.size() > 30) m_promptHistory.removeFirst();
+    }
+    m_historyCursor = -1;
+    if (m_thinkingDepth == QLatin1String("auto")) {
+        m_resolvedAutoDepth = computeSmartThinkingDepth(userText);
+        emit thinkingDepthChanged();
+    }
     m_turnTimer.start();
     reloadConversationList();
     emit activeConversationChanged();
+    m_turnUsedFallback = false;
+    m_failedModelLabel.clear();
+    m_failedReasonShort.clear();
+    m_lastUserPromptRaw = userText;
+    m_lastTurnVisMime = visMime;
+    m_lastTurnVisB64 = visB64;
     startProviderForTurn(desc, visMime, visB64);
 }
 
@@ -448,10 +360,23 @@ void MxNativeAiEngine::startProviderForTurn(const NativeModelDescriptor& desc, c
                 }
             });
 
-    connect(m_activeProvider.get(), &IMxStreamProvider::streamFinished, this, [this](const QString& err) {
+    connect(m_activeProvider.get(), &IMxStreamProvider::streamFinished, this, [this, desc](const QString& err) {
         m_liveAssistantRow.durationMs = m_turnTimer.isValid() ? m_turnTimer.elapsed() : 0;
-        if (!err.isEmpty() && m_liveAssistantRow.content.isEmpty()) {
+        if (!err.isEmpty() && m_liveAssistantRow.content.isEmpty() && !m_turnUsedFallback) {
+            const NativeModelDescriptor fb = resolveFallbackConductor(desc.fullId);
+            if (!fb.fullId.isEmpty() && fb.fullId != desc.fullId) {
+                m_turnUsedFallback = true;
+                m_failedModelLabel = desc.cleanTitle.isEmpty() ? desc.fullId : desc.cleanTitle;
+                m_failedReasonShort = err.left(140);
+                m_liveAssistantRow.modelLabel = QStringLiteral("🎻 Dirigent (") + fb.cleanTitle + QStringLiteral(")");
+                m_statusText = QStringLiteral("🎻 Gewähltes Modell antwortet nicht – Dirigent übernimmt sofort…");
+                emit statusChanged();
+                QTimer::singleShot(10, this, [this, fb]() { startProviderForTurn(fb, m_lastTurnVisMime, m_lastTurnVisB64); });
+                return;
+            }
             m_liveAssistantRow.content = QStringLiteral("⚠️ Engine-Hinweis: ") + err;
+        } else if (!err.isEmpty() && m_liveAssistantRow.content.isEmpty()) {
+            m_liveAssistantRow.content = QStringLiteral("⚠️ Auch Dirigenten-Fallback fehlgeschlagen (") + m_failedModelLabel + QStringLiteral("): ") + err;
         } else if (m_liveAssistantRow.content.isEmpty()) {
             m_liveAssistantRow.content = QStringLiteral("_(Abgebrochen oder leere Antwort)_");
         }
@@ -473,6 +398,70 @@ void MxNativeAiEngine::startProviderForTurn(const NativeModelDescriptor& desc, c
                 m_personalOs->applyAiJsonAction(mAct.captured(1));
             }
         }
+        if (m_turnUsedFallback && err.isEmpty()) {
+            m_fallbackRecommendId = desc.fullId;
+            m_fallbackRecommendLabel = desc.cleanTitle.isEmpty() ? desc.displayName : desc.cleanTitle;
+            m_fallbackReason = QStringLiteral("🎻 Dirigent hat übernommen, weil „") + m_failedModelLabel
+                + QStringLiteral("“ nicht erreichbar war (") + m_failedReasonShort + QStringLiteral(").");
+            m_liveAssistantRow.content += QStringLiteral("\n\n---\n> **🎻 Dirigenten-Übergabe:** *„")
+                + m_failedModelLabel + QStringLiteral("“ fiel aus (") + m_failedReasonShort
+                + QStringLiteral("). Der Dirigent hat die Aufgabe mit **") + m_fallbackRecommendLabel
+                + QStringLiteral("** erledigt. Unten kannst du diese Empfehlung mit 1 Klick übernehmen.*");
+            if (m_activeConvId == m_liveAssistantRow.convId) {
+                m_msgModel.updateLastAssistant(m_liveAssistantRow.content, m_liveAssistantRow.reasoning, m_liveAssistantRow.durationMs);
+            }
+            m_vault->insertOrUpdateMessage(m_liveAssistantRow);
+            emit fallbackNoticeChanged();
+        }
+        // 1) <thinking_ampel> für glasartigen Token-Wächter auswerten
+        {
+            static const QRegularExpression reAmp(QStringLiteral("<thinking_ampel>\\s*(\\{.*?\\})\\s*</thinking_ampel>"),
+                                                  QRegularExpression::DotMatchesEverythingOption);
+            const auto mAmp = reAmp.match(m_liveAssistantRow.content);
+            if (mAmp.hasMatch()) {
+                const QJsonObject ao = QJsonDocument::fromJson(mAmp.captured(1).toUtf8()).object();
+                const QString lvl = ao.value(QStringLiteral("level")).toString();
+                const QString saveTip = ao.value(QStringLiteral("save")).toString();
+                const QString nextWhy = ao.value(QStringLiteral("next")).toString();
+                if ((lvl == QLatin1String("green") || lvl == QLatin1String("yellow"))
+                    && (m_thinkingDepth == QLatin1String("high") || m_thinkingDepth == QLatin1String("max"))) {
+                    m_tokenGuardSuggestedDepth = (lvl == QLatin1String("green")) ? QStringLiteral("minimal") : QStringLiteral("medium");
+                    m_tokenGuardHint = !saveTip.isEmpty() ? saveTip : nextWhy;
+                    emit composerStateChanged();
+                }
+            }
+        }
+        // 2) <board_action> & <memory_db_action> live ausführen
+        {
+            static const QRegularExpression reBrd(QStringLiteral("<board_action>\\s*(\\{.*?\\})\\s*</board_action>"),
+                                                  QRegularExpression::DotMatchesEverythingOption);
+            auto bit = reBrd.globalMatch(m_liveAssistantRow.content);
+            while (bit.hasNext()) {
+                const QJsonObject bo = QJsonDocument::fromJson(bit.next().captured(1).toUtf8()).object();
+                emit boardActionReceived(bo.value(QStringLiteral("type")).toString(),
+                                         bo.value(QStringLiteral("categoryName")).toString(),
+                                         bo.value(QStringLiteral("text")).toString(bo.value(QStringLiteral("title")).toString()),
+                                         bo.value(QStringLiteral("description")).toString(bo.value(QStringLiteral("content")).toString()));
+            }
+            static const QRegularExpression reMem(QStringLiteral("<memory_db_action>\\s*(\\{.*?\\})\\s*</memory_db_action>"),
+                                                  QRegularExpression::DotMatchesEverythingOption);
+            auto mit = reMem.globalMatch(m_liveAssistantRow.content);
+            while (mit.hasNext() && m_vault) {
+                const QJsonObject mo = QJsonDocument::fromJson(mit.next().captured(1).toUtf8()).object();
+                if (mo.value(QStringLiteral("type")).toString() == QLatin1String("upsert_card")) {
+                    m_vault->addKnowledgeCard(
+                        mo.value(QStringLiteral("titel")).toString(),
+                        mo.value(QStringLiteral("kategorie")).toString(QStringLiteral("architektur")),
+                        mo.value(QStringLiteral("kurzEssenz")).toString(),
+                        mo.value(QStringLiteral("inhalt")).toString());
+                }
+            }
+        }
+        if (m_autoReadAloud && err.isEmpty()) {
+            QString cleanSpeak = m_liveAssistantRow.content;
+            cleanSpeak.remove(QRegularExpression(QStringLiteral("<[^>]+>[\\s\\S]*?</[^>]+>")));
+            emit assistantReplyCompleted(cleanSpeak.left(1800));
+        }
         emit statusChanged();
         reloadConversationList();
     });
@@ -481,7 +470,27 @@ void MxNativeAiEngine::startProviderForTurn(const NativeModelDescriptor& desc, c
     turnReq.model = desc;
     turnReq.systemPrompt = (m_memory ? m_memory->assembleLayeredSystemPrompt() : m_vault->buildCompactSystemPromptIndex(35))
         + (m_personalOs ? m_personalOs->buildSystemPromptDirective() : QString());
-    turnReq.thinkingDepth = m_thinkingDepth;
+    turnReq.thinkingDepth = (m_thinkingDepth == QLatin1String("auto")) ? m_resolvedAutoDepth : m_thinkingDepth;
+    if (m_webSearchMode == QLatin1String("off")) {
+        turnReq.systemPrompt += QStringLiteral("\n[Web-Recherche: AUS – Antwort basiert rein auf Trainingswissen & lokalen Werkzeugen.]\n");
+    } else {
+        m_statusText = QStringLiteral("🌐 Live-Web-Recherche läuft (%1)…").arg(m_webSearchMode);
+        emit statusChanged();
+        int webHits = 0;
+        const QString webBlock = MxLocalWebResearcher::performBlockingResearch(m_lastUserPromptRaw, m_webSearchMode, &webHits);
+        if (!webBlock.isEmpty()) turnReq.systemPrompt += webBlock;
+    }
+    if (!m_pinnedFiles.isEmpty()) {
+        QString pinBlock;
+        for (const QString& pf : m_pinnedFiles) {
+            QFile f(pf);
+            if (f.exists() && f.open(QIODevice::ReadOnly)) {
+                pinBlock += QStringLiteral("\n=== 📌 ANGEPINNTE WERKBANK-DATEI: ") + pf + QStringLiteral(" ===\n")
+                         + QString::fromUtf8(f.read(24000)) + QStringLiteral("\n");
+            }
+        }
+        if (!pinBlock.isEmpty()) turnReq.systemPrompt += pinBlock;
+    }
     turnReq.apiKey = desc.provider == QStringLiteral("openrouter") ? m_catalog.openRouterKey() : m_catalog.geminiKey();
     turnReq.visionMimeType = visMime;
     turnReq.visionBase64 = visB64;
@@ -502,5 +511,7 @@ void MxNativeAiEngine::startProviderForTurn(const NativeModelDescriptor& desc, c
 void MxNativeAiEngine::abortGeneration() {
     if (m_activeProvider) m_activeProvider->abort();
 }
+
+
 
 } // namespace mx

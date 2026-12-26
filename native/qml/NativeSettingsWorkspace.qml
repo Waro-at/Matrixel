@@ -213,6 +213,11 @@ Rectangle {
                             Layout.fillWidth: true
                         }
 
+                        RechtschreibungStage {
+                            visible: workspaceRoot.currentBranch === "spelling" && !ConfigEngine.onlyModifiedFilter
+                            Layout.fillWidth: true
+                        }
+
                         ProfileSnapshotsStage {
                             visible: workspaceRoot.currentBranch === "profiles"
                             Layout.fillWidth: true

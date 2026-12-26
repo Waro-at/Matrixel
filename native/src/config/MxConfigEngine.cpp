@@ -15,7 +15,15 @@ MxConfigEngine::MxConfigEngine(MxSettingsEngine* legacyEngine, MxRootBroker* roo
     : QObject(parent), m_legacy(legacyEngine), m_root(rootBroker) {
     m_schema.reloadAll();
     loadLayersFromDisk();
-    syncFromLegacyEngine();
+    if (m_legacy) {
+        m_syncGuard = true;
+        for (auto it = m_schema.definitions().begin(); it != m_schema.definitions().end(); ++it) {
+            if (!it.value().legacyKey.isEmpty()) {
+                pushToLegacyEngine(it.value(), getValue(it.key()));
+            }
+        }
+        m_syncGuard = false;
+    }
 
     m_airbagTimer.setInterval(1000);
     connect(&m_airbagTimer, &QTimer::timeout, this, [this]() {
@@ -334,6 +342,13 @@ void MxConfigEngine::cancelAirbag() {
 bool MxConfigEngine::resetKey(const QString& key) {
     const MxSettingDef d = m_schema.definition(key);
     if (d.key.isEmpty() || d.scope == QStringLiteral("root")) return false;
+    if (m_airbagKey == key) {
+        m_airbagTimer.stop();
+        m_airbagSecLeft = 0;
+        m_airbagKey.clear();
+        m_airbagTitle.clear();
+        emit airbagChanged();
+    }
     m_ramLayer.remove(key);
     m_syncGuard = true;
     if (d.scope == QStringLiteral("machine")) {
@@ -419,9 +434,39 @@ QVariantList MxConfigEngine::allModifiedSettings() const {
     return out;
 }
 
+static QStringList expandGermanSearchTerms(const QString& q) {
+    QStringList terms{q};
+    static const QList<QStringList> synGroups = {
+        {QStringLiteral("ansicht"), QStringLiteral("anzeige"), QStringLiteral("darstellung"), QStringLiteral("optik"), QStringLiteral("aussehen"), QStringLiteral("design"), QStringLiteral("bildschirm"), QStringLiteral("hell"), QStringLiteral("dunkel"), QStringLiteral("farbe")},
+        {QStringLiteral("ton"), QStringLiteral("klang"), QStringLiteral("lautstärke"), QStringLiteral("lautstaerke"), QStringLiteral("lautsprecher"), QStringLiteral("audio")},
+        {QStringLiteral("internet"), QStringLiteral("netz"), QStringLiteral("netzwerk"), QStringLiteral("wifi"), QStringLiteral("wlan")},
+        {QStringLiteral("rechtschreibung"), QStringLiteral("korrektur"), QStringLiteral("autokorrektur"), QStringLiteral("tippfehler"), QStringLiteral("wörterbuch"), QStringLiteral("woerterbuch")},
+        {QStringLiteral("hilfe"), QStringLiteral("anleitung"), QStringLiteral("start"), QStringLiteral("handbuch"), QStringLiteral("erklaerung")}
+    };
+    for (const QStringList& grp : synGroups) {
+        for (const QString& w : grp) {
+            if (w.contains(q) || q.contains(w)) {
+                for (const QString& target : grp) {
+                    if (!terms.contains(target)) terms.append(target);
+                }
+                break;
+            }
+        }
+    }
+    return terms;
+}
+
+static bool matchesAnyTerm(const QString& hay, const QStringList& terms) {
+    for (const QString& t : terms) {
+        if (!t.isEmpty() && hay.contains(t)) return true;
+    }
+    return false;
+}
+
 QVariantList MxConfigEngine::searchAll(const QString& query) const {
     const QString q = query.trimmed().toLower();
     if (q.isEmpty()) return {};
+    const QStringList terms = expandGermanSearchTerms(q);
     QVariantList hits;
 
     for (const QVariant& bVar : m_schema.allBranches()) {
@@ -429,7 +474,7 @@ QVariantList MxConfigEngine::searchAll(const QString& query) const {
         const QString hay = (b.value(QStringLiteral("title")).toString() + QLatin1Char(' ') +
                              b.value(QStringLiteral("sub")).toString() + QLatin1Char(' ') +
                              b.value(QStringLiteral("keywords")).toString()).toLower();
-        if (hay.contains(q)) {
+        if (matchesAnyTerm(hay, terms)) {
             const QString cId = b.value(QStringLiteral("center")).toString();
             const QVariantMap cm = m_schema.centerMeta(cId);
             QVariantMap item = b;
@@ -443,7 +488,7 @@ QVariantList MxConfigEngine::searchAll(const QString& query) const {
     for (auto it = m_schema.definitions().begin(); it != m_schema.definitions().end(); ++it) {
         const MxSettingDef& d = it.value();
         const QString hay = (d.title + QLatin1Char(' ') + d.description + QLatin1Char(' ') + d.keywords + QLatin1Char(' ') + d.key).toLower();
-        if (hay.contains(q)) {
+        if (matchesAnyTerm(hay, terms)) {
             const QVariantMap cm = m_schema.centerMeta(d.center);
             hits.append(QVariantMap{
                 {QStringLiteral("hitKind"), QStringLiteral("setting")},

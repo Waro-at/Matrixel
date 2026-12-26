@@ -247,7 +247,7 @@ QVariantList MxSuperDeckController::queryPrograms(const QString& query, const QS
             entry.insert(QStringLiteral("category"), QStringLiteral("apps"));
             entry.insert(QStringLiteral("iconKey"), QString());
             entry.insert(QStringLiteral("fallbackIcon"), pm.value(QStringLiteral("icon"), QStringLiteral("🧩")).toString());
-            entry.insert(QStringLiteral("title"), pm.value(QStringLiteral("name"), pm.value(QStringLiteral("id"))).toString());
+            entry.insert(QStringLiteral("title"), pm.value(QStringLiteral("title"), pm.value(QStringLiteral("name"), pm.value(QStringLiteral("id")))).toString());
             entry.insert(QStringLiteral("sub"), pm.value(QStringLiteral("description"), QStringLiteral("Steckdosen-App (~/Matrixel/apps)")).toString());
             entry.insert(QStringLiteral("keywords"), QStringLiteral("sdk app modul erweiterung"));
             combined.push_back(entry);
@@ -263,7 +263,14 @@ QVariantList MxSuperDeckController::queryPrograms(const QString& query, const QS
         const QString hay = (m.value(QStringLiteral("title")).toString() + QLatin1Char(' ')
                            + m.value(QStringLiteral("sub")).toString() + QLatin1Char(' ')
                            + m.value(QStringLiteral("keywords")).toString()).toLower();
-        if (!q.isEmpty() && !q.startsWith(QLatin1Char('?')) && !hay.contains(q)) continue;
+        if (!q.isEmpty() && !q.startsWith(QLatin1Char('?'))) {
+            bool hit = hay.contains(q);
+            if (!hit && (QStringLiteral("ansicht anzeige darstellung optik farbe hell dunkel").contains(q)))
+                hit = hay.contains(QStringLiteral("design")) || hay.contains(QStringLiteral("ansicht")) || hay.contains(QStringLiteral("atelier"));
+            if (!hit && (QStringLiteral("hilfe anleitung start wie").contains(q)))
+                hit = hay.contains(QStringLiteral("handbuch"));
+            if (!hit) continue;
+        }
 
         const QString at = m.value(QStringLiteral("appType")).toString();
         const QString iconKey = m.value(QStringLiteral("iconKey")).toString();

@@ -24,8 +24,10 @@ export class OsKiStimmbuchDateiDienst {
   private liveGeminiCache: { apiKeyHash: string; geladenAmMs: number; modelle: LiveGeminiModellEintrag[] } | null = null;
 
   public constructor() {
-    const kandidat = typeof __dirname === 'string' && __dirname ? path.resolve(__dirname, '../../config/ki-stimmbuch.default.json') : '';
-    this.werksDateiPfad = kandidat && fs.existsSync(kandidat) ? kandidat : path.resolve(process.cwd(), 'config/ki-stimmbuch.default.json');
+    const kandidaten = typeof __dirname === 'string' && __dirname
+      ? [path.resolve(__dirname, '../config/ki-stimmbuch.default.json'), path.resolve(__dirname, '../../config/ki-stimmbuch.default.json')]
+      : [];
+    this.werksDateiPfad = kandidaten.find((p) => fs.existsSync(p)) ?? path.resolve(process.cwd(), 'config/ki-stimmbuch.default.json');
     const xdgData = process.env.XDG_DATA_HOME?.trim() || path.join(os.homedir(), '.local', 'share');
     this.systemOrdnerPfad = path.join(xdgData, 'matrixel', 'system');
     this.nutzerDateiPfad = path.join(this.systemOrdnerPfad, 'ki-stimmbuch.json');

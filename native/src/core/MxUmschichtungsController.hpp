@@ -13,6 +13,7 @@ class MxUmschichtungsController : public QObject {
     Q_PROPERTY(double leftDockRatio READ leftDockRatio WRITE setLeftDockRatio NOTIFY layoutChanged)
     Q_PROPERTY(double rightDockRatio READ rightDockRatio WRITE setRightDockRatio NOTIFY layoutChanged)
     Q_PROPERTY(double chatSnapRatio READ chatSnapRatio WRITE setChatSnapRatio NOTIFY layoutChanged)
+    Q_PROPERTY(bool zenFullScreen READ zenFullScreen WRITE setZenFullScreen NOTIFY zenFullScreenChanged)
     Q_PROPERTY(bool chatSheetCollapsed READ chatSheetCollapsed WRITE setChatSheetCollapsed NOTIFY layoutChanged)
     Q_PROPERTY(QString chatPillEdge READ chatPillEdge WRITE setChatPillEdge NOTIFY layoutChanged)
     Q_PROPERTY(double chatPillRatio READ chatPillRatio WRITE setChatPillRatio NOTIFY layoutChanged)
@@ -40,6 +41,9 @@ public:
 
     double chatSnapRatio() const { return m_chatSnapRatio; }
     void setChatSnapRatio(double ratio);
+
+    bool zenFullScreen() const { return m_zenFullScreen; }
+    void setZenFullScreen(bool on) { if (m_zenFullScreen == on) return; m_zenFullScreen = on; emit zenFullScreenChanged(); }
 
     bool chatSheetCollapsed() const { return m_chatSheetCollapsed; }
     void setChatSheetCollapsed(bool collapsed);
@@ -78,6 +82,7 @@ public:
     QString waylandSocketName() const { return m_waylandSocketName; }
 
 signals:
+    void zenFullScreenChanged();
     void layoutChanged();
     void toastChanged();
     void securityChanged();
@@ -88,6 +93,7 @@ private:
     double m_leftDockRatio {0.30};
     double m_rightDockRatio {0.34};
     double m_chatSnapRatio {0.52};
+    bool m_zenFullScreen {false};
     bool m_chatSheetCollapsed {true};
     QString m_chatPillEdge {QStringLiteral("bottom")};
     double m_chatPillRatio {0.50};
@@ -98,7 +104,7 @@ private:
     QString m_osToastMessage;
     QTimer m_toastTimer;
     bool m_kiLockRightColumn {false};
-    bool m_terminalUnlocked {true};
+    bool m_terminalUnlocked {false};
     QString m_waylandSocketName {QStringLiteral("wayland-matrixel-0")};
 };
 

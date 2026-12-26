@@ -7,9 +7,18 @@ ColumnLayout {
     id: accRoot
     spacing: 14
 
-    property string personalPass: ""
+        property string personalPass: ""
     property string sharedPass: ""
     property string pinDraft: ""
+    readonly property var personalEval: {
+        void(SettingsEngine.piSealRevision);
+        return SettingsEngine.evaluatePersonalKeyState(accRoot.personalPass);
+    }
+    readonly property var sharedEval: {
+        void(SettingsEngine.piSealRevision);
+        return SettingsEngine.evaluateSharedKeyState(accRoot.sharedPass);
+    }
+    Component.onCompleted: SettingsEngine.refreshPiRoomSeals()
 
     // 1. Profil & Identität
     MxCard {
@@ -74,14 +83,31 @@ ColumnLayout {
                 Layout.fillWidth: true
             }
 
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    text: "👁️ Klick auf das Auge im Eingabefeld zeigt das Passwort kurz im Klartext · #XXXX ist auf Web, C++20 & 1-TB-Pi identisch."
+                    color: Design.textMuted
+                    font.pixelSize: 11
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                }
+                MxButton {
+                    compact: true
+                    variant: "soft"
+                    label: "🍓 Pi-Siegel prüfen"
+                    onClicked: SettingsEngine.refreshPiRoomSeals()
+                }
+            }
+
             // Schlüssel 1: Persönlich
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: 74
+                implicitHeight: 98
                 radius: Design.radiusInput
                 color: Design.bg
                 border.width: 1
-                border.color: Design.border
+                border.color: accRoot.personalEval.tone === "err" ? Design.dangerFg : Design.border
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 8
@@ -89,7 +115,15 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true
                         Text { text: "👤 1. Persönlicher Schlüssel (Mein Raum)"; color: Design.text; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
-                        Text { text: "🔑 ID: " + SettingsEngine.personalE2eeKeyId; color: Design.accent; font.family: Design.fontMono; font.pixelSize: 12; font.bold: true }
+                        Text {
+                            text: accRoot.personalPass.length > 0
+                                ? ("Entwurf: " + SettingsEngine.previewKeyCheckId(accRoot.personalPass) + " · Aktiv: " + SettingsEngine.personalE2eeKeyId)
+                                : ("🔑 Aktiv: " + SettingsEngine.personalE2eeKeyId)
+                            color: Design.accent
+                            font.family: Design.fontMono
+                            font.pixelSize: 12
+                            font.bold: true
+                        }
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -97,18 +131,29 @@ ColumnLayout {
                         MxInput {
                             Layout.fillWidth: true
                             echoMode: TextInput.Password
-                            placeholderText: "Neues persönliches Tresor-Passwort (mind. 6 Zeichen)…"
+                            placeholderText: "Persönliches Tresor-Passwort eingeben (👁️ rechts prüft Klartext)…"
                             text: accRoot.personalPass
                             onTextEdited: accRoot.personalPass = text
                         }
                         MxButton {
-                            variant: "primary"
-                            label: "🔑 Schlüssel setzen"
+                            variant: accRoot.personalEval.mismatch ? "danger" : "primary"
+                            label: accRoot.personalEval.mismatch ? "⚠️ Trotzdem überschreiben" : "🔑 Schlüssel setzen"
                             enabled: accRoot.personalPass.length >= 4
                             onClicked: {
-                                if (SettingsEngine.setPersonalE2eePassphrase(accRoot.personalPass)) accRoot.personalPass = "";
+                                if (SettingsEngine.setPersonalE2eePassphrase(accRoot.personalPass, Boolean(accRoot.personalEval.mismatch))) {
+                                    accRoot.personalPass = "";
+                                }
                             }
                         }
+                    }
+                    Text {
+                        text: accRoot.personalEval.text || ""
+                        font.pixelSize: 11
+                        font.bold: accRoot.personalEval.tone === "err" || accRoot.personalEval.tone === "ok"
+                        color: accRoot.personalEval.tone === "ok" ? Design.successFg
+                             : accRoot.personalEval.tone === "err" ? Design.dangerFg
+                             : accRoot.personalEval.tone === "warn" ? Design.warningFg
+                             : Design.textMuted
                     }
                 }
             }
@@ -116,11 +161,11 @@ ColumnLayout {
             // Schlüssel 2: Gemeinsamer Familienschlüssel
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: 74
+                implicitHeight: 98
                 radius: Design.radiusInput
                 color: Design.bg
                 border.width: 1
-                border.color: Design.border
+                border.color: accRoot.sharedEval.tone === "err" ? Design.dangerFg : Design.border
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 8
@@ -128,7 +173,15 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true
                         Text { text: "🏠 2. Gemeinsamer Familienschlüssel (Wohnzimmer & Heim-Sync)"; color: Design.text; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
-                        Text { text: "🔑 ID: " + SettingsEngine.sharedE2eeKeyId; color: Design.successFg; font.family: Design.fontMono; font.pixelSize: 12; font.bold: true }
+                        Text {
+                            text: accRoot.sharedPass.length > 0
+                                ? ("Entwurf: " + SettingsEngine.previewKeyCheckId(accRoot.sharedPass) + " · Aktiv: " + SettingsEngine.sharedE2eeKeyId)
+                                : ("🔑 Aktiv: " + SettingsEngine.sharedE2eeKeyId)
+                            color: Design.successFg
+                            font.family: Design.fontMono
+                            font.pixelSize: 12
+                            font.bold: true
+                        }
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -136,18 +189,29 @@ ColumnLayout {
                         MxInput {
                             Layout.fillWidth: true
                             echoMode: TextInput.Password
-                            placeholderText: "Gemeinsames Familien-Passwort setzen…"
+                            placeholderText: "Gemeinsames Familien-Passwort eingeben (👁️ rechts prüft Klartext)…"
                             text: accRoot.sharedPass
                             onTextEdited: accRoot.sharedPass = text
                         }
                         MxButton {
-                            variant: "primary"
-                            label: "🏠 Familienschlüssel setzen"
+                            variant: accRoot.sharedEval.mismatch ? "danger" : "primary"
+                            label: accRoot.sharedEval.mismatch ? "⚠️ Trotzdem überschreiben" : "🏠 Familienschlüssel setzen"
                             enabled: accRoot.sharedPass.length >= 4
                             onClicked: {
-                                if (SettingsEngine.setSharedE2eePassphrase(accRoot.sharedPass)) accRoot.sharedPass = "";
+                                if (SettingsEngine.setSharedE2eePassphrase(accRoot.sharedPass, Boolean(accRoot.sharedEval.mismatch))) {
+                                    accRoot.sharedPass = "";
+                                }
                             }
                         }
+                    }
+                    Text {
+                        text: accRoot.sharedEval.text || ""
+                        font.pixelSize: 11
+                        font.bold: accRoot.sharedEval.tone === "err" || accRoot.sharedEval.tone === "ok"
+                        color: accRoot.sharedEval.tone === "ok" ? Design.successFg
+                             : accRoot.sharedEval.tone === "err" ? Design.dangerFg
+                             : accRoot.sharedEval.tone === "warn" ? Design.warningFg
+                             : Design.textMuted
                     }
                 }
             }

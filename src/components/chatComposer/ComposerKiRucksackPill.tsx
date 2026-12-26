@@ -312,7 +312,7 @@ export const ComposerKiRucksackPill: React.FC<ComposerKiRucksackPillProps> = ({
       </button>
 
       {open && (
-        <div className="mx-card absolute bottom-full mb-2 right-0 z-50 w-72 sm:w-80 rounded-2xl p-3 text-left text-xs shadow-xl border border-[var(--mx-card-border,rgba(128,128,128,0.22))]">
+        <div className="mx-card absolute bottom-full mb-2 right-0 z-50 w-80 sm:w-96 rounded-2xl p-3 text-left text-xs shadow-xl border border-[var(--mx-card-border,rgba(128,128,128,0.22))]">
           <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-[var(--mx-card-border,rgba(128,128,128,0.16))]">
             <span className="font-semibold flex items-center gap-1.5">
               <Backpack className="w-3.5 h-3.5 text-[var(--lumina-accent-text)]" />
@@ -378,9 +378,9 @@ export const ComposerKiRucksackPill: React.FC<ComposerKiRucksackPillProps> = ({
               <span className="opacity-80">🎻 Bereite 0-€-Orchester-Musiker</span>
               <span className="font-mono font-semibold">{activeMusicians}</span>
             </li>
-            <li className="flex items-center justify-between">
-              <span className="opacity-80">🎯 Aktives Modell</span>
-              <span className="font-mono truncate max-w-[155px]">{activeModel}</span>
+            <li className="pt-1 border-t border-[var(--mx-card-border,rgba(128,128,128,0.14))] space-y-0.5">
+              <div className="opacity-75 text-[10px]">🎯 Aktives Modell</div>
+              <div className="font-mono text-[11px] font-semibold break-all leading-snug">{activeModel}</div>
             </li>
           </ul>
         </div>

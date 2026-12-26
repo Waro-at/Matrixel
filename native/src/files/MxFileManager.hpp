@@ -107,6 +107,9 @@ public:
     Q_INVOKABLE void openQuickLook(const QString& targetPath);
     Q_INVOKABLE void closeQuickLook();
     Q_INVOKABLE bool createFolder(const QString& parentDir, const QString& folderName);
+    Q_INVOKABLE bool copyEntryToDir(const QString& sourcePath, const QString& destDir);
+    Q_INVOKABLE bool createSubfolder(const QString& parentDir, const QString& name);
+    Q_INVOKABLE QVariantList scanGalleryImages(const QString& sourceScope = QStringLiteral("all")) const;
     Q_INVOKABLE bool moveToTrash(const QString& targetPath);
     Q_INVOKABLE bool copyToOtherPane(const QString& sourcePath, bool fromLeftToRight);
     Q_INVOKABLE QString openInEmbeddedWayland(const QString& filePath);

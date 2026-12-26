@@ -21,7 +21,7 @@ Item {
     readonly property int barRestThick: Math.round(WinCfg.stripThickness * PersonalOs.stripScale)
     readonly property int barHoverThick: Math.round(WinCfg.stripHoverThickness * PersonalOs.stripScale)
     readonly property int hitCrossSpan: barHoverThick + Math.round(22 * PersonalOs.stripScale)
-    readonly property int occupiedSpan: resolvedSlots.length > 0 ? Math.round(28 * PersonalOs.stripScale) : 0
+    readonly property int occupiedSpan: resolvedSlots.length > 0 ? Math.max(36, Math.round(36 * PersonalOs.stripScale)) : 0
     readonly property int slotGap: WinCfg.wallSlotGap
 
     readonly property var resolvedSlots: {

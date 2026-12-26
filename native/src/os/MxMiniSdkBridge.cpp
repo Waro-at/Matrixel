@@ -1,3 +1,4 @@
+#include "os/MxLinuxUserContext.hpp"
 #include "os/MxMiniSdkBridge.hpp"
 #include "files/MxFileManager.hpp"
 #include "vault/MxSqliteVault.hpp"
@@ -87,7 +88,7 @@ void MxMiniSdkBridge::rescanPluggedApps() {
 
 QString MxMiniSdkBridge::appStateFilePath(const QString& appId) const {
     const QString clean = QString(appId).replace(QLatin1Char('/'), QLatin1Char('_'));
-    const QString dir = QDir::homePath() + QStringLiteral("/Matrixel-Heimat/users/walter/.os-state/sdk-apps");
+    const QString dir = MxLinuxUserContext::resolveUserOsStateFile(QStringLiteral("sdk-apps"));
     QDir().mkpath(dir);
     return dir + QLatin1Char('/') + clean + QStringLiteral(".json");
 }

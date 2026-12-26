@@ -68,10 +68,20 @@ void MxAppCapsuleWindow::configureCapabilitiesForAppType(const QString& type) {
     }
     if (type == QLatin1String("calculator") || type == QLatin1String("alarm")) {
         setWindowPreset(QStringLiteral("compact"));
+        setMaximizeVisible(false);
+        setMaximizeEnabled(false);
         setBodyDragEnabled(true);
         return;
     }
     setWindowPreset(QStringLiteral("standard"));
+    const QStringList noFullscreenTypes = {
+        QStringLiteral("calculator"), QStringLiteral("alarm"), QStringLiteral("cockpit"),
+        QStringLiteral("snake"), QStringLiteral("tigerente"), QStringLiteral("system-menu"),
+        QStringLiteral("chat-menu")
+    };
+    const bool allowFull = !noFullscreenTypes.contains(type);
+    setMaximizeVisible(allowFull);
+    setMaximizeEnabled(allowFull);
     const bool canvasInteractive = (type == QLatin1String("sketch") || type == QLatin1String("easel") || type == QLatin1String("atelier"));
     setBodyDragEnabled(!canvasInteractive);
 }

@@ -67,7 +67,28 @@ export class KiOrchesterRegistry {
         this.baueSteckdosenPulteNeu();
         this.notify();
       });
-      modelRegistry.subscribe(() => this.notify());
+      modelRegistry.subscribe(() => {
+        const hauptRoh = this.zuweisungen['st.chat.haupt'] || this.zuweisungen['hb.dirigent'];
+        if (hauptRoh && hauptRoh !== KI_PULT_INHERIT && hauptRoh !== 'auto') {
+          const entry = modelRegistry.resolveEntry(hauptRoh);
+          if (entry) {
+            let healedAlias = false;
+            for (const k of ['hb.dirigent', 'st.chat.haupt'] as const) {
+              if (this.zuweisungen[k] && this.zuweisungen[k] !== entry.key && /^gemini-4-/i.test(this.zuweisungen[k])) {
+                this.zuweisungen[k] = entry.key;
+                healedAlias = true;
+              }
+            }
+            if (healedAlias) this.speichereInSsd();
+            const curDef = loadDefaultAi();
+            if (!curDef || curDef.providerId !== entry.profileId || curDef.model !== entry.selectModelId) {
+              saveDefaultAi(entry.profileId, entry.selectModelId);
+              this.liveBridge?.onSetDefaultAi?.(entry.profileId, entry.selectModelId);
+            }
+          }
+        }
+        this.notify();
+      });
     }
     this.baueSteckdosenPulteNeu();
   }

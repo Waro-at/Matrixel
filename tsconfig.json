@@ -29,6 +29,7 @@
     "resolveJsonModule": true
   },
   "exclude": [
-    "dist"
+    "dist",
+    "native"
   ]
 }

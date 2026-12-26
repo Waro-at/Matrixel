@@ -10,6 +10,23 @@
 
 namespace mx {
 
+
+void MxNativeAiEngine::setSidebarViewMode(const QString& mode) {
+    const QString norm = (mode == QStringLiteral("folders") || mode == QStringLiteral("archive"))
+        ? mode : QStringLiteral("history");
+    if (m_sidebarViewMode == norm) return;
+    m_sidebarViewMode = norm;
+    if (m_vault) m_vault->setSetting(QStringLiteral("ui.sidebarViewMode"), norm);
+    emit sidebarDockChanged();
+}
+
+void MxNativeAiEngine::setSidebarSearchQuery(const QString& q) {
+    if (m_sidebarSearchQuery == q) return;
+    m_sidebarSearchQuery = q;
+    filterConversations(q);
+    emit sidebarDockChanged();
+}
+
 void MxNativeAiEngine::setSidebarDockSide(const QString& side) {
     const QString norm = (side == QStringLiteral("right")) ? QStringLiteral("right") : QStringLiteral("left");
     if (m_sidebarDockSide == norm) return;
@@ -19,23 +36,22 @@ void MxNativeAiEngine::setSidebarDockSide(const QString& side) {
 }
 
 void MxNativeAiEngine::startWelcomeDraft(const QString& folderName) {
+    if (!m_vault) return;
     if (!m_activeConvId.isEmpty()) {
         m_prevConvId = m_activeConvId;
         m_prevConvTitle = m_activeConvTitle;
     }
-    m_welcomeDraftActive = true;
-    m_draftFolderName = folderName.trimmed();
-    m_activeConvId.clear();
-    m_activeConvTitle = m_draftFolderName.isEmpty()
-        ? QStringLiteral("Neuer Chat")
-        : (QStringLiteral("📁 ") + m_draftFolderName);
-    m_msgModel.setMessages({});
-
-    if (!m_draftFolderName.isEmpty()) {
-        const QString prefModel = m_vault->folderDefaultModel(m_draftFolderName);
+    const QString cleanFolder = folderName.trimmed();
+    m_welcomeDraftActive = false;
+    m_draftFolderName = cleanFolder;
+    if (!cleanFolder.isEmpty()) {
+        const QString prefModel = m_vault->folderDefaultModel(cleanFolder);
         if (!prefModel.isEmpty()) setActiveModelId(prefModel);
     }
-    emit activeConversationChanged();
+    const QString newId = m_vault->createConversation(
+        QStringLiteral("Neuer Chat"), m_activeModelId, cleanFolder, QString());
+    reloadConversationList();
+    selectConversation(newId);
 }
 
 void MxNativeAiEngine::selectConversationAndJump(const QString& convId, int messageIndex) {

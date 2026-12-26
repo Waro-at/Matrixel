@@ -269,6 +269,8 @@ Item {
                         id: iconMa
                         anchors.fill: parent
                         hoverEnabled: true
+                        onEntered: { if (!gridHost.anyDragging) Design.showGlobalTooltip(iconMa, itemTitle + " · Klick: öffnen · Rechtsklick: 2. Fenster"); }
+                        onExited: Design.hideGlobalTooltip()
                         cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: function(mouse) {
@@ -296,9 +298,7 @@ Item {
                         }
                     }
 
-                    ToolTip.visible: iconMa.containsMouse && !gridHost.anyDragging
-                    ToolTip.delay: 480
-                    ToolTip.text: itemTitle + " — Klick: im Fenster öffnen · Rechtsklick: zusätzliches Fenster"
+                    
                 }
             }
         }
@@ -521,4 +521,13 @@ Item {
             }
         }
     }
+
+        MxDockedWindowSeams {
+            pad: gridHost.pad
+            cellGap: gridHost.cellGap
+            cellW: gridHost.cellW
+            cellH: gridHost.cellH
+            activeOutcome: gridHost.activeOutcome
+            anyDragging: gridHost.anyDragging
+        }
 }

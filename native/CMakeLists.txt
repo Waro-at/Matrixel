@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(matrixel-native VERSION 2.39.3 LANGUAGES CXX)
+project(matrixel-native VERSION 2.41.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,6 +14,9 @@ add_executable(matrixel-native
     src/ui/MxDesignCatalog.cpp
     src/ui/MxDesignEngine.hpp
     src/ui/MxDesignEngine.cpp
+    src/ui/MxDesignEngineCustom.cpp
+    src/ui/MxSpellChecker.cpp
+    src/memory/MxMemorySuperCompress.cpp
     src/ui/MxPatternImageProvider.hpp
     src/ui/MxPatternImageProvider.cpp
     src/ui/MxPaletteSynthesizer.hpp
@@ -28,6 +31,7 @@ add_executable(matrixel-native
     src/cockpit/MxSystemCockpit.cpp
     src/files/MxFileManager.hpp
     src/files/MxFileManager.cpp
+    src/files/MxFileGalleryScanner.cpp
     src/desktop/OsFensterZonenPhysik.hpp
     src/desktop/OsFensterZonenPhysik.cpp
     src/os/MxMiniSdkBridge.hpp
@@ -49,10 +53,19 @@ add_executable(matrixel-native
     src/os/MxSuperDeckInstantCards.cpp
     src/compositor/MxWaylandSurfaceHub.cpp
     src/desktop/OsDesktopGridPuzzle.cpp
+    src/desktop/OsDesktopGridPartner.cpp
+    src/desktop/OsDesktopGridDocking.cpp
+    src/desktop/OsDesktopGridTandem.cpp
     src/desktop/OsDesktopPuzzleSolver.cpp
     src/vault/MxSqliteVault.hpp
+    src/vault/MxSqliteVaultSchema.hpp
+    src/vault/MxSqliteVaultSchema.cpp
+    src/vault/MxTrueTimeEngine.hpp
+    src/vault/MxTrueTimeEngine.cpp
     src/vault/MxSqliteVault.cpp
+    src/vault/MxSqliteVaultMemory.cpp
     src/vault/MxSqliteVaultFolders.cpp
+    src/vault/MxSqliteVaultKnowledge.cpp
     src/vault/MxLocalVaultChatImporter.hpp
     src/vault/MxLocalVaultChatImporter.cpp
     src/easel/MxEaselEngine.hpp
@@ -67,6 +80,8 @@ add_executable(matrixel-native
     src/ai/MxStreamProviders.cpp
     src/ai/MxNativeAiEngine.hpp
     src/ai/MxNativeAiEngine.cpp
+    src/ai/MxNativeAiComposerCockpit.cpp
+    src/ai/MxLocalWebResearcher.cpp
     src/ai/MxNativeAiSidebarActions.cpp
     src/memory/MxMemoryEngine.hpp
     src/memory/MxMemoryEngine.cpp
@@ -79,8 +94,13 @@ add_executable(matrixel-native
     src/ai/MxConferenceEngine.cpp
     src/sketch/MxSketchStudio.hpp
     src/sketch/MxSketchStudio.cpp
+    src/sketch/MxSketchImageAndCrop.cpp
     src/sync/MxNotesAndSyncEngine.hpp
     src/sync/MxNotesAndSyncEngine.cpp
+    src/sync/MxNotesAttachments.cpp
+    src/sync/MxE2eeBlockCipher.hpp
+    src/sync/MxE2eeBlockCipher.cpp
+    src/sync/MxNotesBoardMutations.cpp
     src/os/MxDisplayAndPolkit.hpp
     src/os/MxDisplayAndPolkit.cpp
     src/os/MxVoiceAndTigerente.hpp
@@ -96,6 +116,7 @@ add_executable(matrixel-native
     src/os/MxSettingsEngine.hpp
     src/os/MxSettingsEngine.cpp
     src/os/MxSettingsEngineNetworkRooms.cpp
+    src/os/MxSettingsEngineE2eeSeals.cpp
     src/os/MxSystemVaultAndMigration.hpp
     src/os/MxSystemVaultAndMigration.cpp
     src/os/MxOrchesterKatalog.hpp
@@ -125,6 +146,7 @@ target_link_libraries(matrixel-native PRIVATE
     Qt6::Network
     Qt6::Sql
     util
+    ${CMAKE_DL_LIBS}
 )
 
 add_custom_command(TARGET matrixel-native POST_BUILD
@@ -132,3 +154,7 @@ add_custom_command(TARGET matrixel-native POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:matrixel-native>" "${CMAKE_SOURCE_DIR}/bin/matrixel-native"
     COMMENT "Synchronisiere matrixel-native nach native/bin"
 )
+
+target_compile_definitions(matrixel-native PRIVATE MATRIXEL_NATIVE_VERSION="${PROJECT_VERSION}")
+
+install(DIRECTORY share/ DESTINATION share/matrixel)

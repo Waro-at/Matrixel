@@ -102,6 +102,14 @@ QString MxMessageListModel::extractFirstBashBlock(const QString& markdown) {
     return m.hasMatch() ? m.captured(1).trimmed() : QString();
 }
 
+int MxMessageListModel::realMessageCount() const {
+    int c = 0;
+    for (const auto& m : m_msgs) {
+        if (m.role != QLatin1String("notice")) ++c;
+    }
+    return c;
+}
+
 QVariant MxMessageListModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() < 0 || index.row() >= static_cast<int>(m_msgs.size())) {
         return {};
@@ -119,6 +127,8 @@ QVariant MxMessageListModel::data(const QModelIndex& index, int role) const {
                 : QString();
         case BashSnippetRole:
             return m.role == QStringLiteral("assistant") ? extractFirstBashBlock(m.content) : QString();
+        case IndexNrRole:
+            return m.indexNr;
         default: return {};
     }
 }
@@ -131,7 +141,8 @@ QHash<int, QByteArray> MxMessageListModel::roleNames() const {
         {ReasoningRole, "reasoning"},
         {ModelLabelRole, "modelLabel"},
         {DurationLabelRole, "durationLabel"},
-        {BashSnippetRole, "bashSnippet"}
+        {BashSnippetRole, "bashSnippet"},
+        {IndexNrRole, "indexNr"}
     };
 }
 
@@ -143,9 +154,15 @@ void MxMessageListModel::setMessages(std::vector<VaultMessageRow> msgs) {
 }
 
 void MxMessageListModel::appendMessage(const VaultMessageRow& msg) {
+    VaultMessageRow copy = msg;
+    if (copy.role == QLatin1String("notice")) {
+        copy.indexNr = 0;
+    } else if (copy.indexNr <= 0) {
+        copy.indexNr = realMessageCount() + 1;
+    }
     const int row = static_cast<int>(m_msgs.size());
     beginInsertRows(QModelIndex(), row, row);
-    m_msgs.push_back(msg);
+    m_msgs.push_back(std::move(copy));
     endInsertRows();
     emit countChanged();
 }
@@ -159,6 +176,71 @@ void MxMessageListModel::updateLastAssistant(const QString& content, const QStri
     last.durationMs = durationMs;
     const QModelIndex qIdx = index(lastIdx, 0);
     emit dataChanged(qIdx, qIdx, {ContentRole, ReasoningRole, DurationLabelRole, BashSnippetRole});
+}
+
+
+static QString cleanPearlSnippet(const QString& raw, int maxLen = 150) {
+    QString s = raw;
+    s.remove(QRegularExpression(QStringLiteral("<think>[\\s\\S]*?</think>")));
+    s.remove(QRegularExpression(QStringLiteral("<thinking_ampel>[\\s\\S]*?</thinking_ampel>")));
+    s.replace(QRegularExpression(QStringLiteral("```[a-zA-Z0-9_-]*")), QStringLiteral(" [Code] "));
+    s.remove(QLatin1Char('`'));
+    s.remove(QLatin1Char('#'));
+    s.remove(QLatin1Char('*'));
+    s = s.simplified();
+    if (s.size() > maxLen) s = s.left(maxLen - 1).trimmed() + QStringLiteral("…");
+    return s;
+}
+
+QVariantMap MxMessageListModel::pearlAt(int row) const {
+    QVariantMap m;
+    if (row < 0 || row >= static_cast<int>(m_msgs.size())) return m;
+    const auto& r = m_msgs[static_cast<size_t>(row)];
+    if (r.role == QLatin1String("notice")) return m;
+    const int dispNr = r.indexNr > 0 ? r.indexNr : (row + 1);
+    m.insert(QStringLiteral("index"), row);
+    m.insert(QStringLiteral("displayNr"), dispNr);
+    m.insert(QStringLiteral("role"), r.role);
+    m.insert(QStringLiteral("isUser"), r.role == QStringLiteral("user"));
+    m.insert(QStringLiteral("modelLabel"), r.modelLabel);
+    m.insert(QStringLiteral("hasCode"), r.content.contains(QStringLiteral("```")));
+    m.insert(QStringLiteral("snippet"), cleanPearlSnippet(r.content, 150));
+    return m;
+}
+
+QVariantList MxMessageListModel::pearlOverview(const QString& filter) const {
+    QVariantList out;
+    const QString q = filter.trimmed();
+    QString numOnly = q;
+    if (numOnly.startsWith(QLatin1Char('#'))) numOnly.remove(0, 1);
+    bool isNum = false;
+    const int wantedNr = numOnly.toInt(&isNum);
+
+    int fallbackNr = 0;
+    for (int i = 0; i < static_cast<int>(m_msgs.size()); ++i) {
+        const auto& r = m_msgs[static_cast<size_t>(i)];
+        if (r.role == QLatin1String("notice")) continue;
+        ++fallbackNr;
+        const int dispNr = r.indexNr > 0 ? r.indexNr : fallbackNr;
+        if (!q.isEmpty()) {
+            if (isNum && q.startsWith(QLatin1Char('#'))) {
+                if (dispNr != wantedNr) continue;
+            } else if (!r.content.contains(q, Qt::CaseInsensitive)
+                       && !QString::number(dispNr).contains(numOnly)) {
+                continue;
+            }
+        }
+        QVariantMap item;
+        item.insert(QStringLiteral("index"), i);
+        item.insert(QStringLiteral("displayNr"), dispNr);
+        item.insert(QStringLiteral("role"), r.role);
+        item.insert(QStringLiteral("isUser"), r.role == QStringLiteral("user"));
+        item.insert(QStringLiteral("modelLabel"), r.modelLabel);
+        item.insert(QStringLiteral("hasCode"), r.content.contains(QStringLiteral("```")));
+        item.insert(QStringLiteral("snippet"), cleanPearlSnippet(r.content, 160));
+        out.push_back(item);
+    }
+    return out;
 }
 
 } // namespace mx

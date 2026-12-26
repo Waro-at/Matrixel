@@ -1325,6 +1325,25 @@ export default function App() {
     t,
   });
 
+  useEffect(() => {
+    const syncDraftWithDefault = () => {
+      if (activeConversationId !== null) return;
+      const fresh = buildDraftConfigFromDefaultAi(profilesRef.current, loadDefaultAi());
+      if (fresh && fresh.modelOverride) {
+        setDraftChatConfig((prev) =>
+          prev?.profileId === fresh.profileId && prev?.modelOverride === fresh.modelOverride ? prev : fresh
+        );
+      }
+    };
+    syncDraftWithDefault();
+    const unsubReg = modelRegistry.subscribe(syncDraftWithDefault);
+    window.addEventListener('matrixel:default-ai-changed', syncDraftWithDefault);
+    return () => {
+      unsubReg();
+      window.removeEventListener('matrixel:default-ai-changed', syncDraftWithDefault);
+    };
+  }, [activeConversationId]);
+
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeConversationId) ?? null,
     [conversations, activeConversationId]

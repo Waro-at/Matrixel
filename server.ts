@@ -16,6 +16,8 @@ import { registerExternalCloudRoutes } from './server/routes/externalCloudRoutes
 import { registerGeminiChatRoute } from './server/routes/geminiChatRoute.ts';
 import { registerGeminiUtilityRoutes } from './server/routes/geminiUtilityRoutes.ts';
 import { registerLocalAndSystemRoutes } from './server/routes/localAndSystemRoutes.ts';
+import { registerSpellcheckRoutes } from './server/routes/spellcheckRouten.ts';
+import { registerCloudiaPowerRoutes } from './server/routes/cloudiaPowerRouten.ts';
 import { registerTerminalRoutes } from './server/routes/terminalRoutes.ts';
 import { registerWorkspaceFolderRoutes } from './server/routes/workspaceFolderRoutes.ts';
 import { registerFileManagerRoutes } from './server/routes/fileManagerRoutes.ts';
@@ -113,6 +115,8 @@ async function createServer() {
   registerGeminiChatRoute(app);
   registerGeminiUtilityRoutes(app);
   registerLocalAndSystemRoutes(app);
+  registerSpellcheckRoutes(app);
+  registerCloudiaPowerRoutes(app);
   registerTerminalRoutes(app);
   registerWorkspaceFolderRoutes(app);
   registerFileManagerRoutes(app);

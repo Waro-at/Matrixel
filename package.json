@@ -1,7 +1,7 @@
 {
   "name": "matrixel",
   "private": false,
-  "version": "2.24.0",
+  "version": "2.24.1",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -73,7 +73,8 @@
       "electron-main.cjs",
       "package.json",
       "public/**/*",
-      "apps/**/*"
+      "apps/**/*",
+      "config/**/*"
     ],
     "linux": {
       "target": [

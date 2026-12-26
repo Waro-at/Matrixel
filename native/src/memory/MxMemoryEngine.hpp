@@ -24,6 +24,11 @@ class MxMemoryEngine : public QObject {
     Q_PROPERTY(int cacheRetentionMinutes READ cacheRetentionMinutes WRITE setCacheRetentionMinutes NOTIFY settingsChanged)
     Q_PROPERTY(int imageRetentionTurns READ imageRetentionTurns WRITE setImageRetentionTurns NOTIFY settingsChanged)
     Q_PROPERTY(int docRetentionTurns READ docRetentionTurns WRITE setDocRetentionTurns NOTIFY settingsChanged)
+    Q_PROPERTY(bool autoSuperCompress READ autoSuperCompress WRITE setAutoSuperCompress NOTIFY settingsChanged)
+    Q_PROPERTY(int maxSummaryBlocks READ maxSummaryBlocks WRITE setMaxSummaryBlocks NOTIFY settingsChanged)
+    Q_PROPERTY(int superCompressBatch READ superCompressBatch WRITE setSuperCompressBatch NOTIFY settingsChanged)
+    Q_PROPERTY(bool showStartupManual READ showStartupManual WRITE setShowStartupManual NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList manualCards READ manualCards CONSTANT)
 
     Q_PROPERTY(int cacheSecondsLeft READ cacheSecondsLeft NOTIFY cacheTickChanged)
     Q_PROPERTY(QString cacheTimerLabel READ cacheTimerLabel NOTIFY cacheTickChanged)
@@ -82,6 +87,16 @@ public:
     void setImageRetentionTurns(int v);
     int docRetentionTurns() const { return m_docRetentionTurns; }
     void setDocRetentionTurns(int v);
+    bool autoSuperCompress() const { return m_autoSuperCompress; }
+    void setAutoSuperCompress(bool on);
+    int maxSummaryBlocks() const { return m_maxSummaryBlocks; }
+    void setMaxSummaryBlocks(int v);
+    int superCompressBatch() const { return m_superCompressBatch; }
+    void setSuperCompressBatch(int v);
+    bool showStartupManual() const { return m_showStartupManual; }
+    void setShowStartupManual(bool on);
+    QVariantList manualCards() const { return m_manualCards; }
+    Q_INVOKABLE void superCompressBlocksNow();
 
     int cacheSecondsLeft() const { return m_cacheSecondsLeft; }
     QString cacheTimerLabel() const;
@@ -131,6 +146,7 @@ public:
     void markPromptCacheWarm();
 
     Q_INVOKABLE void reloadForActiveConversation();
+    Q_INVOKABLE QVariantMap previewCompression() const;
     Q_INVOKABLE void compressNow();
     Q_INVOKABLE void updateSummaryBlock(int index, const QString& newSummary);
     Q_INVOKABLE void removeSummaryBlock(int index);
@@ -218,6 +234,13 @@ private:
     int m_promptCardsCount {0};
     int m_lockedCardsCount {0};
     QVariantMap m_promptXray;
+
+    bool m_autoSuperCompress {false};
+    int m_maxSummaryBlocks {14};
+    int m_superCompressBatch {4};
+    bool m_showStartupManual {false};
+    QVariantList m_manualCards;
+    void loadBundledManualCards();
 
     bool m_busy {false};
     QString m_statusBanner {QStringLiteral("🧠 3-Schichten-Gedächtnis aktiv · Bereit")};

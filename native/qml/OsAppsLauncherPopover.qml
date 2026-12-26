@@ -17,6 +17,7 @@ MxPopover {
         { appType: "calendar",   icon: "📅",                     title: "Kalender",             sub: "Haushalt, Privat & AT-Feiertage" },
         { appType: "easel",      icon: ic("os.atelier", "🎨"),   title: "Bild-Atelier",         sub: "Leinwand, Leuchttisch & KI-Malerei" },
         { appType: "sketch",     icon: ic("os.sketch", "✒"),     title: "Skizzenbrett",         sub: "4 Welten: Kind, Philosoph & Technik" },
+        { appType: "todos",      icon: ic("os.todos", "☑"),      title: "Aufgaben & To-Do",     sub: "Listen, Wichtig-Filter & Pi-Sync" },
         { appType: "notes",      icon: ic("os.notes", "📋"),     title: "Notizen & To-Do",      sub: "Aufgaben, Pinwand & Pi-Sync" },
         { appType: "librarian",  icon: ic("os.bibliothekar","📚"),title: "Haus-Bibliothekar",   sub: "Volltext über Chats & Dateien" },
         { appType: "terminal",   icon: "💻",                     title: "Kernel-Terminal",      sub: "Natives C++20 PTY-Terminal" },

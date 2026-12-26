@@ -27,6 +27,13 @@ class MxNativeAiEngine : public QObject {
     Q_PROPERTY(QString activeModelLabel READ activeModelLabel NOTIFY activeModelChanged)
     Q_PROPERTY(QString activeModelBadge READ activeModelBadge NOTIFY activeModelChanged)
     Q_PROPERTY(QString thinkingDepth READ thinkingDepth WRITE setThinkingDepth NOTIFY thinkingDepthChanged)
+    Q_PROPERTY(QString composerMode READ composerMode WRITE setComposerMode NOTIFY composerStateChanged)
+    Q_PROPERTY(QString webSearchMode READ webSearchMode WRITE setWebSearchMode NOTIFY composerStateChanged)
+    Q_PROPERTY(bool autoReadAloud READ autoReadAloud WRITE setAutoReadAloud NOTIFY composerStateChanged)
+    Q_PROPERTY(QString tokenGuardHint READ tokenGuardHint NOTIFY composerStateChanged)
+    Q_PROPERTY(QString tokenGuardSuggestedDepth READ tokenGuardSuggestedDepth NOTIFY composerStateChanged)
+    Q_PROPERTY(QString resolvedAutoDepth READ resolvedAutoDepth NOTIFY thinkingDepthChanged)
+    Q_PROPERTY(QStringList pinnedFiles READ pinnedFiles NOTIFY composerStateChanged)
     Q_PROPERTY(QString activeConversationId READ activeConversationId NOTIFY activeConversationChanged)
     Q_PROPERTY(QString activeConversationTitle READ activeConversationTitle NOTIFY activeConversationChanged)
     Q_PROPERTY(bool welcomeDraftActive READ welcomeDraftActive NOTIFY activeConversationChanged)
@@ -36,6 +43,8 @@ class MxNativeAiEngine : public QObject {
     Q_PROPERTY(QString streamingConversationId READ streamingConversationId NOTIFY generatingChanged)
     Q_PROPERTY(QString readyFinishedConvId READ readyFinishedConvId NOTIFY sidebarTreeChanged)
     Q_PROPERTY(QString sidebarDockSide READ sidebarDockSide WRITE setSidebarDockSide NOTIFY sidebarDockChanged)
+    Q_PROPERTY(QString sidebarViewMode READ sidebarViewMode WRITE setSidebarViewMode NOTIFY sidebarDockChanged)
+    Q_PROPERTY(QString sidebarSearchQuery READ sidebarSearchQuery WRITE setSidebarSearchQuery NOTIFY sidebarDockChanged)
     Q_PROPERTY(QVariantList folderTree READ folderTree NOTIFY sidebarTreeChanged)
     Q_PROPERTY(QVariantList unfiledChats READ unfiledChats NOTIFY sidebarTreeChanged)
     Q_PROPERTY(QVariantList archivedChats READ archivedChats NOTIFY sidebarTreeChanged)
@@ -45,6 +54,13 @@ class MxNativeAiEngine : public QObject {
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
     Q_PROPERTY(QString attachedFileLabel READ attachedFileLabel NOTIFY attachmentChanged)
     Q_PROPERTY(bool attachedIsImage READ attachedIsImage NOTIFY attachmentChanged)
+    Q_PROPERTY(QString attachedFilePath READ attachedFilePath NOTIFY attachmentChanged)
+    Q_PROPERTY(bool attachedKiLocked READ attachedKiLocked NOTIFY attachmentChanged)
+    Q_PROPERTY(bool attachedOriginalSize READ attachedOriginalSize NOTIFY attachmentChanged)
+    Q_PROPERTY(bool fallbackBannerVisible READ fallbackBannerVisible NOTIFY fallbackNoticeChanged)
+    Q_PROPERTY(QString fallbackReasonText READ fallbackReasonText NOTIFY fallbackNoticeChanged)
+    Q_PROPERTY(QString fallbackRecommendLabel READ fallbackRecommendLabel NOTIFY fallbackNoticeChanged)
+
 
 public:
     explicit MxNativeAiEngine(MxSqliteVault* vault, MxPtyTerminal* pty, QObject* parent = nullptr);
@@ -61,6 +77,26 @@ public:
     QString activeModelLabel() const;
     QString activeModelBadge() const;
 
+    QString composerMode() const { return m_composerMode; }
+    void setComposerMode(const QString& mode);
+    QString webSearchMode() const { return m_webSearchMode; }
+    void setWebSearchMode(const QString& mode);
+    bool autoReadAloud() const { return m_autoReadAloud; }
+    void setAutoReadAloud(bool on);
+    QString tokenGuardHint() const { return m_tokenGuardHint; }
+    QString tokenGuardSuggestedDepth() const { return m_tokenGuardSuggestedDepth; }
+    Q_INVOKABLE void dismissTokenGuard();
+    Q_INVOKABLE void applyTokenGuardSuggestion();
+    Q_INVOKABLE void requestJumpToMessage(int zeroBasedIndex);
+    Q_INVOKABLE QString saveChatImageToPictures(const QString& srcPath);
+    QString resolvedAutoDepth() const { return m_resolvedAutoDepth; }
+    QStringList pinnedFiles() const { return m_pinnedFiles; }
+    Q_INVOKABLE void togglePinnedFile(const QString& absPath);
+    Q_INVOKABLE void clearPinnedFiles();
+    Q_INVOKABLE QString stepPromptHistory(int delta, const QString& currentDraft);
+    Q_INVOKABLE bool hasSecretInText(const QString& text) const;
+    Q_INVOKABLE QString scrubSecretsInText(const QString& text) const;
+    QString computeSmartThinkingDepth(const QString& prompt) const;
     QString thinkingDepth() const { return m_thinkingDepth; }
     void setThinkingDepth(const QString& depth);
 
@@ -74,6 +110,10 @@ public:
     QString readyFinishedConvId() const { return m_readyFinishedConvId; }
     QString sidebarDockSide() const { return m_sidebarDockSide; }
     void setSidebarDockSide(const QString& side);
+    QString sidebarViewMode() const { return m_sidebarViewMode; }
+    void setSidebarViewMode(const QString& mode);
+    QString sidebarSearchQuery() const { return m_sidebarSearchQuery; }
+    void setSidebarSearchQuery(const QString& q);
     QVariantList folderTree() const { return m_folderTree; }
     QVariantList unfiledChats() const { return m_unfiledChats; }
     QVariantList archivedChats() const { return m_archivedChats; }
@@ -82,8 +122,18 @@ public:
 
     bool generating() const { return m_activeProvider && m_activeProvider->isRunning(); }
     QString statusText() const { return m_statusText; }
+    bool fallbackBannerVisible() const { return !m_fallbackRecommendId.isEmpty(); }
+    QString fallbackReasonText() const { return m_fallbackReason; }
+    QString fallbackRecommendLabel() const { return m_fallbackRecommendLabel; }
+    Q_INVOKABLE void acceptFallbackRecommendation();
+    Q_INVOKABLE void dismissFallbackRecommendation();
+    NativeModelDescriptor resolveFallbackConductor(const QString& failedFullId) const;
+
     QString attachedFileLabel() const { return m_attachedFileLabel; }
-    bool attachedIsImage() const { return !m_attachedImageBase64.isEmpty(); }
+    bool attachedIsImage() const { return !m_attachedImageBase64.isEmpty() || (!m_attachedFilePath.isEmpty() && m_attachedIsImgFlag); }
+    QString attachedFilePath() const { return m_attachedFilePath; }
+    bool attachedKiLocked() const { return m_attachedKiLocked; }
+    bool attachedOriginalSize() const { return m_attachedOriginalSize; }
 
     Q_INVOKABLE void selectConversation(const QString& convId);
     Q_INVOKABLE void selectConversationAndJump(const QString& convId, int messageIndex);
@@ -116,6 +166,11 @@ public:
     Q_INVOKABLE void attachWindowContext(const QString& label, const QString& markdownContext);
     Q_INVOKABLE bool captureAndAttachScreenshot();
     Q_INVOKABLE void clearAttachment();
+    Q_INVOKABLE void toggleAttachedKiLock();
+    Q_INVOKABLE void toggleAttachedOriginalSize();
+    Q_INVOKABLE void toggleAttachmentKiLock();
+    Q_INVOKABLE void toggleAttachmentOriginalSize();
+    Q_INVOKABLE bool pasteClipboardImage();
     Q_INVOKABLE QVariantList pickerQuickPlaces() const;
     Q_INVOKABLE QVariantList browsePickerEntries(const QString& dirPath, const QString& filterMode) const;
 
@@ -126,6 +181,7 @@ public:
     Q_INVOKABLE void abortGeneration();
 
 signals:
+    void composerStateChanged();
     void activeModelChanged();
     void thinkingDepthChanged();
     void activeConversationChanged();
@@ -134,10 +190,13 @@ signals:
     void welcomeConfigChanged();
     void generatingChanged();
     void statusChanged();
+    void fallbackNoticeChanged();
     void attachmentChanged();
     void streamChunkArrived();
     void ptySwitchedRequested();
     void jumpToMessageRequested(int messageIndex);
+    void assistantReplyCompleted(const QString& cleanText);
+    void boardActionReceived(const QString& actionType, const QString& categoryName, const QString& titleOrText, const QString& descOrContent);
     void insertStarterPromptRequested(const QString& promptText);
 
 private:
@@ -154,6 +213,17 @@ private:
     std::unique_ptr<IMxStreamProvider> m_activeProvider;
     QString m_activeModelId;
     QString m_thinkingDepth;
+    QString m_composerMode {QStringLiteral("zentrale")};
+    QString m_webSearchMode {QStringLiteral("off")};
+    bool m_autoReadAloud {false};
+    QString m_tokenGuardHint;
+    QString m_tokenGuardSuggestedDepth;
+    QString m_lastUserPromptRaw;
+    QString m_resolvedAutoDepth {QStringLiteral("medium")};
+    QStringList m_pinnedFiles;
+    QStringList m_promptHistory;
+    int m_historyCursor {-1};
+    QString m_historySavedDraft;
     QString m_activeConvId;
     QString m_activeConvTitle;
     QString m_prevConvId;
@@ -162,6 +232,8 @@ private:
     QString m_readyFinishedConvId;
     QString m_draftFolderName;
     QString m_sidebarDockSide {QStringLiteral("left")};
+    QString m_sidebarViewMode {QStringLiteral("history")};
+    QString m_sidebarSearchQuery;
     bool m_welcomeDraftActive {false};
     QString m_convFilter;
     QString m_statusText {QStringLiteral("Bereit · SQLite3 WAL & C++20 Streaming aktiv")};
@@ -169,6 +241,23 @@ private:
     QString m_attachedFileContent;
     QString m_attachedImageMime;
     QByteArray m_attachedImageBase64;
+    QString m_attachedPath;
+    bool m_attachedIsImageFile {false};
+    bool m_attachedKiLocked {false};
+    bool m_attachedOriginalSize {false};
+    bool m_turnUsedFallback {false};
+    QString m_failedModelLabel;
+    QString m_failedReasonShort;
+    QString m_lastTurnVisMime;
+    QByteArray m_lastTurnVisB64;
+    QString m_fallbackReason;
+    QString m_fallbackRecommendId;
+    QString m_fallbackRecommendLabel;
+    void reencodeAttachedImage();
+
+    QString m_attachedFilePath;
+    bool m_attachedIsImgFlag = false;
+    bool rebuildImageAttachmentPayload();
     QVariantList m_folderTree;
     QVariantList m_unfiledChats;
     QVariantList m_archivedChats;

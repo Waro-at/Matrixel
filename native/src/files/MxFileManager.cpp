@@ -524,4 +524,27 @@ bool MxFileManager::renameEntry(const QString& fullPath, const QString& newName)
     return ok;
 }
 
+
+bool MxFileManager::copyEntryToDir(const QString& sourcePath, const QString& destDir) {
+    QFileInfo src(sourcePath);
+    if (!src.exists() || !src.isFile() || destDir.isEmpty()) return false;
+    QDir d(destDir);
+    if (!d.exists()) return false;
+    const QString target = d.filePath(src.fileName());
+    if (QFile::exists(target)) QFile::remove(target);
+    const bool ok = QFile::copy(sourcePath, target);
+    m_leftPane.reload();
+    m_rightPane.reload();
+    return ok;
+}
+
+bool MxFileManager::createSubfolder(const QString& parentDir, const QString& name) {
+    if (parentDir.isEmpty() || name.trimmed().isEmpty()) return false;
+    QDir d(parentDir);
+    const bool ok = d.mkdir(name.trimmed());
+    m_leftPane.reload();
+    m_rightPane.reload();
+    return ok;
+}
+
 } // namespace mx

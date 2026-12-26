@@ -9,6 +9,8 @@ MxModelSelectorBase {
     readonly property var m: uiMetrics || ({})
     readonly property var sum: summary || ({})
     readonly property bool isNoAi: Boolean(sum.noAi)
+    readonly property bool isInheriting: Boolean(sum.inheriting)
+    readonly property bool isDirigentThrone: Boolean(sum.isDirigentThrone)
     readonly property bool isFav: Boolean(sum.isFavorite)
     readonly property bool isLocal: Boolean(sum.isLocal)
     readonly property bool isWarm: Boolean(sum.isWarmVram)
@@ -92,8 +94,14 @@ MxModelSelectorBase {
                     }
 
                     Text {
+                        visible: selRoot.isDirigentThrone || selRoot.isInheriting
+                        text: selRoot.isDirigentThrone ? "👑" : "🎻"
+                        font.pixelSize: selRoot.compact ? 11 : 12
+                    }
+
+                    Text {
                         Layout.fillWidth: true
-                        Layout.maximumWidth: selRoot.compact ? 148 : 190
+                        Layout.maximumWidth: selRoot.compact ? 168 : 210
                         text: selRoot.curTitle
                         color: Design.textPrimary
                         font.family: Design.fontSans
@@ -315,14 +323,22 @@ MxModelSelectorBase {
                 height: 30
                 radius: Design.radiusSm
                 opacity: selRoot.inheritEnabled ? 1.0 : 0.35
-                color: inhMa.containsMouse && selRoot.inheritEnabled ? Design.accentSoft : "transparent"
+                color: selRoot.isInheriting ? Design.activeItemBg : (inhMa.containsMouse && selRoot.inheritEnabled ? Design.accentSoft : "transparent")
+                border.width: selRoot.isInheriting ? 1 : 0
+                border.color: Design.activeItemBorder
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 7
-                    MxVectorIcon { width: 13; height: 13; kind: "inherit"; strokeColor: Design.accent }
+                    Text { text: "🎻"; font.pixelSize: 12 }
                     Text {
                         Layout.fillWidth: true
-                        text: selRoot.tr("modelSelector.inheritFromRole")
+                        text: "Dirigent wählt aus (Automatik)"
                         color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12
+                        font.bold: selRoot.isInheriting
+                    }
+                    Text {
+                        visible: selRoot.isInheriting
+                        text: "✓ Aktiv"
+                        color: Design.accent; font.family: Design.fontSans; font.pixelSize: 10; font.bold: true
                     }
                 }
                 MouseArea {

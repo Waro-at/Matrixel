@@ -381,7 +381,12 @@ export function useMemoryAndModelActions({
       const uncompList = getUncompressedMessages(workingConv.messages, baseMemCheck);
       const uncompCount = uncompList.length;
       const overflowChars = uncompList.slice(0, Math.max(0, uncompCount - sizing.windowSize)).reduce((s, m) => s + (m.content?.length || 0), 0);
-      const costGuardTriggered = uncompCount >= Math.max(sizing.windowSize + sizing.chunkSize * 3, 48) || overflowChars > 105_000;
+      const lastRealAssistant = [...workingConv.messages].reverse().find((m) => m.role === 'assistant' && m.type !== 'system_notice' && !m.isError);
+      const lastTurnHadRealCache = Number(lastRealAssistant?.metrics?.cachedInputTokens || 0) > 0;
+      const costGuardTriggered =
+        !lastTurnHadRealCache ||
+        uncompCount >= sizing.windowSize + sizing.chunkSize * 2 ||
+        overflowChars > 24_000;
       if (thermal.isWarm && !costGuardTriggered) {
         if (uncompCount >= sizing.windowSize + sizing.chunkSize) {
           const prev = thermalCooldownTimersRef.current.get(convId);

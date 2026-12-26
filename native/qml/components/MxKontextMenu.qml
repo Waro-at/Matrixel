@@ -91,6 +91,11 @@ MxPopover {
                         id: itemMouse
                         anchors.fill: parent
                         hoverEnabled: true
+                        onEntered: {
+                            const t = (!itemEnabled && (modelData.disabledTip || "").length > 0) ? modelData.disabledTip : (modelData.tooltip || "");
+                            if (t.length > 0) Design.showGlobalTooltip(itemMouse, t);
+                        }
+                        onExited: Design.hideGlobalTooltip()
                         cursorShape: itemEnabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
                         onClicked: {
                             if (!itemEnabled) return;
@@ -101,11 +106,7 @@ MxPopover {
                         }
                     }
 
-                    ToolTip.visible: itemMouse.containsMouse && ((modelData.disabledTip || "").length > 0 || (modelData.tooltip || "").length > 0)
-                    ToolTip.delay: WinCfg.tooltipDelayMs
-                    ToolTip.text: !itemEnabled && (modelData.disabledTip || "").length > 0
-                                  ? modelData.disabledTip
-                                  : (modelData.tooltip || "")
+                    
                 }
 
                 Rectangle {

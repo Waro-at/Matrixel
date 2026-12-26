@@ -50,6 +50,34 @@ Item {
         return (rolloHost.width - pt.x) / Math.max(1, rolloHost.width);
     }
 
+    function stepRolloByThird(upward) {
+        const steps = [0.34, 0.67, 1.0];
+        if (StageCtrl.chatSheetCollapsed) {
+            StageCtrl.chatSnapRatio = upward ? 0.34 : 1.0;
+            StageCtrl.chatSheetCollapsed = false;
+            collapsedProzenteOffen = false;
+            return;
+        }
+        const cur = StageCtrl.chatSnapRatio;
+        if (upward) {
+            for (let i = 0; i < steps.length; ++i) {
+                if (steps[i] > cur + 0.08) {
+                    StageCtrl.chatSnapRatio = steps[i];
+                    return;
+                }
+            }
+            StageCtrl.chatSheetCollapsed = true;
+        } else {
+            for (let i = steps.length - 1; i >= 0; --i) {
+                if (steps[i] < cur - 0.08) {
+                    StageCtrl.chatSnapRatio = steps[i];
+                    return;
+                }
+            }
+            StageCtrl.chatSheetCollapsed = true;
+        }
+    }
+
     function beginLivePull() {
         liveDragRatio = StageCtrl.chatSheetCollapsed ? 0.08 : StageCtrl.chatSnapRatio;
         StageCtrl.chatSheetCollapsed = false;
@@ -100,29 +128,30 @@ Item {
         visible: !rolloHost.sheetVisible
         readonly property bool dropMode: rolloHost.windowDragActive || extPillDrop.containsDrag
         readonly property bool showPcts: !dropMode && rolloHost.collapsedProzenteOffen
+        readonly property bool inFullStageSlim: false // Chat-Ei ragt bewusst auch im Bühnenmodus greifbar unten rein!
 
         width: dropMode
                ? 268
                : (rolloHost.isHorizontalEdge
-                  ? (showPcts ? (collapsedRow.implicitWidth + 24) : 68)
-                  : 32)
+                  ? (showPcts ? (collapsedRow.implicitWidth + 24) : (inFullStageSlim ? 92 : 68))
+                  : (inFullStageSlim ? 4 : 32))
         height: dropMode
                 ? 34
                 : (rolloHost.isHorizontalEdge
-                   ? 30
-                   : (showPcts ? (collapsedCol.implicitHeight + 24) : 68))
-        radius: 15
+                   ? (inFullStageSlim ? 4 : 28)
+                   : (showPcts ? (collapsedCol.implicitHeight + 24) : (inFullStageSlim ? 92 : 68)))
+        radius: inFullStageSlim ? 2 : 14
 
         x: {
             if (collapsedDragMa.edgeMoving) return collapsedDragMa.dragX;
-            if (rolloHost.edge === "left") return 6;
-            if (rolloHost.edge === "right") return Math.max(6, rolloHost.width - width - 6);
+            if (rolloHost.edge === "left") return inFullStageSlim ? 0 : 6;
+            if (rolloHost.edge === "right") return Math.max(0, rolloHost.width - width - (inFullStageSlim ? 0 : 6));
             return Math.round((rolloHost.width - width) * 0.5);
         }
         y: {
             if (collapsedDragMa.edgeMoving) return collapsedDragMa.dragY;
-            if (rolloHost.edge === "top") return 6;
-            if (rolloHost.edge === "bottom") return Math.max(6, rolloHost.height - height - 6);
+            if (rolloHost.edge === "top") return inFullStageSlim ? 0 : 6;
+            if (rolloHost.edge === "bottom") return Math.max(0, rolloHost.height - height - (inFullStageSlim ? 0 : 4));
             return Math.round((rolloHost.height - height) * 0.5);
         }
 
@@ -193,8 +222,7 @@ Item {
                     StageCtrl.snapChatPillToNearestEdge(cur.x / Math.max(1, rolloHost.width), cur.y / Math.max(1, rolloHost.height));
                     edgeMoving = false;
                 } else if (m.button === Qt.LeftButton) {
-                    StageCtrl.chatSheetCollapsed = false;
-                    rolloHost.collapsedProzenteOffen = false;
+                    rolloHost.stepRolloByThird(true);
                 } else {
                     rolloHost.collapsedProzenteOffen = !rolloHost.collapsedProzenteOffen;
                 }
@@ -216,7 +244,7 @@ Item {
 
         Row {
             id: collapsedRow
-            visible: !collapsedPill.dropMode && rolloHost.isHorizontalEdge
+            visible: !collapsedPill.dropMode && !collapsedPill.inFullStageSlim && rolloHost.isHorizontalEdge
             x: Math.round((parent.width - width) * 0.5)
             y: Math.round((parent.height - height) * 0.5)
             height: 20
@@ -252,7 +280,7 @@ Item {
 
         Column {
             id: collapsedCol
-            visible: !collapsedPill.dropMode && !rolloHost.isHorizontalEdge
+            visible: !collapsedPill.dropMode && !collapsedPill.inFullStageSlim && !rolloHost.isHorizontalEdge
             x: Math.round((parent.width - width) * 0.5)
             y: Math.round((parent.height - height) * 0.5)
             spacing: 5
@@ -410,9 +438,13 @@ Item {
                         rolloHost.updateLivePull(g.x, g.y);
                     }
                 }
-                onReleased: {
+                onReleased: function(m) {
                     if (movedEnough || rolloHost.gripDragging) {
                         rolloHost.finishLivePull();
+                    } else if (m.button === Qt.LeftButton) {
+                        rolloHost.stepRolloByThird(true);
+                    } else if (m.button === Qt.RightButton) {
+                        rolloHost.stepRolloByThird(false);
                     }
                     movedEnough = false;
                 }

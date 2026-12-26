@@ -1,59 +1,55 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
 
 Rectangle {
-    id: card
-    property string convId: ""
-    property string titleText: ""
-    property string folderName: ""
-    property string parentId: ""
-    property string timeLabel: ""
-    property int msgCount: 0
-    property bool pinned: false
-    property bool archived: false
-    property string matchSnippet: ""
-    property int matchMsgIndex: -1
-    property bool showFolderChip: true
-    property bool isSelected: false
-    property bool isStreaming: false
-    property bool isReadyDone: false
+    id: rowCard
+    property var chatData: ({})
+    property bool compact: false
 
-    signal activated(string cid, int jumpIndex)
+    // Volle Kompatibilität für Einzel-Properties (ChatFoldersPanel & NativeVaultSidebar) UND chatData-Map
+    property string convId: chatData.convId || chatData.id || ""
+    property string titleText: chatData.title || ""
+    property string folderName: chatData.folderName || ""
+    property string parentId: chatData.parentId || ""
+    property string timeLabel: chatData.timeLabel || chatData.updatedLabel || ""
+    property int msgCount: chatData.msgCount !== undefined ? chatData.msgCount : (chatData.messageCount || 0)
+    property bool pinned: Boolean(chatData.pinned)
+    property bool archived: Boolean(chatData.archived)
+    property string matchSnippet: chatData.matchSnippet || ""
+    property int matchMsgIndex: chatData.matchMsgIndex !== undefined ? chatData.matchMsgIndex : -1
+    property bool showFolderChip: true
+    property bool isSelected: Boolean(chatData.active) || (!AiEngine.welcomeDraftActive && convId.length > 0 && convId === AiEngine.activeConversationId)
+    property bool isStreaming: convId.length > 0 && convId === AiEngine.streamingConversationId
+    property bool isReadyDone: convId.length > 0 && convId === AiEngine.readyFinishedConvId
+    property bool isRenaming: convId.length > 0 && AiEngine.renamingChatId === convId
+
+    signal activated(string cid, int jumpIdx)
     signal pinToggled(string cid)
     signal renamedInline(string cid, string newTitle)
-    signal openMenuRequested(Item anchorItem, real lx, real ly)
-    signal jumpParentRequested(string parentCid)
+    signal jumpParentRequested(string pcid)
+    signal openMenuRequested(Item anchorItem, var a2, var a3)
 
-    property bool editingInline: false
-    function startInlineRename() {
-        renameField.text = card.titleText;
-        card.editingInline = true;
-        renameField.forceActiveFocus();
-        renameField.selectAll();
-    }
+    width: parent ? parent.width : 280
+    implicitHeight: mainCol.implicitHeight + (compact ? 14 : 16)
+    height: implicitHeight
+    radius: Math.min(10, Design.radiusSm)
+    color: isSelected ? Design.activeItemBg : (rowHov.hovered ? Design.btnSoftBg : "transparent")
+    border.width: isSelected ? 1.5 : 0
+    border.color: isSelected ? Design.activeItemBorder : "transparent"
 
-    implicitHeight: cardCol.implicitHeight + 12
-    radius: Design.radiusSm
-    color: card.isSelected
-           ? Design.activeItemBg
-           : (rowHover.hovered ? Qt.rgba(Design.accent.r, Design.accent.g, Design.accent.b, 0.08) : "transparent")
-    border.width: card.isSelected ? 1 : 0
-    border.color: card.isSelected ? Design.activeItemBorder : "transparent"
+    HoverHandler { id: rowHov }
 
-    HoverHandler { id: rowHover }
-
-    // Dezenter aktiver Akzentstreifen links
+    // Feine Trennlinie unten (verschwindet bei aktivem/gehovertem Chat)
     Rectangle {
-        visible: card.isSelected
-        width: 3
-        height: Math.max(14, parent.height - 12)
-        radius: 2
         anchors.left: parent.left
-        anchors.leftMargin: 2
-        anchors.verticalCenter: parent.verticalCenter
-        color: Design.accent
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 10
+        anchors.rightMargin: 10
+        height: 1
+        visible: !rowCard.isSelected && !rowHov.hovered
+        color: Design.withAlpha(Design.divider, 0.55)
     }
 
     MouseArea {
@@ -61,215 +57,141 @@ Rectangle {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.PointingHandCursor
         onClicked: function(mouse) {
-            if (card.editingInline) return;
             if (mouse.button === Qt.RightButton) {
-                card.openMenuRequested(card, mouse.x, mouse.y);
+                rowCard.openMenuRequested(moreBtn, rowCard.chatData.id ? rowCard.chatData : { id: rowCard.convId, convId: rowCard.convId, title: rowCard.titleText, pinned: rowCard.pinned, archived: rowCard.archived }, mouse.y)
             } else {
-                card.activated(card.convId, card.matchMsgIndex);
+                if (rowCard.matchMsgIndex >= 0) AiEngine.selectConversationAndJump(rowCard.convId, rowCard.matchMsgIndex)
+                else AiEngine.selectConversation(rowCard.convId)
+                rowCard.activated(rowCard.convId, rowCard.matchMsgIndex)
             }
-        }
-        onDoubleClicked: function(mouse) {
-            if (mouse.button === Qt.LeftButton) card.startInlineRename();
         }
     }
 
     ColumnLayout {
-        id: cardCol
+        id: mainCol
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: parent.top
+        anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: 10
-        anchors.rightMargin: 7
-        anchors.topMargin: 6
+        anchors.rightMargin: 8
         spacing: 3
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 5
+            spacing: 6
 
-            // Live-Puls (⚡) oder Fertig-Haken (✓) oder Pin (📌)
-            Text {
-                visible: card.isStreaming || card.isReadyDone || card.pinned
-                text: card.isStreaming ? Design.icon("chat.pulse")
-                      : (card.isReadyDone ? Design.icon("chat.ready") : Design.icon("chat.pin"))
-                color: (card.isStreaming || card.isReadyDone) ? Design.accent : Design.textMuted
-                font.pixelSize: 11
+            Rectangle {
+                visible: rowCard.isStreaming || rowCard.isReadyDone
+                width: 7; height: 7; radius: 4
+                color: rowCard.isStreaming ? Design.accent : Design.emerald
             }
 
-            Text {
-                visible: !card.editingInline
-                text: card.titleText
-                color: card.isSelected ? Design.activeItemFg : Design.textPrimary
-                font.family: Design.fontSans
-                font.pixelSize: 12
-                font.bold: card.isSelected
-                elide: Text.ElideRight
+            MxInput {
+                visible: rowCard.isRenaming
                 Layout.fillWidth: true
-            }
-
-            TextField {
-                id: renameField
-                visible: card.editingInline
-                Layout.fillWidth: true
-                Layout.preferredHeight: 22
-                font.family: Design.fontSans
-                font.pixelSize: 12
-                color: Design.inputFg
-                selectByMouse: true
-                background: Rectangle {
-                    radius: 5
-                    color: Design.inputBg
-                    border.width: 1
-                    border.color: Design.accent
-                }
+                text: rowCard.titleText
                 onAccepted: {
-                    card.editingInline = false;
-                    if (text.trim().length > 0 && text.trim() !== card.titleText) {
-                        card.renamedInline(card.convId, text.trim());
-                    }
+                    AiEngine.renameConversation(rowCard.convId, text)
+                    rowCard.renamedInline(rowCard.convId, text)
                 }
-                Keys.onEscapePressed: card.editingInline = false
-                onActiveFocusChanged: if (!activeFocus && card.editingInline) card.editingInline = false
             }
 
-            // Hover-Schnellknöpfe: 📌 & ⋮
-            RowLayout {
-                visible: !card.editingInline && (rowHover.hovered || card.isSelected)
+            Text {
+                visible: !rowCard.isRenaming
+                Layout.fillWidth: true
+                text: rowCard.titleText.length > 0 ? rowCard.titleText : "Neues Gespräch"
+                color: rowCard.isSelected ? Design.activeItemFg : Design.textPrimary
+                font.pixelSize: 13
+                font.weight: rowCard.isSelected ? Font.DemiBold : Font.Medium
+                elide: Text.ElideRight
+            }
+
+            // Feste Aktions-Spalte rechts -> 0 Springen des Titels beim Hover!
+            Row {
                 spacing: 2
+                opacity: (rowHov.hovered || rowCard.pinned || rowCard.isSelected) ? 1.0 : 0.0
+                Behavior on opacity { NumberAnimation { duration: 110 } }
 
                 Rectangle {
-                    width: 20; height: 20; radius: 5
-                    color: pinMa.containsMouse ? Design.btnSoftBg : "transparent"
-                    visible: !card.archived
-                    Text {
+                    width: 22; height: 22; radius: 6
+                    color: pinMa.containsMouse ? Design.accentSoft : "transparent"
+                    MxVectorIcon {
                         anchors.centerIn: parent
-                        text: Design.icon("chat.pin")
-                        font.pixelSize: 10
-                        opacity: card.pinned ? 1.0 : 0.55
+                        width: 13; height: 13
+                        shape: "pin"
+                        strokeColor: rowCard.pinned ? Design.starColor : Design.textMuted
                     }
                     MouseArea {
-                        id: pinMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: card.pinToggled(card.convId)
+                        id: pinMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: { AiEngine.togglePinConversation(rowCard.convId); rowCard.pinToggled(rowCard.convId) }
                     }
                 }
-
                 Rectangle {
                     id: moreBtn
-                    width: 20; height: 20; radius: 5
-                    color: moreMa.containsMouse ? Design.btnSoftBg : "transparent"
-                    Text {
+                    width: 22; height: 22; radius: 6
+                    color: moreMa.containsMouse ? Design.accentSoft : "transparent"
+                    MxVectorIcon {
                         anchors.centerIn: parent
-                        text: Design.icon("chat.more")
-                        color: Design.textSecondary
-                        font.pixelSize: 13
-                        font.bold: true
+                        width: 13; height: 13
+                        shape: "dots"
+                        strokeColor: Design.textMuted
                     }
                     MouseArea {
-                        id: moreMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: card.openMenuRequested(moreBtn, 0, moreBtn.height)
+                        id: moreMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: function(m) {
+                            var obj = rowCard.chatData && rowCard.chatData.id ? rowCard.chatData : { id: rowCard.convId, convId: rowCard.convId, title: rowCard.titleText, pinned: rowCard.pinned, archived: rowCard.archived }
+                            rowCard.openMenuRequested(moreBtn, obj, m.y)
+                        }
                     }
                 }
             }
         }
 
-        // Untere ruhige Metazeile: Nachrichtenanzahl · Ordner-Chip · Zweig · Zeit
+        // Ruhige Meta-Zeile: links optional Ordner/Abspaltung, rechts Zeilen-/Nachrichtenzahl direkt bei der Uhrzeit!
         RowLayout {
             Layout.fillWidth: true
-            spacing: 5
+            spacing: 6
 
-            Rectangle {
-                visible: card.msgCount > 0
-                radius: 4
-                color: Design.badgeBg
-                implicitWidth: cntLbl.implicitWidth + 8
-                implicitHeight: 15
-                Text {
-                    id: cntLbl
-                    anchors.centerIn: parent
-                    text: String(card.msgCount)
-                    color: Design.badgeFg
-                    font.family: Design.fontSans
-                    font.pixelSize: 9
-                    font.bold: true
-                }
-            }
-
-            Rectangle {
-                visible: card.showFolderChip && card.folderName.length > 0
-                radius: 4
-                color: Design.badgeBg
-                implicitWidth: Math.min(112, fldLbl.implicitWidth + 8)
-                implicitHeight: 15
-                Text {
-                    id: fldLbl
-                    anchors.centerIn: parent
-                    width: Math.min(104, implicitWidth)
-                    text: Design.icon("chat.folderClosed") + " " + card.folderName
-                    color: Design.badgeFg
-                    font.family: Design.fontSans
-                    font.pixelSize: 9
-                    elide: Text.ElideRight
-                }
-            }
-
-            Rectangle {
-                visible: card.parentId.length > 0
-                radius: 4
-                color: Design.badgeBg
-                implicitWidth: brLbl.implicitWidth + 8
-                implicitHeight: 15
-                Text {
-                    id: brLbl
-                    anchors.centerIn: parent
-                    text: "↳ " + I18n.t("sidebar.branchBadge")
-                    color: Design.accent
-                    font.family: Design.fontSans
-                    font.pixelSize: 9
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: card.jumpParentRequested(card.parentId)
-                }
+            Text {
+                visible: rowCard.showFolderChip && rowCard.folderName.length > 0
+                text: rowCard.folderName
+                color: Design.textMuted
+                font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.maximumWidth: 110
             }
 
             Item { Layout.fillWidth: true }
 
             Text {
-                text: card.timeLabel
+                visible: rowCard.msgCount > 0
+                text: rowCard.msgCount + " Beitr."
+                color: rowCard.isSelected ? Design.withAlpha(Design.activeItemFg, 0.78) : Design.textMuted
+                font.pixelSize: 10
+            }
+
+            Text {
+                visible: rowCard.msgCount > 0 && rowCard.timeLabel.length > 0
+                text: "·"
                 color: Design.textMuted
-                font.family: Design.fontSans
+                font.pixelSize: 10
+            }
+
+            Text {
+                visible: rowCard.timeLabel.length > 0
+                text: rowCard.timeLabel
+                color: rowCard.isSelected ? Design.withAlpha(Design.activeItemFg, 0.82) : Design.textMuted
                 font.pixelSize: 10
             }
         }
 
-        // Volltext-Suchtreffer-Zeile mit direkter Nachrichtennummer (#Nr)
-        Rectangle {
-            visible: card.matchSnippet.length > 0
+        Text {
+            visible: rowCard.matchSnippet.length > 0
             Layout.fillWidth: true
-            radius: 5
-            color: Design.badgeBg
-            implicitHeight: snipLbl.implicitHeight + 6
-
-            Text {
-                id: snipLbl
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 6
-                anchors.rightMargin: 6
-                text: (card.matchMsgIndex >= 0 ? ("#" + (card.matchMsgIndex + 1) + " · ") : "") + card.matchSnippet
-                color: Design.accent
-                font.family: Design.fontSans
-                font.pixelSize: 10
-                elide: Text.ElideRight
-            }
+            text: (rowCard.matchMsgIndex >= 0 ? ("#" + (rowCard.matchMsgIndex + 1) + " ") : "") + rowCard.matchSnippet
+            color: Design.accent
+            font.pixelSize: 11
+            elide: Text.ElideRight
         }
     }
 }

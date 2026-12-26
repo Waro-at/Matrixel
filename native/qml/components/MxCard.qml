@@ -23,18 +23,32 @@ Item {
     Behavior on scale { NumberAnimation { duration: 95; easing.type: Easing.OutQuad } }
 
     readonly property color topFill: {
+        void(Design.darkMode); void(Design.cardBg); void(Design.surface); void(Design.surfaceElevated);
         if (card.surfaceRole && card.tintRole === "none")
             return card.isHovered ? Design.surfaceElevated : Design.surface;
-        var base = Design.resolveCardTintBg(card.tintRole, false);
-        return card.isHovered && card.tintRole === "none" ? Design.surfaceElevated : base;
+        if (card.tintRole === "none")
+            return card.isHovered ? Design.surfaceElevated : Design.cardBg;
+        return Design.resolveCardTintBg(card.tintRole, false);
     }
-    readonly property color bottomFill: card.surfaceRole && card.tintRole === "none"
-                                        ? Design.surface
-                                        : Design.resolveCardTintBg(card.tintRole, true)
-    readonly property color frameBorder: (card.activeHighlight || card.isHovered)
-                                         ? Design.accent
-                                         : Design.resolveCardTintBorder(card.tintRole)
-    readonly property color contentFg: Design.resolveCardTintFg(card.tintRole)
+    readonly property color bottomFill: {
+        void(Design.darkMode); void(Design.cardBgBottom); void(Design.surface);
+        if (card.surfaceRole && card.tintRole === "none")
+            return Design.surface;
+        if (card.tintRole === "none")
+            return Design.cardBgBottom;
+        return Design.resolveCardTintBg(card.tintRole, true);
+    }
+    readonly property color frameBorder: {
+        void(Design.darkMode); void(Design.border); void(Design.accent);
+        if (card.activeHighlight || card.isHovered) return Design.accent;
+        if (card.tintRole === "none") return Design.border;
+        return Design.resolveCardTintBorder(card.tintRole);
+    }
+    readonly property color contentFg: {
+        void(Design.darkMode); void(Design.text);
+        if (card.tintRole === "none") return Design.text;
+        return Design.resolveCardTintFg(card.tintRole);
+    }
 
     Rectangle {
         visible: Design.bottomLedgeHeight > 0 && card.tintRole !== "studio"

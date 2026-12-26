@@ -60,6 +60,9 @@ class MxDesignEngine : public QObject {
     // Kern-Farbtokens
     Q_PROPERTY(QColor bg READ bg NOTIFY themeChanged)
     Q_PROPERTY(QColor surface READ surface NOTIFY themeChanged)
+    Q_PROPERTY(QColor surfaceBg READ surface NOTIFY themeChanged)
+    Q_PROPERTY(QColor borderSubtle READ border NOTIFY themeChanged)
+    Q_PROPERTY(bool isLightMode READ isLightMode NOTIFY themeChanged)
     Q_PROPERTY(QColor surfaceElevated READ surfaceElevated NOTIFY themeChanged)
     Q_PROPERTY(QColor cardBg READ cardBg NOTIFY themeChanged)
     Q_PROPERTY(QColor cardBgBottom READ cardBgBottom NOTIFY themeChanged)
@@ -71,6 +74,7 @@ class MxDesignEngine : public QObject {
     Q_PROPERTY(QColor textSecondary READ textMuted NOTIFY themeChanged)
     Q_PROPERTY(QColor accent READ accent NOTIFY themeChanged)
     Q_PROPERTY(QColor accent2 READ accent2 NOTIFY themeChanged)
+    Q_PROPERTY(QVariantList savedColorTrios READ savedColorTrios NOTIFY savedColorTriosChanged)
 
     // Buttons & Statusfarben
     Q_PROPERTY(QColor btnPrimaryBg READ btnPrimaryBg NOTIFY themeChanged)
@@ -155,6 +159,7 @@ public:
     QString activeId() const { return committedPack().id; }
     QString activeName() const { return currentPack().name; }
     QString activeIcon() const { return currentPack().icon; }
+    bool isLightMode() const { return !darkMode(); }
     bool darkMode() const { return m_darkMode; }
     QString modeLabel() const { return m_darkMode ? QStringLiteral("Dunkel") : QStringLiteral("Hell"); }
 
@@ -180,18 +185,18 @@ public:
     bool hasCardGradient() const { return currentPack().hasCardGradient; }
     int pressOffsetY() const { return currentPack().pressOffsetY; }
 
-    QColor bg() const { return pal().bg; }
-    QColor surface() const { return pal().surface; }
+    QColor bg() const { return m_customSurface.isValid() ? m_customSurface : pal().bg; }
+    QColor surface() const { return m_customSurface.isValid() ? m_customSurface.lighter(m_darkMode ? 114 : 97) : pal().surface; }
     QColor surfaceElevated() const { return pal().surfaceElevated; }
-    QColor cardBg() const { return pal().cardBg; }
+    QColor cardBg() const { return m_customSurface.isValid() ? m_customSurface.lighter(m_darkMode ? 122 : 102) : pal().cardBg; }
     QColor cardBgBottom() const { return pal().cardBgBottom; }
     QColor border() const { return pal().cardBorder; }
     QColor text() const { return pal().text; }
     QColor textMuted() const { return pal().textMuted; }
-    QColor accent() const { return pal().accent; }
-    QColor accent2() const { return pal().accent2; }
+    QColor accent() const { return m_customAccentOverride.isValid() ? m_customAccentOverride : pal().accent; }
+    QColor accent2() const { return m_customAccent2.isValid() ? m_customAccent2 : pal().accent2; }
 
-    QColor btnPrimaryBg() const { return pal().btnPrimaryBg; }
+    QColor btnPrimaryBg() const { return m_customAccentOverride.isValid() ? m_customAccentOverride : pal().btnPrimaryBg; }
     QColor btnPrimaryBgBottom() const { return pal().btnPrimaryBgBottom; }
     QColor btnPrimaryFg() const { return pal().btnPrimaryFg; }
     QColor btnPrimaryBorder() const { return pal().btnPrimaryBorder; }
@@ -265,6 +270,7 @@ public:
     int iconRevision() const { return m_iconRev; }
 
     Q_INVOKABLE QString icon(const QString& key, const QString& fallback = QString()) const;
+    Q_INVOKABLE QString rasterIconUrl(const QString& pack, const QString& name) const;
 
     Q_INVOKABLE void setActiveId(const QString& id);
     Q_INVOKABLE void setDarkMode(bool dark);
@@ -289,6 +295,12 @@ public:
     Q_INVOKABLE void resetDesignCustomizations();
     Q_INVOKABLE void setCustomAccentHex(const QString& hexColor);
     Q_INVOKABLE QString customAccentHex() const;
+    Q_INVOKABLE void setCustomTrioColor(int slotIndex, const QString& hexColor);
+    Q_INVOKABLE void resetCustomTrio();
+    Q_INVOKABLE QVariantList savedColorTrios() const { return m_savedColorTrios; }
+    Q_INVOKABLE void saveNamedColorTrio(const QString& name);
+    Q_INVOKABLE void applySavedColorTrio(const QString& id);
+    Q_INVOKABLE void deleteSavedColorTrio(const QString& id);
     Q_INVOKABLE void setActivePatternId(const QString& patternId);
     Q_INVOKABLE void setActivePatternOpacity(qreal opacity);
     void applyTransientPack(const DesignPackSpec& pack);
@@ -304,6 +316,7 @@ public:
 
 signals:
     void themeChanged();
+    void savedColorTriosChanged();
     void catalogChanged();
     void tooltipChanged();
 
@@ -341,6 +354,12 @@ private:
     qreal m_tooltipX {0.0};
     qreal m_tooltipY {0.0};
     bool m_tooltipVisible {false};
+    QColor m_customSurface;
+    QColor m_customAccentOverride;
+    QColor m_customAccent2;
+    QVariantList m_savedColorTrios;
+    void loadSavedColorTrios();
+    void persistSavedColorTrios() const;
 };
 
 } // namespace mx

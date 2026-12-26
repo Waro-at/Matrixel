@@ -46,6 +46,7 @@
 #include "sync/MxNotesAndSyncEngine.hpp"
 #include "terminal/MxPtyTerminal.hpp"
 #include "ui/MxDesignEngine.hpp"
+#include "ui/MxSpellChecker.hpp"
 #include "ui/MxPatternImageProvider.hpp"
 #include "vault/MxSqliteVault.hpp"
 
@@ -89,13 +90,18 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Matrixel Native OS"));
     app.setOrganizationName(QStringLiteral("Matrixel"));
-    app.setApplicationVersion(QStringLiteral("2.38.2"));
+    #ifdef MATRIXEL_NATIVE_VERSION
+    app.setApplicationVersion(QStringLiteral(MATRIXEL_NATIVE_VERSION));
+#else
+    app.setApplicationVersion(QStringLiteral("2.41.2"));
+#endif
 
     if (!qEnvironmentVariableIsEmpty("DISPLAY")) {
         QProcess::startDetached(QStringLiteral("setxkbmap"), {sysKeyLayout});
     }
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
+    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
     qmlRegisterType<mx::MxSketchCanvasItem>("Matrixel.Native", 1, 0, "MxSketchCanvas");
     qmlRegisterType<mx::MxWindowBase>("Matrixel.Native", 1, 0, "MxWindowBase");
     qmlRegisterType<mx::MxAppCapsuleWindow>("Matrixel.Native", 1, 0, "MxAppCapsuleWindow");
@@ -158,6 +164,7 @@ int main(int argc, char* argv[]) {
     settingsEngine.attachSubsystems(&designEngine, &systemCockpit, &voiceTig, &osTools, &conferenceEngine);
     mx::MxRootBroker rootBroker;
     mx::MxConfigEngine configEngine(&settingsEngine, &rootBroker);
+    mx::MxSpellChecker spellChecker(&sqliteVault);
     mx::MxMemoryEngine memoryEngine(&sqliteVault, &aiEngine, &orchesterKatalog);
     aiEngine.setMemoryEngine(&memoryEngine);
     mx::MxSuperDeckDeps superDeckDeps{
@@ -180,6 +187,7 @@ int main(int argc, char* argv[]) {
     engine.addImageProvider(QStringLiteral("easelmedia"), new mx::MxEaselMediaImageProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("SystemKeymapLayout"), sysKeyLayout);
     engine.rootContext()->setContextProperty(QStringLiteral("Vault"), &sqliteVault);
+    engine.rootContext()->setContextProperty(QStringLiteral("SpellChecker"), &spellChecker);
     engine.rootContext()->setContextProperty(QStringLiteral("MemoryEngine"), &memoryEngine);
     engine.rootContext()->setContextProperty(QStringLiteral("Design"), &designEngine);
     engine.rootContext()->setContextProperty(QStringLiteral("StageCtrl"), &stageController);

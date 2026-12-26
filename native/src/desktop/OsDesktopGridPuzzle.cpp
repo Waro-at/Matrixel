@@ -38,19 +38,25 @@ void OsDesktopGridEngine::updateWindowMoveDrag(double relX,
                                   || c.appType == QLatin1String("trash"));
     const int fallbackCs = isSingleColTool ? 1 : std::min(2, m_gridCols);
     const int fallbackRs = isSingleColTool ? 1 : std::min(2, m_gridRows);
-    const int effCs = (c.realm == QLatin1String("grid")) ? std::max(1, c.colSpan)
-                      : (c.appType == QLatin1String("chat-menu") ? 1 : std::max(fallbackCs, c.savedColSpan));
-    const int effRs = (c.realm == QLatin1String("grid")) ? std::max(1, c.rowSpan) : std::max(fallbackRs, c.savedRowSpan);
+    int effCs = (c.realm == QLatin1String("grid")) ? std::max(1, c.colSpan)
+                : (c.appType == QLatin1String("chat-menu") ? 1 : std::max(fallbackCs, c.savedColSpan));
+    int effRs = (c.realm == QLatin1String("grid")) ? std::max(1, c.rowSpan) : std::max(fallbackRs, c.savedRowSpan);
+    computeTandemMoveSpan(idx, effCs, effRs);
     m_activeDragOutcome = OsFensterZonenPhysik::evaluateWindowMove(
         relX, relY, stageW, stageH, chatTargetX, chatTargetY, effCs, effRs, m_gridCols, m_gridRows);
     if (m_activeDragOutcome.value(QStringLiteral("kind")).toString() == QLatin1String("grid-place")) {
-        m_activeDragOutcome.insert(
-            QStringLiteral("displacedPreviews"),
-            simulateDisplacedPreviews(idx,
-                                      m_activeDragOutcome.value(QStringLiteral("col")).toInt(),
-                                      m_activeDragOutcome.value(QStringLiteral("row")).toInt(),
-                                      m_activeDragOutcome.value(QStringLiteral("colSpan")).toInt(),
-                                      m_activeDragOutcome.value(QStringLiteral("rowSpan")).toInt()));
+        const QVariantMap dockCand = evaluateWindowDockCandidate(idx, relX, relY, stageW, stageH, effCs, effRs);
+        if (!dockCand.isEmpty()) {
+            m_activeDragOutcome = dockCand;
+        } else {
+            m_activeDragOutcome.insert(
+                QStringLiteral("displacedPreviews"),
+                simulateDisplacedPreviews(idx,
+                                          m_activeDragOutcome.value(QStringLiteral("col")).toInt(),
+                                          m_activeDragOutcome.value(QStringLiteral("row")).toInt(),
+                                          m_activeDragOutcome.value(QStringLiteral("colSpan")).toInt(),
+                                          m_activeDragOutcome.value(QStringLiteral("rowSpan")).toInt()));
+        }
     }
     m_activeDragOutcome.insert(QStringLiteral("panelIcon"), c.icon);
     m_activeDragOutcome.insert(QStringLiteral("panelTitle"), c.title);
@@ -104,17 +110,26 @@ QString OsDesktopGridEngine::commitActiveDrag(const QString& instanceId) {
         setCapsuleRealm(iid, out.value(QStringLiteral("targetRealm")).toString());
     } else if (kind == QLatin1String("collapse")) {
         collapseCapsuleToWall(iid, out.value(QStringLiteral("wall")).toString(), out.value(QStringLiteral("posRatio"), 0.5).toDouble());
+    } else if (kind == QLatin1String("window-dock")) {
+        commitWindowDockOutcome(idx, out);
     } else if (kind == QLatin1String("grid-place")) {
         auto& c = m_capsules[static_cast<size_t>(idx)];
         const int oldCol = (c.realm == QLatin1String("grid")) ? c.col : out.value(QStringLiteral("col")).toInt();
         const int oldRow = (c.realm == QLatin1String("grid")) ? c.row : out.value(QStringLiteral("row")).toInt();
+        const int newCol = std::clamp(out.value(QStringLiteral("col"), c.col).toInt(), 0, m_gridCols - std::clamp(out.value(QStringLiteral("colSpan"), c.colSpan).toInt(), 1, m_gridCols));
+        const int newRow = std::clamp(out.value(QStringLiteral("row"), c.row).toInt(), 0, m_gridRows - std::clamp(out.value(QStringLiteral("rowSpan"), c.rowSpan).toInt(), 1, m_gridRows));
+        const int dCol = newCol - oldCol;
+        const int dRow = newRow - oldRow;
         c.realm = QStringLiteral("grid");
         c.folded = false;
         c.colSpan = std::clamp(out.value(QStringLiteral("colSpan"), c.colSpan).toInt(), 1, m_gridCols);
         c.rowSpan = std::clamp(out.value(QStringLiteral("rowSpan"), c.rowSpan).toInt(), 1, m_gridRows);
-        c.col = std::clamp(out.value(QStringLiteral("col"), c.col).toInt(), 0, m_gridCols - c.colSpan);
-        c.row = std::clamp(out.value(QStringLiteral("row"), c.row).toInt(), 0, m_gridRows - c.rowSpan);
-        applyPuzzleSlide(m_capsules, idx, oldCol, oldRow, true);
+        c.col = newCol;
+        c.row = newRow;
+
+        commitTandemGridMove(idx, oldCol, oldRow, newCol, newRow, out);(void)dCol;(void)dRow;
+        makeRoomForPriorityCapsule(idx, c.col, c.row, c.colSpan, c.rowSpan);
+        enforceZeroOverlap(idx, true);
         emit capsulesChanged();
         saveCapsulesToVault();
     }
@@ -130,6 +145,7 @@ void OsDesktopGridEngine::cancelActiveDrag() {
 void OsDesktopGridEngine::stepCapsuleEdge(const QString& instanceId, const QString& dir, int delta) {
     const int idx = findCapsuleIndex(instanceId);
     if (idx < 0 || delta == 0) return;
+    if (stepBondedTandemEdge(idx, dir, delta)) return;
     auto& c = m_capsules[static_cast<size_t>(idx)];
 
     const bool isLeft  = (dir == QLatin1String("west")  || dir == QLatin1String("left"));
@@ -137,7 +153,6 @@ void OsDesktopGridEngine::stepCapsuleEdge(const QString& instanceId, const QStri
     const bool isTop   = (dir == QLatin1String("north") || dir == QLatin1String("top"));
     const bool isBot   = (dir == QLatin1String("south") || dir == QLatin1String("bottom"));
 
-    // RECHTSKLICK (delta < 0): Verkleinern um 1 Block -> geht es nicht mehr kleiner, faltet es sich dadurch!
     if (delta < 0) {
         if (c.realm == QLatin1String("full-stage")) {
             setCapsuleRealm(instanceId, c.prevRealm.isEmpty() ? QStringLiteral("grid") : c.prevRealm);
@@ -170,7 +185,6 @@ void OsDesktopGridEngine::stepCapsuleEdge(const QString& instanceId, const QStri
         return;
     }
 
-    // LINKSKLICK (delta > 0): Vergroessern in Pfeilrichtung + Nachbarfenster weiterschieben + Anschlag = Spalte/Vollbuehne!
     if (c.realm == QLatin1String("left-column")) {
         if (isTop) { setCapsuleRealm(instanceId, QStringLiteral("full-stage")); return; }
         if (isLeft) { collapseCapsuleToWall(instanceId, QStringLiteral("center-left"), c.posRatio); return; }
@@ -271,7 +285,6 @@ void OsDesktopGridEngine::tileAllCapsules() {
     emit capsulesChanged();
     saveCapsulesToVault();
 }
-
 
 void OsDesktopGridEngine::updateCapsulePath(const QString& instanceId, const QString& newPath, const QString& newTitle) {
     const int idx = findCapsuleIndex(instanceId);
@@ -468,7 +481,6 @@ QVariantList OsDesktopGridEngine::rightColumnCapsules() const {
     return capsulesInRealm(QStringLiteral("right-column"));
 }
 
-
 void OsDesktopGridEngine::reconcileActiveFullStage() {
     if (m_activeFullStageId.isEmpty()) return;
     const int idx = findCapsuleIndex(m_activeFullStageId);
@@ -558,7 +570,6 @@ void OsDesktopGridEngine::demoteFullStageCapsule(const QString& instanceId) {
                                : c.prevRealm;
     setCapsuleRealm(instanceId, target);
 }
-
 
 void OsDesktopGridEngine::openAtelierWorkspace(const QString& portfolioTitle, const QString& icon) {
     const QString wbTitle = portfolioTitle.isEmpty() ? QStringLiteral("Allgemeines Atelier") : portfolioTitle;

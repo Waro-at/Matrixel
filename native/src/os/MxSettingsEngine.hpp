@@ -39,6 +39,7 @@ class MxSettingsEngine : public QObject {
     Q_PROPERTY(QString greetingLine READ greetingLine NOTIFY settingsChanged)
     Q_PROPERTY(QString personalE2eeKeyId READ personalE2eeKeyId NOTIFY keysChanged)
     Q_PROPERTY(QString sharedE2eeKeyId READ sharedE2eeKeyId NOTIFY keysChanged)
+    Q_PROPERTY(int piSealRevision READ piSealRevision NOTIFY keysChanged)
     Q_PROPERTY(int pinAutoLockMinutes READ pinAutoLockMinutes WRITE setPinAutoLockMinutes NOTIFY settingsChanged)
 
     // Aussehen, 12 Welten, Lebenswelt, Zoom & 3 Composer-Warner
@@ -154,6 +155,7 @@ public:
     QString greetingLine() const;
     QString personalE2eeKeyId() const { return m_personalKeyId; }
     QString sharedE2eeKeyId() const { return m_sharedKeyId; }
+    int piSealRevision() const { return m_piSealRevision; }
     int pinAutoLockMinutes() const { return m_state.value(QStringLiteral("pinAutoLockMinutes"), 0).toInt(); }
     void setPinAutoLockMinutes(int mins);
 
@@ -286,8 +288,13 @@ public:
     Q_INVOKABLE void removeLocalEngineProfile(const QString& id);
     Q_INVOKABLE void testEaselServer();
 
-    Q_INVOKABLE bool setPersonalE2eePassphrase(const QString& passphrase);
-    Q_INVOKABLE bool setSharedE2eePassphrase(const QString& passphrase);
+    Q_INVOKABLE bool setPersonalE2eePassphrase(const QString& passphrase, bool forceOverwrite = false);
+    Q_INVOKABLE bool setSharedE2eePassphrase(const QString& passphrase, bool forceOverwrite = false);
+    Q_INVOKABLE QString previewKeyCheckId(const QString& draft) const;
+    Q_INVOKABLE void refreshPiRoomSeals();
+    Q_INVOKABLE QVariantMap evaluatePersonalKeyState(const QString& draft) const;
+    Q_INVOKABLE QVariantMap evaluateSharedKeyState(const QString& draft) const;
+    void pushSealToPiAsync(const QString& ownerId, const QString& passphrase, bool forceOverwrite);
     Q_INVOKABLE void resetSystemPrompt();
 
     Q_INVOKABLE void switchUserProfile(const QString& userIdOrName);
@@ -374,6 +381,13 @@ private:
 
     QString m_personalKeyId {QStringLiteral("Nicht gesetzt")};
     QString m_sharedKeyId {QStringLiteral("Nicht gesetzt")};
+    QString m_piPersonalState {QStringLiteral("loading")};
+    QString m_piPersonalKeyId;
+    QString m_piPersonalSample;
+    QString m_piSharedState {QStringLiteral("loading")};
+    QString m_piSharedKeyId;
+    QString m_piSharedSample;
+    int m_piSealRevision {0};
     QString m_chmodStatusText;
     QVariantList m_linuxRooms;
     QVariantList m_mxAppCapsules;

@@ -1,3 +1,4 @@
+#include "sync/MxE2eeBlockCipher.hpp"
 #include "os/MxSettingsEngine.hpp"
 #include "ai/MxConferenceEngine.hpp"
 #include "ai/MxNativeAiEngine.hpp"
@@ -42,6 +43,7 @@ MxSettingsEngine::MxSettingsEngine(MxSqliteVault* vault, MxNativeAiEngine* aiEng
     loadAllFromDisk();
     ensureAllLinuxRooms();
     scanMxAppCapsules();
+    QTimer::singleShot(600, this, &MxSettingsEngine::refreshPiRoomSeals);
 
     m_autoLockTimer.setSingleShot(false);
     connect(&m_autoLockTimer, &QTimer::timeout, this, [this]() {
@@ -88,9 +90,8 @@ QString MxSettingsEngine::maskSecret(const QString& raw) {
 }
 
 QString MxSettingsEngine::deriveKeyFingerprint(const QString& raw) {
-    if (raw.trimmed().isEmpty()) return QStringLiteral("Nicht gesetzt");
-    const QByteArray h = QCryptographicHash::hash(raw.trimmed().toUtf8(), QCryptographicHash::Sha256).toHex().toUpper();
-    return QStringLiteral("#") + QString::fromLatin1(h.left(4));
+    const QString id = MxE2eeBlockCipher::computeKeyCheckId(raw);
+    return id.isEmpty() ? QStringLiteral("Nicht gesetzt") : id;
 }
 
 void MxSettingsEngine::loadAllFromDisk() {
@@ -146,8 +147,15 @@ void MxSettingsEngine::loadAllFromDisk() {
                                 {QStringLiteral("prompt"), QStringLiteral("Kreativer Begleiter für Skizzen & Geschichten.")}});
         m_state.insert(QStringLiteral("conferencePersonas"), pers);
     }
-    m_personalKeyId = m_state.value(QStringLiteral("personalKeyFingerprint"), QStringLiteral("Nicht gesetzt")).toString();
-    m_sharedKeyId = m_state.value(QStringLiteral("sharedKeyFingerprint"), QStringLiteral("Nicht gesetzt")).toString();
+    const QString storedPersKey = m_keys.value(QStringLiteral("MX_E2EE_PERSONAL_") + m_activeUserId.toLower(),
+                                                m_keys.value(QStringLiteral("MX_E2EE_PERSONAL_KEY")));
+    const QString storedSharedKey = m_keys.value(QStringLiteral("MX_E2EE_SHARED_KEY"));
+    m_personalKeyId = !storedPersKey.trimmed().isEmpty()
+        ? deriveKeyFingerprint(storedPersKey)
+        : m_state.value(QStringLiteral("personalKeyFingerprint"), QStringLiteral("Nicht gesetzt")).toString();
+    m_sharedKeyId = !storedSharedKey.trimmed().isEmpty()
+        ? deriveKeyFingerprint(storedSharedKey)
+        : m_state.value(QStringLiteral("sharedKeyFingerprint"), QStringLiteral("Nicht gesetzt")).toString();
     if (lifeWorld() == QStringLiteral("barrierefrei")) m_activeBranch = QStringLiteral("accessibility");
 }
 
@@ -532,28 +540,6 @@ void MxSettingsEngine::testEaselServer() {
             : QStringLiteral("⚠️ Bild-Atelier-Server (%1) nicht erreichbar: %2").arg(easelServerUrl(), r->errorString());
         r->deleteLater(); emit statusChanged();
     });
-}
-
-bool MxSettingsEngine::setPersonalE2eePassphrase(const QString& passphrase) {
-    m_personalKeyId = deriveKeyFingerprint(passphrase);
-    const QByteArray verifier = QCryptographicHash::hash(("mx-personal-v1:" + passphrase).toUtf8(), QCryptographicHash::Sha256).toHex();
-    m_state.insert(QStringLiteral("personalKeyFingerprint"), m_personalKeyId);
-    m_state.insert(QStringLiteral("personalKeyVerifier"), QString::fromLatin1(verifier));
-    saveStateToDisk(QStringLiteral("Persönlicher E2EE-Schlüssel"));
-    m_statusBanner = QStringLiteral("🔐 Persönlicher E2EE-Schlüssel gesetzt (Prüf-ID %1).").arg(m_personalKeyId);
-    emit keysChanged(); emit statusChanged();
-    return true;
-}
-
-bool MxSettingsEngine::setSharedE2eePassphrase(const QString& passphrase) {
-    m_sharedKeyId = deriveKeyFingerprint(passphrase);
-    const QByteArray verifier = QCryptographicHash::hash(("mx-shared-v1:" + passphrase).toUtf8(), QCryptographicHash::Sha256).toHex();
-    m_state.insert(QStringLiteral("sharedKeyFingerprint"), m_sharedKeyId);
-    m_state.insert(QStringLiteral("sharedKeyVerifier"), QString::fromLatin1(verifier));
-    saveStateToDisk(QStringLiteral("Gemeinsamer Familien-Schlüssel"));
-    m_statusBanner = QStringLiteral("🏠 Gemeinsamer Familien-Schlüssel gesetzt (Prüf-ID %1).").arg(m_sharedKeyId);
-    emit keysChanged(); emit statusChanged();
-    return true;
 }
 
 } // namespace mx

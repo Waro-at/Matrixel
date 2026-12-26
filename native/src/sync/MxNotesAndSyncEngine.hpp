@@ -22,8 +22,9 @@ class MxNotesAndSyncEngine : public QObject {
     Q_PROPERTY(int openTodoCount READ totalOpenCount NOTIFY boardChanged)
     Q_PROPERTY(int activeDoneCount READ activeDoneCount NOTIFY boardChanged)
     Q_PROPERTY(QString todoFilter READ todoFilter WRITE setTodoFilter NOTIFY boardChanged)
-    Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY boardChanged)
     Q_PROPERTY(QString noteColorFilter READ noteColorFilter WRITE setNoteColorFilter NOTIFY boardChanged)
+    Q_PROPERTY(QString noteSortMode READ noteSortMode WRITE setNoteSortMode NOTIFY boardChanged)
+    Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY boardChanged)
     Q_PROPERTY(QString boardStatus READ boardStatus NOTIFY boardChanged)
     Q_PROPERTY(QString piEndpointStatus READ piEndpointStatus NOTIFY syncChanged)
     Q_PROPERTY(QVariantList piConversations READ piConversations NOTIFY syncChanged)
@@ -44,11 +45,13 @@ public:
     int activeDoneCount() const { return m_activeDoneCount; }
 
     QString todoFilter() const { return m_todoFilter; }
+    QString noteColorFilter() const { return m_noteColorFilter; }
+    void setNoteColorFilter(const QString& c);
+    QString noteSortMode() const { return m_noteSortMode; }
+    void setNoteSortMode(const QString& m);
     void setTodoFilter(const QString& f);
     QString searchQuery() const { return m_searchQuery; }
     void setSearchQuery(const QString& q);
-    QString noteColorFilter() const { return m_noteColorFilter; }
-    void setNoteColorFilter(const QString& c);
 
     QString boardStatus() const { return m_boardStatus; }
     QString piEndpointStatus() const { return m_piStatus; }
@@ -60,12 +63,24 @@ public:
     Q_INVOKABLE void toggleActiveCategoryAiLock();
     Q_INVOKABLE void toggleTodoDone(const QString& todoId);
     Q_INVOKABLE void toggleTodoImportant(const QString& todoId);
-    Q_INVOKABLE void addTodo(const QString& text, bool important = false);
+    Q_INVOKABLE void addTodo(const QString& text, bool important = false, const QString& description = QString());
+    Q_INVOKABLE void updateTodo(const QString& todoId, const QString& text, const QString& description = QString());
+    Q_INVOKABLE bool attachImageToNewTodo(const QString& title, const QString& filePath);
+    Q_INVOKABLE bool attachImageToTodo(const QString& todoId, const QString& filePathOrUrl);
+    Q_INVOKABLE void removeTodoAttachment(const QString& todoId, const QString& attId);
     Q_INVOKABLE void deleteTodo(const QString& todoId);
     Q_INVOKABLE void clearDoneTodos();
     Q_INVOKABLE void addNote(const QString& title, const QString& content, const QString& color = QStringLiteral("amber"));
     Q_INVOKABLE void updateNote(const QString& noteId, const QString& title, const QString& content, const QString& color);
     Q_INVOKABLE void toggleNotePinned(const QString& noteId);
+    Q_INVOKABLE bool attachImageToNote(const QString& noteId, const QString& filePathOrUrl);
+    Q_INVOKABLE void removeNoteAttachment(const QString& noteId, const QString& attId);
+    Q_INVOKABLE void setNoteColor(const QString& noteId, const QString& colorKey);
+    Q_INVOKABLE void reorderNote(const QString& draggedNoteId, const QString& targetNoteId);
+    Q_INVOKABLE void moveNoteStep(const QString& noteId, int delta);
+    Q_INVOKABLE void moveTodoStep(const QString& todoId, int delta);
+    Q_INVOKABLE void convertTodoToNote(const QString& todoId);
+    Q_INVOKABLE void convertNoteToTodo(const QString& noteId);
     Q_INVOKABLE void deleteNote(const QString& noteId);
 
     Q_INVOKABLE void probeAndFetchPiConversations();
@@ -99,6 +114,7 @@ private:
     int m_totalOpen {0};
     QString m_todoFilter {QStringLiteral("all")};
     QString m_searchQuery;
+    QString m_noteSortMode = QStringLiteral("custom");
     QString m_noteColorFilter {QStringLiteral("all")};
     QString m_boardStatus;
 

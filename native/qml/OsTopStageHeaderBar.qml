@@ -78,21 +78,49 @@ Rectangle {
             Behavior on color { ColorAnimation { duration: 120 } }
 
             Image {
+                id: owlHiddenSrc
+                visible: false
+                source: "qrc:/assets/matrixel-owl.png"
+                sourceSize.width: 96
+                sourceSize.height: 96
+                onStatusChanged: if (status === Image.Ready) owlRoundCanvas.requestPaint()
+            }
+            Canvas {
+                id: owlRoundCanvas
                 anchors.centerIn: parent
                 width: 28
                 height: 28
-                source: "qrc:/assets/matrixel-owl.png"
-                sourceSize.width: 64
-                sourceSize.height: 64
-                mipmap: true
+                renderTarget: Canvas.Image
                 smooth: true
-                fillMode: Image.PreserveAspectFit
+                Component.onCompleted: {
+                    loadImage("qrc:/assets/matrixel-owl.png");
+                    requestPaint();
+                }
+                onImageLoaded: requestPaint()
+                onPaint: {
+                    var ctx = getContext("2d");
+                    ctx.reset();
+                    var r = Math.min(width, height) * 0.5;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(width * 0.5, height * 0.5, r, 0, Math.PI * 2);
+                    ctx.closePath();
+                    ctx.clip();
+                    if (isImageLoaded("qrc:/assets/matrixel-owl.png")) {
+                        ctx.drawImage("qrc:/assets/matrixel-owl.png", 0, 0, width, height);
+                    } else if (owlHiddenSrc.status === Image.Ready) {
+                        ctx.drawImage(owlHiddenSrc, 0, 0, width, height);
+                    }
+                    ctx.restore();
+                }
             }
 
             MouseArea {
                 id: owlHoverArea
                 anchors.fill: parent
                 hoverEnabled: true
+                onEntered: Design.showGlobalTooltip(owlHoverArea, "Linksklick: Systemmenü · Rechtsklick: Chat-Liste")
+                onExited: Design.hideGlobalTooltip()
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: Qt.PointingHandCursor
                 onClicked: function(m) {
@@ -101,9 +129,7 @@ Rectangle {
                 }
             }
 
-            ToolTip.visible: owlHoverArea.containsMouse
-            ToolTip.delay: 240
-            ToolTip.text: "Linksklick: Matrixel Systemmenü (öffnen / hierher holen) · Rechtsklick: Chat-Liste (öffnen / hierher holen)"
+            
 
             MxLauflichtMagnet {
                 anchors.fill: parent
@@ -118,9 +144,9 @@ Rectangle {
         MxModelSelector {
             id: topModelSelector
             visible: true
-            slotId: "chat.haupt"
+            slotId: "os.dirigent"
             capability: "chat"
-            selectorPreset: "topHeader"
+            selectorPreset: "topDirigent"
             onOpenEnginesSettingsRequested: barRoot.openMainTabRequested("ai-center")
         }
 
@@ -396,6 +422,14 @@ Rectangle {
         MxButton {
             compact: true; variant: "icon"; iconText: barRoot.ic("os.screenshot")
             onClicked: AiEngine.captureAndAttachScreenshot()
+        }
+
+        MxButton {
+            compact: true
+            variant: StageCtrl.zenFullScreen ? "primary" : "soft"
+            text: "⛶ Vollbild"
+            tooltip: "Alle Leisten, Wände & Rollo ausblenden – jeden Pixel nutzen (F11)"
+            onClicked: StageCtrl.zenFullScreen = !StageCtrl.zenFullScreen
         }
 
         MxButton {

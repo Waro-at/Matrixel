@@ -1,3 +1,6 @@
+#include <QStandardPaths>
+#include <QUrl>
+#include <QFileInfo>
 #include "ui/MxDesignEngine.hpp"
 #include "ui/MxPaletteSynthesizer.hpp"
 
@@ -17,15 +20,6 @@
 namespace mx {
 
 namespace {
-QColor blendColors(const QColor& a, const QColor& b, qreal ratio) {
-    const qreal inv = 1.0 - ratio;
-    QColor c;
-    c.setRedF(a.redF() * inv + b.redF() * ratio);
-    c.setGreenF(a.greenF() * inv + b.greenF() * ratio);
-    c.setBlueF(a.blueF() * inv + b.blueF() * ratio);
-    c.setAlphaF(a.alphaF());
-    return c;
-}
 } // namespace
 
 MxDesignEngine::MxDesignEngine(QObject* parent) : QObject(parent) {
@@ -211,6 +205,33 @@ QString MxDesignEngine::icon(const QString& key, const QString& fallback) const 
     auto it = m_icons.constFind(key);
     if (it != m_icons.cend() && !it.value().isEmpty()) return it.value();
     return fallback;
+}
+
+QString MxDesignEngine::rasterIconUrl(const QString& pack, const QString& name) const {
+    if (name.isEmpty()) return {};
+    const QString dataRoot = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                             + QStringLiteral("/matrixel");
+    const QString themeId = currentPack().id;
+    const QStringList exts = {QStringLiteral("webp"), QStringLiteral("png"), QStringLiteral("svg")};
+
+    // 1. Design-eigenes Iconset (.mxpack): ~/.local/share/matrixel/designs/<themeId>/icons/<pack>/<name>.*
+    for (const QString& ext : exts) {
+        const QString p1 = QStringLiteral("%1/designs/%2/icons/%3/%4.%5").arg(dataRoot, themeId, pack, name, ext);
+        if (QFileInfo::exists(p1)) return QUrl::fromLocalFile(p1).toString();
+    }
+    // 1b. Mitgeliefertes Design-Iconset: share/designs/<themeId>/icons/<pack>/<name>.*
+    const QString appShare = QCoreApplication::applicationDirPath() + QStringLiteral("/../share");
+    for (const QString& ext : exts) {
+        const QString pSys = QStringLiteral("%1/designs/%2/icons/%3/%4.%5").arg(appShare, themeId, pack, name, ext);
+        if (QFileInfo::exists(pSys)) return QUrl::fromLocalFile(pSys).toString();
+    }
+    // 2. Persönliches Nutzer-Iconset: ~/.local/share/matrixel/icons/<pack>/<name>.*
+    for (const QString& ext : exts) {
+        const QString p2 = QStringLiteral("%1/icons/%2/%3.%4").arg(dataRoot, pack, name, ext);
+        if (QFileInfo::exists(p2)) return QUrl::fromLocalFile(p2).toString();
+    }
+    // 3. Eingebauter Matrixel-Standard (qrc)
+    return QStringLiteral("qrc:/icons/%1/%2.png").arg(pack, name);
 }
 
 QVariantList MxDesignEngine::availableThemes() const {
@@ -436,173 +457,5 @@ void MxDesignEngine::setCustomWallpaperFile(const QString& filePath, bool autoCh
     emit themeChanged();
 }
 
-bool MxDesignEngine::applyLatestAtelierWallpaper(bool autoChameleon) {
-    const QStringList searchDirs = {
-        QDir::homePath() + QStringLiteral("/.local/share/matrixel/easel"),
-        QDir::homePath() + QStringLiteral("/Matrixel-Heimat"),
-        QDir::homePath() + QStringLiteral("/Bilder")
-    };
-    QFileInfo newest;
-    for (const QString& dir : searchDirs) {
-        if (!QDir(dir).exists()) continue;
-        QDirIterator it(dir, {QStringLiteral("*.png"), QStringLiteral("*.webp"), QStringLiteral("*.jpg")},
-                        QDir::Files, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            it.next();
-            const QFileInfo fi = it.fileInfo();
-            if (!newest.exists() || fi.lastModified() > newest.lastModified()) newest = fi;
-        }
-        if (newest.exists()) break;
-    }
-    if (!newest.exists()) return false;
-    setCustomWallpaperFile(newest.absoluteFilePath(), autoChameleon);
-    return true;
-}
-
-void MxDesignEngine::clearCustomWallpaper() {
-    PerThemeBackdropState st = currentBackdropState();
-    st.customFile.clear();
-    m_backdropByTheme.insert(committedPack().id, st);
-    saveBackdropStates();
-    emit themeChanged();
-}
-
-bool MxDesignEngine::applyChameleonFromCurrentWallpaper() {
-    const QString p = customWallpaperPath();
-    if (p.isEmpty()) return false;
-    const QColor vib = extractVibrantColorFromImage(p);
-    if (!vib.isValid()) return false;
-    PerThemeBackdropState st = currentBackdropState();
-    st.customAccent = vib;
-    m_backdropByTheme.insert(committedPack().id, st);
-    saveBackdropStates();
-    rebuildActiveAdjustedPalette();
-    emit themeChanged();
-    return true;
-}
-
-void MxDesignEngine::setCustomAccentColor(const QString& hexColor) {
-    const QColor c(hexColor.trimmed());
-    if (!c.isValid()) return;
-    PerThemeBackdropState st = currentBackdropState();
-    st.customAccent = c;
-    m_backdropByTheme.insert(committedPack().id, st);
-    saveBackdropStates();
-    rebuildActiveAdjustedPalette();
-    emit themeChanged();
-}
-
-void MxDesignEngine::setCustomCornerRadius(int radiusPx) {
-    PerThemeBackdropState st = currentBackdropState();
-    st.customRadius = qBound(0, radiusPx, 32);
-    m_backdropByTheme.insert(committedPack().id, st);
-    saveBackdropStates();
-    emit themeChanged();
-}
-
-void MxDesignEngine::resetDesignCustomizations() {
-    m_hasTransientPack = false;
-    PerThemeBackdropState st = currentBackdropState();
-    st.customAccent = QColor();
-    st.customRadius = -1;
-    st.patternId.clear();
-    st.patternOpacity = -1.0;
-    m_backdropByTheme.insert(committedPack().id, st);
-    saveBackdropStates();
-    rebuildActiveAdjustedPalette();
-    emit themeChanged();
-}
-
-QString MxDesignEngine::saveAsCustomDesign(const QString& customName, const QString& customIcon) {
-    const QString cleanName = customName.trimmed();
-    if (cleanName.isEmpty()) return {};
-
-    QString slug = cleanName.toLower();
-    slug.replace(QRegularExpression(QStringLiteral("[^a-z0-9]+")), QStringLiteral("-"));
-    slug.remove(QRegularExpression(QStringLiteral("^-+|-+$")));
-    if (slug.isEmpty()) slug = QStringLiteral("eigenes-design");
-
-    DesignPackSpec copy = committedPack();
-    copy.order = 90;
-    copy.id = QStringLiteral("custom-") + slug;
-    copy.name = cleanName;
-    if (!customIcon.trimmed().isEmpty()) copy.icon = customIcon.trimmed();
-    copy.radiusCard = radiusCard();
-    copy.radiusBtn = radiusBtn();
-    copy.light = m_effectiveLight;
-    copy.dark = m_effectiveDark;
-
-    const QString targetFile = QDir::homePath() + QStringLiteral("/.local/share/matrixel/designs/90-") + copy.id + QStringLiteral(".json");
-    if (!MxDesignCatalog::savePackToJsonFile(copy, targetFile)) return {};
-    reloadUserDesigns();
-    setActiveId(copy.id);
-    return copy.id;
-}
-
-void MxDesignEngine::setDarkMode(bool dark) {
-    if (m_darkMode == dark) return;
-    m_darkMode = dark;
-    emit catalogChanged();
-    emit themeChanged();
-}
-
-void MxDesignEngine::toggleDarkMode() { setDarkMode(!m_darkMode); }
-
-void MxDesignEngine::nextTheme() {
-    if (m_packs.empty()) return;
-    m_previewIndex = -1;
-    m_activeIndex = (m_activeIndex + 1) % m_packs.size();
-    rebuildActiveAdjustedPalette();
-    emit themeChanged();
-}
-
-QColor MxDesignEngine::resolveCardTintBg(const QString& tintRole, bool bottomStop) const {
-    if (tintRole == QLatin1String("studio")) return bottomStop ? QColor(244, 247, 251) : studioIslandBg();
-    const QColor base = bottomStop ? pal().cardBgBottom : pal().cardBg;
-    QColor anchor;
-    if (tintRole == QLatin1String("rose"))    anchor = pal().dangerBorder;
-    if (tintRole == QLatin1String("amber"))   anchor = pal().warningFg;
-    if (tintRole == QLatin1String("emerald")) anchor = pal().successFg;
-    if (tintRole == QLatin1String("sky"))     anchor = pal().accent;
-    if (tintRole == QLatin1String("violet"))  anchor = pal().accent2;
-    return anchor.isValid() ? blendColors(base, anchor, 0.20) : base;
-}
-
-QColor MxDesignEngine::resolveCardTintBorder(const QString& tintRole) const {
-    if (tintRole == QLatin1String("studio")) return studioIslandBorder();
-    QColor anchor;
-    if (tintRole == QLatin1String("rose"))    anchor = pal().dangerBorder;
-    if (tintRole == QLatin1String("amber"))   anchor = pal().warningFg;
-    if (tintRole == QLatin1String("emerald")) anchor = pal().successFg;
-    if (tintRole == QLatin1String("sky"))     anchor = pal().accent;
-    if (tintRole == QLatin1String("violet"))  anchor = pal().accent2;
-    return anchor.isValid() ? blendColors(pal().cardBorder, anchor, 0.50) : pal().cardBorder;
-}
-
-QColor MxDesignEngine::resolveCardTintFg(const QString& tintRole) const {
-    return (tintRole == QLatin1String("studio")) ? studioIslandFg() : pal().text;
-}
-
-QColor MxDesignEngine::withAlpha(const QColor& c, qreal alpha) const {
-    QColor copy = c;
-    copy.setAlphaF(qBound(0.0, alpha, 1.0));
-    return copy;
-}
-
-void MxDesignEngine::showGlobalTooltip(const QString& text, qreal globalX, qreal globalY) {
-    if (text.trimmed().isEmpty()) { hideGlobalTooltip(); return; }
-    m_tooltipText = text;
-    m_tooltipX = globalX;
-    m_tooltipY = globalY;
-    m_tooltipVisible = true;
-    emit tooltipChanged();
-}
-
-void MxDesignEngine::hideGlobalTooltip() {
-    if (!m_tooltipVisible && m_tooltipText.isEmpty()) return;
-    m_tooltipVisible = false;
-    m_tooltipText.clear();
-    emit tooltipChanged();
-}
 
 } // namespace mx

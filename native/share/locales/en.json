@@ -2356,5 +2356,13 @@
   "window.tipFullscreen": "Toggle full stage",
   "window.tipOverflow": "More window actions",
   "window.tipSendToAi": "Discuss window context with AI",
-  "window.waylandReady": "External Linux/Wayland application embedded inside Matrixel base window."
+  "window.waylandReady": "External Linux/Wayland application embedded inside Matrixel base window.",
+  "thinking": {
+    "auto": {
+      "label": "Auto (AI)",
+      "tip": "AI automatically selects the optimal thinking depth for your task"
+    }
+  },
+  "thinking.auto.label": "Auto (AI)",
+  "thinking.auto.tip": "AI automatically selects the optimal thinking depth for your task"
 }

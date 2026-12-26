@@ -12,6 +12,11 @@ MxAppCapsuleWindow {
     property var capsuleData: ({})
     property bool inSideColumn: false
     property bool inFullStage: false
+    property bool bondLeft: false
+    property bool bondRight: false
+    property bool bondTop: false
+    property bool bondBottom: false
+    property string joinedEdge: capsuleData.joinedEdge || ""
 
     signal launchWaylandAppRequested(string cmd, var args)
     signal openConferenceRequested()
@@ -22,6 +27,8 @@ MxAppCapsuleWindow {
     signal requestChatAboutWindow(string instanceId)
 
     windowId: capsuleData.instanceId || ""
+    opacity: (DesktopGrid.partnerSessionActive && DesktopGrid.partnerCallerId === windowId) ? 0.68 : 1.0
+    Behavior on opacity { NumberAnimation { duration: 150 } }
     windowTitle: capsuleData.title || ""
     windowIconKey: "chat.folderClosed"
     windowIconText: capsuleData.icon || ""
@@ -56,8 +63,9 @@ MxAppCapsuleWindow {
             if (t === "wayland") return waylandComp;
             if (t === "terminal") return termComp;
             if (t === "cockpit") return cockpitComp;
+            if (t === "todos") return todosComp;
             if (t === "notes") return notesComp;
-            if (t === "sketch") return sketchComp;
+            if (t === "sketch" || t === "sketch-studio") return sketchComp;
             if (t === "easel-stage") return easelStageComp;
             if (t === "easel" || t === "atelier") return easelComp;
             if (t === "librarian" || t === "bibliothekar") return libComp;
@@ -75,6 +83,7 @@ MxAppCapsuleWindow {
             if (t === "apps") return appsComp;
             if (t === "ai-center") return aiCenterComp;
             if (t === "network-center") return networkCenterComp;
+            if (t === "manual") return manualComp;
             if (t === "settings") return settingsComp;
             return filesComp;
         }
@@ -95,7 +104,8 @@ MxAppCapsuleWindow {
     Component { id: waylandComp; WaylandClientCapsuleView { capsuleId: snapWin.windowId } }
     Component { id: termComp; PtyTerminalView {} }
     Component { id: cockpitComp; SystemCockpitView {} }
-    Component { id: notesComp; NotesSyncBoardView {} }
+    Component { id: todosComp; TodosCapsuleView {} }
+    Component { id: notesComp; PinwandCapsuleView {} }
     Component {
         id: sketchComp
         SketchStudioView {
@@ -122,6 +132,7 @@ MxAppCapsuleWindow {
             onOpenStudioPhotoPickerRequested: snapWin.openPhotoPickerRequested("studio")
         }
     }
+    Component { id: manualComp; ManualCapsuleView {} }
     Component { id: libComp; HausBibliothekarCapsuleView {} }
     Component { id: calComp; KalenderCapsuleView {} }
     Component { id: padComp; NotepadCapsuleView { instanceId: snapWin.windowId; initialPath: snapWin.capsuleData.targetPath || "" } }

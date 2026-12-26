@@ -297,7 +297,7 @@ QVariantList MxWindowBase::beadButtons() const {
     if (m_cloneVisible) {
         pushBtn(QStringLiteral("clone"), QStringLiteral("windowBead.clone"), QStringLiteral("winClone"),
                 QStringLiteral("window.tipClone"), m_cloneEnabled, QStringLiteral("window.tipCloneDisabled"),
-                QStringLiteral("tools"), 45);
+                QStringLiteral("tools"), 78);
     }
     if (m_aiVisible) {
         const bool effAi = aiEnabled();

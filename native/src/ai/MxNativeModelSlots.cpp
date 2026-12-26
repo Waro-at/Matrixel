@@ -146,6 +146,10 @@ bool MxNativeModelCatalog::isModelPreselected(const QString& fullId) const {
 }
 
 QString MxNativeModelCatalog::resolveStandardForSlot(const QString& slotId, const QString& capability) const {
+    if (slotId == QLatin1String("chat.fenster")) {
+        const QString dirEff = effectiveSlotModelId(QStringLiteral("os.dirigent"), capability);
+        if (!dirEff.isEmpty()) return dirEff;
+    }
     const ModelSlotMemory sm = m_slots.value(slotId);
     if (!sm.pinnedStandardId.isEmpty()) return sm.pinnedStandardId;
 
@@ -153,6 +157,15 @@ QString MxNativeModelCatalog::resolveStandardForSlot(const QString& slotId, cons
         const ModelSlotMemory imgDef = m_slots.value(QStringLiteral("atelier.bild"));
         if (!imgDef.pinnedStandardId.isEmpty()) return imgDef.pinnedStandardId;
         return firstAvailableModelId(QStringLiteral("image"));
+    }
+
+    // Der Dirigent ("os.dirigent") thront über allem!
+    if (slotId != QLatin1String("os.dirigent")) {
+        const ModelSlotMemory dirSlot = m_slots.value(QStringLiteral("os.dirigent"));
+        if (!dirSlot.selectedId.isEmpty() && dirSlot.selectedId != QLatin1String("__none__"))
+            return dirSlot.selectedId;
+        if (!dirSlot.pinnedStandardId.isEmpty())
+            return dirSlot.pinnedStandardId;
     }
 
     const ModelSlotMemory mainSlot = m_slots.value(QStringLiteral("chat.haupt"));
@@ -176,18 +189,21 @@ QVariantMap MxNativeModelCatalog::slotSummary(const QString& slotId,
     const ModelSlotMemory sm = m_slots.value(slotId);
     const QString standardId = resolveStandardForSlot(slotId, capability);
 
-    const bool useExplicit = !explicitModelId.isEmpty() || allowInherit;
-    const bool isNoAi = useExplicit ? (explicitModelId == QLatin1String("__none__")) : sm.noAi;
-    const bool isInheriting = allowInherit && explicitModelId.isEmpty();
+    const bool isDirigentThrone = (slotId == QLatin1String("os.dirigent"));
+    const bool hasExplicitArg = !explicitModelId.isEmpty();
+    const bool isNoAi = hasExplicitArg ? (explicitModelId == QLatin1String("__none__")) : sm.noAi;
+    const bool followsDirigent = !isDirigentThrone && !isNoAi
+        && (hasExplicitArg ? false : (sm.selectedId.isEmpty() && sm.pinnedStandardId.isEmpty()));
 
-    QString resolvedId = useExplicit ? explicitModelId : effectiveSlotModelId(slotId, capability);
-    if (resolvedId.isEmpty() && !allowInherit) resolvedId = standardId;
+    QString resolvedId = hasExplicitArg ? explicitModelId : effectiveSlotModelId(slotId, capability);
+    if (resolvedId.isEmpty()) resolvedId = standardId;
 
     out.insert(QStringLiteral("slotId"), slotId);
     out.insert(QStringLiteral("modelId"), resolvedId);
     out.insert(QStringLiteral("standardId"), standardId);
     out.insert(QStringLiteral("noAi"), isNoAi);
-    out.insert(QStringLiteral("inheriting"), isInheriting);
+    out.insert(QStringLiteral("inheriting"), followsDirigent || (allowInherit && !hasExplicitArg && sm.selectedId.isEmpty()));
+    out.insert(QStringLiteral("isDirigentThrone"), isDirigentThrone);
     out.insert(QStringLiteral("temperature"), sm.temperature);
     out.insert(QStringLiteral("thinkingDepth"), sm.thinkingDepth);
 
@@ -201,31 +217,37 @@ QVariantMap MxNativeModelCatalog::slotSummary(const QString& slotId,
         return out;
     }
 
-    if (isInheriting) {
-        const NativeModelDescriptor inherited = findModel(standardId);
-        out.insert(QStringLiteral("title"), QStringLiteral("Vom Hauptberuf erben"));
-        out.insert(QStringLiteral("subtitle"), inherited.cleanTitle);
-        out.insert(QStringLiteral("isLocal"), inherited.provider == QLatin1String("ollama"));
-        out.insert(QStringLiteral("isFavorite"), false);
+    const NativeModelDescriptor d = findModel(resolvedId);
+    if (followsDirigent) {
+        out.insert(QStringLiteral("title"), QStringLiteral("Dirigent wählt aus"));
+        out.insert(QStringLiteral("subtitle"),
+                   QStringLiteral("🎻 Aktuell: ") + (d.cleanTitle.isEmpty() ? resolvedId : d.cleanTitle));
+        out.insert(QStringLiteral("provider"), d.provider);
+        out.insert(QStringLiteral("providerLabel"), d.providerLabel);
+        out.insert(QStringLiteral("isLocal"), d.provider == QLatin1String("ollama"));
+        out.insert(QStringLiteral("isFavorite"), m_favorites.contains(d.fullId));
         out.insert(QStringLiteral("isPinnedStandard"), false);
-        out.insert(QStringLiteral("isWarmVram"), inherited.isWarmVram);
+        out.insert(QStringLiteral("isWarmVram"), d.isWarmVram);
+        out.insert(QStringLiteral("supportsThinking"), d.supportsThinking);
+        out.insert(QStringLiteral("supportsVision"), d.supportsVision);
+        out.insert(QStringLiteral("supportsImage"), d.supportsImage);
         return out;
     }
 
-    const NativeModelDescriptor d = findModel(resolvedId);
     QStringList subParts;
+    if (isDirigentThrone) subParts << QStringLiteral("👑 Ober-Dirigent des Hauses");
     subParts << (d.providerLabel.isEmpty() ? d.provider : d.providerLabel);
     if (d.isWarmVram) subParts << extIcon(QStringLiteral("model.warmVram")) + QStringLiteral(" Warm");
     subParts << QStringLiteral("T ") + QString::number(sm.temperature, 'f', 1);
     if (d.supportsThinking) subParts << extIcon(QStringLiteral("model.thinking")) + QLatin1Char(' ') + sm.thinkingDepth.toUpper();
 
-    out.insert(QStringLiteral("title"), d.cleanTitle);
+    out.insert(QStringLiteral("title"), isDirigentThrone ? (QStringLiteral("Dirigent: ") + d.cleanTitle) : d.cleanTitle);
     out.insert(QStringLiteral("subtitle"), subParts.join(QStringLiteral(" · ")));
     out.insert(QStringLiteral("provider"), d.provider);
     out.insert(QStringLiteral("providerLabel"), d.providerLabel);
     out.insert(QStringLiteral("isLocal"), d.provider == QLatin1String("ollama"));
     out.insert(QStringLiteral("isFavorite"), m_favorites.contains(d.fullId));
-    out.insert(QStringLiteral("isPinnedStandard"), d.fullId == standardId);
+    out.insert(QStringLiteral("isPinnedStandard"), d.fullId == standardId && !sm.pinnedStandardId.isEmpty());
     out.insert(QStringLiteral("isWarmVram"), d.isWarmVram);
     out.insert(QStringLiteral("supportsThinking"), d.supportsThinking);
     out.insert(QStringLiteral("supportsVision"), d.supportsVision);
@@ -280,13 +302,18 @@ QVariantList MxNativeModelCatalog::querySlotModels(const QString& slotId,
         }
     }
 
-    // EXAKTES SORTIER-GESETZ: #1 Bereichs-Standard -> #2 ⭐ Favoriten -> #3 🕒 Zuletzt hier -> #4 Lokal 0€ (Warm zuerst) -> #5 Vorauswahl Cloud
+    // EXAKTES SORTIER-GESETZ: #1 🕒 Letzte Auswahl oben -> #2 ⭐ Favoriten -> #3 📌 Bereichs-Standard -> #4 🏠 Lokal 0€ (Warm zuerst) -> #5 ☁️ Vorauswahl Cloud
+    const ModelSlotMemory globalDir = m_slots.value(QStringLiteral("os.dirigent"));
+    QStringList combinedRecent = sm.recentIds;
+    for (const QString& gr : globalDir.recentIds) {
+        if (!combinedRecent.contains(gr)) combinedRecent.append(gr);
+    }
     std::stable_sort(primary.begin(), primary.end(), [&](const NativeModelDescriptor& a, const NativeModelDescriptor& b) {
         auto rank = [&](const NativeModelDescriptor& x) -> int {
-            if (x.fullId == standardId) return 0;
-            if (m_favorites.contains(x.fullId)) return 1;
-            const int recIdx = sm.recentIds.indexOf(x.fullId);
-            if (recIdx >= 0) return 2 + qMin(recIdx, 4);
+            const int recIdx = combinedRecent.indexOf(x.fullId);
+            if (recIdx >= 0 && recIdx < 4) return recIdx; // 0..3: Letzte Auswahl ganz oben!
+            if (m_favorites.contains(x.fullId)) return 5;
+            if (x.fullId == standardId) return 6;
             if (x.provider == QLatin1String("ollama")) return x.isWarmVram ? 10 : 11;
             if (isModelPreselected(x.fullId)) return 12;
             return 20;
@@ -304,10 +331,11 @@ QVariantList MxNativeModelCatalog::querySlotModels(const QString& slotId,
         const bool inPre = isModelPreselected(m.fullId);
 
         QString role = QStringLiteral("curated");
+        const bool isTopRec = combinedRecent.indexOf(m.fullId) >= 0 && combinedRecent.indexOf(m.fullId) < 4;
         if (isExtraCatalogHit) role = QStringLiteral("catalog");
-        else if (isStd) role = QStringLiteral("standard");
+        else if (isTopRec) role = QStringLiteral("recent");
         else if (isFav) role = QStringLiteral("favorite");
-        else if (isRec) role = QStringLiteral("recent");
+        else if (isStd) role = QStringLiteral("standard");
 
         QVariantMap row;
         row.insert(QStringLiteral("id"), m.fullId);
@@ -461,7 +489,7 @@ void MxNativeModelCatalog::setSlotThinkingDepth(const QString& slotId, const QSt
     saveSlotsToVault();
     ++m_slotRev;
     emit slotsChanged();
-    if (slotId == QLatin1String("chat.haupt")) emit mainChatThinkingChanged(depth);
+    if (slotId == QLatin1String("chat.haupt") || slotId == QLatin1String("os.dirigent") || slotId == QLatin1String("chat.fenster")) emit mainChatThinkingChanged(depth);
 }
 
 QString MxNativeModelCatalog::slotThinkingDepth(const QString& slotId) const {

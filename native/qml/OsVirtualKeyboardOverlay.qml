@@ -9,7 +9,7 @@ Rectangle {
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
     anchors.bottomMargin: 12
-    width: Math.min(parent.width - 40, 820)
+    width: Math.min((parent ? parent.width : 800) - 40, 820)
     height: 218
     z: 940
     radius: Design.radiusCard

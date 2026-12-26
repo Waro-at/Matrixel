@@ -138,5 +138,6 @@
     "warmHighlightBg": "#26f59e0b",
     "warmHighlightFg": "#fbbf24",
     "warmHighlightBorder": "#66f59e0b"
-  }
+  },
+  "defaultMood": "light"
 }

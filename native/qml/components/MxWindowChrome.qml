@@ -38,11 +38,11 @@ Item {
         id: windowBead
         visible: !chromeRoot.isFullStage
         z: 20
-        anchors.horizontalCenter: parent.horizontalCenter
+        x: Math.round((parent.width - width) * 0.5)
         y: 0
         height: chromeRoot.effBeadH
-        width: Math.min(chromeRoot.maxBeadW,
-                        Math.max(WinCfg.beadMinWidth, chromeRoot.titleNaturalW + winBeadActions.implicitWidth + 28))
+        width: Math.round(Math.min(chromeRoot.maxBeadW,
+                        Math.max(WinCfg.beadMinWidth, chromeRoot.titleNaturalW + winBeadActions.implicitWidth + 28)))
         radius: height * 0.5
         color: Design.beadGlassBg
         border.width: beadMagnet.magnetActive ? 2.5 : 1
@@ -179,11 +179,10 @@ Item {
         anchors.fill: parent
         anchors.topMargin: chromeRoot.effTopOff
         radius: chromeRoot.isFullStage ? 0 : Design.radiusModal
-        color: chromeRoot.isFullStage ? Design.surface : ((winRoot && winRoot.surfaceRole === "sidebar") ? Design.sidebarBg : Design.windowGlassBg)
+        color: chromeRoot.isFullStage ? Design.surface : ((winRoot && winRoot.surfaceRole === "sidebar") ? Design.sidebarBg : Design.surface)
         border.width: chromeRoot.isFullStage ? 0
                       : (((winRoot && (winRoot.draggingActive || winRoot.highlightDropBorder)) || bodyDragHandler.active)
-                         ? Math.max(2, Design.borderWidth)
-                         : 1)
+                         ? 2 : 1)
         border.color: (winRoot && winRoot.highlightDropBorder)
                       ? Design.emerald
                       : (((winRoot && winRoot.draggingActive) || bodyDragHandler.active)
@@ -225,6 +224,36 @@ Item {
             }
         }
 
+        // Verschweißte Nahtkanten bei gekoppelten Fenstern (entfernt innere Eckenrundung & Doppelrahmen!)
+        Rectangle {
+            visible: !chromeRoot.isFullStage && !!(winRoot && winRoot.bondRight)
+            anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+            width: Math.max(2, frameBody.radius); color: frameBody.color; z: -1
+            Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: frameBody.border.width; color: frameBody.border.color }
+            Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: frameBody.border.width; color: frameBody.border.color }
+        }
+        Rectangle {
+            visible: !chromeRoot.isFullStage && !!(winRoot && winRoot.bondLeft)
+            anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+            width: Math.max(2, frameBody.radius); color: frameBody.color; z: -1
+            Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: frameBody.border.width; color: frameBody.border.color }
+            Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: frameBody.border.width; color: frameBody.border.color }
+        }
+        Rectangle {
+            visible: !chromeRoot.isFullStage && !!(winRoot && winRoot.bondBottom)
+            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+            height: Math.max(2, frameBody.radius); color: frameBody.color; z: -1
+            Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: frameBody.border.width; color: frameBody.border.color }
+            Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: frameBody.border.width; color: frameBody.border.color }
+        }
+        Rectangle {
+            visible: !chromeRoot.isFullStage && !!(winRoot && winRoot.bondTop)
+            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+            height: Math.max(2, frameBody.radius); color: frameBody.color; z: -1
+            Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: frameBody.border.width; color: frameBody.border.color }
+            Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: frameBody.border.width; color: frameBody.border.color }
+        }
+
         Item {
             id: contentSlot
             objectName: "mxWindowContentSlot"
@@ -236,7 +265,7 @@ Item {
     readonly property int hitThick: Math.round(WinCfg.edgeHitThickness * chromeRoot.pillScale)
 
     MxEdgeArrowPill {
-        visible: !!(winRoot && winRoot.edgePillsVisible && !winRoot.fullStageMode)
+        visible: !!(winRoot && winRoot.edgePillsVisible && !winRoot.fullStageMode && !winRoot.bondLeft)
         pillEnabled: !!(winRoot && winRoot.edgePillsEnabled)
         pillScale: chromeRoot.pillScale
         z: 24; edgeDir: "west"; instanceId: winRoot ? winRoot.windowId : ""
@@ -244,12 +273,12 @@ Item {
         chatDropX: winRoot ? winRoot.chatDropX : -9999
         chatDropY: winRoot ? winRoot.chatDropY : -9999
         frameHovered: chromeRoot.frameHovered
-        x: 0; y: chromeRoot.effTopOff + (frameBody.height - height) * 0.5
+        x: -width * 0.5 + 0.5; y: frameBody.y + (frameBody.height - height) * 0.5
         width: chromeRoot.hitThick
         height: Math.min(120, Math.max(Math.round(44 * chromeRoot.pillScale), frameBody.height * 0.34))
     }
     MxEdgeArrowPill {
-        visible: !!(winRoot && winRoot.edgePillsVisible && !winRoot.fullStageMode)
+        visible: !!(winRoot && winRoot.edgePillsVisible && !winRoot.fullStageMode && !winRoot.bondRight)
         pillEnabled: !!(winRoot && winRoot.edgePillsEnabled)
         pillScale: chromeRoot.pillScale
         z: 24; edgeDir: "east"; instanceId: winRoot ? winRoot.windowId : ""
@@ -257,12 +286,12 @@ Item {
         chatDropX: winRoot ? winRoot.chatDropX : -9999
         chatDropY: winRoot ? winRoot.chatDropY : -9999
         frameHovered: chromeRoot.frameHovered
-        x: parent.width - width; y: chromeRoot.effTopOff + (frameBody.height - height) * 0.5
+        x: parent.width - width * 0.5 - 0.5; y: frameBody.y + (frameBody.height - height) * 0.5
         width: chromeRoot.hitThick
         height: Math.min(120, Math.max(Math.round(44 * chromeRoot.pillScale), frameBody.height * 0.34))
     }
     MxEdgeArrowPill {
-        visible: !!(winRoot && winRoot.edgePillsVisible && !winRoot.fullStageMode)
+        visible: !!(winRoot && winRoot.edgePillsVisible && !winRoot.fullStageMode && !winRoot.bondTop)
         pillEnabled: !!(winRoot && winRoot.edgePillsEnabled)
         pillScale: chromeRoot.pillScale
         z: 24; edgeDir: "north"; instanceId: winRoot ? winRoot.windowId : ""
@@ -270,12 +299,12 @@ Item {
         chatDropX: winRoot ? winRoot.chatDropX : -9999
         chatDropY: winRoot ? winRoot.chatDropY : -9999
         frameHovered: chromeRoot.frameHovered
-        x: (parent.width - width) * 0.5; y: chromeRoot.effTopOff
+        x: (parent.width - width) * 0.5; y: frameBody.y - height * 0.5 + 0.5
         width: Math.min(136, Math.max(Math.round(48 * chromeRoot.pillScale), parent.width * 0.36))
         height: chromeRoot.hitThick
     }
     MxEdgeArrowPill {
-        visible: !!(winRoot && winRoot.edgePillsVisible && !winRoot.fullStageMode)
+        visible: !!(winRoot && winRoot.edgePillsVisible && !winRoot.fullStageMode && !winRoot.bondBottom)
         pillEnabled: !!(winRoot && winRoot.edgePillsEnabled)
         pillScale: chromeRoot.pillScale
         z: 24; edgeDir: "south"; instanceId: winRoot ? winRoot.windowId : ""
@@ -283,7 +312,7 @@ Item {
         chatDropX: winRoot ? winRoot.chatDropX : -9999
         chatDropY: winRoot ? winRoot.chatDropY : -9999
         frameHovered: chromeRoot.frameHovered
-        x: (parent.width - width) * 0.5; y: parent.height - height
+        x: (parent.width - width) * 0.5; y: parent.height - height * 0.5 - 0.5
         width: Math.min(136, Math.max(Math.round(48 * chromeRoot.pillScale), parent.width * 0.36))
         height: chromeRoot.hitThick
     }

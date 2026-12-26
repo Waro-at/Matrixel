@@ -1,3 +1,4 @@
+#include "os/MxLinuxUserContext.hpp"
 #include "window/MxWindowConfig.hpp"
 #include "desktop/OsDesktopGridEngine.hpp"
 #include "desktop/OsFensterZonenPhysik.hpp"
@@ -104,11 +105,11 @@ void OsDesktopGridEngine::refreshDesktopItems() {
         if (fi.fileName() == QStringLiteral("users") || fi.fileName() == QStringLiteral("Schreibtisch") || fi.fileName() == QStringLiteral("Dokument")) continue;
         appendRealEntry(fi, fi.isDir() ? QStringLiteral("sky") : QStringLiteral("violet"));
     }
-    const QString userWalter = m_heimatRoot + QStringLiteral("/users/walter");
-    if (QFileInfo::exists(userWalter)) {
+    const QString userPosixDir = MxLinuxUserContext::userHeimatRoot();
+    if (QFileInfo::exists(userPosixDir)) {
         QSet<QString> seenNames;
         for (const QVariant& v : items) seenNames.insert(v.toMap().value(QStringLiteral("title")).toString());
-        for (const QFileInfo& fi : QDir(userWalter).entryInfoList(QDir::NoDotAndDotDot | QDir::AllEntries, QDir::DirsFirst | QDir::Name)) {
+        for (const QFileInfo& fi : QDir(userPosixDir).entryInfoList(QDir::NoDotAndDotDot | QDir::AllEntries, QDir::DirsFirst | QDir::Name)) {
             if (fi.fileName().startsWith(QLatin1Char('.')) || seenNames.contains(fi.fileName())) continue;
             appendRealEntry(fi, fi.isDir() ? QStringLiteral("sky") : QStringLiteral("violet"));
         }
@@ -156,7 +157,7 @@ QVariantList OsDesktopGridEngine::capsules() const {
             {QStringLiteral("row"), c.row},               {QStringLiteral("colSpan"), c.colSpan},
             {QStringLiteral("rowSpan"), c.rowSpan},       {QStringLiteral("folded"), c.folded},
             {QStringLiteral("realm"), c.realm},           {QStringLiteral("collapseWall"), c.collapseWall},
-            {QStringLiteral("posRatio"), c.posRatio},     {QStringLiteral("kiLocked"), locked},
+            {QStringLiteral("posRatio"), c.posRatio},     {QStringLiteral("kiLocked"), locked}, {QStringLiteral("priority"), appWindowPriority(c.appType)}, {QStringLiteral("bondedTo"), m_bondedPairs.value(c.instanceId)},
             {QStringLiteral("badge"), locked ? QStringLiteral("🔒") : QStringLiteral("%1×%2").arg(c.colSpan).arg(c.rowSpan)}
         });
     }
@@ -232,7 +233,6 @@ void OsDesktopGridEngine::placeInPreferredOrFreeSlot(DesktopCapsule& c,
     const int clampPrefC = std::clamp(prefCol, 0, std::max(0, m_gridCols - wantCs));
     const int clampPrefR = std::clamp(prefRow, 0, std::max(0, m_gridRows - wantRs));
 
-    // 1. Bevorzugt exakt dort, wo das Fenster vor dem Falten / Schliessen war (sofern frei!)
     if (hasPreferred && prefCol >= 0 && prefRow >= 0 && isRectFree(clampPrefC, clampPrefR, wantCs, wantRs)) {
         c.col = clampPrefC;
         c.row = clampPrefR;
@@ -241,7 +241,6 @@ void OsDesktopGridEngine::placeInPreferredOrFreeSlot(DesktopCapsule& c,
         return;
     }
 
-    // 2. Naechstgelegener freier Platz auf dem Schreibtisch (erst Wunschgroesse, dann kompakter bis 1x1)
     QList<QPair<int, int>> sizes;
     sizes.append({wantCs, wantRs});
     if (wantCs > 1 || wantRs > 1) {
@@ -275,7 +274,6 @@ void OsDesktopGridEngine::placeInPreferredOrFreeSlot(DesktopCapsule& c,
         }
     }
 
-    // 3. Ganzes Brett belegt -> an Wunschposition setzen (15er-Puzzle schiebt Nachbarn weiter)
     c.col = hasPreferred && prefCol >= 0 ? clampPrefC : 0;
     c.row = hasPreferred && prefRow >= 0 ? clampPrefR : 0;
     c.colSpan = wantCs;
@@ -290,10 +288,13 @@ QString OsDesktopGridEngine::spawnCapsule(const QString& appType,
     if (!forceNewInstance && appType == QLatin1String("easel-stage")) {
         return spawnFullStageCapsule(appType, title.isEmpty() ? QStringLiteral("Atelier") : title, icon, targetPath);
     }
+    const bool multiCapable = isMultiInstanceApp(appType);
     if (!forceNewInstance) {
         for (size_t i = 0; i < m_capsules.size(); ++i) {
             auto& existing = m_capsules[i];
-            if (existing.appType == appType && (targetPath.isEmpty() || existing.targetPath == targetPath)) {
+            const bool exactSameTarget = !targetPath.isEmpty() && existing.targetPath == targetPath;
+            const bool shouldReuse = multiCapable ? exactSameTarget : (existing.appType == appType);
+            if (existing.appType == appType && shouldReuse) {
                 if (!targetPath.isEmpty()) existing.targetPath = targetPath;
                 if (!title.isEmpty()) existing.title = title;
                 if (existing.folded) {
@@ -353,10 +354,24 @@ QString OsDesktopGridEngine::spawnCapsule(const QString& appType,
     c.savedColSpan = c.colSpan;
     c.savedRowSpan = c.rowSpan;
 
+    int sameTypeCount = 0;
+    for (const auto& ex : m_capsules) if (ex.appType == appType) ++sameTypeCount;
+    if (sameTypeCount > 0 && targetPath.isEmpty() && !c.title.contains(QLatin1Char('#'))) {
+        c.title = QStringLiteral("%1 #%2").arg(c.title).arg(sameTypeCount + 1);
+    }
+
+    if (appWindowPriority(appType) >= 75) {
+        c.colSpan = std::clamp(prefCs, 1, m_gridCols);
+        c.rowSpan = std::clamp(prefRs, 1, m_gridRows);
+        c.col = std::clamp(c.col, 0, m_gridCols - c.colSpan);
+        c.row = std::clamp(c.row, 0, m_gridRows - c.rowSpan);
+    }
+
     m_capsules.push_back(c);
+    const int newIdx = static_cast<int>(m_capsules.size()) - 1;
     m_activeFullStageId.clear();
-    enforceZeroOverlap(static_cast<int>(m_capsules.size()) - 1, true);
-    applyPuzzleSlide(m_capsules, static_cast<int>(m_capsules.size()) - 1, c.col, c.row, true);
+    makeRoomForPriorityCapsule(newIdx, c.col, c.row, c.colSpan, c.rowSpan);
+    enforceZeroOverlap(newIdx, true);
     emit capsulesChanged();
     saveCapsulesToVault();
     return c.instanceId;
@@ -379,8 +394,10 @@ void OsDesktopGridEngine::closeCapsule(const QString& instanceId) {
     }
     const int idx = findCapsuleIndex(instanceId);
     if (idx < 0) return;
+    unbondCapsule(instanceId);
     rememberPreFoldGeometry(m_capsules[static_cast<size_t>(idx)]);
     m_capsules.erase(m_capsules.begin() + idx);
+    restoreAutoFoldedAfterClose(instanceId);
     reconcileActiveFullStage();
     emit capsulesChanged();
     saveCapsulesToVault();
@@ -411,6 +428,7 @@ void OsDesktopGridEngine::toggleFoldCapsule(const QString& instanceId) {
 void OsDesktopGridEngine::collapseCapsuleToWall(const QString& instanceId, const QString& wall, double posRatio) {
     const int idx = findCapsuleIndex(instanceId);
     if (idx < 0) return;
+    const QString peerId = m_bondedPairs.value(instanceId);
     auto& c = m_capsules[static_cast<size_t>(idx)];
     if (!c.folded) rememberPreFoldGeometry(c);
     c.folded = true;
@@ -442,7 +460,6 @@ void OsDesktopGridEngine::foldColumnCapsules(const QString& columnRealm) {
     }
 }
 
-
 void OsDesktopGridEngine::expandCapsule(const QString& instanceId) {
     const int idx = findCapsuleIndex(instanceId);
     if (idx < 0) return;
@@ -463,7 +480,6 @@ void OsDesktopGridEngine::expandCapsule(const QString& instanceId) {
             enforceSideColumnLimit(c.realm, c.instanceId);
             reconcileActiveFullStage();
         } else {
-            // Spalte inzwischen voll -> weicht auf den naechsten freien Platz im Raster daneben aus!
             c.realm = QStringLiteral("grid");
             const int edgePrefC = (targetRealm == QLatin1String("left-column")) ? 0 : std::max(0, m_gridCols - 1);
             placeInPreferredOrFreeSlot(c, idx, edgePrefC, 0, 1, std::min(2, m_gridRows), true);
@@ -493,7 +509,6 @@ void OsDesktopGridEngine::enforceSideColumnLimit(const QString& columnRealm, con
             indices.push_back(static_cast<int>(i));
         }
     }
-    // Maximal 2 Fenster übereinander pro Seitenspalte — das 3. schiebt das älteste ins Raster weiter!
     while (indices.size() >= 2) {
         const int evictIdx = indices.front();
         indices.erase(indices.begin());
@@ -513,7 +528,6 @@ void OsDesktopGridEngine::setCapsuleRealm(const QString& instanceId, const QStri
     auto& c = m_capsules[static_cast<size_t>(idx)];
     const QString oldRealm = c.realm;
 
-    // Bevor das Fenster den Schreibtisch oder die Randleiste Richtung Hauptbühne verlässt: exakte Größe & Position merken!
     if (targetRealm == QLatin1String("full-stage") && oldRealm != QLatin1String("full-stage")) {
         rememberPreFoldGeometry(c);
         c.prevRealm = oldRealm;
@@ -529,11 +543,10 @@ void OsDesktopGridEngine::setCapsuleRealm(const QString& instanceId, const QStri
         reconcileActiveFullStage();
     } else if (targetRealm == QLatin1String("full-stage")) {
         c.collapseWall = QStringLiteral("center-top");
-        m_activeFullStageId = instanceId;
+        syncTandemFullStage(idx, instanceId);
     } else {
         m_activeFullStageId.clear();
         if (oldRealm == QLatin1String("full-stage") && c.savedCol >= 0 && c.savedRow >= 0) {
-            // Rückkehr aus Modus 3 (Kleinmachen): exakt die vorherige Größe & Position wiederherstellen!
             c.col = c.savedCol;
             c.row = c.savedRow;
             c.colSpan = std::max(1, c.savedColSpan);
@@ -554,6 +567,17 @@ void OsDesktopGridEngine::setCapsuleRealm(const QString& instanceId, const QStri
         c.row = std::clamp(c.row, 0, m_gridRows - c.rowSpan);
         applyPuzzleSlide(m_capsules, idx, c.col, c.row, true);
     }
+    if (!m_tandemSyncGuard) {
+        const QString peerId = m_bondedPairs.value(instanceId);
+        if (!peerId.isEmpty()) {
+            const int pIdx = findCapsuleIndex(peerId);
+            if (pIdx >= 0 && m_capsules[static_cast<size_t>(pIdx)].folded) {
+                m_tandemSyncGuard = true;
+                expandCapsule(peerId);
+                m_tandemSyncGuard = false;
+            }
+        }
+    }
     emit capsulesChanged();
     saveCapsulesToVault();
 }
@@ -566,18 +590,5 @@ void OsDesktopGridEngine::toggleMaximizeCapsule(const QString& instanceId) {
                                     ? (c.prevRealm.isEmpty() ? QStringLiteral("grid") : c.prevRealm)
                                     : QStringLiteral("full-stage"));
 }
-
-QString OsDesktopGridEngine::buildWindowChatContext(const QString& instanceId) const {
-    const int idx = findCapsuleIndex(instanceId);
-    if (idx < 0) return {};
-    const auto& c = m_capsules[static_cast<size_t>(idx)];
-    return OsFensterZonenPhysik::buildWindowChatContext(c.appType, c.title, c.icon, c.targetPath, m_fileMgr);
-}
-
-void OsDesktopGridEngine::sendCapsuleToChat(const QString& instanceId) {
-    const QString md = buildWindowChatContext(instanceId);
-    if (!md.isEmpty()) emit windowDroppedToChat(md);
-}
-
 
 } // namespace mx

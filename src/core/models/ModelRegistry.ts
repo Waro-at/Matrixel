@@ -296,10 +296,23 @@ export class ModelRegistry {
     const direct = this.entryMap.get(v);
     if (direct) return direct;
     if (v.startsWith('gemini-cloud::')) {
-      return this.entryMap.get(v.slice('gemini-cloud::'.length)) ?? null;
+      const hit = this.entryMap.get(v.slice('gemini-cloud::'.length));
+      if (hit) return hit;
     }
-    const suffixHit = this.entries.find((e) => e.key.endsWith(`::${v}`) || e.modelId === v);
-    return suffixHit ?? null;
+    const suffixHit = this.entries.find(
+      (e) => e.key.endsWith(`::${v}`) || e.key.endsWith(`:${v}`) || e.modelId === v || e.selectModelId === v
+    );
+    if (suffixHit) return suffixHit;
+
+    const waveMatch = v.match(/^gemini-4-(carbon|argon|neon|hydrogen)$/i);
+    if (waveMatch) {
+      const waveToken = waveMatch[1].toLowerCase();
+      const migrated = this.entries.find(
+        (e) => e.capability === 'text' && e.modelId.toLowerCase().includes(`gemini-${waveToken}`)
+      );
+      if (migrated) return migrated;
+    }
+    return null;
   }
 
   public formatLabel(rawValue?: string | null, autoFallback = 'Aktive KI (Automatisch)'): string {

@@ -871,28 +871,36 @@ export function sanitizeAndAlignConversationMemory(
     const firstBlkStart = blocks[0]!.fromMsgIndex;
     const lastBlkEnd = blocks[blocks.length - 1]!.toMsgIndex;
 
-    // Fall A: Nachrichten wurden auf 1..N re-indiziert, Blöcke hängen noch auf hohem Mutter-Offset (z.B. 2218..2540 vs 1..350)
-    if (firstBlkStart > lastMsgIdx || lastBlkEnd > lastMsgIdx + 5) {
+    // Fall A1: Echter hoher Mutter-Offset nach Chat-Abspaltung (z.B. Blöcke ab 2218, Nachrichten 1..350)
+    const isMotherOffset = firstBlkStart > lastMsgIdx || firstBlkStart > firstMsgIdx + 25;
+    if (isMotherOffset) {
       const shift = firstBlkStart - firstMsgIdx;
-      const shiftedBlocks = blocks
-        .map((b) => ({
-          ...b,
-          fromMsgIndex: b.fromMsgIndex - shift,
-          toMsgIndex: b.toMsgIndex - shift,
-        }))
-        .filter((b) => b.toMsgIndex >= firstMsgIdx && b.fromMsgIndex <= lastMsgIdx);
-
-      if (shiftedBlocks.length > 0 && shiftedBlocks[shiftedBlocks.length - 1]!.toMsgIndex <= lastMsgIdx) {
-        blocks = shiftedBlocks;
-        nextLastComp = shiftedBlocks[shiftedBlocks.length - 1]!.toMsgIndex;
-        repaired = true;
-        reason = `shifted-mother-offset(-${shift})`;
-      } else {
-        blocks = [];
-        nextLastComp = 0;
-        repaired = true;
-        reason = 'cleared-out-of-bounds-blocks';
+      const maxCover = Math.max(firstMsgIdx, lastMsgIdx - Math.max(4, base.windowSize || 20));
+      const shiftedBlocks: MemorySummaryBlock[] = [];
+      for (const b of blocks) {
+        const nf = b.fromMsgIndex - shift;
+        const nt = b.toMsgIndex - shift;
+        if (nt < firstMsgIdx || nf > maxCover) continue;
+        shiftedBlocks.push({ ...b, fromMsgIndex: Math.max(firstMsgIdx, nf), toMsgIndex: Math.min(maxCover, nt) });
       }
+      blocks = shiftedBlocks;
+      nextLastComp = recalcLastCompressedIndex(blocks);
+      repaired = true;
+      reason = blocks.length > 0 ? `shifted-mother-offset(-${shift})` : 'cleared-out-of-bounds-blocks';
+    } else if (lastBlkEnd > lastMsgIdx) {
+      // Fall A2: Kein Mutter-Offset (Blöcke starten bei ~1), aber Indizes durch ausgelagerte status_reports kürzer
+      // -> Alle bestehenden Blöcke verlustfrei behalten und nur vor dem Kurzzeit-Fenster kappen!
+      const safeWindow = Math.max(4, base.windowSize || 20);
+      const maxCover = lastMsgIdx > safeWindow ? lastMsgIdx - safeWindow : lastMsgIdx;
+      const clampedBlocks: MemorySummaryBlock[] = [];
+      for (const b of blocks) {
+        if (b.fromMsgIndex > maxCover) continue;
+        clampedBlocks.push(b.toMsgIndex > maxCover ? { ...b, toMsgIndex: maxCover } : b);
+      }
+      blocks = clampedBlocks;
+      nextLastComp = recalcLastCompressedIndex(blocks);
+      repaired = true;
+      reason = `clamped-tail-blocks-to-${maxCover}`;
     } else if (nextLastComp > lastMsgIdx || nextLastComp < lastBlkEnd) {
       // Fall B: lastCompressedMsgIndex stimmt nicht mit dem letzten gültigen Blockende überein
       const clamped = Math.min(lastMsgIdx, Math.max(nextLastComp > lastMsgIdx ? 0 : nextLastComp, lastBlkEnd));

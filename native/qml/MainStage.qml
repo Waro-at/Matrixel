@@ -9,7 +9,12 @@ import "components"
 WaylandCompositor {
     id: compositor
     socketName: StageCtrl.waylandSocketName
-    Component.onCompleted: { defaultSeat.keymap.layout = SystemKeymapLayout }
+    Component.onCompleted: {
+        if (MemoryEngine.showStartupManual) {
+            Qt.callLater(function() {
+                DesktopGrid.spawnCapsule("manual", "Starthilfe & Handbuch", "📘", "", false);
+            });
+        } defaultSeat.keymap.layout = SystemKeymapLayout }
 
     WaylandOutput {
         sizeFollowsWindow: true
@@ -79,7 +84,13 @@ WaylandCompositor {
             Shortcut { sequence: "Ctrl+M"; onActivated: modelSelector.visible = true }
             Shortcut { sequence: "F3"; onActivated: { root.spawnOrFocusApp("files", "Dateien (Split)", "📁", ""); FileMgr.splitView = !FileMgr.splitView } }
             Shortcut { sequence: "Ctrl+,"; onActivated: { if (DesktopGrid.activeFullStageAppType === "settings") DesktopGrid.activateFullStageCapsule(""); else root.openMainTab("settings") } }
-            Shortcut { sequence: "F11"; onActivated: DisplayPolkit.toggleFullscreenKiosk() }
+            Shortcut { sequence: "F11"; onActivated: StageCtrl.zenFullScreen = !StageCtrl.zenFullScreen }
+            Connections {
+                target: StageCtrl
+                function onZenFullScreenChanged() {
+                    root.visibility = StageCtrl.zenFullScreen ? Window.FullScreen : Window.Windowed;
+                }
+            }
 
             Connections {
                 target: AiEngine
@@ -93,6 +104,7 @@ WaylandCompositor {
                 // OBERE HAUPTBEREICH-UMSCHALTLEISTE
                 OsTopStageHeaderBar {
                     id: topHeaderBar
+                    visible: !StageCtrl.zenFullScreen
                     quickPopoverOpen: quickControlPopover.visible
                     onOpenMainTabRequested: function(tid) { root.openMainTab(tid) }
                     onSpawnDesktopAppRequested: function(at, t, ic, tp) { root.spawnOrFocusApp(at, t, ic, tp) }
@@ -130,7 +142,6 @@ WaylandCompositor {
                     readonly property int arenaX: (!sidebarDockedRight && showChatSidebar) ? (activeSidebarW + sidebarSplitterW) : 0
                     readonly property int arenaWidth: Math.max(360, width - activeSidebarW - sidebarSplitterW)
 
-                    // 0) DURCHGEHENDE BÜHNEN-ATMOSPHÄRE ÜBER ALLE SPALTEN (macht den Luftspalt neben jeder Titelperle sichtbar!)
                     Rectangle {
                         id: stageAtmoRect
                         anchors.fill: parent
@@ -192,8 +203,8 @@ WaylandCompositor {
                         width: stageContainer.arenaWidth
                         height: parent.height
 
-                        readonly property bool hasLeftCol: DesktopGrid.leftColumnOpenCount > 0
-                        readonly property bool hasRightCol: DesktopGrid.rightColumnOpenCount > 0
+                        readonly property bool hasLeftCol: !StageCtrl.zenFullScreen && DesktopGrid.leftColumnOpenCount > 0
+                        readonly property bool hasRightCol: !StageCtrl.zenFullScreen && DesktopGrid.rightColumnOpenCount > 0
 
                         readonly property real leftColW: hasLeftCol ? stageContainer.leftDockCustomWidth : 0
                         readonly property real rightColW: hasRightCol ? stageContainer.rightDockCustomWidth : 0
@@ -204,7 +215,6 @@ WaylandCompositor {
                         readonly property real globalChatDropX: centralSofaRollo.pillCenterX
                         readonly property real globalChatDropY: centralSofaRollo.pillCenterY
 
-                        // 2a) LINKE OS-SEITENLEISTE (mit integriertem MxSchiebeGriff!)
                         OsSideDockColumn {
                             visible: arenaSpace.hasLeftCol
                             z: activeDragInside ? 760 : 10
@@ -222,14 +232,14 @@ WaylandCompositor {
                             onOpenSettingsRequested: root.openMainTab("settings")
                         }
 
-                        // 2c) MITTLERER HAUPTBILDSCHIRM (Schreibtisch | Atelier-Hauptbühne | Skizzenbrett | Notizen | Werkzeuge | Einstellungen)
                         Item {
                             id: mainCenterStage
                             z: (DesktopGrid.draggingInstanceId !== "") ? 700 : 1
-                            readonly property int stripPadL: leftStripWall.occupiedSpan
-                            readonly property int stripPadR: rightStripWall.occupiedSpan
-                            readonly property int stripPadT: topStripWall.occupiedSpan
-                            readonly property int stripPadB: bottomStripWall.occupiedSpan
+                            readonly property bool stageHasFullApp: DesktopGrid.activeFullStageId !== ""
+                            readonly property int stripPadL: (StageCtrl.zenFullScreen || stageHasFullApp) ? 0 : leftStripWall.occupiedSpan
+                            readonly property int stripPadR: (StageCtrl.zenFullScreen || stageHasFullApp) ? 0 : rightStripWall.occupiedSpan
+                            readonly property int stripPadT: (StageCtrl.zenFullScreen || stageHasFullApp) ? 0 : topStripWall.occupiedSpan
+                            readonly property int stripPadB: (StageCtrl.zenFullScreen || stageHasFullApp) ? 0 : bottomStripWall.occupiedSpan
                             x: arenaSpace.centerX + stripPadL
                             y: stripPadT
                             width: Math.max(220, arenaSpace.centerW - stripPadL - stripPadR)
@@ -257,13 +267,22 @@ WaylandCompositor {
                                 }
                             }
 
-                            // MODUS 3: HAUPTBÜHNE VOLL (beliebig viele Fenster ohne Titelpille, restlos & 100 % blickdicht, Umschalten oben!)
+                            // MODUS 3: HAUPTBÜHNE VOLL (Einzeln 100 % aller Pixel — im Verbund A 🔗 B gemeinsam Hauptbühne geteilt!)
                             Repeater {
                                 model: DesktopGrid.fullStageCapsules
                                 delegate: Loader {
+                                    id: fsLoader
                                     active: true
-                                    visible: DesktopGrid.activeFullStageId === modelData.instanceId
-                                    anchors.fill: parent
+                                    readonly property bool isPrimaryFs: DesktopGrid.activeFullStageId === modelData.instanceId
+                                    readonly property bool isPartnerFs: DesktopGrid.activeFullStagePartnerId !== "" && DesktopGrid.activeFullStagePartnerId === modelData.instanceId
+                                    readonly property bool hasSplitFs: DesktopGrid.activeFullStagePartnerId !== ""
+                                    readonly property bool splitVert: DesktopGrid.activeFullStageSplitOrientation === "vertical"
+                                    readonly property real splitR: DesktopGrid.fullStageSplitRatio
+                                    visible: isPrimaryFs || isPartnerFs
+                                    x: !hasSplitFs ? 0 : (splitVert ? (isPrimaryFs ? 0 : Math.round(parent.width * splitR)) : 0)
+                                    y: !hasSplitFs ? 0 : (!splitVert ? (isPrimaryFs ? 0 : Math.round(parent.height * splitR)) : 0)
+                                    width: !hasSplitFs ? parent.width : (splitVert ? (isPrimaryFs ? Math.round(parent.width * splitR) : parent.width - Math.round(parent.width * splitR)) : parent.width)
+                                    height: !hasSplitFs ? parent.height : (!splitVert ? (isPrimaryFs ? Math.round(parent.height * splitR) : parent.height - Math.round(parent.height * splitR)) : parent.height)
                                     z: 40
                                     sourceComponent: OsDockSnapFrame {
                                         capsuleData: modelData
@@ -281,9 +300,10 @@ WaylandCompositor {
                                     }
                                 }
                             }
+                            MxFullStageSplitSeam { stageItem: mainCenterStage }
+                            }
                         }
 
-                        // 2d) RECHTE OS-SEITENLEISTE (mit integriertem MxSchiebeGriff links an der Innenkante!)
                         OsSideDockColumn {
                             visible: arenaSpace.hasRightCol
                             z: activeDragInside ? 760 : 10
@@ -302,9 +322,9 @@ WaylandCompositor {
                             onOpenSettingsRequested: root.openMainTab("settings")
                         }
 
-                        // 2f) ZENTRALES SOFA-CHAT-ROLLO (deckt mit z: 690 alle zusammengefalteten Randfenster dahinter ab!)
                         Item {
                             id: centralRolloBounds
+                            visible: !StageCtrl.zenFullScreen
                             x: arenaSpace.centerX
                             y: 0
                             width: arenaSpace.centerW
@@ -316,7 +336,7 @@ WaylandCompositor {
                                 anchors.fill: parent
                                 contextTitle: DesktopGrid.activeFullStageId === "" ? "Matrixel-Schreibtisch" : DesktopGrid.activeFullStageTitle
                                 onOpenModelSelectorRequested: topHeaderBar.openPrimaryModelPopup()
-                                onOpenFilePickerRequested: { filePicker.pickerTarget = "chat"; filePicker.openPicker("all") }
+                                onOpenFilePickerRequested: DesktopGrid.requestPartnerFilePicker("chat", "Chat-Zentrale", "")
                             }
                         }
 
@@ -336,6 +356,7 @@ WaylandCompositor {
                         // 2g+2h) MITWANDERNDE BÜHNEN-RÄNDER (Walters Gesetz: heften immer exakt am Rand der Hauptbühne!)
                         Item {
                             id: stageEdgeLayer
+                            visible: !StageCtrl.zenFullScreen
                             x: arenaSpace.centerX
                             y: 0
                             width: arenaSpace.centerW
@@ -346,24 +367,28 @@ WaylandCompositor {
 
                             OsDockStripWall {
                                 id: leftStripWall
+                                visible: !StageCtrl.zenFullScreen && (DesktopGrid.activeFullStageId === "" || DesktopGrid.draggingInstanceId !== "")
                                 x: 0; y: 0; width: 36; height: parent.height
                                 wall: "center-left"; allCapsules: DesktopGrid.capsules
                                 onCapsuleStripExpanded: arenaSpace.ensureExpandedCapsuleVisible()
                             }
                             OsDockStripWall {
                                 id: rightStripWall
+                                visible: !StageCtrl.zenFullScreen && (DesktopGrid.activeFullStageId === "" || DesktopGrid.draggingInstanceId !== "")
                                 x: parent.width - 36; y: 0; width: 36; height: parent.height
                                 wall: "center-right"; allCapsules: DesktopGrid.capsules
                                 onCapsuleStripExpanded: arenaSpace.ensureExpandedCapsuleVisible()
                             }
                             OsDockStripWall {
                                 id: topStripWall
+                                visible: !StageCtrl.zenFullScreen && (DesktopGrid.activeFullStageId === "" || DesktopGrid.draggingInstanceId !== "")
                                 x: 36; y: 0; width: Math.max(80, parent.width - 72); height: 34
                                 wall: "center-top"; allCapsules: DesktopGrid.capsules
                                 onCapsuleStripExpanded: arenaSpace.ensureExpandedCapsuleVisible()
                             }
                             OsDockStripWall {
                                 id: bottomStripWall
+                                visible: !StageCtrl.zenFullScreen && (DesktopGrid.activeFullStageId === "" || DesktopGrid.draggingInstanceId !== "")
                                 x: 36; y: parent.height - 34; width: Math.max(80, parent.width - 72); height: 34
                                 wall: "center-bottom"; allCapsules: DesktopGrid.capsules
                                 onCapsuleStripExpanded: arenaSpace.ensureExpandedCapsuleVisible()
@@ -376,7 +401,28 @@ WaylandCompositor {
                         }
                     }
 
-                    // 3) FOKUS-LESELUPE & OS-TOAST
+                    Rectangle {
+                        id: zenReturnPill
+                        visible: StageCtrl.zenFullScreen
+                        anchors.top: parent.top; anchors.topMargin: 8
+                        anchors.left: parent.left; anchors.leftMargin: 12
+                        z: 920
+                        height: 28; width: zenRetTxt.implicitWidth + 20; radius: 14
+                        color: "#CC181C24"; border.color: "#F59E0B"; border.width: 1
+                        opacity: zenRetHover.containsMouse ? 1.0 : 0.55
+                        Behavior on opacity { NumberAnimation { duration: 140 } }
+                        Text {
+                            id: zenRetTxt; anchors.centerIn: parent
+                            text: "⛶ Leisten einblenden (F11)"
+                            color: "#FEF3C7"; font.pixelSize: 11; font.bold: true
+                        }
+                        MouseArea {
+                            id: zenRetHover; anchors.fill: parent
+                            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: StageCtrl.zenFullScreen = false
+                        }
+                    }
+
                     Rectangle {
                         visible: OsTools.magnifierActive
                         anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 14
@@ -445,6 +491,25 @@ WaylandCompositor {
             Shortcut { enabled: ZoneNav.scannerEnabled; sequence: "Backspace"; onActivated: ZoneNav.exitFineTrack() }
             MxModelSelectorOverlay { id: modelSelector }
 
+            Connections {
+                target: DesktopGrid
+                function onPartnerFileChosen(targetRole, filePath, kiLocked) {
+                    if (targetRole === "pin") {
+                        AiEngine.togglePinnedFile(filePath);
+                    } else if (targetRole === "studio") {
+                        if (!kiLocked) Easel.importPhotoToAtelier(filePath);
+                    } else if (targetRole === "wallpaper") {
+                        Design.setCustomWallpaperFile(filePath, true);
+                    } else if (targetRole.indexOf("todo:") === 0) {
+                        NotesSync.attachImageToTodo(targetRole.slice(5), filePath);
+                    } else if (targetRole.indexOf("note:") === 0) {
+                        NotesSync.attachImageToNote(targetRole.slice(5), filePath);
+                    } else {
+                        AiEngine.attachFileForContext(filePath, kiLocked);
+                    }
+                }
+            }
+
             MxNativeFileDialogOverlay {
                 id: filePicker
                 property string pickerTarget: "chat"
@@ -478,11 +543,30 @@ WaylandCompositor {
 
             MxGlobalTooltip {}
         }
-    }
 
     XdgShell {
         onToplevelCreated: function(toplevel, xdgSurface) {
             WaylandHub.registerXdgSurface(toplevel, xdgSurface)
         }
     }
+
+    Rectangle {
+        visible: stageRoot.zenAllBarsHidden
+        z: 9800
+        anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 10
+        height: 30; width: zenExitRow.implicitWidth + 20; radius: 15
+        color: Design.cardBg
+        opacity: zenExitMa.containsMouse ? 0.98 : 0.72
+        border.width: 1; border.color: Design.accent
+        RowLayout {
+            id: zenExitRow; anchors.centerIn: parent; spacing: 6
+            MxVectorIcon { width: 13; height: 13; shape: "zenCollapse"; strokeColor: Design.accent }
+            Text { text: "Leisten einblenden (F11)"; font.pixelSize: 11; font.bold: true; color: Design.textPrimary }
+        }
+        MouseArea {
+            id: zenExitMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+            onClicked: stageRoot.zenAllBarsHidden = false
+        }
+    }
+
 }

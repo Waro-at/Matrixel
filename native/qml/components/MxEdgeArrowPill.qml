@@ -63,7 +63,9 @@ Item {
         property point pressPt: Qt.point(0, 0)
         property bool dragStarted: false
 
-        onPressed: function(mouse) { pressPt = Qt.point(mouse.x, mouse.y); dragStarted = false; }
+        onEntered: { if (root.tooltipText.length > 0) Design.showGlobalTooltip(root, root.tooltipText); }
+        onExited: Design.hideGlobalTooltip()
+        onPressed: function(mouse) { Design.hideGlobalTooltip(); pressPt = Qt.point(mouse.x, mouse.y); dragStarted = false; }
         onPositionChanged: function(mouse) {
             if (!pressed || !(mouse.buttons & Qt.LeftButton) || !root.stageSpaceItem || root.instanceId === "") return;
             const dx = mouse.x - pressPt.x;
@@ -99,8 +101,4 @@ Item {
             if (mouse.button === Qt.LeftButton && root.instanceId !== "") DesktopGrid.toggleFoldCapsule(root.instanceId);
         }
     }
-
-    ToolTip.visible: pillMa.containsMouse && !pillMa.pressed
-    ToolTip.delay: WinCfg.tooltipDelayMs
-    ToolTip.text: root.tooltipText
 }

@@ -350,7 +350,7 @@ export class MxBlockSyncWorker {
             .prepare(
               'INSERT OR IGNORE INTO chats(chat_id, title, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?)'
             )
-            .run(k.chatId, 'Chat', k.createdAtMs, k.updatedAtMs);
+            .run(k.chatId, 'Chat', k.createdAtMs ?? dk.wire.updatedAtMs, k.updatedAtMs ?? dk.wire.updatedAtMs);
           this.store.db
             .prepare(
               `INSERT INTO komp_blocks(komp_block_id, chat_id, level, summary_text, span_start_ms, span_end_ms, needs_refresh, created_at_ms, updated_at_ms, deleted_at_ms)
@@ -406,6 +406,20 @@ export class MxBlockSyncWorker {
             )
             .run(blk.chatId, 'Chat', blk.blockTimestampMs ?? dbk.wire.updatedAtMs, blk.updatedAtMs ?? dbk.wire.updatedAtMs);
 
+          const safeKompId =
+            typeof blk.kompBlockId === 'string' && blk.kompBlockId.trim().length > 0
+              ? blk.kompBlockId.trim()
+              : null;
+          if (safeKompId) {
+            const fallbackTs = blk.updatedAtMs ?? blk.blockTimestampMs ?? dbk.wire.updatedAtMs;
+            this.store.db
+              .prepare(
+                `INSERT OR IGNORE INTO komp_blocks(komp_block_id, chat_id, level, summary_text, span_start_ms, span_end_ms, needs_refresh, created_at_ms, updated_at_ms, deleted_at_ms)
+                 VALUES (?, ?, 1, '', 0, 0, 1, ?, ?, NULL)`
+              )
+              .run(safeKompId, blk.chatId, fallbackTs, fallbackTs);
+          }
+
           this.store.db
             .prepare(
               `INSERT INTO message_blocks(block_id, chat_id, komp_block_id, block_timestamp_ms, block_seq, topic_tag, updated_at_ms, deleted_at_ms)
@@ -422,7 +436,7 @@ export class MxBlockSyncWorker {
             .run(
               blk.blockId,
               blk.chatId,
-              blk.kompBlockId ?? null,
+              safeKompId,
               blk.blockTimestampMs ?? dbk.wire.updatedAtMs,
               blk.blockSeq ?? 0,
               blk.topicTag ?? null,
@@ -431,6 +445,14 @@ export class MxBlockSyncWorker {
 
           if (blk.userMessage) {
             const u = blk.userMessage;
+            if (!u.deletedAtMs) {
+              const uTs = u.updatedAtMs ?? blk.updatedAtMs ?? dbk.wire.updatedAtMs;
+              this.store.db
+                .prepare(
+                  'UPDATE user_messages SET deleted_at_ms = ?, updated_at_ms = ? WHERE block_id = ? AND message_id != ? AND deleted_at_ms IS NULL'
+                )
+                .run(uTs, uTs, blk.blockId, u.id);
+            }
             this.store.db
               .prepare(
                 `INSERT INTO user_messages(message_id, block_id, author_id, author_label, input_mode, content, attachments_json, meta_json, created_at_ms, updated_at_ms, deleted_at_ms)

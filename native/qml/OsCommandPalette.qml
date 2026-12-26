@@ -27,7 +27,7 @@ Rectangle {
         { act: "newChat",    icon: "＋", title: "Neues KI-Gespräch starten (Strg+N)" },
         { act: "models",     icon: "🎻", title: "KI-Modell wählen (Strg+M)" },
         { act: "autoOrch",   icon: "⚡", title: "KI-Orchester lokal für 0,00 € optimal besetzen" },
-        { act: "designs",    icon: "🎨", title: "12 Design-Welten & Hell/Dunkel öffnen" },
+        { act: "designs",    icon: "🎨", title: "Design-Welten & Hell/Dunkel öffnen" },
         { act: "toggleDark", icon: "🌓", title: "Hell- / Dunkel-Modus umschalten" },
         { act: "term",       icon: "💻", title: "Zum C++20 Kernel-PTY-Terminal springen" },
         { act: "cockpit",    icon: "🎛️", title: "Zum Radeon RX 9070 XT System-Cockpit springen" },

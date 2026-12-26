@@ -222,7 +222,7 @@ QVariantList MxSuperDeckController::searchHeimatFiles(const QString& query) cons
         ++scanned;
         const QFileInfo fi(path);
         const QString name = fi.fileName();
-        if (name.startsWith(QLatin1Char('.'))) continue;
+        if (name.startsWith(QLatin1Char('.')) || name.endsWith(QLatin1String(".mxtrash.json"))) continue;
         if (!name.toLower().contains(q)) continue;
         const bool locked = m_d.fileMgr ? m_d.fileMgr->isPathKiLocked(path) : false;
         hits.push_back(QVariantMap{

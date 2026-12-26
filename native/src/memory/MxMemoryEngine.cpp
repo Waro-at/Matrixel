@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "memory/MxMemoryEngine.hpp"
 #include "ai/MxNativeAiEngine.hpp"
 #include "os/MxOrchesterKatalog.hpp"
@@ -53,7 +54,32 @@ MxMemoryEngine::MxMemoryEngine(MxSqliteVault* vault,
                 this, &MxMemoryEngine::reloadForActiveConversation);
         connect(m_ai, &MxNativeAiEngine::generatingChanged, this, [this]() {
             if (m_ai && !m_ai->generating()) {
-                reloadForActiveConversation();
+                // 63 Matrixel-Handbuch-Karten automatisch in der Wissens-DB verankern (statt ?-Prompt-Ballast im Chat!)
+    if (m_vault && m_vault->getSetting(QStringLiteral("memory.manualSeededV1"), QStringLiteral("0")) != QStringLiteral("1")) {
+        const QStringList candidates = {
+            QCoreApplication::applicationDirPath() + QStringLiteral("/../share/system/manual-knowledge.default.json"),
+            QStringLiteral("/home/matrixel/Matrixel/native/share/system/manual-knowledge.default.json")
+        };
+        for (const QString& p : candidates) {
+            QFile mf(p);
+            if (mf.exists() && mf.open(QIODevice::ReadOnly)) {
+                const QJsonArray arr = QJsonDocument::fromJson(mf.readAll()).array();
+                for (const QJsonValue& val : arr) {
+                    const QJsonObject o = val.toObject();
+                    const QString t = o.value(QStringLiteral("titel")).toString();
+                    if (!t.isEmpty()) {
+                        m_vault->addKnowledgeCard(
+                            t, QStringLiteral("handbuch"),
+                            o.value(QStringLiteral("kurzEssenz")).toString(),
+                            o.value(QStringLiteral("inhalt")).toString());
+                    }
+                }
+                m_vault->setSetting(QStringLiteral("memory.manualSeededV1"), QStringLiteral("1"));
+                break;
+            }
+        }
+    }
+    reloadForActiveConversation();
             }
         });
     }
@@ -169,45 +195,12 @@ void MxMemoryEngine::reloadForActiveConversation() {
     m_activeConvId = m_ai ? m_ai->activeConversationId() : QString();
     m_activeConvTitle = m_ai ? m_ai->activeConversationTitle() : QStringLiteral("Aktueller Chat");
 
-    m_relationshipProfile.clear();
-    m_summaryBlocks.clear();
-
-    // 1. Pruefe SQLite-Override fuer diesen Chat
-    const QString sqlMemJson = !m_activeConvId.isEmpty()
-        ? m_vault->getSetting(QStringLiteral("conv.mem.") + m_activeConvId)
+    m_relationshipProfile = !m_activeConvId.isEmpty()
+        ? m_vault->loadChatRelationshipProfile(m_activeConvId)
         : QString();
-
-    auto parseMemObj = [this](const QJsonObject& mem) {
-        m_relationshipProfile = mem.value(QStringLiteral("relationshipProfile")).toString();
-        const QJsonArray arr = mem.value(QStringLiteral("summaryBlocks")).toArray();
-        for (int i = 0; i < arr.size(); ++i) {
-            const QJsonObject b = arr.at(i).toObject();
-            m_summaryBlocks.push_back(QVariantMap{
-                {QStringLiteral("id"), b.value(QStringLiteral("id")).toString(QStringLiteral("blk-%1").arg(i + 1))},
-                {QStringLiteral("rangeLabel"), b.value(QStringLiteral("rangeLabel")).toString(
-                    QStringLiteral("Msg %1–%2").arg(b.value(QStringLiteral("fromIndex")).toInt(i * 16 + 1))
-                                              .arg(b.value(QStringLiteral("toIndex")).toInt((i + 1) * 16)))},
-                {QStringLiteral("summary"), b.value(QStringLiteral("summary")).toString(b.value(QStringLiteral("text")).toString())},
-                {QStringLiteral("fromIndex"), b.value(QStringLiteral("fromIndex")).toInt(0)},
-                {QStringLiteral("toIndex"), b.value(QStringLiteral("toIndex")).toInt(0)}
-            });
-        }
-    };
-
-    if (!sqlMemJson.isEmpty()) {
-        const QJsonDocument d = QJsonDocument::fromJson(sqlMemJson.toUtf8());
-        if (d.isObject()) parseMemObj(d.object());
-    } else if (!m_activeConvId.isEmpty()) {
-        // 2. Direkt aus ~/Matrixel-Tresor/local-vault/v2/chats/<id>.json lesen (Walters 143+ echte Bloecke!)
-        QFile cf(m_chatsDir + QLatin1Char('/') + m_activeConvId + QStringLiteral(".json"));
-        if (cf.exists() && cf.open(QIODevice::ReadOnly)) {
-            const QJsonDocument doc = QJsonDocument::fromJson(cf.readAll());
-            cf.close();
-            if (doc.isObject()) {
-                parseMemObj(doc.object().value(QStringLiteral("memory")).toObject());
-            }
-        }
-    }
+    m_summaryBlocks = !m_activeConvId.isEmpty()
+        ? m_vault->loadKompBlocksForUi(m_activeConvId)
+        : QVariantList{};
 
     const std::vector<VaultMessageRow> msgs = !m_activeConvId.isEmpty()
         ? m_vault->loadMessages(m_activeConvId)
@@ -216,7 +209,13 @@ void MxMemoryEngine::reloadForActiveConversation() {
     emit memoryChanged();
 }
 
-void MxMemoryEngine::rebuildMetricsAndXray(const std::vector<VaultMessageRow>& msgs) {
+void MxMemoryEngine::rebuildMetricsAndXray(const std::vector<VaultMessageRow>& allRows) {
+    std::vector<VaultMessageRow> msgs;
+    msgs.reserve(allRows.size());
+    for (const auto& r : allRows) {
+        if (r.role != QLatin1String("notice")) msgs.push_back(r);
+    }
+
     m_totalMessages = static_cast<int>(msgs.size());
     qint64 rawChars = 0;
     for (const auto& m : msgs) rawChars += m.content.size();
@@ -224,19 +223,21 @@ void MxMemoryEngine::rebuildMetricsAndXray(const std::vector<VaultMessageRow>& m
     m_rawTokensApprox = std::max(1, static_cast<int>(rawChars / 4));
 
     m_liveWindowCount = std::min(m_totalMessages, m_windowSize);
+    const int startIdx = std::max(0, m_totalMessages - m_liveWindowCount);
+    int uncompressedOlder = 0;
     int maxCompressedIdx = 0;
-    for (const QVariant& v : m_summaryBlocks) {
-        maxCompressedIdx = std::max(maxCompressedIdx, v.toMap().value(QStringLiteral("toIndex")).toInt());
+    for (int i = 0; i < startIdx; ++i) {
+        if (msgs[static_cast<size_t>(i)].kompBlockId.isEmpty()) ++uncompressedOlder;
+        else maxCompressedIdx = i + 1;
     }
-    if (maxCompressedIdx == 0 && !m_summaryBlocks.isEmpty()) {
-        maxCompressedIdx = static_cast<int>(m_summaryBlocks.size()) * m_chunkSize;
+    if (maxCompressedIdx == 0) {
+        for (const QVariant& v : m_summaryBlocks) {
+            maxCompressedIdx = std::max(maxCompressedIdx, v.toMap().value(QStringLiteral("toIndex")).toInt());
+        }
     }
-    const int uncompressedOlder = std::max(0, m_totalMessages - m_liveWindowCount - maxCompressedIdx);
     m_pendingBufferCount = uncompressedOlder;
 
-    // Perlenkette fuer Live-Fenster (letzte m_liveWindowCount Nachrichten)
     m_pearlChain.clear();
-    const int startIdx = std::max(0, m_totalMessages - m_liveWindowCount);
     qint64 liveWindowChars = 0;
     for (int i = startIdx; i < m_totalMessages; ++i) {
         const auto& r = msgs[static_cast<size_t>(i)];
@@ -244,7 +245,7 @@ void MxMemoryEngine::rebuildMetricsAndXray(const std::vector<VaultMessageRow>& m
         QString snippet = r.content.simplified().left(72);
         m_pearlChain.push_back(QVariantMap{
             {QStringLiteral("seq"), i + 1},
-            {QStringLiteral("indexNr"), r.indexNr},
+            {QStringLiteral("indexNr"), r.indexNr > 0 ? r.indexNr : (i + 1)},
             {QStringLiteral("msgId"), r.id},
             {QStringLiteral("role"), r.role},
             {QStringLiteral("snippet"), snippet}
@@ -394,17 +395,25 @@ QString MxMemoryEngine::assembleLayeredSystemPrompt() const {
 
 std::vector<VaultMessageRow> MxMemoryEngine::sliceShortTermHistory(
     const std::vector<VaultMessageRow>& allWithoutPendingAssistant) const {
-    const int n = static_cast<int>(allWithoutPendingAssistant.size());
+    std::vector<VaultMessageRow> realMsgs;
+    realMsgs.reserve(allWithoutPendingAssistant.size());
+    for (const auto& r : allWithoutPendingAssistant) {
+        if (r.role == QLatin1String("user") || r.role == QLatin1String("assistant")) {
+            realMsgs.push_back(r);
+        }
+    }
+    const int n = static_cast<int>(realMsgs.size());
     if (n == 0) return {};
     const int keep = std::clamp(m_windowSize, 2, 120);
     const int from = std::max(0, n - keep);
 
     std::vector<VaultMessageRow> sliced;
     sliced.reserve(static_cast<size_t>(n - from));
-    int turnsFromEnd = (n - from) / 2 + 1;
     for (int i = from; i < n; ++i) {
-        VaultMessageRow row = allWithoutPendingAssistant[static_cast<size_t>(i)];
-        turnsFromEnd = std::max(0, (n - 1 - i) / 2);
+        VaultMessageRow row = realMsgs[static_cast<size_t>(i)];
+        // Bereits in komp_blocks verdichtete ältere Beiträge nicht doppelt mitschleppen (außer dem letzten Paar)
+        if (!row.kompBlockId.isEmpty() && i < n - 2) continue;
+        const int turnsFromEnd = std::max(0, (n - 1 - i) / 2);
         if (m_docRetentionTurns < 999 && turnsFromEnd >= m_docRetentionTurns && row.content.size() > 3800) {
             row.content = row.content.left(1800)
                 + QStringLiteral("\n… [📎 Älterer Dokument-/Code-Block durch Dokumenten-Diät gekürzt]");
@@ -423,90 +432,141 @@ void MxMemoryEngine::setRelationshipProfile(const QString& text) {
 
 void MxMemoryEngine::saveConversationMemoryToDisk() const {
     if (!m_vault || m_activeConvId.isEmpty()) return;
-    QJsonObject mem;
-    mem.insert(QStringLiteral("relationshipProfile"), m_relationshipProfile);
-    QJsonArray arr;
-    for (const QVariant& v : m_summaryBlocks) {
-        const QVariantMap m = v.toMap();
-        QJsonObject o;
-        o.insert(QStringLiteral("id"), m.value(QStringLiteral("id")).toString());
-        o.insert(QStringLiteral("rangeLabel"), m.value(QStringLiteral("rangeLabel")).toString());
-        o.insert(QStringLiteral("summary"), m.value(QStringLiteral("summary")).toString());
-        o.insert(QStringLiteral("fromIndex"), m.value(QStringLiteral("fromIndex")).toInt());
-        o.insert(QStringLiteral("toIndex"), m.value(QStringLiteral("toIndex")).toInt());
-        arr.append(o);
+    m_vault->saveChatRelationshipProfile(m_activeConvId, m_relationshipProfile);
+}
+
+QVariantMap MxMemoryEngine::previewCompression() const {
+    QVariantMap out;
+    if (!m_vault || m_activeConvId.isEmpty()) {
+        out.insert(QStringLiteral("canCompress"), false);
+        out.insert(QStringLiteral("reason"), QStringLiteral("Kein aktives Gespräch ausgewählt."));
+        return out;
     }
-    mem.insert(QStringLiteral("summaryBlocks"), arr);
-    m_vault->setSetting(QStringLiteral("conv.mem.") + m_activeConvId,
-                        QString::fromUtf8(QJsonDocument(mem).toJson(QJsonDocument::Compact)));
+    const auto allRows = m_vault->loadMessages(m_activeConvId);
+    std::vector<VaultMessageRow> msgs;
+    for (const auto& r : allRows) {
+        if (r.role != QLatin1String("notice")) msgs.push_back(r);
+    }
+    const int total = static_cast<int>(msgs.size());
+    if (total <= m_windowSize) {
+        out.insert(QStringLiteral("canCompress"), false);
+        out.insert(QStringLiteral("reason"),
+                   QStringLiteral("Alle %1 Nachrichten passen noch ins aktive Kurzzeit-Fenster (%2).").arg(total).arg(m_windowSize));
+        return out;
+    }
+    const int olderEnd = total - m_windowSize;
+    int firstUncomp = -1;
+    int taken = 0;
+    int lastUncomp = -1;
+    for (int i = 0; i < olderEnd; ++i) {
+        if (msgs[static_cast<size_t>(i)].kompBlockId.isEmpty()) {
+            if (firstUncomp < 0) firstUncomp = i;
+            lastUncomp = i;
+            ++taken;
+            if (taken >= m_chunkSize) break;
+        } else if (firstUncomp >= 0) {
+            break;
+        }
+    }
+    if (firstUncomp < 0 || taken <= 0) {
+        out.insert(QStringLiteral("canCompress"), false);
+        out.insert(QStringLiteral("reason"),
+                   QStringLiteral("Das Langzeit-Logbuch (SQLite komp_blocks) ist bereits aktuell (%1 Blöcke).").arg(m_summaryBlocks.size()));
+        return out;
+    }
+    out.insert(QStringLiteral("canCompress"), true);
+    out.insert(QStringLiteral("fromIndex"), firstUncomp + 1);
+    out.insert(QStringLiteral("toIndex"), lastUncomp + 1);
+    out.insert(QStringLiteral("count"), taken);
+    out.insert(QStringLiteral("nextBlockNr"), static_cast<int>(m_summaryBlocks.size()) + 1);
+    out.insert(QStringLiteral("cacheWarm"), cacheWarm());
+    out.insert(QStringLiteral("cacheTimer"), cacheTimerLabel());
+    out.insert(QStringLiteral("caretaker"), caretakerModelLabel());
+    return out;
 }
 
 void MxMemoryEngine::compressNow() {
     if (!m_vault || m_activeConvId.isEmpty()) return;
-    const auto msgs = m_vault->loadMessages(m_activeConvId);
+    const auto allRows = m_vault->loadMessages(m_activeConvId);
+    std::vector<VaultMessageRow> msgs;
+    for (const auto& r : allRows) {
+        if (r.role != QLatin1String("notice")) msgs.push_back(r);
+    }
     const int total = static_cast<int>(msgs.size());
     if (total <= m_windowSize) {
         m_statusBanner = QStringLiteral("ℹ️ Alle %1 Nachrichten passen noch ins aktive Kurzzeit-Fenster (%2).").arg(total).arg(m_windowSize);
         emit statusChanged();
         return;
     }
-    int maxIdx = 0;
-    for (const QVariant& v : m_summaryBlocks) maxIdx = std::max(maxIdx, v.toMap().value(QStringLiteral("toIndex")).toInt());
-    if (maxIdx == 0 && !m_summaryBlocks.isEmpty()) maxIdx = static_cast<int>(m_summaryBlocks.size()) * m_chunkSize;
+    const int olderEnd = total - m_windowSize;
+    int firstUncomp = -1;
+    int lastUncomp = -1;
+    int taken = 0;
+    QStringList blockIds;
+    QStringList digestParts;
+    qint64 fbStart = 0;
+    qint64 fbEnd = 0;
 
-    const int cutEnd = std::min(total - m_windowSize, maxIdx + m_chunkSize);
-    if (cutEnd <= maxIdx) {
-        m_statusBanner = QStringLiteral("✅ Langzeit-Logbuch ist bereits auf dem neuesten Stand (%1 Blöcke).").arg(m_summaryBlocks.size());
+    for (int i = 0; i < olderEnd; ++i) {
+        const auto& r = msgs[static_cast<size_t>(i)];
+        if (r.kompBlockId.isEmpty()) {
+            if (firstUncomp < 0) firstUncomp = i;
+            lastUncomp = i;
+            ++taken;
+            if (!r.blockId.isEmpty() && !blockIds.contains(r.blockId)) blockIds.push_back(r.blockId);
+            if (fbStart == 0 || r.createdAt < fbStart) fbStart = r.createdAt;
+            if (r.createdAt > fbEnd) fbEnd = r.createdAt;
+            const QString clean = r.content.simplified().left(160);
+            if (!clean.isEmpty()) {
+                digestParts << (r.role == QLatin1String("user") ? QStringLiteral("Nutzer: ") : QStringLiteral("KI: ")) + clean;
+            }
+            if (taken >= m_chunkSize) break;
+        } else if (firstUncomp >= 0) {
+            break;
+        }
+    }
+    if (firstUncomp < 0 || taken <= 0) {
+        m_statusBanner = QStringLiteral("✅ Langzeit-Logbuch ist bereits auf dem neuesten Stand (%1 komp_blocks).").arg(m_summaryBlocks.size());
         emit statusChanged();
         return;
     }
 
-    QStringList digestParts;
-    for (int i = maxIdx; i < cutEnd && i < total; ++i) {
-        const auto& r = msgs[static_cast<size_t>(i)];
-        const QString clean = r.content.simplified().left(160);
-        if (!clean.isEmpty()) digestParts << (r.role == QLatin1String("user") ? QStringLiteral("Nutzer: ") : QStringLiteral("KI: ")) + clean;
-    }
     const QString summaryText = digestParts.mid(0, 6).join(QStringLiteral(" · ")).left(620);
-    const int fromOne = maxIdx + 1;
-    const int toOne = cutEnd;
-    m_summaryBlocks.push_back(QVariantMap{
-        {QStringLiteral("id"), QStringLiteral("blk-%1").arg(QDateTime::currentMSecsSinceEpoch())},
-        {QStringLiteral("rangeLabel"), QStringLiteral("Block Msg %1–%2").arg(fromOne).arg(toOne)},
-        {QStringLiteral("summary"), summaryText},
-        {QStringLiteral("fromIndex"), fromOne},
-        {QStringLiteral("toIndex"), toOne}
-    });
-    saveConversationMemoryToDisk();
-    rebuildMetricsAndXray(msgs);
-    m_statusBanner = QStringLiteral("🗜️ Komprimiert: Msg %1–%2 als Block #%3 ins Langzeit-Logbuch übernommen (%4).")
+    const int fromOne = firstUncomp + 1;
+    const int toOne = lastUncomp + 1;
+    m_vault->createKompBlockFromBlocks(m_activeConvId, summaryText, blockIds, fbStart, fbEnd);
+
+    if (m_autoSuperCompress && static_cast<int>(m_summaryBlocks.size()) + 1 > m_maxSummaryBlocks) {
+        m_summaryBlocks = m_vault->loadKompBlocksForUi(m_activeConvId);
+        superCompressBlocksNow();
+        return;
+    }
+
+    reloadForActiveConversation();
+    m_statusBanner = QStringLiteral("🗜️ Komprimiert: Msg %1–%2 als komp_block #%3 verknüpft (%4).")
         .arg(fromOne).arg(toOne).arg(m_summaryBlocks.size()).arg(caretakerModelLabel());
-    emit memoryChanged();
     emit statusChanged();
 }
 
 void MxMemoryEngine::updateSummaryBlock(int index, const QString& newSummary) {
-    if (index < 0 || index >= m_summaryBlocks.size()) return;
-    QVariantMap m = m_summaryBlocks.at(index).toMap();
-    m.insert(QStringLiteral("summary"), newSummary.trimmed());
-    m_summaryBlocks[index] = m;
-    saveConversationMemoryToDisk();
+    if (!m_vault || index < 0 || index >= m_summaryBlocks.size()) return;
+    const QString kbId = m_summaryBlocks.at(index).toMap().value(QStringLiteral("id")).toString();
+    m_vault->updateKompBlockSummary(m_activeConvId, kbId, newSummary);
     reloadForActiveConversation();
 }
 
 void MxMemoryEngine::removeSummaryBlock(int index) {
-    if (index < 0 || index >= m_summaryBlocks.size()) return;
-    m_summaryBlocks.removeAt(index);
-    saveConversationMemoryToDisk();
+    if (!m_vault || index < 0 || index >= m_summaryBlocks.size()) return;
+    const QString kbId = m_summaryBlocks.at(index).toMap().value(QStringLiteral("id")).toString();
+    m_vault->deleteKompBlock(m_activeConvId, kbId);
     reloadForActiveConversation();
 }
 
 void MxMemoryEngine::clearConversationMemory() {
-    m_summaryBlocks.clear();
-    m_relationshipProfile.clear();
-    saveConversationMemoryToDisk();
+    if (!m_vault || m_activeConvId.isEmpty()) return;
+    m_vault->clearChatKompBlocks(m_activeConvId);
     reloadForActiveConversation();
-    m_statusBanner = QStringLiteral("🧹 Gesprächs-Logbuch für diesen Chat geleert (Nachrichten bleiben zu 100 % erhalten).");
+    m_statusBanner = QStringLiteral("🧹 Gesprächs-Logbuch (komp_blocks) geleert – Nachrichten bleiben zu 100 % erhalten.");
     emit statusChanged();
 }
 

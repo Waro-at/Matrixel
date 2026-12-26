@@ -1,4 +1,5 @@
 import QtQuick
+import "MxVectorPaths.js" as VecPaths
 
 Canvas {
     id: vecCanvas
@@ -33,6 +34,105 @@ Canvas {
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
 
+        if (VecPaths.paintExtraShape(ctx, shape, w, h)) return;
+        if (shape === "pen" || shape === "edit") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.68, h * 0.16); ctx.lineTo(w * 0.84, h * 0.32);
+            ctx.lineTo(w * 0.34, h * 0.82); ctx.lineTo(w * 0.16, h * 0.84);
+            ctx.lineTo(w * 0.18, h * 0.66); ctx.closePath(); ctx.stroke();
+            return;
+        }
+        if (shape === "marker") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.62, h * 0.16); ctx.lineTo(w * 0.84, h * 0.38);
+            ctx.lineTo(w * 0.44, h * 0.78); ctx.lineTo(w * 0.22, h * 0.56);
+            ctx.closePath(); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(w * 0.16, h * 0.84); ctx.lineTo(w * 0.36, h * 0.84); ctx.stroke();
+            return;
+        }
+        if (shape === "line") {
+            ctx.beginPath(); ctx.moveTo(w * 0.18, h * 0.82); ctx.lineTo(w * 0.82, h * 0.18); ctx.stroke();
+            return;
+        }
+        if (shape === "arrow") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.20, h * 0.80); ctx.lineTo(w * 0.80, h * 0.20);
+            ctx.moveTo(w * 0.46, h * 0.20); ctx.lineTo(w * 0.80, h * 0.20); ctx.lineTo(w * 0.80, h * 0.54);
+            ctx.stroke();
+            return;
+        }
+        if (shape === "rect") {
+            ctx.strokeRect(w * 0.16, h * 0.24, w * 0.68, h * 0.52);
+            return;
+        }
+        if (shape === "circle") {
+            ctx.beginPath(); ctx.arc(w * 0.50, h * 0.50, Math.min(w, h) * 0.34, 0, Math.PI * 2); ctx.stroke();
+            return;
+        }
+        if (shape === "eraser") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.46, h * 0.20); ctx.lineTo(w * 0.82, h * 0.56);
+            ctx.lineTo(w * 0.54, h * 0.82); ctx.lineTo(w * 0.20, h * 0.82);
+            ctx.lineTo(w * 0.16, h * 0.62); ctx.closePath(); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(w * 0.50, h * 0.82); ctx.lineTo(w * 0.84, h * 0.82); ctx.stroke();
+            return;
+        }
+        if (shape === "folder") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.14, h * 0.26); ctx.lineTo(w * 0.40, h * 0.26);
+            ctx.lineTo(w * 0.48, h * 0.36); ctx.lineTo(w * 0.86, h * 0.36);
+            ctx.lineTo(w * 0.86, h * 0.78); ctx.lineTo(w * 0.14, h * 0.78);
+            ctx.closePath(); ctx.stroke();
+            return;
+        }
+        if (shape === "book") {
+            ctx.strokeRect(w * 0.16, h * 0.20, w * 0.34, h * 0.60);
+            ctx.strokeRect(w * 0.50, h * 0.20, w * 0.34, h * 0.60);
+            return;
+        }
+        if (shape === "gallery" || shape === "image") {
+            ctx.strokeRect(w * 0.14, h * 0.20, w * 0.72, h * 0.60);
+            ctx.beginPath(); ctx.arc(w * 0.34, h * 0.38, Math.min(w, h) * 0.07, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(w * 0.18, h * 0.76); ctx.lineTo(w * 0.44, h * 0.50);
+            ctx.lineTo(w * 0.60, h * 0.64); ctx.lineTo(w * 0.72, h * 0.52); ctx.lineTo(w * 0.84, h * 0.76);
+            ctx.stroke();
+            return;
+        }
+        if (shape === "zenExpand") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.16, h * 0.38); ctx.lineTo(w * 0.16, h * 0.16); ctx.lineTo(w * 0.38, h * 0.16);
+            ctx.moveTo(w * 0.62, h * 0.16); ctx.lineTo(w * 0.84, h * 0.16); ctx.lineTo(w * 0.84, h * 0.38);
+            ctx.moveTo(w * 0.84, h * 0.62); ctx.lineTo(w * 0.84, h * 0.84); ctx.lineTo(w * 0.62, h * 0.84);
+            ctx.moveTo(w * 0.38, h * 0.84); ctx.lineTo(w * 0.16, h * 0.84); ctx.lineTo(w * 0.16, h * 0.62);
+            ctx.stroke();
+            return;
+        }
+        if (shape === "zenCollapse") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.16, h * 0.36); ctx.lineTo(w * 0.36, h * 0.36); ctx.lineTo(w * 0.36, h * 0.16);
+            ctx.moveTo(w * 0.84, h * 0.36); ctx.lineTo(w * 0.64, h * 0.36); ctx.lineTo(w * 0.64, h * 0.16);
+            ctx.moveTo(w * 0.84, h * 0.64); ctx.lineTo(w * 0.64, h * 0.64); ctx.lineTo(w * 0.64, h * 0.84);
+            ctx.moveTo(w * 0.16, h * 0.64); ctx.lineTo(w * 0.36, h * 0.64); ctx.lineTo(w * 0.36, h * 0.84);
+            ctx.stroke();
+            return;
+        }
+        if (shape === "undo") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.42, h * 0.24); ctx.lineTo(w * 0.18, h * 0.44); ctx.lineTo(w * 0.42, h * 0.64);
+            ctx.moveTo(w * 0.20, h * 0.44); ctx.bezierCurveTo(w * 0.64, h * 0.40, w * 0.82, h * 0.56, w * 0.76, h * 0.80);
+            ctx.stroke();
+            return;
+        }
+        if (shape === "help") {
+            ctx.beginPath();
+            ctx.arc(w * 0.50, h * 0.50, Math.min(w, h) * 0.38, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(w * 0.50, h * 0.40, Math.min(w, h) * 0.12, Math.PI * 1.1, Math.PI * 0.25, false);
+            ctx.lineTo(w * 0.50, h * 0.57); ctx.stroke();
+            ctx.beginPath(); ctx.arc(w * 0.50, h * 0.70, 1.4, 0, Math.PI * 2); ctx.fill();
+            return;
+        }
         if (shape === "matrixelOwl") {
             ctx.beginPath();
             ctx.moveTo(w * 0.22, h * 0.34); ctx.lineTo(w * 0.15, h * 0.12); ctx.lineTo(w * 0.38, h * 0.24);

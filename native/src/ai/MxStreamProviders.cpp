@@ -1,3 +1,4 @@
+#include "../vault/MxTrueTimeEngine.hpp"
 #include "ai/MxStreamProviders.hpp"
 
 #include <QJsonArray>
@@ -20,6 +21,15 @@ void IMxStreamProvider::attachReplyHandlers(QNetworkReply* reply) {
     m_reply = reply;
     m_lineBuffer.clear();
     m_errorSample.clear();
+    const qint64 reqMonoStart = MxTrueTimeEngine::monotonicNowMs();
+
+    connect(reply, &QNetworkReply::metaDataChanged, this, [reply, reqMonoStart]() {
+        const QByteArray dateHdr = reply->rawHeader(QByteArrayLiteral("Date"));
+        if (!dateHdr.isEmpty()) {
+            const qint64 rtt = std::max<qint64>(0, MxTrueTimeEngine::monotonicNowMs() - reqMonoStart);
+            MxTrueTimeEngine::instance().observeHttpDateHeader(dateHdr, rtt);
+        }
+    });
 
     connect(reply, &QNetworkReply::readyRead, this, [this]() {
         if (!m_reply) return;
@@ -80,6 +90,8 @@ void MxOllamaStreamProvider::startStream(const StreamTurnRequest& req) {
 
     const int n = static_cast<int>(req.history.size());
     for (int i = std::max(0, n - 18); i < n; ++i) {
+        const auto& hRow = req.history[static_cast<std::size_t>(i)];
+        if (hRow.role != QLatin1String("user") && hRow.role != QLatin1String("assistant")) continue;
         QJsonObject o;
         o.insert(QStringLiteral("role"), req.history[static_cast<std::size_t>(i)].role);
         o.insert(QStringLiteral("content"), req.history[static_cast<std::size_t>(i)].content);
@@ -139,6 +151,7 @@ void MxOpenRouterStreamProvider::startStream(const StreamTurnRequest& req) {
     const int n = static_cast<int>(req.history.size());
     for (int i = std::max(0, n - 22); i < n; ++i) {
         const auto& row = req.history[static_cast<std::size_t>(i)];
+        if (row.role != QLatin1String("user") && row.role != QLatin1String("assistant")) continue;
         QJsonObject o;
         o.insert(QStringLiteral("role"), row.role);
         if (i == n - 1 && row.role == QStringLiteral("user") && !req.visionBase64.isEmpty()) {
@@ -211,6 +224,7 @@ void MxGeminiStreamProvider::startStream(const StreamTurnRequest& req) {
     const int n = static_cast<int>(req.history.size());
     for (int i = std::max(0, n - 22); i < n; ++i) {
         const auto& row = req.history[static_cast<std::size_t>(i)];
+        if (row.role != QLatin1String("user") && row.role != QLatin1String("assistant")) continue;
         QJsonArray parts;
         QJsonObject p;
         p.insert(QStringLiteral("text"), row.content);

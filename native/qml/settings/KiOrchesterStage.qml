@@ -9,6 +9,7 @@ ColumnLayout {
     signal requestModelPicker(string titleText, string currentModel, bool localOnly, var callbackFn)
 
     property string pullInput: "qwen2.5-coder:7b"
+    property bool fullMasterView: true
     property bool showRawStimmbuch: false
     property string rawJsonDraft: OrchesterKatalog.stimmbuchJson
 
@@ -16,6 +17,68 @@ ColumnLayout {
         target: OrchesterKatalog
         function onStimmbuchChanged() {
             if (!stage.showRawStimmbuch) stage.rawJsonDraft = OrchesterKatalog.stimmbuchJson;
+        }
+    }
+
+    // 0. DER THRON DES OBER-DIRIGENTEN & ANSICHTS-UMSCHALTER (Volle Schaltzentrale vs. Eingeschränkt)
+    MxCard {
+        Layout.fillWidth: true
+        tintRole: "violet"
+        ColumnLayout {
+            width: parent.width
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    text: "👑 Der Ober-Dirigent & KI-Schaltzentrale"
+                    color: Design.text
+                    font.pixelSize: 15
+                    font.bold: true
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                }
+                MxButton {
+                    compact: true
+                    variant: stage.fullMasterView ? "primary" : "soft"
+                    label: "🎛️ Volle Schaltzentrale (Alles)"
+                    tooltip: "Zeigt sämtliche Berufe, alle 28 Einzelstationen, Stimmbuch & Autonomie-Regeln"
+                    onClicked: stage.fullMasterView = true
+                }
+                MxButton {
+                    compact: true
+                    variant: !stage.fullMasterView ? "primary" : "soft"
+                    label: "🌿 Eingeschränkte Sicht"
+                    tooltip: "Ruhige 3-Karten-Übersicht für Alltag, Familie & Einsteiger"
+                    onClicked: stage.fullMasterView = false
+                }
+            }
+
+            Text {
+                text: "Der Dirigent thront oben links über dem gesamten Matrixel-OS. Alle Fenster ohne feste Sonderwahl zeigen automatisch ‚🎻 Dirigent wählt aus‘ und folgen ihm – oder lassen sich lokal im jeweiligen Fenster überschreiben."
+                color: Design.textMuted
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Text {
+                    text: "Ober-Dirigent (Haus-Chef):"
+                    color: Design.text
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+                MxModelSelector {
+                    slotId: "os.dirigent"
+                    capability: "chat"
+                    selectorPreset: "topDirigent"
+                }
+                Item { Layout.fillWidth: true }
+            }
         }
     }
 
@@ -79,8 +142,9 @@ ColumnLayout {
         }
     }
 
-    // 2. Die 8 Hauptberufe (immer sichtbar in Wohnzimmer & Cockpit)
+    // 2. Die 8 Hauptberufe
     MxCard {
+        visible: stage.fullMasterView
         Layout.fillWidth: true
         ColumnLayout {
             width: parent.width
@@ -165,7 +229,7 @@ ColumnLayout {
 
     // 3. Die 28 Einzel-Stationen (NUR im 🎛️ Cockpit-Modus!)
     MxCard {
-        visible: SettingsEngine.settingsDepth === "cockpit"
+        visible: stage.fullMasterView
         Layout.fillWidth: true
         ColumnLayout {
             width: parent.width

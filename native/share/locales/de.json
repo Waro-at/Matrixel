@@ -2356,5 +2356,13 @@
   "window.tipFullscreen": "Vollbühne umschalten",
   "window.tipOverflow": "Weitere Fenster-Werkzeuge",
   "window.tipSendToAi": "Fenster-Inhalt mit KI besprechen",
-  "window.waylandReady": "Externes Linux-/Wayland-Programm ist im Matrixel-Grundfenster eingebettet."
+  "window.waylandReady": "Externes Linux-/Wayland-Programm ist im Matrixel-Grundfenster eingebettet.",
+  "thinking": {
+    "auto": {
+      "label": "Auto (KI)",
+      "tip": "KI wählt die optimale Denktiefe automatisch passend zur Aufgabe"
+    }
+  },
+  "thinking.auto.label": "Auto (KI)",
+  "thinking.auto.tip": "KI wählt die optimale Denktiefe automatisch passend zur Aufgabe"
 }

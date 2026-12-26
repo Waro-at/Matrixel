@@ -48,8 +48,12 @@ class OsDesktopGridEngine : public QObject {
     Q_PROPERTY(QVariantList desktopItems READ desktopItems NOTIFY desktopItemsChanged)
     Q_PROPERTY(QVariantList capsules READ capsules NOTIFY capsulesChanged)
     Q_PROPERTY(QVariantList gridCapsules READ gridCapsules NOTIFY capsulesChanged)
+    Q_PROPERTY(QVariantList dockedSeams READ dockedSeams NOTIFY capsulesChanged)
     Q_PROPERTY(QVariantList fullStageCapsules READ fullStageCapsules NOTIFY capsulesChanged)
     Q_PROPERTY(QString activeFullStageId READ activeFullStageId WRITE activateFullStageCapsule NOTIFY capsulesChanged)
+    Q_PROPERTY(QString activeFullStagePartnerId READ activeFullStagePartnerId NOTIFY capsulesChanged)
+    Q_PROPERTY(QString activeFullStageSplitOrientation READ activeFullStageSplitOrientation NOTIFY capsulesChanged)
+    Q_PROPERTY(double fullStageSplitRatio READ fullStageSplitRatio WRITE setFullStageSplitRatio NOTIFY capsulesChanged)
     Q_PROPERTY(QString activeFullStageTitle READ activeFullStageTitle NOTIFY capsulesChanged)
     Q_PROPERTY(QString activeFullStageAppType READ activeFullStageAppType NOTIFY capsulesChanged)
     Q_PROPERTY(QVariantList leftColumnCapsules READ leftColumnCapsules NOTIFY capsulesChanged)
@@ -60,6 +64,11 @@ class OsDesktopGridEngine : public QObject {
     Q_PROPERTY(QString draggingInstanceId READ draggingInstanceId NOTIFY dragStateChanged)
     Q_PROPERTY(QVariantMap activeDragOutcome READ activeDragOutcome NOTIFY dragStateChanged)
     Q_PROPERTY(QString heimatRoot READ heimatRoot CONSTANT)
+    Q_PROPERTY(bool partnerSessionActive READ partnerSessionActive NOTIFY partnerSessionChanged)
+    Q_PROPERTY(QString partnerTargetRole READ partnerTargetRole NOTIFY partnerSessionChanged)
+    Q_PROPERTY(QString partnerTargetLabel READ partnerTargetLabel NOTIFY partnerSessionChanged)
+    Q_PROPERTY(QString partnerCapsuleId READ partnerCapsuleId NOTIFY partnerSessionChanged)
+    Q_PROPERTY(QString partnerCallerId READ partnerCallerId NOTIFY partnerSessionChanged)
 
 public:
     explicit OsDesktopGridEngine(MxSqliteVault* vault, MxFileManager* fileMgr, QObject* parent = nullptr);
@@ -72,8 +81,17 @@ public:
     QVariantList desktopItems() const { return m_desktopItems; }
     QVariantList capsules() const;
     QVariantList gridCapsules() const;
+    QVariantList dockedSeams() const;
+    Q_INVOKABLE static int appWindowPriority(const QString& appType);
+    Q_INVOKABLE static bool isMultiInstanceApp(const QString& appType);
+    Q_INVOKABLE void stepDockedSeam(const QString& leftOrTopId, const QString& rightOrBottomId, const QString& orientation, int deltaBlocks);
     QVariantList fullStageCapsules() const;
     QString activeFullStageId() const { return m_activeFullStageId; }
+    QString activeFullStagePartnerId() const;
+    QString activeFullStageSplitOrientation() const;
+    double fullStageSplitRatio() const { return m_fullStageSplitRatio; }
+    Q_INVOKABLE void setFullStageSplitRatio(double r);
+    Q_INVOKABLE void unbondAndKeepFullStage(const QString& instanceId);
     QString activeFullStageTitle() const;
     QString activeFullStageAppType() const;
     Q_INVOKABLE void activateFullStageCapsule(const QString& instanceId);
@@ -155,9 +173,28 @@ public:
     Q_INVOKABLE void stepCapsuleEdge(const QString& instanceId, const QString& dir, int delta = 1);
     Q_INVOKABLE void moveCapsuleToCell(const QString& instanceId, int col, int row);
     Q_INVOKABLE void tileAllCapsules();
+    bool partnerSessionActive() const { return m_partnerSessionActive; }
+    QString partnerTargetRole() const { return m_partnerTargetRole; }
+    QString partnerTargetLabel() const { return m_partnerTargetLabel; }
+    QString partnerCapsuleId() const { return m_partnerCapsuleId; }
+    QString partnerCallerId() const { return m_partnerCallerId; }
+    Q_INVOKABLE void requestPartnerFilePicker(const QString& targetRole,
+                                              const QString& targetLabel,
+                                              const QString& callerCapsuleId = QString());
+    Q_INVOKABLE void commitPartnerFile(const QString& filePath);
+    Q_INVOKABLE void cancelPartnerSession();
+    Q_INVOKABLE QString spawnBondedTwin(const QString& sourceInstanceId, const QString& appType = QString(), const QString& targetPath = QString());
+    Q_INVOKABLE void unbondCapsule(const QString& instanceId);
+    Q_INVOKABLE QString bondedPartnerOf(const QString& instanceId) const;
+    Q_INVOKABLE QString getUiPref(const QString& key, const QString& fallback = QString()) const;
+    Q_INVOKABLE void setUiPref(const QString& key, const QString& value);
+    Q_INVOKABLE QString bondedPartnerPath(const QString& instanceId) const;
+
     Q_INVOKABLE void updateCapsulePath(const QString& instanceId, const QString& newPath, const QString& newTitle = QString());
 
 signals:
+    void partnerSessionChanged();
+    void partnerFileChosen(const QString& targetRole, const QString& filePath, bool kiLocked);
     void gridMetricsChanged();
     void desktopItemsChanged();
     void capsulesChanged();
@@ -186,6 +223,27 @@ private:
     MxFileManager* m_fileMgr {nullptr};
     MxWindowConfig* m_winCfg {nullptr};
     QString m_heimatRoot;
+    struct SavedPartnerGeom {
+        QString instanceId;
+        QString realm;
+        int col {0};
+        int row {0};
+        int colSpan {1};
+        int rowSpan {1};
+    };
+    bool m_partnerSessionActive {false};
+    bool m_partnerSpawnedTemporary {false};
+    QString m_partnerTargetRole;
+    QString m_partnerTargetLabel;
+    QString m_partnerCapsuleId;
+    QString m_partnerCallerId;
+    std::vector<SavedPartnerGeom> m_partnerSavedGeoms;
+    QHash<QString, QString> m_bondedPairs;
+    QHash<QString, QString> m_autoFoldedByHighPrio;
+    QVariantMap evaluateWindowDockCandidate(int dragIdx, double relX, double relY, double stageW, double stageH, int effCs, int effRs) const;
+    void commitWindowDockOutcome(int dragIdx, const QVariantMap& outcome);
+    void makeRoomForPriorityCapsule(int winnerIdx, int wantCol, int wantRow, int wantCs, int wantRs);
+    void restoreAutoFoldedAfterClose(const QString& closedId);
     QString m_desktopSubdir;
     QFileSystemWatcher m_watcher;
     QVariantList m_desktopItems;
@@ -195,6 +253,13 @@ private:
     int m_minBlockWidthPx {336};
     int m_minBlockHeightPx {252};
     QString m_activeFullStageId;
+    double m_fullStageSplitRatio = 0.5;
+    QHash<QString, QString> m_bondOrientations;
+    bool m_tandemSyncGuard = false;
+    bool stepBondedTandemEdge(int idx, const QString& dir, int delta);
+    void syncTandemFullStage(int idx, const QString& instanceId);
+    void computeTandemMoveSpan(int idx, int& effCs, int& effRs) const;
+    void commitTandemGridMove(int idx, int oldCol, int oldRow, int newCol, int newRow, const QVariantMap& out);
     QString m_draggingInstanceId;
     QString m_dragMode;
     QVariantMap m_activeDragOutcome;

@@ -44,6 +44,15 @@
   ],
   "programs": [
     {
+      "appType": "manual",
+      "category": "ai",
+      "iconKey": "os.manual",
+      "fallbackIcon": "📘",
+      "title": "Starthilfe & Handbuch",
+      "sub": "Schnellstart in 2 Minuten, alle Funktionen & Tastenkürzel",
+      "keywords": "handbuch hilfe start anleitung erklaerung wie funktioniert einsteiger dokumentation fragen"
+    },
+    {
       "appType": "files",
       "category": "daily",
       "iconKey": "os.folderNew",
@@ -62,20 +71,40 @@
       "keywords": "termin woche monat geburtstag feiertag"
     },
     {
+      "appType": "todos",
+      "category": "daily",
+      "iconKey": "os.todos",
+      "fallbackIcon": "☑️",
+      "title": "Aufgaben & To-Do",
+      "sub": "Aufgabenlisten, Wichtig-Filter & 1-TB-Pi-Sync",
+      "keywords": "todo aufgaben liste erledigen wichtig haekchen"
+    },
+    {
       "appType": "notes",
       "category": "daily",
       "iconKey": "os.notes",
       "fallbackIcon": "📋",
-      "title": "Notizen & To-Do",
-      "sub": "Aufgaben, Pinwand & 1-TB-Pi-Sync",
-      "keywords": "todo liste aufgabe pinwand ideen"
+      "title": "Notizen & Pinwand",
+      "sub": "Farb-Kärtchen, Bilder/GIFs & Ideen-Pinwand",
+      "keywords": "notizen pinwand kaertchen ideen bilder merken"
+    },
+    {
+      "id": "gallery",
+      "appType": "gallery",
+      "title": "Foto-Salon",
+      "icon": "camera",
+      "category": "kreativ",
+      "keywords": "galerie fotos bilder polaroid leuchttisch gif screenshots",
+      "sub": "Polaroid-Tisch, Leuchttisch, Dunkelkammer & GIF-Filme",
+      "fallbackIcon": "📸",
+      "iconKey": ""
     },
     {
       "appType": "easel",
       "category": "creative",
       "iconKey": "os.atelier",
       "fallbackIcon": "🎨",
-      "title": "Bild-Atelier",
+      "title": "KI-Bildstudio",
       "sub": "Werkbank & Hauptbühnen-Leinwand",
       "keywords": "foto bild leuchttisch galerie bearbeiten"
     },
@@ -84,7 +113,7 @@
       "category": "creative",
       "iconKey": "os.sketch",
       "fallbackIcon": "✒️",
-      "title": "Skizzenbrett",
+      "title": "Skizzen-Brett",
       "sub": "4 Welten: Kind, Philosoph, Technik & Frei",
       "keywords": "zeichnen malen stift skizze romana"
     },
@@ -214,5 +243,6 @@
       "sub": "Aussehen, Profile/Delta, Konto, Räume, Linux-Root & Backup",
       "keywords": "einstellungen design profil schnappschuss benutzer linux root sudo swappiness backup"
     }
-  ]
+  ],
+  "items": []
 }
