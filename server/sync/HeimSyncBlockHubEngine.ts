@@ -317,7 +317,7 @@ export class HeimSyncBlockHubEngine {
     ownerId: string,
     sinceSeqRaw: number,
     limitRaw = 800,
-    options?: { chatId?: string }
+    options?: { chatId?: string; types?: ReadonlySet<'chats' | 'komp' | 'blocks'> }
   ): BlockHubDeltaResponse {
     const owner = this.normOwner(ownerId);
     const sinceSeq = Math.max(0, Math.floor(Number(sinceSeqRaw) || 0));
@@ -327,42 +327,51 @@ export class HeimSyncBlockHubEngine {
 
     const effectiveSince = fullResyncRequired ? 0 : sinceSeq;
     const chatFilter = options?.chatId?.trim() || '';
+    const wantChats = !options?.types || options.types.has('chats');
+    const wantBlocks = !options?.types || options.types.has('blocks');
+    const wantKomp = !options?.types || options.types.has('komp');
 
-    const chatRows = chatFilter
-      ? this.db
-          .prepare(
-            'SELECT * FROM sync_chats WHERE owner_id = ? AND chat_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
-          )
-          .all(owner, chatFilter, effectiveSince, limit)
-      : this.db
-          .prepare(
-            'SELECT * FROM sync_chats WHERE owner_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
-          )
-          .all(owner, effectiveSince, limit);
+    const chatRows = !wantChats
+      ? []
+      : chatFilter
+        ? this.db
+            .prepare(
+              'SELECT * FROM sync_chats WHERE owner_id = ? AND chat_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
+            )
+            .all(owner, chatFilter, effectiveSince, limit)
+        : this.db
+            .prepare(
+              'SELECT * FROM sync_chats WHERE owner_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
+            )
+            .all(owner, effectiveSince, limit);
 
-    const blockRows = chatFilter
-      ? this.db
-          .prepare(
-            'SELECT * FROM sync_message_blocks WHERE owner_id = ? AND chat_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
-          )
-          .all(owner, chatFilter, effectiveSince, limit)
-      : this.db
-          .prepare(
-            'SELECT * FROM sync_message_blocks WHERE owner_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
-          )
-          .all(owner, effectiveSince, limit);
+    const blockRows = !wantBlocks
+      ? []
+      : chatFilter
+        ? this.db
+            .prepare(
+              'SELECT * FROM sync_message_blocks WHERE owner_id = ? AND chat_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
+            )
+            .all(owner, chatFilter, effectiveSince, limit)
+        : this.db
+            .prepare(
+              'SELECT * FROM sync_message_blocks WHERE owner_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
+            )
+            .all(owner, effectiveSince, limit);
 
-    const kompRows = chatFilter
-      ? this.db
-          .prepare(
-            'SELECT * FROM sync_komp_blocks WHERE owner_id = ? AND chat_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
-          )
-          .all(owner, chatFilter, effectiveSince, limit)
-      : this.db
-          .prepare(
-            'SELECT * FROM sync_komp_blocks WHERE owner_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
-          )
-          .all(owner, effectiveSince, limit);
+    const kompRows = !wantKomp
+      ? []
+      : chatFilter
+        ? this.db
+            .prepare(
+              'SELECT * FROM sync_komp_blocks WHERE owner_id = ? AND chat_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
+            )
+            .all(owner, chatFilter, effectiveSince, limit)
+        : this.db
+            .prepare(
+              'SELECT * FROM sync_komp_blocks WHERE owner_id = ? AND server_seq > ? ORDER BY server_seq ASC LIMIT ?'
+            )
+            .all(owner, effectiveSince, limit);
 
     const allSeqs: number[] = [];
     const chats: BlockSyncChatWire[] = chatRows.map((r) => {

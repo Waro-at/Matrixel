@@ -8,10 +8,11 @@ import { heimSyncEchtzeitHub } from '../sync/HeimSyncEchtzeitHub.ts';
 export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
   app.use('/api/home-sync/v2', (req: Request, res: Response, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, apikey, Prefer, X-Client-Info'
+      'Content-Type, Authorization, apikey, Prefer, X-Client-Info, Access-Control-Request-Private-Network'
     );
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -60,7 +61,17 @@ export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
     const sinceSeq = Number(req.query.since_seq ?? 0);
     const limit = Number(req.query.limit ?? 800);
     const chatId = typeof req.query.chat_id === 'string' ? req.query.chat_id.trim() : undefined;
-    res.json(heimSyncBlockHubEngine.pullDelta(ownerId, sinceSeq, limit, { chatId }));
+    const rawTypes = typeof req.query.types === 'string' ? req.query.types.trim() : '';
+    const parsedTypes = rawTypes
+      ? new Set(
+          rawTypes
+            .split(',')
+            .map((t) => t.trim())
+            .filter((t): t is 'chats' | 'komp' | 'blocks' => t === 'chats' || t === 'komp' || t === 'blocks')
+        )
+      : undefined;
+    const types = parsedTypes && parsedTypes.size > 0 ? parsedTypes : undefined;
+    res.json(heimSyncBlockHubEngine.pullDelta(ownerId, sinceSeq, limit, { chatId, types }));
   });
 
   app.post('/api/home-sync/v2/push', (req: Request, res: Response) => {

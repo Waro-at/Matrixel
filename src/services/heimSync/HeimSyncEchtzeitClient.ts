@@ -63,7 +63,7 @@ export class HeimSyncEchtzeitClient {
           owner_id: uid,
           apikey: cfg.anonKey,
         });
-        const es = new EventSource(`${baseUrl}/rest/v1/events?${params.toString()}`);
+        const es = new EventSource(`${baseUrl}/api/home-sync/v2/events?${params.toString()}`);
         kanal.source = es;
 
         es.addEventListener('ready', () => {
@@ -108,7 +108,7 @@ export class HeimSyncEchtzeitClient {
       for (const poll of kanal.pollListeners) {
         poll();
       }
-    }, 20_000);
+    }, 8_000);
 
     const onWake = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {

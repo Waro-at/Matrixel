@@ -1,3 +1,4 @@
+import { nativeFetch, type NativeFetchInit } from '../nativeHttp';
 import type { SyncConnectionTestResult } from './IChatSyncProvider';
 import type {
   BlockSyncChatWire,
@@ -26,6 +27,7 @@ export interface BlockSyncV2DeltaResponse {
   ok: boolean;
   ownerId: string;
   sinceSeq: number;
+  currentSeq?: number;
   nextSeq: number;
   hasMore: boolean;
   chats: BlockSyncChatWire[];
@@ -102,7 +104,7 @@ export class MxBlockSyncV2Transport {
 
   private async requestJson<T>(
     subPath: string,
-    init: RequestInit,
+    init: NativeFetchInit,
     timeoutMs = 6000
   ): Promise<{ data: T; baseUrl: string }> {
     const bases = this.getCandidateBaseUrls();
@@ -115,11 +117,11 @@ export class MxBlockSyncV2Transport {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const res = await fetch(`${base}${subPath}`, {
+        const res = await nativeFetch(`${base}${subPath}`, {
           ...init,
           headers: {
             ...this.buildHeaders(),
-            ...(init.headers as Record<string, string> | undefined),
+            ...(init.headers || {}),
           },
           signal: controller.signal,
         });
@@ -171,19 +173,37 @@ export class MxBlockSyncV2Transport {
   public async pullDelta(
     ownerId: string,
     sinceSeq: number,
-    limit = 600
+    limit = 600,
+    options?: { chatId?: string; types?: string; timeoutMs?: number }
   ): Promise<BlockSyncV2DeltaResponse> {
     const qs = new URLSearchParams({
       owner_id: ownerId,
       since_seq: String(Math.max(0, Math.floor(sinceSeq))),
       limit: String(Math.max(1, Math.min(2000, Math.floor(limit)))),
     });
+    if (options?.chatId) qs.set('chat_id', options.chatId);
+    if (options?.types) qs.set('types', options.types);
     const { data } = await this.requestJson<BlockSyncV2DeltaResponse>(
       `/api/home-sync/v2/delta?${qs.toString()}`,
       { method: 'GET' },
-      8000
+      options?.timeoutMs ?? 12000
     );
     return data;
+  }
+
+  public async fetchRoomSeals(ownerIds: string[]): Promise<Record<string, unknown> | null> {
+    if (ownerIds.length === 0 || !this.isLocalMatrixelHubConfigured()) return null;
+    try {
+      const qs = new URLSearchParams({ owner_ids: ownerIds.join(',') });
+      const { data } = await this.requestJson<{ ok?: boolean; seals?: Record<string, unknown> }>(
+        `/api/home-sync/v2/seals?${qs.toString()}`,
+        { method: 'GET' },
+        5000
+      );
+      return data?.seals ?? null;
+    } catch {
+      return null;
+    }
   }
 
   public async pushBatch(batch: BlockSyncV2PushRequest): Promise<BlockSyncV2PushResponse> {

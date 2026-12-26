@@ -16,6 +16,7 @@ import type {
 } from './IChatSyncProvider';
 import { MxBlockSyncV2Mapper } from './MxBlockSyncV2Mapper';
 import { MxBlockSyncV2MirrorStore, type OwnerRamMirror } from './MxBlockSyncV2MirrorStore';
+import { MxBlockSyncV2PullEngine } from './MxBlockSyncV2PullEngine';
 import { MxBlockSyncV2Transport } from './MxBlockSyncV2Transport';
 
 const BOARD_SPECIAL_CHAT_ID = '__mx_notes_todo_board_v2__';
@@ -33,6 +34,7 @@ export class MxBlockSyncV2Provider implements IChatSyncProvider {
   private readonly mapper = new MxBlockSyncV2Mapper();
   private readonly transport = new MxBlockSyncV2Transport();
   private readonly mirrorStore = new MxBlockSyncV2MirrorStore();
+  private readonly pullEngine = new MxBlockSyncV2PullEngine(this.transport, this.mirrorStore);
   private readonly indexListeners = new Map<string, Set<IndexCallback>>();
   private readonly msgListeners = new Map<string, Set<MsgDeltaCallback>>();
   private cachedBoardUpdatedAt = 0;
@@ -84,30 +86,16 @@ export class MxBlockSyncV2Provider implements IChatSyncProvider {
     return this.transport.testConnection();
   }
 
-  private async pullIncremental(uid: string): Promise<Set<string>> {
-    const mirror = this.getMirror(uid);
-    if (mirror.inFlight) {
-      await mirror.inFlight;
-      return new Set();
-    }
-    const touchedChats = new Set<string>();
-    const job = (async () => {
-      let guard = 0;
-      while (guard < 25) {
-        guard += 1;
-        const delta = await this.transport.pullDelta(uid, mirror.cursorSeq, 600);
-        this.mirrorStore.applyDelta(mirror, delta, touchedChats);
-        if (!delta.hasMore) break;
-      }
-    })();
+  private pullIncremental(uid: string): Promise<Set<string>> {
+    return this.pullEngine.pullIncremental(uid);
+  }
 
-    mirror.inFlight = job;
-    try {
-      await job;
-    } finally {
-      mirror.inFlight = null;
-    }
-    return touchedChats;
+  private ensureChatHydrated(uid: string, conversationId: string): Promise<void> {
+    return this.pullEngine.ensureChatHydrated(uid, conversationId);
+  }
+
+  private resolveWriteOwner(primaryUid: string, conversationId: string): string {
+    return this.pullEngine.resolveWriteOwner(primaryUid, conversationId);
   }
 
   private async buildConversationList(uid: string): Promise<CloudConversationMeta[]> {
@@ -238,6 +226,7 @@ export class MxBlockSyncV2Provider implements IChatSyncProvider {
           : 'delta_append';
       first = false;
       this.pullIncremental(uid)
+        .then(() => this.ensureChatHydrated(uid, conversationId))
         .then(() => this.emitChatMessagesUpdate(uid, conversationId, mode))
         .catch((err) => onError?.(err));
     };
@@ -263,6 +252,7 @@ export class MxBlockSyncV2Provider implements IChatSyncProvider {
     options: { hasLocalMessages: boolean; loadAll?: boolean; forceInitialTail80?: boolean }
   ): Promise<ConversationMessagesDelta> {
     await this.pullIncremental(uid);
+    await this.ensureChatHydrated(uid, conversationId);
     const { messages, removedIds } = await this.buildMessagesAndTombstones(uid, conversationId);
     return {
       mode:
@@ -294,6 +284,7 @@ export class MxBlockSyncV2Provider implements IChatSyncProvider {
     conversationId: string
   ): Promise<ChatMessage[]> {
     await this.pullIncremental(uid);
+    await this.ensureChatHydrated(uid, conversationId);
     const { messages } = await this.buildMessagesAndTombstones(uid, conversationId);
     return messages;
   }
@@ -353,11 +344,12 @@ export class MxBlockSyncV2Provider implements IChatSyncProvider {
     const { uid, conversation, message } = params;
     const now = Date.now();
     const mirror = this.getMirror(uid);
-    const chatWire = await this.mapper.encodeChatMetaToWire(uid, conversation.id, conversation, now, null);
+    const targetOwner = this.resolveWriteOwner(uid, conversation.id);
+    const chatWire = await this.mapper.encodeChatMetaToWire(targetOwner, conversation.id, conversation, now, null);
     const seq = typeof message.msgIndex === 'number' ? message.msgIndex : conversation.messageCount || 0;
-    const blockWire = await this.mapper.encodeMessageToBlockWire(uid, conversation.id, message, seq, null);
+    const blockWire = await this.mapper.encodeMessageToBlockWire(targetOwner, conversation.id, message, seq, null);
     await this.transport.pushBatch({
-      ownerId: uid,
+      ownerId: targetOwner,
       deviceId: this.getDeviceId(),
       chats: [chatWire],
       messageBlocks: [blockWire],

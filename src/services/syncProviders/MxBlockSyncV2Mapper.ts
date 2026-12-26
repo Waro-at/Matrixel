@@ -89,11 +89,16 @@ export class MxBlockSyncV2Mapper {
     const effectiveShared = sharedPass || legacyPass;
     const effectivePersonal = personalPass || legacyPass || effectiveShared;
     const enabled = isE2EEActive() || Boolean(effectiveShared || effectivePersonal);
+    const personalMap: Record<string, string> = {};
+    if (effectivePersonal) {
+      if (activeUser) personalMap[activeUser] = effectivePersonal;
+      personalMap['matrixel-privat'] = effectivePersonal;
+    }
     this.keyRing.configure({
       enabled,
       housePassphrase: effectiveShared,
-      legacyFallbackPassphrase: legacyPass || effectivePersonal,
-      personalByUser: activeUser && effectivePersonal ? { [activeUser]: effectivePersonal } : {},
+      legacyFallbackPassphrase: effectivePersonal || legacyPass,
+      personalByUser: personalMap,
     });
   }
 

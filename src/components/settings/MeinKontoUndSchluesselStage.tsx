@@ -64,10 +64,32 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
   const loadPiSeals = async () => {
     try {
       const res = await fetch('/api/home-sync/v2/client-seals');
-      if (res.ok) setPiSeals(await res.json());
+      if (res.ok) {
+        setPiSeals(await res.json());
+        return;
+      }
     } catch {
-      setPiSeals(null);
+      // Auf Android/APK direkt am 1-TB-Pi abfragen
     }
+    try {
+      const { MxBlockSyncV2Transport } = await import('../../services/syncProviders/MxBlockSyncV2Transport');
+      const transport = new MxBlockSyncV2Transport();
+      const seals = await transport.fetchRoomSeals(['room:matrixel-privat', 'room:waro-heimat']);
+      if (seals) {
+        setPiSeals({
+          ok: true,
+          reachable: true,
+          seals: {
+            personal: seals['room:matrixel-privat'],
+            family: seals['room:waro-heimat'],
+          },
+        } as never);
+        return;
+      }
+    } catch {
+      // ignore
+    }
+    setPiSeals(null);
   };
 
   useEffect(() => {

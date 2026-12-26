@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import type { HeimSyncTabelle } from './HeimSyncTresorEngine.ts';
+export type HeimSyncTabelle = 'conversations' | 'messages' | 'komp_blocks';
 
 export interface HeimSyncEchtzeitImpuls {
   table: HeimSyncTabelle;
