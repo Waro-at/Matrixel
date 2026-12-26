@@ -44,6 +44,8 @@ export function registriereTerminalBrueckeRouten(app: Express): void {
   });
 
   app.post('/api/terminal-bridge/exec', async (req: Request, res: Response) => {
+    req.setTimeout(0);
+    res.setTimeout(0);
     if (!isSameOriginOrLocalKeyRequest(req) || !istLokalesOderHeimnetz(req)) {
       res.status(403).json({
         ok: false,

@@ -74,6 +74,20 @@ export class TerminalBrueckeClient {
     this.benachrichtige();
   }
 
+  public get timeoutSekunden(): number {
+    const raw = localStorage.getItem('mx.termBridge.timeoutSec');
+    if (raw === null) return 900;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return 900;
+    return n === 0 ? 0 : Math.min(7200, Math.max(30, Math.round(n)));
+  }
+
+  public set timeoutSekunden(sek: number) {
+    const clean = sek <= 0 ? 0 : Math.min(7200, Math.max(30, Math.round(sek)));
+    localStorage.setItem('mx.termBridge.timeoutSec', String(clean));
+    this.benachrichtige();
+  }
+
   private static readonly AUTOPILOT_SESSION_KEY = 'mx.termBridge.autopilotChats.v1';
   private aktiverEinmalBlockKey: string | null = null;
   private _aktiverChatId: string | null = null;
@@ -232,7 +246,7 @@ export class TerminalBrueckeClient {
 
   public async fuehreAus(
     command: string,
-    opts?: { cwd?: string; sessionId?: string; jobKey?: string }
+    opts?: { cwd?: string; sessionId?: string; jobKey?: string; timeoutMs?: number }
   ): Promise<TerminalLaufErgebnis> {
     const aktivesZiel = this.ziel;
     const t0 = Date.now();
@@ -284,6 +298,7 @@ export class TerminalBrueckeClient {
         target: aktivesZiel,
         cwd: opts?.cwd,
         jobKey: opts?.jobKey,
+        timeoutMs: opts?.timeoutMs ?? this.timeoutSekunden * 1000,
         sshTarget: aktivesZiel === 'pi-ssh' ? this.piSsh.trim() : undefined,
       }),
     });

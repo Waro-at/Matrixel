@@ -201,8 +201,11 @@ export class TerminalBrueckeDienst {
       });
     }
 
-    // Bis zu 10 Minuten für große Installationen/Backups (jederzeit per Stopp-Knopf abbrechbar!)
-    const timeoutMs = Math.max(3000, Math.min(600_000, Number(anfrage.timeoutMs) || 300_000));
+    // Variabel einstellbar: 0 = Ohne Zeitlimit (nur manuell per Stopp), sonst 3s bis 2h (Standard: 15 Min)
+    const rawTimeout = typeof anfrage.timeoutMs === 'number' && Number.isFinite(anfrage.timeoutMs)
+      ? Math.round(anfrage.timeoutMs)
+      : 900_000;
+    const timeoutMs = rawTimeout === 0 ? 0 : Math.max(3000, Math.min(7_200_000, rawTimeout));
 
     return new Promise((resolve) => {
       let proc: ChildProcess;
@@ -269,16 +272,18 @@ export class TerminalBrueckeDienst {
         eintrag.liveStderr = stderr.slice(-LIVE_PREVIEW_CHARS);
       };
 
-      const timer = setTimeout(() => {
-        timedOut = true;
-        if (jobKey) {
-          this.brichJobAb(jobKey);
-        } else {
-          try {
-            proc.kill('SIGKILL');
-          } catch {}
-        }
-      }, timeoutMs);
+      const timer = timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            if (jobKey) {
+              this.brichJobAb(jobKey);
+            } else {
+              try {
+                proc.kill('SIGKILL');
+              } catch {}
+            }
+          }, timeoutMs)
+        : null;
 
       proc.stdout?.on('data', (chunk: Buffer) => {
         if (Buffer.byteLength(stdout, 'utf8') < MAX_BYTES) {
@@ -299,7 +304,7 @@ export class TerminalBrueckeDienst {
       });
 
       proc.on('error', (err) => {
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         resolve(
           merkeFertig({
             ok: false,
@@ -315,7 +320,7 @@ export class TerminalBrueckeDienst {
       });
 
       proc.on('close', (code) => {
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         const warAbgebrochen = jobKey ? Boolean(this.aktiveProzesse.get(jobKey)?.abgebrochen) : false;
         const extra = timedOut
           ? `\n[Zeitüberschreitung nach ${Math.round(timeoutMs / 1000)}s]`

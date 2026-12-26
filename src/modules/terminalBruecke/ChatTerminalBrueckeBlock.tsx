@@ -1,11 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, Lock, Play, Send, Square, Terminal, Unlock } from 'lucide-react';
+import { AlertTriangle, Clock, Loader2, Lock, Play, Send, Square, Terminal, Unlock } from 'lucide-react';
+import { MxSelect, type MxSelectOption } from '../../core/ui/MxSelect';
 import {
   terminalBrueckeClient,
   type TerminalLaufErgebnis,
 } from './TerminalBrueckeClient';
 
 const SHELL_SPRACHEN = new Set(['bash', 'sh', 'shell', 'zsh', 'console']);
+
+const TERMINAL_TIMEOUT_OPTIONS: MxSelectOption[] = [
+  { value: '300', label: '5 Minuten (300 s)', shortLabel: '5 Min' },
+  { value: '900', label: '15 Minuten (900 s · Standard)', shortLabel: '15 Min' },
+  { value: '1800', label: '30 Minuten (1800 s)', shortLabel: '30 Min' },
+  { value: '3600', label: '60 Minuten (3600 s)', shortLabel: '60 Min' },
+  { value: '0', label: 'Ohne Limit (nur manuell Stopp)', shortLabel: '∞ Kein Limit' },
+];
 
 export function istAusfuehrbareShellSprache(lang?: string): boolean {
   if (!lang) return false;
@@ -175,6 +184,8 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
 
   const ziel = terminalBrueckeClient.ziel;
   const piSsh = terminalBrueckeClient.piSsh;
+  const timeoutSek = terminalBrueckeClient.timeoutSekunden;
+  const timeoutKurz = timeoutSek === 0 ? '∞' : `${Math.round(timeoutSek / 60)}m`;
   const chatDauerOffen = terminalBrueckeClient.istChatAutopilotFreigegeben(terminalBrueckeClient.aktiverChatId);
   const einmalOffen = terminalBrueckeClient.istBlockEinmalFrei(blockKey);
   const schlossOffen = chatDauerOffen || einmalOffen;
@@ -276,6 +287,17 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
               className="rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-[#161718] px-2 py-0.5 font-mono text-[11px] w-40 text-[#1F1F1F] dark:text-[#E3E3E3]"
             />
           )}
+          <MxSelect
+            value={String(timeoutSek)}
+            onChange={(val) => {
+              terminalBrueckeClient.timeoutSekunden = Number(val);
+            }}
+            options={TERMINAL_TIMEOUT_OPTIONS}
+            leadingIcon={<Clock className="w-3 h-3" />}
+            compact
+            disabled={laeuft}
+            triggerTooltip="Maximale Laufzeit für Terminal-Befehle (jederzeit per Stopp abbrechbar)"
+          />
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -378,7 +400,7 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
             <div className="flex items-center gap-2 font-mono text-[11px] text-amber-300">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400 shrink-0" />
               <span>
-                📺 LIVE auf {ziel === 'pi-ssh' ? `🍓 ${piSsh}` : '💻 PC'} ·{' '}
+                📺 LIVE auf {ziel === 'pi-ssh' ? `🍓 ${piSsh}` : '💻 PC'} (Limit: {timeoutKurz}) ·{' '}
                 <strong className="text-white">{laufSekunden} s</strong>
               </span>
             </div>
