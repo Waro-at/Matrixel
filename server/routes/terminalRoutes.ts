@@ -52,9 +52,10 @@ function getOrCreateSession(rawSessionId?: unknown): TerminalSessionEntry {
 }
 
 function isPrivateOrLocalClientIp(req: Request): boolean {
+  const roleHdr = String(req.header('x-matrixel-user-role') || '').trim().toLowerCase();
+  if (roleHdr === 'kind' || roleHdr === 'child' || roleHdr === 'gast' || roleHdr === 'guest') return false;
   if (process.env.MATRIXEL_ALLOW_REMOTE_TERMINAL === 'true') return true;
-  const forwarded = (req.header('x-forwarded-for') || '').split(',')[0].trim();
-  const rawIp = (forwarded || req.socket.remoteAddress || req.ip || '').trim();
+  const rawIp = (req.socket.remoteAddress || '').trim();
   if (!rawIp) return false;
 
   const ip = rawIp.startsWith('::ffff:') ? rawIp.slice(7) : rawIp;

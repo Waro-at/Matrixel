@@ -2364,5 +2364,7 @@
     }
   },
   "thinking.auto.label": "Auto (AI)",
-  "thinking.auto.tip": "AI automatically selects the optimal thinking depth for your task"
+  "thinking.auto.tip": "AI automatically selects the optimal thinking depth for your task",
+  "settings.field.max_tool_rounds": "Tool Rounds per Turn",
+  "settings.field.max_tool_rounds_desc": "Maximum automatic tool and terminal calls per AI response (always finishes with a clear summary)."
 }

@@ -109,6 +109,7 @@ MxAppCapsuleWindow {
     Component {
         id: sketchComp
         SketchStudioView {
+            externalImagePath: (snapWin.capsuleData && snapWin.capsuleData.targetPath) ? snapWin.capsuleData.targetPath : ""
             onOpenBgImagePickerRequested: snapWin.openPhotoPickerRequested("sketch")
             onTransferToAtelierRequested: function(imgPath) {
                 Easel.importPhotoToAtelier(imgPath);

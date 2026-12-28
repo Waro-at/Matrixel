@@ -133,6 +133,15 @@ Canvas {
             ctx.beginPath(); ctx.arc(w * 0.50, h * 0.70, 1.4, 0, Math.PI * 2); ctx.fill();
             return;
         }
+        if (shape === "dots" || shape === "more" || shape === "winMore") {
+            var dr = Math.max(1.25, Math.min(w, h) * 0.085);
+            ctx.beginPath();
+            ctx.arc(w * 0.24, h * 0.50, dr, 0, Math.PI * 2);
+            ctx.arc(w * 0.50, h * 0.50, dr, 0, Math.PI * 2);
+            ctx.arc(w * 0.76, h * 0.50, dr, 0, Math.PI * 2);
+            ctx.fill();
+            return;
+        }
         if (shape === "matrixelOwl") {
             ctx.beginPath();
             ctx.moveTo(w * 0.22, h * 0.34); ctx.lineTo(w * 0.15, h * 0.12); ctx.lineTo(w * 0.38, h * 0.24);

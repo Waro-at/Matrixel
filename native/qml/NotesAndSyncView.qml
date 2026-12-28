@@ -156,9 +156,15 @@ ColumnLayout {
                     anchors.fill: parent; spacing: 8
                     Text { text: NotesSync.piEndpointStatus; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideMiddle }
                     MxButton {
-                        compact: true; variant: "primary"
+                        compact: true
+                        variant: NotesSync.syncPaused ? "secondary" : "primary"
+                        text: NotesSync.syncPaused ? "▶ Auto-Sync an" : "⏸ Sync pausieren"
+                        onClicked: NotesSync.syncPaused = !NotesSync.syncPaused
+                    }
+                    MxButton {
+                        compact: true; variant: "secondary"
                         enabled: !NotesSync.syncing
-                        text: NotesSync.syncing ? "⏳ Sync…" : "🔄 1-TB-Pi abfragen"
+                        text: NotesSync.syncing ? "⏳ Sync…" : "🔄 Einmal abfragen"
                         onClicked: NotesSync.probeAndFetchPiConversations()
                     }
                 }

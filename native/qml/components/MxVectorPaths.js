@@ -14,7 +14,8 @@ var EMOJI_MAP = {
     "🛡️": "shield", "🔒": "lock", "🔓": "unlock", "💻": "terminal", ">_": "terminal",
     "✅": "checkSquare", "✓": "check", "✔": "check", "✕": "close", "✖": "close",
     "＋": "plus", "+": "plus", "➕": "plus", "🔄": "refresh", "↺": "undo", "⏪": "undo",
-    "📋": "copy", "🖨️": "printer", "📄": "file", "⬇️": "download", "⇥": "arrowEnd",
+    "📋": "copy", "🖨️": "printer", "📄": "file", "⬇️": "download", "📥": "download", "📤": "share", "⇥": "arrowEnd",
+    "✂️": "scissors", "✂": "scissors", "❝": "quote", "💬": "quote", "🔀": "branch",
     "📅": "calendar", "🎻": "sliders", "👑": "crown", "🦉": "matrixelOwl",
     "☰": "list", "⊞": "grid", "▤": "columns", "⌨": "terminal", "👁️": "eye"
 };
@@ -331,10 +332,31 @@ function paintExtraShape(ctx, shape, w, h) {
             ctx.stroke();
             return true;
         }
-        ctx.strokeRect(w * 0.26, h * 0.20, w * 0.52, h * 0.62);
+        if (shape === "printer") {
+            ctx.strokeRect(w * 0.28, h * 0.14, w * 0.44, h * 0.20);
+            ctx.beginPath();
+            ctx.moveTo(w * 0.26, h * 0.64); ctx.lineTo(w * 0.16, h * 0.64);
+            ctx.lineTo(w * 0.16, h * 0.34); ctx.lineTo(w * 0.84, h * 0.34);
+            ctx.lineTo(w * 0.84, h * 0.64); ctx.lineTo(w * 0.74, h * 0.64);
+            ctx.stroke();
+            ctx.strokeRect(w * 0.28, h * 0.52, w * 0.44, h * 0.32);
+            return true;
+        }
+        if (shape === "file") {
+            ctx.beginPath();
+            ctx.moveTo(w * 0.24, h * 0.14); ctx.lineTo(w * 0.58, h * 0.14);
+            ctx.lineTo(w * 0.78, h * 0.34); ctx.lineTo(w * 0.78, h * 0.86);
+            ctx.lineTo(w * 0.24, h * 0.86); ctx.closePath();
+            ctx.moveTo(w * 0.58, h * 0.14); ctx.lineTo(w * 0.58, h * 0.34); ctx.lineTo(w * 0.78, h * 0.34);
+            ctx.moveTo(w * 0.34, h * 0.52); ctx.lineTo(w * 0.66, h * 0.52);
+            ctx.moveTo(w * 0.34, h * 0.68); ctx.lineTo(w * 0.60, h * 0.68);
+            ctx.stroke();
+            return true;
+        }
+        ctx.strokeRect(w * 0.28, h * 0.22, w * 0.50, h * 0.60);
         if (shape === "copy") {
             ctx.beginPath();
-            ctx.moveTo(w * 0.20, h * 0.72); ctx.lineTo(w * 0.16, h * 0.72);
+            ctx.moveTo(w * 0.22, h * 0.72); ctx.lineTo(w * 0.16, h * 0.72);
             ctx.lineTo(w * 0.16, h * 0.14); ctx.lineTo(w * 0.64, h * 0.14);
             ctx.stroke();
         }
@@ -385,6 +407,32 @@ function paintExtraShape(ctx, shape, w, h) {
         ctx.arc(w * 0.38, h * 0.50, w * 0.16, Math.PI * 0.5, Math.PI * 1.5);
         ctx.arc(w * 0.62, h * 0.50, w * 0.16, Math.PI * 1.5, Math.PI * 0.5);
         ctx.moveTo(w * 0.36, h * 0.50); ctx.lineTo(w * 0.64, h * 0.50);
+        ctx.stroke();
+        return true;
+    }
+    if (shape === "scissors") {
+        ctx.beginPath(); ctx.arc(w * 0.28, h * 0.32, w * 0.11, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(w * 0.28, h * 0.68, w * 0.11, 0, Math.PI * 2);
+        ctx.moveTo(w * 0.38, h * 0.38); ctx.lineTo(w * 0.82, h * 0.74);
+        ctx.moveTo(w * 0.38, h * 0.62); ctx.lineTo(w * 0.82, h * 0.26);
+        ctx.stroke();
+        return true;
+    }
+    if (shape === "quote") {
+        ctx.strokeRect(w * 0.18, h * 0.26, w * 0.24, h * 0.24);
+        ctx.strokeRect(w * 0.56, h * 0.26, w * 0.24, h * 0.24);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.42, h * 0.50); ctx.lineTo(w * 0.32, h * 0.74);
+        ctx.moveTo(w * 0.80, h * 0.50); ctx.lineTo(w * 0.70, h * 0.74);
+        ctx.stroke();
+        return true;
+    }
+    if (shape === "branch") {
+        ctx.beginPath(); ctx.arc(w * 0.30, h * 0.24, w * 0.09, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(w * 0.30, h * 0.76, w * 0.09, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(w * 0.72, h * 0.50, w * 0.09, 0, Math.PI * 2);
+        ctx.moveTo(w * 0.30, h * 0.33); ctx.lineTo(w * 0.30, h * 0.67);
+        ctx.moveTo(w * 0.30, h * 0.42); ctx.quadraticCurveTo(w * 0.50, h * 0.42, w * 0.63, h * 0.50);
         ctx.stroke();
         return true;
     }

@@ -456,6 +456,58 @@ Rectangle {
         }
 
         Rectangle {
+            id: piTopSyncPill
+            height: 22
+            width: piTopRow.implicitWidth + 14
+            radius: 11
+            readonly property string amp: NotesSync.syncAmpel
+            readonly property bool busy: NotesSync.syncing || amp === "syncing"
+            color: Design.withAlpha(Design.cardBg, 0.78)
+            border.width: 1
+            border.color: busy ? "#F59E0B"
+                        : (amp === "green" ? "#22C55E"
+                        : (amp === "red" ? "#EF4444" : Design.withAlpha(Design.borderSubtle, 0.85)))
+
+            Row {
+                id: piTopRow
+                anchors.centerIn: parent
+                spacing: 5
+                Rectangle {
+                    width: 7; height: 7; radius: 3.5
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: piTopSyncPill.busy ? "#F59E0B"
+                         : (piTopSyncPill.amp === "green" ? "#22C55E"
+                         : (piTopSyncPill.amp === "yellow" ? "#EAB308"
+                         : (piTopSyncPill.amp === "red" ? "#EF4444" : Design.textMuted)))
+                    SequentialAnimation on opacity {
+                        running: piTopSyncPill.busy
+                        loops: Animation.Infinite
+                        NumberAnimation { from: 1.0; to: 0.25; duration: 550 }
+                        NumberAnimation { from: 0.25; to: 1.0; duration: 550 }
+                    }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: piTopSyncPill.busy ? "Pi Sync…"
+                        : (NotesSync.pendingOutboxCount > 0 ? ("🍓 Pi +" + NotesSync.pendingOutboxCount) : "🍓 Pi")
+                    color: Design.textSecondary
+                    font.family: Design.fontSans
+                    font.pixelSize: 10
+                    font.bold: true
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onEntered: Design.showGlobalTooltip(parent, "Raspberry-Pi Heim-Sync: " + NotesSync.piEndpointStatus + " (Klick für Sofort-Abgleich)")
+                onExited: Design.hideGlobalTooltip(parent)
+                onClicked: NotesSync.syncNow(false)
+            }
+        }
+
+        Rectangle {
             height: 22
             width: verTopTxt.implicitWidth + 12
             radius: 11

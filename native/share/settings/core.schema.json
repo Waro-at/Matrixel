@@ -15,8 +15,14 @@
       "description": "Wohnzimmer zeigt die wichtigsten Alltagsschalter; Cockpit öffnet alle Profi- & Diagnoseschrauben.",
       "keywords": "wohnzimmer cockpit profi ansicht detailtiefe",
       "options": [
-        { "id": "wohnzimmer", "name": "🏠 Wohnzimmer (Klar & ruhig)" },
-        { "id": "cockpit", "name": "🎛️ Cockpit (Alle Profi-Schrauben)" }
+        {
+          "id": "wohnzimmer",
+          "name": "🏠 Wohnzimmer (Klar & ruhig)"
+        },
+        {
+          "id": "cockpit",
+          "name": "🎛️ Cockpit (Alle Profi-Schrauben)"
+        }
       ]
     },
     {
@@ -32,9 +38,18 @@
       "description": "Steuert Hell-/Dunkel-Atmosphäre für alle installierten Design-Welten.",
       "keywords": "dunkel hell nacht tag licht theme",
       "options": [
-        { "id": "dark", "name": "🌙 Dunkel (Abend & Studio)" },
-        { "id": "light", "name": "☀️ Hell (Tageslicht)" },
-        { "id": "system", "name": "🔄 Automatisch" }
+        {
+          "id": "dark",
+          "name": "🌙 Dunkel (Abend & Studio)"
+        },
+        {
+          "id": "light",
+          "name": "☀️ Hell (Tageslicht)"
+        },
+        {
+          "id": "system",
+          "name": "🔄 Automatisch"
+        }
       ]
     },
     {
@@ -50,10 +65,22 @@
       "description": "Schicht-2-Voreinstellung für Alltag, Kinder, Profi-Cockpit oder Barrierefreiheit.",
       "keywords": "lebenswelt kinder wohnzimmer hacker barrierefrei",
       "options": [
-        { "id": "wohnzimmer", "name": "🏠 Wohnzimmer" },
-        { "id": "kinder", "name": "🧸 Kinder-Welt" },
-        { "id": "cockpit", "name": "🎛️ Cockpit / Profi" },
-        { "id": "barrierefrei", "name": "🐯 Barrierefrei (Tigerente)" }
+        {
+          "id": "wohnzimmer",
+          "name": "🏠 Wohnzimmer"
+        },
+        {
+          "id": "kinder",
+          "name": "🧸 Kinder-Welt"
+        },
+        {
+          "id": "cockpit",
+          "name": "🎛️ Cockpit / Profi"
+        },
+        {
+          "id": "barrierefrei",
+          "name": "🐯 Barrierefrei (Tigerente)"
+        }
       ]
     },
     {
@@ -129,9 +156,18 @@
       "description": "Legt fest, ob neue Verzeichnisse standardmäßig für KI-Werkzeuge geöffnet oder gesperrt sind.",
       "keywords": "ki schloss datenschutz ordner zero trust",
       "options": [
-        { "id": "locked", "name": "🔒 Grundsätzlich gesperrt (Zero-Trust)" },
-        { "id": "ask", "name": "🛡️ Nur freigegebene Heimat-Räume" },
-        { "id": "open", "name": "🔓 Offen im Heimat-Ordner" }
+        {
+          "id": "locked",
+          "name": "🔒 Grundsätzlich gesperrt (Zero-Trust)"
+        },
+        {
+          "id": "ask",
+          "name": "🛡️ Nur freigegebene Heimat-Räume"
+        },
+        {
+          "id": "open",
+          "name": "🔓 Offen im Heimat-Ordner"
+        }
       ]
     },
     {
@@ -173,10 +209,22 @@
       "description": "Bestimmt, wie intensiv Denkmodelle standardmäßig überlegen.",
       "keywords": "denktiefe thinking reasoning token sparen",
       "options": [
-        { "id": "auto", "name": "🧭 Automatisch nach Aufgabe" },
-        { "id": "low", "name": "🟢 Niedrig (Schnell & sparsam)" },
-        { "id": "medium", "name": "🟡 Mittel (Ausgewogen)" },
-        { "id": "high", "name": "🔴 Maximal (Architektur & Fehlersuche)" }
+        {
+          "id": "auto",
+          "name": "🧭 Automatisch nach Aufgabe"
+        },
+        {
+          "id": "low",
+          "name": "🟢 Niedrig (Schnell & sparsam)"
+        },
+        {
+          "id": "medium",
+          "name": "🟡 Mittel (Ausgewogen)"
+        },
+        {
+          "id": "high",
+          "name": "🔴 Maximal (Architektur & Fehlersuche)"
+        }
       ]
     },
     {
@@ -334,5 +382,6 @@
       "description": "Steuert das gesamte System über eine einzige Taste (Leertaste). Mit Sicherheits-Rückfall.",
       "keywords": "taster scanning wanderlicht leertaste airbag"
     }
-  ]
+  ],
+  "fields": []
 }

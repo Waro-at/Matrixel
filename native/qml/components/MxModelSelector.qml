@@ -362,7 +362,7 @@ MxModelSelectorBase {
                     MxVectorIcon { width: 13; height: 13; kind: "ban"; strokeColor: selRoot.isNoAi ? Design.accent : Design.textMuted }
                     Text {
                         Layout.fillWidth: true
-                        text: selRoot.tr("modelSelector.noAiOption")
+                        text: { var t = selRoot.tr("modelSelector.noAiOption"); return (t === "modelSelector.noAiOption" || t.length === 0) ? "Keine KI (Notiz-Modus)" : t; }
                         color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12
                     }
                 }

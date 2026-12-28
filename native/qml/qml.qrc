@@ -34,6 +34,7 @@
         <file>ChatMenuCapsuleView.qml</file>
         <file>chat/ChatRowCard.qml</file>
         <file>chat/ChatMenuPopover.qml</file>
+        <file>chat/ChatAttachmentTileStrip.qml</file>
         <file>chat/ChatWelcomeView.qml</file>
         <file>PtyTerminalView.qml</file>
         <file>SystemCockpitView.qml</file>
@@ -112,11 +113,13 @@
         <file>PinwandCapsuleView.qml</file>
         <file>chat/ChatPearlRail.qml</file>
         <file>chat/ChatStatusNoticePill.qml</file>
+        <file>chat/ChatTerminalLogCapsule.qml</file>
         <file>chat/ChatMessageFooterAndMedia.qml</file>
         <file>chat/ChatComposerGuardBanners.qml</file>
         <file>ManualCapsuleView.qml</file>
         <file>settings/RechtschreibungStage.qml</file>
         <file>chat/ChatSpellStrip.qml</file>
+        <file>chat/ChatStaffeleiOverlay.qml</file>
             <file>components/MxVectorPaths.js</file>
             <file>GalleryCapsuleView.qml</file>
         <file>components/MxRasterIcon.qml</file>
@@ -137,5 +140,7 @@
         <file>icons/sketch-atelier/layers.png</file>
         <file>icons/sketch-atelier/add-image.png</file>
         <file>sketch/SketchSettingsBar.qml</file>
+        <file>chat/ChatMarkdownSplitter.js</file>
+        <file>components/MxUiInspectorOverlay.qml</file>
     </qresource>
 </RCC>

@@ -304,14 +304,7 @@ export class ModelRegistry {
     );
     if (suffixHit) return suffixHit;
 
-    const waveMatch = v.match(/^gemini-4-(carbon|argon|neon|hydrogen)$/i);
-    if (waveMatch) {
-      const waveToken = waveMatch[1].toLowerCase();
-      const migrated = this.entries.find(
-        (e) => e.capability === 'text' && e.modelId.toLowerCase().includes(`gemini-${waveToken}`)
-      );
-      if (migrated) return migrated;
-    }
+
     return null;
   }
 

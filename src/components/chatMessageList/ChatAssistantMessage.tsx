@@ -22,7 +22,7 @@ import { stripHebammeTags } from '../../modules/hebamme/hebammeService';
 
 
 
-const MATRIXEL_LOGO_PATH = `${import.meta.env.BASE_URL}matrixel-logo.png`;
+const MATRIXEL_LOGO_PATH = `${import.meta.env.BASE_URL}matrixel.png`;
 
 const stripLeadingAssistantPrefixes = (text: string): string =>
   text.replace(/^(?:\[(?:KI\s+[^\]]+|Assistent|Assistant)\]\s*:\s*)+/i, '');

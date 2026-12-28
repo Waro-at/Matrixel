@@ -11,9 +11,9 @@ const LANGSAM_SCHWELLE_SEK = 9.0;
 
 function istOrchesterSchritt(step: ActivityStep): boolean {
   return (
-    step.id.startsWith('orchester-') ||
-    step.id.startsWith('zoellner-') ||
-    step.id.startsWith('bibliothekar-') ||
+    (step.id ?? '').startsWith('orchester-') ||
+    (step.id ?? '').startsWith('zoellner-') ||
+    (step.id ?? '').startsWith('bibliothekar-') ||
     step.id === 'auto-route' ||
     /^[🎻🛡️📚🛠️🧠⚡]/.test(step.label)
   );

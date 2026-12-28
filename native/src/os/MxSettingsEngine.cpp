@@ -345,7 +345,6 @@ void MxSettingsEngine::setAiDefaultPolicy(const QString& p) { setKeyValueWithUnd
 void MxSettingsEngine::setPiLanUrl(const QString& url) { setKeyValueWithUndo(QStringLiteral("piLanUrl"), url.trimmed(), QStringLiteral("Pi Heim-LAN URL")); }
 void MxSettingsEngine::setPiTailscaleUrl(const QString& url) { setKeyValueWithUndo(QStringLiteral("piTailscaleUrl"), url.trimmed(), QStringLiteral("Pi Tailscale URL")); }
 void MxSettingsEngine::setNetworkMode(const QString& mode) { setKeyValueWithUndo(QStringLiteral("networkMode"), mode, QStringLiteral("Netzwerk-Modus")); }
-void MxSettingsEngine::setSyncRoomName(const QString& room) { setKeyValueWithUndo(QStringLiteral("syncRoomName"), room.trimmed(), QStringLiteral("Sync-Raum")); }
 void MxSettingsEngine::setSyncAutoSse(bool v) { setKeyValueWithUndo(QStringLiteral("syncAutoSse"), v, QStringLiteral("Echtzeit-SSE Sync")); }
 void MxSettingsEngine::setSshTarget(const QString& t) { setKeyValueWithUndo(QStringLiteral("sshTarget"), t.trimmed(), QStringLiteral("SSH-Ziel")); }
 void MxSettingsEngine::setSshPort(int p) { setKeyValueWithUndo(QStringLiteral("sshPort"), std::clamp(p, 1, 65535), QStringLiteral("SSH-Port")); }

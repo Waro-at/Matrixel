@@ -319,6 +319,52 @@
       "quickNoAiEnabled": false,
       "quickFavoriteVisible": true,
       "quickFavoriteEnabled": true
+    },
+    "chatComposer": {
+      "compact": true,
+      "subtitleVisible": false,
+      "badgesVisible": true,
+      "pendulumEnabled": true,
+      "searchVisible": true,
+      "searchEnabled": true,
+      "paramsVisible": true,
+      "paramsEnabled": true,
+      "tabsVisible": true,
+      "tabsEnabled": true,
+      "inheritVisible": true,
+      "inheritEnabled": true,
+      "noAiVisible": true,
+      "noAiEnabled": true,
+      "pinVisible": true,
+      "pinEnabled": true,
+      "favoriteVisible": true,
+      "favoriteEnabled": true,
+      "preselectionVisible": true,
+      "preselectionEnabled": true,
+      "providersBtnVisible": true,
+      "providersBtnEnabled": true,
+      "quickNoAiVisible": true,
+      "quickNoAiEnabled": true,
+      "quickFavoriteVisible": true,
+      "quickFavoriteEnabled": true
     }
+  },
+  "toolAgent": {
+    "defaultMaxRounds": 25,
+    "maxAllowedRounds": 40,
+    "roundOptions": [
+      10,
+      25,
+      40
+    ],
+    "defaultTerminalTimeoutMs": 900000,
+    "maxTerminalTimeoutMs": 1800000,
+    "terminalTimeoutOptionsSec": [
+      300,
+      900,
+      1800
+    ],
+    "synthesisPrompt": "[SYSTEM-HINWEIS: Das konfigurierte Werkzeug-Rundenlimit ist erreicht. Rufe jetzt KEINE weiteren Werkzeuge mehr auf, sondern fasse deinen aktuellen Arbeits-, Diagnose- und Ergebnisstand klar, strukturiert und vollständig auf Deutsch für den Nutzer zusammen.]",
+    "fallbackSummaryNotice": "\n\n---\n⚠️ **Werkzeug-Rundenlimit erreicht:** Alle bisherigen Schritte wurden ausgeführt. Schreibe einfach „weiter“, um nahtlos fortzusetzen."
   }
 }

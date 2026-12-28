@@ -252,6 +252,20 @@ export class VerbindungenNetzwerkDomain {
     return neu;
   }
 
+
+  private pusheLokaleDaemonKonfig(z: MatrixelNetzwerkZustand): void {
+    if (typeof window === 'undefined') return;
+    void fetch('/api/home-sync/v3/client-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        piLanUrl: z.heimServerUrl || 'http://192.168.0.145:3000',
+        piTailscaleUrl: z.tailscaleUrl || '',
+        syncUserId: z.heimBenutzerName || '',
+      }),
+    }).catch(() => {});
+  }
+
   private synchronisiereUnterbau(
     z: MatrixelNetzwerkZustand,
     onChangeSyncProvider?: (provider: SyncProvider) => void
@@ -275,6 +289,7 @@ export class VerbindungenNetzwerkDomain {
       if (typeof window !== 'undefined') {
         window.localStorage.setItem('mx.memdb.syncUrl', primaerUrl);
       }
+      this.pusheLokaleDaemonKonfig(z);
       this.starteAutoFallbackWachhund();
       if (z.tailscaleUrl && z.autoRoamingTailscale !== false) {
         void this.waehleBesteHeimOderUnterwegsRoute(z);
@@ -283,6 +298,7 @@ export class VerbindungenNetzwerkDomain {
     }
 
     if (z.aktiverModus === 'tailscale') {
+      this.pusheLokaleDaemonKonfig(z);
       const zielUrl = z.tailscaleUrl || z.heimServerUrl;
       const schluessel =
         z.heimServerSchluessel && z.heimServerSchluessel.length > 10

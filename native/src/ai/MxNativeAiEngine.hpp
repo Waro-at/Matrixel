@@ -7,6 +7,7 @@
 #include "../vault/MxSqliteVault.hpp"
 #include "../orchester/MxOrchesterAndZoellner.hpp"
 #include <QElapsedTimer>
+#include <QTimer>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QVariantList>
@@ -52,17 +53,24 @@ class MxNativeAiEngine : public QObject {
     Q_PROPERTY(QVariantMap welcomeConfig READ welcomeConfig NOTIFY welcomeConfigChanged)
     Q_PROPERTY(bool generating READ generating NOTIFY generatingChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
+    Q_PROPERTY(bool hasAttachment READ hasAttachment NOTIFY attachmentChanged)
     Q_PROPERTY(QString attachedFileLabel READ attachedFileLabel NOTIFY attachmentChanged)
     Q_PROPERTY(bool attachedIsImage READ attachedIsImage NOTIFY attachmentChanged)
+    Q_PROPERTY(QVariantList attachmentItems READ attachmentItems NOTIFY attachmentChanged)
+    Q_PROPERTY(int attachmentCount READ attachmentCount NOTIFY attachmentChanged)
     Q_PROPERTY(QString attachedFilePath READ attachedFilePath NOTIFY attachmentChanged)
     Q_PROPERTY(bool attachedKiLocked READ attachedKiLocked NOTIFY attachmentChanged)
     Q_PROPERTY(bool attachedOriginalSize READ attachedOriginalSize NOTIFY attachmentChanged)
     Q_PROPERTY(bool fallbackBannerVisible READ fallbackBannerVisible NOTIFY fallbackNoticeChanged)
+    Q_PROPERTY(bool hasFallbackRecommendation READ fallbackBannerVisible NOTIFY fallbackNoticeChanged)
     Q_PROPERTY(QString fallbackReasonText READ fallbackReasonText NOTIFY fallbackNoticeChanged)
+    Q_PROPERTY(QString fallbackReason READ fallbackReasonText NOTIFY fallbackNoticeChanged)
     Q_PROPERTY(QString fallbackRecommendLabel READ fallbackRecommendLabel NOTIFY fallbackNoticeChanged)
 
 
 public:
+    void setTerminalUnlockedLive(bool on) { m_terminalUnlockedLive = on; }
+    bool m_terminalUnlockedLive{false};
     explicit MxNativeAiEngine(MxSqliteVault* vault, MxPtyTerminal* pty, QObject* parent = nullptr);
 
     MxConversationListModel* conversations() { return &m_convModel; }
@@ -96,6 +104,10 @@ public:
     Q_INVOKABLE QString stepPromptHistory(int delta, const QString& currentDraft);
     Q_INVOKABLE bool hasSecretInText(const QString& text) const;
     Q_INVOKABLE QString scrubSecretsInText(const QString& text) const;
+    Q_INVOKABLE QString detectSecretInDraft(const QString& text) const {
+        return hasSecretInText(text) ? QStringLiteral("Mögliches Geheimnis (API-Key / IBAN / Karte) im Entwurf erkannt") : QString();
+    }
+    Q_INVOKABLE QString scrubDraftSecrets(const QString& text) const { return scrubSecretsInText(text); }
     QString computeSmartThinkingDepth(const QString& prompt) const;
     QString thinkingDepth() const { return m_thinkingDepth; }
     void setThinkingDepth(const QString& depth);
@@ -120,7 +132,7 @@ public:
     QStringList folderNames() const { return m_folderNames; }
     QVariantMap welcomeConfig() const { return m_welcomeConfig; }
 
-    bool generating() const { return m_activeProvider && m_activeProvider->isRunning(); }
+    bool generating() const { return !m_streamingConvId.isEmpty() || (m_activeProvider && m_activeProvider->isRunning()) || (m_toolAgent && m_toolAgent->isRunning()); }
     QString statusText() const { return m_statusText; }
     bool fallbackBannerVisible() const { return !m_fallbackRecommendId.isEmpty(); }
     QString fallbackReasonText() const { return m_fallbackReason; }
@@ -129,11 +141,14 @@ public:
     Q_INVOKABLE void dismissFallbackRecommendation();
     NativeModelDescriptor resolveFallbackConductor(const QString& failedFullId) const;
 
-    QString attachedFileLabel() const { return m_attachedFileLabel; }
-    bool attachedIsImage() const { return !m_attachedImageBase64.isEmpty() || (!m_attachedFilePath.isEmpty() && m_attachedIsImgFlag); }
+    bool hasAttachment() const { return !m_attachments.empty() || !m_attachedFileLabel.isEmpty(); }
+    QString attachedFileLabel() const;
+    bool attachedIsImage() const;
+    QVariantList attachmentItems() const;
+    int attachmentCount() const { return static_cast<int>(m_attachments.size()); }
     QString attachedFilePath() const { return m_attachedFilePath; }
-    bool attachedKiLocked() const { return m_attachedKiLocked; }
-    bool attachedOriginalSize() const { return m_attachedOriginalSize; }
+    bool attachedKiLocked() const;
+    bool attachedOriginalSize() const;
 
     Q_INVOKABLE void selectConversation(const QString& convId);
     Q_INVOKABLE void selectConversationAndJump(const QString& convId, int messageIndex);
@@ -149,6 +164,10 @@ public:
     Q_INVOKABLE void filterConversations(const QString& query);
     Q_INVOKABLE void reloadConversationsFromVault();
     Q_INVOKABLE void splitChatUpTo(const QString& msgId);
+    Q_INVOKABLE void splitChatFrom(const QString& msgId);
+    Q_INVOKABLE void deleteChatMessage(const QString& msgId);
+    Q_INVOKABLE void regenerateFromMessage(const QString& msgId);
+    Q_INVOKABLE void quoteMessageIntoComposer(const QString& rawText);
     Q_INVOKABLE void splitConversationTail(const QString& convId);
 
     // Projekt-Ordner & Exporte (MxNativeAiSidebarActions.cpp)
@@ -166,11 +185,31 @@ public:
     Q_INVOKABLE void attachWindowContext(const QString& label, const QString& markdownContext);
     Q_INVOKABLE bool captureAndAttachScreenshot();
     Q_INVOKABLE void clearAttachment();
+    Q_INVOKABLE void removeAttachmentAt(int index);
+    Q_INVOKABLE void toggleAttachmentLockAt(int index);
+    Q_INVOKABLE void cycleAttachmentQualityAt(int index);
+    Q_INVOKABLE void setAttachmentQualityAt(int index, const QString& quality);
+    Q_INVOKABLE QString importConversationJson(const QString& filePath);
+    Q_INVOKABLE QVariantList listImportableChatJsonFiles() const;
+    Q_INVOKABLE void createNewChat() { createNewConversation(); }
+    Q_INVOKABLE void togglePinChat(const QString& convId) { togglePinConversation(convId); }
+    Q_INVOKABLE void moveChatToFolder(const QString& convId, const QString& folderName) { assignConversationFolder(convId, folderName); }
+    Q_INVOKABLE void duplicateChat(const QString& convId) { duplicateConversation(convId); }
+    Q_INVOKABLE void toggleArchiveChat(const QString& convId) { toggleArchiveConversation(convId); }
     Q_INVOKABLE void toggleAttachedKiLock();
     Q_INVOKABLE void toggleAttachedOriginalSize();
     Q_INVOKABLE void toggleAttachmentKiLock();
     Q_INVOKABLE void toggleAttachmentOriginalSize();
+    Q_INVOKABLE bool clipboardHasImage() const;
     Q_INVOKABLE bool pasteClipboardImage();
+    Q_INVOKABLE QString materializeChatImageRef(const QString& imgRef) const;
+    Q_INVOKABLE QString resolveChatMediaUrl(const QString& imgRef) const;
+    Q_INVOKABLE bool isAnimatedMediaRef(const QString& imgRef) const;
+    Q_INVOKABLE bool saveChatImageToPath(const QString& imgRef, const QString& destFilePath);
+    Q_INVOKABLE QString saveChatImageToDownloads(const QString& imgRef);
+    Q_INVOKABLE void requestSaveChatImageDialog(const QString& imgRef);
+    Q_INVOKABLE QString prepareChatImageForSketch(const QString& imgRef);
+    Q_INVOKABLE QString takePendingSketchImagePath();
     Q_INVOKABLE QVariantList pickerQuickPlaces() const;
     Q_INVOKABLE QVariantList browsePickerEntries(const QString& dirPath, const QString& filterMode) const;
 
@@ -198,11 +237,29 @@ signals:
     void assistantReplyCompleted(const QString& cleanText);
     void boardActionReceived(const QString& actionType, const QString& categoryName, const QString& titleOrText, const QString& descOrContent);
     void insertStarterPromptRequested(const QString& promptText);
+    void saveChatImageDialogRequested(const QString& sourceFilePath, const QString& suggestedName);
+    void sketchExternalImageRequested(const QString& localFilePath);
 
 private:
+    struct PendingAttachmentItem {
+        QString id;
+        QString filePath;
+        QString fileName;
+        bool isImage = false;
+        bool kiLocked = false;
+        QString quality = QStringLiteral("standard");
+        QString mimeType;
+        QByteArray rawBytes;
+        QByteArray base64Payload;
+        QString textContent;
+        int origW = 0, origH = 0, outW = 0, outH = 0, sizeKb = 0;
+        QString previewUrl;
+        QString badgeLabel;
+    };
+    bool rebuildPendingImageItem(PendingAttachmentItem& item);
+    void startProviderForTurn(const NativeModelDescriptor& desc, const std::vector<VisionPayloadItem>& visItems = {}, bool forceSynthesis = false);
     void reloadConversationList();
-    void startProviderForTurn(const NativeModelDescriptor& desc, const QString& visMime, const QByteArray& visB64);
-
+    
     MxSqliteVault* m_vault {nullptr};
     MxPtyTerminal* m_pty {nullptr};
     QNetworkAccessManager m_net;
@@ -215,6 +272,8 @@ private:
     QString m_thinkingDepth;
     QString m_composerMode {QStringLiteral("zentrale")};
     QString m_webSearchMode {QStringLiteral("off")};
+    QString m_pendingSketchImagePath;
+    int m_archiveRecallHopsUsed {0};
     bool m_autoReadAloud {false};
     QString m_tokenGuardHint;
     QString m_tokenGuardSuggestedDepth;
@@ -232,7 +291,7 @@ private:
     QString m_readyFinishedConvId;
     QString m_draftFolderName;
     QString m_sidebarDockSide {QStringLiteral("left")};
-    QString m_sidebarViewMode {QStringLiteral("history")};
+    QString m_sidebarViewMode {QStringLiteral("folders")};
     QString m_sidebarSearchQuery;
     bool m_welcomeDraftActive {false};
     QString m_convFilter;
@@ -250,10 +309,11 @@ private:
     QString m_failedReasonShort;
     QString m_lastTurnVisMime;
     QByteArray m_lastTurnVisB64;
+    std::vector<VisionPayloadItem> m_lastTurnVisItems;
+    std::vector<PendingAttachmentItem> m_attachments;
     QString m_fallbackReason;
     QString m_fallbackRecommendId;
     QString m_fallbackRecommendLabel;
-    void reencodeAttachedImage();
 
     QString m_attachedFilePath;
     bool m_attachedIsImgFlag = false;
@@ -265,7 +325,10 @@ private:
     QVariantMap m_welcomeConfig;
 
     VaultMessageRow m_liveAssistantRow;
+    MxNativeToolAgent* m_toolAgent {nullptr};
+    std::vector<NativeToolRoundEntry> m_activeToolRounds;
     QElapsedTimer m_turnTimer;
+    QTimer* m_turnTickTimer {nullptr};
     MxOrchesterAndZoellner* m_orchester = nullptr;
     MxMemoryEngine* m_memory = nullptr;
     MxPersonalOsAdapter* m_personalOs = nullptr;

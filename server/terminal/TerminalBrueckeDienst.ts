@@ -188,6 +188,24 @@ export class TerminalBrueckeDienst {
       return erg;
     };
 
+    if (
+      risiko === 'kritisch' ||
+      /\b(rm\s+-[a-zA-Z]*r[a-zA-Z]*f?[a-zA-Z]*\s+(\/|~|\$HOME)(\s|$)|mkfs\b|dd\s+if=|shutdown\b|reboot\b|poweroff\b|pkill\s+-f\b|(cp|mv|rm|shred|truncate)\b[^\n]*matrixel-chats\.sqlite|>\s*[^\n]*matrixel-chats\.sqlite)/i.test(command) ||
+      /(\.ssh\/|\.gnupg\/|native-settings\.json|\/etc\/shadow)/i.test(command) ||
+      /\b(systemctl\s+(stop|restart)\s+matrixel\b|curl\b[^\n]*(\s-d\b|--data\b|\s-F\b|--form\b|--upload-file\b)|wget\b[^\n]*--post|(nc|ncat)\s+)/i.test(command)
+    ) {
+      return merkeFertig({
+        ok: false,
+        target,
+        risiko: 'kritisch',
+        exitCode: 126,
+        stdout: '',
+        stderr: '[BLOCKIERT durch Server-Sicherheits-Wächter: Kritischer Lösch-, SQLite-WAL- oder Schlüssel-Befehl abgewiesen]',
+        durationMs: 0,
+        cwd: arbeitsOrdner,
+      });
+    }
+
     if (!command) {
       return merkeFertig({
         ok: true,
@@ -201,11 +219,11 @@ export class TerminalBrueckeDienst {
       });
     }
 
-    // Variabel einstellbar: 0 = Ohne Zeitlimit (nur manuell per Stopp), sonst 3s bis 2h (Standard: 15 Min)
-    const rawTimeout = typeof anfrage.timeoutMs === 'number' && Number.isFinite(anfrage.timeoutMs)
+    // Variabel einstellbar: 3s bis max. 30 Min (1_800_000 ms, Standard: 15 Min; kein Unendlich!)
+    const rawTimeout = typeof anfrage.timeoutMs === 'number' && Number.isFinite(anfrage.timeoutMs) && anfrage.timeoutMs > 0
       ? Math.round(anfrage.timeoutMs)
       : 900_000;
-    const timeoutMs = rawTimeout === 0 ? 0 : Math.max(3000, Math.min(7_200_000, rawTimeout));
+    const timeoutMs = Math.max(3000, Math.min(1_800_000, rawTimeout));
 
     return new Promise((resolve) => {
       let proc: ChildProcess;

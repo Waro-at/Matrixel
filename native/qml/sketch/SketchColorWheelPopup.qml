@@ -65,13 +65,10 @@ Rectangle {
             Rectangle {
                 width: 68; height: 24; radius: 12
                 color: "#2A3241"; border.color: "#F59E0B"; border.width: 1
-                RowLayout {
-                    anchors.centerIn: parent; spacing: 4
-                    Row {
-                        anchors.centerIn: parent; spacing: 5
+                Row {
+                    anchors.centerIn: parent; spacing: 5
                         MxRasterIcon { name: "pipette"; iconSize: 18; anchors.verticalCenter: parent.verticalCenter }
                         Text { text: "Pipette"; color: "#FDE68A"; font.pixelSize: 11; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
-                    }
                 }
                 MouseArea {
                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor

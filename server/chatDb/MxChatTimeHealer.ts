@@ -5,9 +5,13 @@ export class MxChatTimeHealer {
   public readonly clock = new MxTrueTimeEngine();
 
   public constructor(private readonly store: MxChatSqliteStore) {
-    this.ensureTimeColumns();
-    if (this.clock.isCalibrated()) {
-      this.healPendingOfflineBlocks();
+    try {
+      this.ensureTimeColumns();
+      if (this.clock.isCalibrated()) {
+        this.healPendingOfflineBlocks();
+      }
+    } catch (err) {
+      console.error('[MxChatTimeHealer] Start-Heilung uebersprungen (DB wird geschuetzt):', err);
     }
   }
 

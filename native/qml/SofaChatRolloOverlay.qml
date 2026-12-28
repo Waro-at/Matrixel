@@ -328,16 +328,19 @@ Item {
                                       ? rolloHost.liveDragRatio
                                       : Math.max(0.22, Math.min(1.0, StageCtrl.chatSnapRatio))
 
+        readonly property int minSheetH: rolloGripBar.height
+                                         + (rolloHost.edge === "bottom" ? rolloChatWs.minimumComfortableHeight : 224)
         x: rolloHost.edge === "right" ? Math.round(rolloHost.width - width) : 0
         y: rolloHost.edge === "bottom" ? Math.round(rolloHost.height - height) : 0
         width: rolloHost.isHorizontalEdge ? rolloHost.width : Math.max(36, Math.round(rolloHost.width * ratio))
-        height: rolloHost.isHorizontalEdge ? Math.max(34, Math.round(rolloHost.height * ratio)) : rolloHost.height
+        height: rolloHost.isHorizontalEdge
+                ? Math.max(34, Math.min(rolloHost.height - 12,
+                    Math.max(Math.round(rolloHost.height * ratio), minSheetH)))
+                : rolloHost.height
         clip: true
 
-        Behavior on x { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on y { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on width { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on height { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on width { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
 
         radius: ratio >= 0.99 ? 0 : Design.radiusCard
         opacity: (rolloHost.gripDragging && ratio < 0.16) ? Math.max(0.45, ratio / 0.16) : 1.0
@@ -366,11 +369,15 @@ Item {
             anchors.rightMargin: rolloHost.edge === "left" ? rolloGripBar.width : 0
 
             NativeChatWorkspace {
+                id: rolloChatWs
                 anchors.fill: parent
                 embeddedInSnapDock: true
                 onOpenModelSelectorRequested: rolloHost.openModelSelectorRequested()
                 onOpenFilePickerRequested: rolloHost.openFilePickerRequested()
-                onOpenSketchRequested: DesktopGrid.spawnCapsule("sketch", "Skizzenbrett", "✒️", "", false)
+                onOpenSketchRequested: {
+                    if (!StageCtrl.chatSheetCollapsed && StageCtrl.chatSnapRatio > 0.58) StageCtrl.chatSnapRatio = 0.45;
+                    DesktopGrid.spawnCapsule("sketch", "Skizzenbrett", "✒️", "", false);
+                }
             }
         }
 

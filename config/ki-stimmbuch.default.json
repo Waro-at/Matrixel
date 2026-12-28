@@ -42,5 +42,34 @@
     "minDirektTextZeichen": 120,
     "urlZusammenfassungsPrompt": "Fasse die zentralen Fakten und Daten dieser Seite sachlich und kompakt zusammen (in der Sprache der Anfrage): {{url}}",
     "suchZusammenfassungsPrompt": "Recherchiere kurz und sachlich folgende Suchanfrage und fasse aktuelle Fakten, Daten und Eckwerte kompakt ohne Floskeln zusammen (in der Sprache der Anfrage): {{query}}"
+  },
+  "werkzeugAgent": {
+    "standardMaxRunden": 25,
+    "maxErlaubteRunden": 40,
+    "ohneAutopilotMaxRunden": 10,
+    "rundenStufen": [
+      10,
+      25,
+      40
+    ],
+    "standardTerminalTimeoutSek": 900,
+    "maxTerminalTimeoutSek": 1800,
+    "terminalTimeoutStufenSek": [
+      300,
+      900,
+      1800
+    ],
+    "syntheseSystemHinweis": "[SYSTEM-HINWEIS: Das konfigurierte Werkzeug-Rundenlimit ist erreicht. Rufe jetzt KEINE weiteren Werkzeuge mehr auf, sondern fasse deinen aktuellen Arbeits-, Diagnose- und Ergebnisstand klar, strukturiert und vollständig auf Deutsch für den Nutzer zusammen.]",
+    "notfallAbschlussText": "\n\n---\n⚠️ **Werkzeug-Rundenlimit erreicht:** Alle bisherigen Schritte wurden ausgeführt. Schreibe einfach „weiter“, um nahtlos fortzusetzen."
+  },
+  "toolAgent": {
+    "defaultMaxToolRounds": 25,
+    "roundLimitChoices": [
+      15,
+      25,
+      50,
+      0
+    ],
+    "finalSummaryDirectiveDe": "[SYSTEM-HINWEIS: Das konfigurierte Tool-Runden-Limit ist erreicht. Rufe jetzt KEINE weiteren Tools mehr auf, sondern fasse deinen aktuellen Arbeits- und Erkenntnisstand klar, strukturiert und vollständig auf Deutsch zusammen.]"
   }
 }

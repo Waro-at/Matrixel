@@ -1,3 +1,4 @@
+import { getConfiguredMaxToolRounds, getToolLimitSynthesisPrompt, getToolLimitFallbackNotice } from '../../../utils/terminalAutopilotTool';
 import { defaultModelCapabilityRegistry } from '../../../core/models/ModelCapabilityRegistry';
 import { CloudProviderId } from '../../../types/chat';
 import { getFirebaseAuthHeaders } from '../../../firebase';
@@ -400,7 +401,14 @@ export class ExternalCloudProvider implements ILlmStreamProvider {
             });
             if (nativeRes.toolCalls && nativeRes.toolCalls.length > 0 && round < maxToolRounds - 1) {
               await executeRecallToolCalls(nativeRes.toolCalls, nativeRes.assistantText ?? '');
+              if (round + 1 >= maxToolRounds - 1) {
+                forceFinalAnswerOnly = true;
+              }
               continue;
+            }
+            if (!accumulated.trim() && (forceFinalAnswerOnly || (nativeRes.toolCalls && nativeRes.toolCalls.length > 0))) {
+              accumulated = getToolLimitFallbackNotice().trim();
+              callbacks.onToken(accumulated);
             }
             return;
           } catch (nativeErr: unknown) {

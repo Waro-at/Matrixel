@@ -208,7 +208,7 @@ export function resolveModelProviderAndName(
         return { modelProvider: prefix, modelName: innerModel };
       }
     }
-    return { modelProvider: 'gemini', modelName: trimmedModel || 'gemini-3.1-flash-lite' };
+    return { modelProvider: 'gemini', modelName: trimmedModel };
   }
 
   if (profile.provider === 'ollama') {

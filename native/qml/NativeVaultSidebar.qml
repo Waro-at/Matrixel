@@ -14,7 +14,7 @@ MxSidebarPanelWindow {
     signal collapseRequested()
     signal chatSelected()
 
-    property string viewMode: "timeline"
+    property string viewMode: "folders"
 
     windowId: "chat-menu"
     windowTitle: I18n.t("sidebar.brand")
@@ -79,31 +79,56 @@ MxSidebarPanelWindow {
         anchors.fill: parent
         spacing: 8
 
-        // 1. Primärer Verlaufsbutton "+ Neuer Chat"
-        Rectangle {
-            Layout.fillWidth: true
-            height: 36
-            radius: Design.radiusButton
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: newBtnMa.containsMouse ? Qt.lighter(Design.btnPrimaryBg, 1.08) : Design.btnPrimaryBg }
-                GradientStop { position: 1.0; color: Design.btnPrimaryBgBottom }
+        // 1. Primärer Verlaufsbutton "+ Neuer Chat" + "⋮" (.json-Import wie im Browser)
+        RowLayout {
+            Layout.fillWidth: true; spacing: 5
+            Rectangle {
+                Layout.fillWidth: true; height: 36; radius: Design.radiusButton
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: newBtnMa.containsMouse ? Qt.lighter(Design.btnPrimaryBg, 1.08) : Design.btnPrimaryBg }
+                    GradientStop { position: 1.0; color: Design.btnPrimaryBgBottom }
+                }
+                border.width: 1; border.color: Design.activeItemBorder
+                RowLayout {
+                    anchors.centerIn: parent; spacing: 7
+                    Text { text: Design.icon("chat.newChat"); color: Design.btnPrimaryFg; font.pixelSize: 15; font.bold: true }
+                    Text { text: I18n.t("sidebar.newChat"); color: Design.btnPrimaryFg; font.family: Design.fontSans; font.pixelSize: 13; font.bold: true }
+                }
+                MouseArea {
+                    id: newBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: { AiEngine.createNewConversation(); sidebarWin.chatSelected(); }
+                }
             }
-            border.width: 1
-            border.color: Design.activeItemBorder
-
-            RowLayout {
-                anchors.centerIn: parent
-                spacing: 7
-                Text { text: Design.icon("chat.newChat"); color: Design.btnPrimaryFg; font.pixelSize: 15; font.bold: true }
-                Text { text: I18n.t("sidebar.newChat"); color: Design.btnPrimaryFg; font.family: Design.fontSans; font.pixelSize: 13; font.bold: true }
+            MxButton {
+                id: importMenuBtn; compact: false; variant: "soft"; iconText: "⋮"
+                tooltip: "Gesicherte Chat-Datei (.json) importieren"
+                onClicked: { importJsonPop.jsonCandidates = AiEngine.listImportableChatJsonFiles(); importJsonPop.toggleBelow(importMenuBtn); }
             }
-
-            MouseArea {
-                id: newBtnMa
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: { AiEngine.startWelcomeDraft(""); sidebarWin.chatSelected(); }
+            MxPopover {
+                id: importJsonPop; width: 290; padding: 8
+                property var jsonCandidates: []
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 4
+                    Text { text: "📥 Chat-Sicherung (.json) importieren"; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true }
+                    Text {
+                        visible: importJsonPop.jsonCandidates.length === 0
+                        Layout.fillWidth: true; wrapMode: Text.Wrap
+                        text: "Keine .json-Datei in ~/Downloads oder ~/Matrixel-Tresor gefunden."
+                        color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 11
+                    }
+                    Repeater {
+                        model: importJsonPop.jsonCandidates
+                        delegate: MxButton {
+                            Layout.fillWidth: true; compact: true; variant: "ghost"
+                            label: "📄 " + modelData.fileName + " (" + modelData.sizeKb + " KB)"
+                            onClicked: {
+                                var id = AiEngine.importConversationJson(modelData.filePath);
+                                importJsonPop.close();
+                                if (id.length > 0) sidebarWin.chatSelected();
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -166,8 +191,8 @@ MxSidebarPanelWindow {
 
                 Repeater {
                     model: [
-                        { id: "timeline", lbl: Design.icon("chat.timeline") + " " + I18n.t("sidebar.viewTimeline") },
                         { id: "folders",  lbl: Design.icon("chat.folderClosed") + " " + I18n.t("sidebar.viewFolders") },
+                        { id: "timeline", lbl: Design.icon("chat.timeline") + " " + I18n.t("sidebar.viewTimeline") },
                         { id: "archive",  lbl: Design.icon("chat.archive") + " " + I18n.t("sidebar.viewArchive")
                                                + (AiEngine.archivedChats.length > 0 ? " (" + AiEngine.archivedChats.length + ")" : "") }
                     ]
@@ -328,7 +353,7 @@ MxSidebarPanelWindow {
         property string targetFolder: ""
         property bool hasDefaultAi: false
 
-        contentItem: ColumnLayout {
+        ColumnLayout {
             id: fPopCol
             width: folderPopover.availableWidth
             spacing: 4

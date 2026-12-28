@@ -11,9 +11,13 @@ const SHELL_SPRACHEN = new Set(['bash', 'sh', 'shell', 'zsh', 'console']);
 const TERMINAL_TIMEOUT_OPTIONS: MxSelectOption[] = [
   { value: '300', label: '5 Minuten (300 s)', shortLabel: '5 Min' },
   { value: '900', label: '15 Minuten (900 s · Standard)', shortLabel: '15 Min' },
-  { value: '1800', label: '30 Minuten (1800 s)', shortLabel: '30 Min' },
-  { value: '3600', label: '60 Minuten (3600 s)', shortLabel: '60 Min' },
-  { value: '0', label: 'Ohne Limit (nur manuell Stopp)', shortLabel: '∞ Kein Limit' },
+  { value: '1800', label: '30 Minuten (1800 s · Maximum)', shortLabel: '30 Min' },
+];
+
+const TOOL_ROUNDS_OPTIONS: MxSelectOption[] = [
+  { value: '10', label: '10 KI-Runden (Sparsam)', shortLabel: '10 Rnd' },
+  { value: '25', label: '25 KI-Runden (Standard)', shortLabel: '25 Rnd' },
+  { value: '40', label: '40 KI-Runden (Maximum)', shortLabel: '40 Rnd' },
 ];
 
 export function istAusfuehrbareShellSprache(lang?: string): boolean {
@@ -185,7 +189,7 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
   const ziel = terminalBrueckeClient.ziel;
   const piSsh = terminalBrueckeClient.piSsh;
   const timeoutSek = terminalBrueckeClient.timeoutSekunden;
-  const timeoutKurz = timeoutSek === 0 ? '∞' : `${Math.round(timeoutSek / 60)}m`;
+  const timeoutKurz = `${Math.max(1, Math.round((timeoutSek || 900) / 60))}m`;
   const chatDauerOffen = terminalBrueckeClient.istChatAutopilotFreigegeben(terminalBrueckeClient.aktiverChatId);
   const einmalOffen = terminalBrueckeClient.istBlockEinmalFrei(blockKey);
   const schlossOffen = chatDauerOffen || einmalOffen;
@@ -296,7 +300,17 @@ export const ChatTerminalBrueckeBlock: React.FC<{ language?: string; code: strin
             leadingIcon={<Clock className="w-3 h-3" />}
             compact
             disabled={laeuft}
-            triggerTooltip="Maximale Laufzeit für Terminal-Befehle (jederzeit per Stopp abbrechbar)"
+            triggerTooltip="Maximale Laufzeit für Terminal-Befehle (max. 30 Min, jederzeit per Stopp abbrechbar)"
+          />
+          <MxSelect
+            value={String(terminalBrueckeClient.maxToolRunden)}
+            onChange={(val) => {
+              terminalBrueckeClient.maxToolRunden = Number(val);
+            }}
+            options={TOOL_ROUNDS_OPTIONS}
+            compact
+            disabled={laeuft}
+            triggerTooltip="Maximale KI-Werkzeug-Runden pro Anfrage (danach automatische deutsche Zusammenfassung)"
           />
         </div>
 

@@ -421,10 +421,29 @@ export function mapSupabaseUserToCloudUser(user: SupabaseAuthUser | null): Cloud
 export function buildSupabaseRoomCloudUser(roomId: string): CloudUser | null {
   const ownerId = formatSupabaseRoomOwnerId(roomId);
   if (!ownerId) return null;
+  let displayLabel = `Raum: ${roomId.trim()}`;
+  try {
+    const cfgUrl = (getSupabaseConfigInfo().url || '').trim().toLowerCase();
+    const isHeimV4 =
+      cfgUrl.length > 0 && !cfgUrl.includes('.supabase.co') && !cfgUrl.includes('.supabase.in');
+    if (isHeimV4) {
+      let syncUser = '';
+      if (typeof window !== 'undefined') {
+        const rawNet = window.localStorage.getItem('mx.net.connections.v1');
+        if (rawNet) {
+          const parsed = JSON.parse(rawNet) as { heimBenutzerName?: string };
+          syncUser = String(parsed.heimBenutzerName || '').trim().toLowerCase();
+        }
+      }
+      displayLabel = `👤 Konto: ${syncUser || 'walter'}`;
+    }
+  } catch {
+    // Fallback auf Raum-Label
+  }
   return {
     uid: ownerId,
     email: null,
-    displayName: `Raum: ${roomId.trim()}`,
+    displayName: displayLabel,
     emailVerified: true,
     provider: 'supabase-room',
     hasPasswordProvider: false,

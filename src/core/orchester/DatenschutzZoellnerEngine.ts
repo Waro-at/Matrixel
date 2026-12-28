@@ -78,6 +78,31 @@ export class DatenschutzZoellnerEngine {
       }
     );
 
+    // 1b) Private SSH-/PEM-Schlüsselblöcke
+    text = text.replace(
+      /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+      () => {
+        merke('api_schluessel', '[PRIVATE-KEY-GESCHÜTZT]');
+        return '[PRIVATE-KEY-GESCHÜTZT]';
+      }
+    );
+
+    // 1c) JWTs & explizite ENV-Secrets
+    text = text.replace(
+      /\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}\b/g,
+      () => {
+        merke('api_schluessel', '[TOKEN-GESCHÜTZT]');
+        return '[TOKEN-GESCHÜTZT]';
+      }
+    );
+    text = text.replace(
+      /\b(API_KEY|OPENAI_API_KEY|OPENROUTER_API_KEY|GEMINI_API_KEY|ANTHROPIC_API_KEY|SECRET|CLIENT_SECRET|PRIVATE_KEY|ACCESS_TOKEN)\s*([:=])\s*([^\s"']{8,})/gi,
+      (_m, k: string, sep: string) => {
+        merke('api_schluessel', '[GEHEIMNIS-GESCHÜTZT]');
+        return `${k}${sep}[GEHEIMNIS-GESCHÜTZT]`;
+      }
+    );
+
     // 2) API- & Secret-Keys (OpenAI, Google AIza, GitHub, Anthropic, Bearer JWT)
     text = text.replace(
       /\b(?:sk-(?:proj-|ant-|or-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{32,}|gh[pousr]_[A-Za-z0-9]{24,})\b/g,

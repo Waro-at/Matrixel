@@ -1,3 +1,4 @@
+import { getConfiguredMaxToolRounds, getToolLimitSynthesisPrompt, getToolLimitFallbackNotice } from '../../utils/terminalAutopilotTool';
 import { resolveNativeLiveGeminiCandidates } from './NativeCloudHelpers';
 // Matrixel Native Cloud — Gemini Direct SSE Streamer
 import { LOOKUP_KNOWLEDGE_GEMINI_DECLARATION } from '../../utils/knowledgeLookupTool';
@@ -95,10 +96,9 @@ export async function streamNativeGeminiChat(params: {
   );
   const hasCurrentPdf = currentPdfNames.length > 0;
   const hasCurrentImages = currentImageAttachments.length > 0;
-  const liveCandidates = await resolveNativeLiveGeminiCandidates(apiKey, Boolean(forceImage) || isDirectGeminiImageModel(initialRequestedModel) ? 'image' : 'chat', initialRequestedModel);
-  let model = liveCandidates[0] || initialRequestedModel;
-  if (model !== initialRequestedModel) {
-    callbacks.onModelChange?.(model);
+  const model = initialRequestedModel.trim().replace(/^gemini:/i, '').replace(/^models\//i, '');
+  if (!model) {
+    throw new Error('Kein Modell ausgewählt. Bitte wähle im Modell-Wähler ein aktives Modell oder einen Dirigenten aus.');
   }
   const isDirectImage = Boolean(forceImage) || isDirectGeminiImageModel(model);
 
@@ -209,7 +209,7 @@ export async function streamNativeGeminiChat(params: {
   const lastUserPromptText = lastUserMessage?.content ?? '';
 
   const termAutopilotActive = isTerminalAutopilotUnlocked(params.conversationId);
-  const maxToolRounds = termAutopilotActive ? 16 : 4;
+  const maxToolRounds = 25;
   try {
     for (let round = 0; round < maxToolRounds; round++) {
       if (signal.aborted) break;
@@ -557,7 +557,8 @@ export async function streamNativeGeminiChat(params: {
     }
 
     if (!accumulated.trim() && generatedImageCount === 0) {
-      throw new Error('Das Modell hat eine leere Antwort zurückgegeben.');
+      accumulated = getToolLimitFallbackNotice().trim();
+      callbacks.onToken(accumulated);
     }
 
     const durationMs = Math.max(1, Math.round(performance.now() - startTime));

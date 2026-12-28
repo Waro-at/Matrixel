@@ -1,3 +1,4 @@
+#include "ui/MxUiInspector.hpp"
 #include "os/MxLauflichtMagnet.hpp"
 #include "os/MxStageZoneNavigator.hpp"
 #include "window/MxWindowTypes.hpp"
@@ -93,7 +94,7 @@ int main(int argc, char* argv[]) {
     #ifdef MATRIXEL_NATIVE_VERSION
     app.setApplicationVersion(QStringLiteral(MATRIXEL_NATIVE_VERSION));
 #else
-    app.setApplicationVersion(QStringLiteral("2.41.2"));
+    app.setApplicationVersion(QStringLiteral("2.42.0"));
 #endif
 
     if (!qEnvironmentVariableIsEmpty("DISPLAY")) {
@@ -133,6 +134,20 @@ int main(int argc, char* argv[]) {
     mx::MxFileManager fileManager(&appLauncher);
     mx::MxNativeAiEngine aiEngine(&sqliteVault, &ptyTerminal);
     mx::MxModelSelectorBase::attachCatalog(aiEngine.catalog());
+    QObject::connect(&stageController, &mx::MxUmschichtungsController::securityChanged, &aiEngine, [&stageController, &aiEngine]() {
+        aiEngine.setTerminalUnlockedLive(stageController.terminalUnlocked());
+    });
+    QObject::connect(&aiEngine, &mx::MxNativeAiEngine::activeConversationChanged, &stageController, [&stageController]() {
+        stageController.setTerminalUnlocked(false);
+    });
+    QObject::connect(&aiEngine, &mx::MxNativeAiEngine::activeModelChanged, &stageController, [&stageController]() {
+        stageController.setTerminalUnlocked(false);
+    });
+    QObject::connect(&aiEngine, &mx::MxNativeAiEngine::generatingChanged, &stageController, [&stageController, &aiEngine]() {
+        if (!aiEngine.generating()) {
+            stageController.setTerminalUnlocked(false);
+        }
+    });
     mx::MxOrchesterAndZoellner orchester(&sqliteVault);
     mx::MxVoiceAndTigerente voiceTig(&sqliteVault);
     aiEngine.setOrchester(&orchester);
@@ -181,6 +196,8 @@ int main(int argc, char* argv[]) {
     QObject::connect(&notesAndSync, &mx::MxNotesAndSyncEngine::conversationImportedToVault,
                      &aiEngine, &mx::MxNativeAiEngine::reloadConversationsFromVault);
 
+    mx::MxUiInspector uiInspector(&stageController, &aiEngine);
+
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("mxmedia"), new mx::MxEaselMediaImageProvider());
     engine.addImageProvider(QStringLiteral("mxpattern"), new mx::MxPatternImageProvider());
@@ -219,6 +236,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("TrashBackup"), &trashBackup);
     engine.rootContext()->setContextProperty(QStringLiteral("I18n"), &sprachDienst);
     engine.rootContext()->setContextProperty(QStringLiteral("OsTools"), &osTools);
+    engine.rootContext()->setContextProperty(QStringLiteral("UiInspector"), &uiInspector);
 
     const QUrl url(QStringLiteral("qrc:/MainStage.qml"));
     QObject::connect(

@@ -1,3 +1,7 @@
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QStandardPaths>
+#include <QUrl>
 #include "easel/MxEaselEngine.hpp"
 #include "ai/MxNativeAiEngine.hpp"
 
@@ -20,19 +24,46 @@ MxEaselMediaImageProvider::MxEaselMediaImageProvider()
     : QQuickImageProvider(QQuickImageProvider::Image) {}
 
 QImage MxEaselMediaImageProvider::requestImage(const QString& id, QSize* size, const QSize& requestedSize) {
-    QString cleanId = id;
+    QString cleanId = QUrl::fromPercentEncoding(id.toUtf8());
     const int qIdx = cleanId.indexOf(QLatin1Char('?'));
     if (qIdx >= 0) cleanId = cleanId.left(qIdx);
+    if (cleanId.startsWith(QLatin1String("file://"))) cleanId = QUrl(cleanId).toLocalFile();
 
     const QString mediaBin = QDir::homePath() + QStringLiteral("/Matrixel-Tresor/local-vault/v2/media/") + cleanId + QStringLiteral(".bin");
     QImage img;
     if (QFile::exists(mediaBin)) {
         QFile f(mediaBin);
-        if (f.open(QIODevice::ReadOnly)) {
-            img.loadFromData(f.readAll());
-        }
+        if (f.open(QIODevice::ReadOnly)) img.loadFromData(f.readAll());
     } else if (QFile::exists(cleanId)) {
         img.load(cleanId);
+    } else if (!cleanId.startsWith(QLatin1Char('/')) && QFile::exists(QLatin1Char('/') + cleanId)) {
+        img.load(QLatin1Char('/') + cleanId);
+    } else {
+        // Fallback: direkt aus media_attachments in matrixel-chats.sqlite laden
+        const QString dbFile = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+            + QStringLiteral("/matrixel/matrixel-chats.sqlite");
+        if (QFile::exists(dbFile)) {
+            const QString conn = QStringLiteral("mx-img-prov");
+            {
+                QSqlDatabase db = QSqlDatabase::contains(conn) ? QSqlDatabase::database(conn) : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
+                if (!db.isOpen()) { db.setDatabaseName(dbFile); db.open(); }
+                if (db.isOpen()) {
+                    QSqlQuery mq(db);
+                    mq.prepare(QStringLiteral("SELECT data_b64, rel_path FROM media_attachments WHERE attachment_id = ? LIMIT 1;"));
+                    mq.addBindValue(cleanId);
+                    if (mq.exec() && mq.next()) {
+                        const QString rp = mq.value(1).toString().trimmed();
+                        if (!rp.isEmpty() && QFile::exists(rp)) img.load(rp);
+                        if (img.isNull()) {
+                            QString b64 = mq.value(0).toString().trimmed();
+                            const int cm = b64.indexOf(QLatin1Char(','));
+                            if (cm >= 0) b64 = b64.mid(cm + 1);
+                            img.loadFromData(QByteArray::fromBase64(b64.toUtf8()));
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (img.isNull()) {

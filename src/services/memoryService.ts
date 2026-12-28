@@ -14,6 +14,7 @@ import { getFirebaseAuthHeaders } from '../firebase';
 import { stripLeadingAssistantPrefixes } from '../constants/avatars';
 import { hasApiKey, isNativeApp } from './secureKeyStore';
 import { nativeCompressMemoryChunk, nativeRouteThinking } from './nativeCloudClient';
+import { MxBrowserTurnDiet } from './memory/MxBrowserTurnDiet';
 import {
   getCurrentAppLanguage,
   translateKey,
@@ -1306,7 +1307,7 @@ function selectProactiveRecallMessages(
 
   if (
     matchedIndices.size === 0 &&
-    (hasRecallCue || wantsFirstOccurrence || mentionsBlockKeyword || hasDirectBlockKeywordHit)
+    (hasRecallCue || wantsFirstOccurrence || mentionsBlockKeyword)
   ) {
     const wantsImage = /\b(bild|foto|screenshot|grafik|scan)\w*/i.test(cleanQuery);
     const wantsFile = /\b(datei|dokument|pdf|skript|code|tabelle|csv|json|yaml|txt|anhang)\w*/i.test(
@@ -1953,52 +1954,15 @@ export function buildMemoryPayload(
       sliceStart = Math.max(0, sliceStart - 1);
     }
     uncoveredMessages = realMessages.slice(sliceStart);
-  } else if (
-    sortedBlocks.length === 0 &&
-    !trimmedStyle &&
-    uncoveredMessages.length > windowSize + chunkSize * 2
-  ) {
-    // Stepped safety cap when compression cannot run (preserves local Ollama KV-cache across 'step' turns!)
-    const step = Math.max(4, chunkSize);
-    const rawExcess = Math.max(0, realMessages.length - (windowSize + step));
-    let sliceStart = Math.floor(rawExcess / step) * step;
-    if (sliceStart > 0 && realMessages[sliceStart]?.role === 'assistant') {
-      sliceStart = Math.max(0, sliceStart - 1);
-    }
-    uncoveredMessages = realMessages.slice(sliceStart);
   }
 
-  // Eiserne Token-Sicherheitsbremse gegen API-Kontext-Tod (> 1M Tokens HTTP 400):
-  // Hält das unkomprimierte Fenster unter ~680.000 Zeichen (~180k Tokens), bewahrt aber immer die neuesten Züge.
-  const MAX_UNCOVERED_CHARS_BUDGET = 680_000;
-  if (uncoveredMessages.length > 2) {
-    let charAcc = 0;
-    let cutStartIdx = uncoveredMessages.length;
-    for (let i = uncoveredMessages.length - 1; i >= 0; i--) {
-      const m = uncoveredMessages[i];
-      const attChars = (m.attachments ?? []).reduce((s, a) => s + (a.textContent?.length ?? 0), 0);
-      const msgChars = (m.content?.length ?? 0) + attChars + 120;
-      if (charAcc + msgChars > MAX_UNCOVERED_CHARS_BUDGET && uncoveredMessages.length - i >= 4) {
-        cutStartIdx = i + 1;
-        break;
-      }
-      charAcc += msgChars;
-    }
-    if (cutStartIdx < uncoveredMessages.length && cutStartIdx > 0) {
-      uncoveredMessages = uncoveredMessages.slice(cutStartIdx);
-    }
-  }
-
-  // Keep user-first turn alignment for Gemini contents
-  if (uncoveredMessages.length > 0 && uncoveredMessages[0].role === 'assistant') {
-    const firstIdxInReal = realMessages.findIndex((m) => m.id === uncoveredMessages[0].id);
-    if (firstIdxInReal > 0 && realMessages[firstIdxInReal - 1]?.role === 'user') {
-      uncoveredMessages = [realMessages[firstIdxInReal - 1], ...uncoveredMessages];
-    }
-
-
-
-  }
+  // C++-äquivalente 3-Ebenen-Diät (Kurzzeit-Fenster + Inline-Kürzung alter >3.800-Zeichen-Blöcke + 88k-Deckel)
+  uncoveredMessages = MxBrowserTurnDiet.prepareShortTermMessages(
+    uncoveredMessages,
+    realMessages,
+    windowSize,
+    chunkSize
+  );
 
   const uncoveredIds = new Set(uncoveredMessages.map((m) => m.id));
   const rawArchivedMessages = realMessages.filter(
@@ -2008,14 +1972,14 @@ export function buildMemoryPayload(
   );
   const exposedArchivedMessages = archiveAccessAllowed ? rawArchivedMessages : [];
 
-  // Favorit A (Perlenkette): Begrenze die in den System-Prompt injizierten Gedächtnis-Blöcke
+  // Favorit A + C++-Deckel: Neueste 12 Blöcke voll, ältere Epochen als kompaktes 190-Zeichen-Kapitelverzeichnis
   const userBlockLimit = getMemoryBlocksLimit();
-  const promptBlocks =
-    userBlockLimit === 'all'
-      ? sortedBlocks
-      : userBlockLimit === 0
-        ? []
-        : sortedBlocks.slice(-userBlockLimit);
+  const blockPartition = MxBrowserTurnDiet.partitionSummaryBlocks(
+    sortedBlocks,
+    userBlockLimit,
+    archiveAccessAllowed
+  );
+  const promptBlocks = blockPartition.fullBlocks;
 
 
 
@@ -2065,7 +2029,11 @@ export function buildMemoryPayload(
       lastUserMsg?.content ?? ''
     );
     if (recall.recalledMessages.length > 0 && uncoveredMessages.length > 0) {
-      const archiveSnippet = recall.recalledMessages.map((rm) => `[Archiv Msg #${rm.msgIndex ?? '?'} · ${rm.role === 'user' ? 'Nutzer' : 'KI'}]: ${(rm.content || '').trim()}`).join('\n\n');
+      const archiveSnippet = MxBrowserTurnDiet.clampRecalledSnippet(
+        recall.recalledMessages
+          .map((rm) => `[Archiv Msg #${rm.msgIndex ?? '?'} · ${rm.role === 'user' ? 'Nutzer' : 'KI'}]: ${(rm.content || '').trim()}`)
+          .join('\n\n')
+      );
       const lastIdx = uncoveredMessages.length - 1;
       finalApiMessages = uncoveredMessages.map((m, idx) => idx === lastIdx && m.role === 'user' ? { ...m, content: `${m.content}\n\n---\n[Automatisch beigezogener Archiv-Kontext:]\n${archiveSnippet}` } : m);
       recalledNotice = recall.recalledNotice;
@@ -2081,6 +2049,16 @@ export function buildMemoryPayload(
     sections.push(translateKey(lang, 'memory.payloadHeader'));
     if (trimmedStyle) {
       sections.push(translateKey(lang, 'memory.profileHeader'), trimmedStyle);
+    }
+    if (blockPartition.olderChapterLines.length > 0) {
+      sections.push(
+        `[Ältere Kapitel-Übersicht (${blockPartition.olderChapterLines.length} komprimierte Früh-Blöcke – Details per Archiv-Abruf):]`,
+        blockPartition.olderChapterLines.join('\n')
+      );
+    } else if (blockPartition.hiddenOlderCount > 0) {
+      sections.push(
+        `[${blockPartition.hiddenOlderCount} ältere Gedächtnis-Blöcke ausgeblendet (📖 Tiefe Erinnerung aktivieren für Kapitel-Index).]`
+      );
     }
     if (promptBlocks.length > 0) {
       sections.push(

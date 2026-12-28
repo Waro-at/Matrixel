@@ -116,14 +116,15 @@ Flow {
 
     // Vorlage-/Hintergrundbild ein-/ausblenden (Ebene 1 Sichtbarkeit schnell schalten)
     Rectangle {
+        id: bgToggleRect
         readonly property bool bgVis: !sketchArea || sketchArea.layer0Visible
         height: 28; width: bgRow.implicitWidth + 14; radius: 9
-        color: bgVis ? "#FFFFFF" : "#FEE2E2"
-        border.color: bgVis ? "#CBD5E1" : "#EF4444"; border.width: 1
+        color: bgToggleRect.bgVis ? "#FFFFFF" : "#FEE2E2"
+        border.color: bgToggleRect.bgVis ? "#CBD5E1" : "#EF4444"; border.width: 1
         Row {
             id: bgRow; anchors.centerIn: parent; spacing: 5
-            MxVectorIcon { shape: bgVis ? "eye" : "close"; width: 13; height: 13; strokeColor: bgVis ? "#334155" : "#B91C1C"; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: bgVis ? "Bild an" : "Bild aus"; color: bgVis ? "#334155" : "#991B1B"; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
+            MxVectorIcon { shape: bgToggleRect.bgVis ? "eye" : "close"; width: 13; height: 13; strokeColor: bgToggleRect.bgVis ? "#334155" : "#B91C1C"; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: bgToggleRect.bgVis ? "Bild an" : "Bild aus"; color: bgToggleRect.bgVis ? "#334155" : "#991B1B"; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
         }
         MouseArea {
             anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -135,11 +136,12 @@ Flow {
 
     // Gedanken-Notizbuch
     Rectangle {
-        readonly property bool gdAct: studioRoot && studioRoot.gedankenOpen
+        id: gdToggleRect
+        readonly property bool gdAct: Boolean(studioRoot && studioRoot.gedankenOpen)
         height: 28; width: gdTxt.implicitWidth + 14; radius: 9
-        color: gdAct ? "#FEF3C7" : "#FFFFFF"
-        border.color: gdAct ? "#D97706" : "#CBD5E1"; border.width: 1
-        Text { id: gdTxt; anchors.centerIn: parent; text: "Gedanken"; color: "#1E293B"; font.pixelSize: 11; font.bold: gdAct }
+        color: gdToggleRect.gdAct ? "#FEF3C7" : "#FFFFFF"
+        border.color: gdToggleRect.gdAct ? "#D97706" : "#CBD5E1"; border.width: 1
+        Text { id: gdTxt; anchors.centerIn: parent; text: "Gedanken"; color: "#1E293B"; font.pixelSize: 11; font.bold: gdToggleRect.gdAct }
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (studioRoot) studioRoot.gedankenOpen = !studioRoot.gedankenOpen }
     }
 }

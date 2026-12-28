@@ -105,7 +105,7 @@ export const MxSelect: React.FC<MxSelectProps> = ({
               onChange={setQuery}
               placeholder="Suchen…"
               withSearchIcon
-              autoFocus
+              autoFocus={typeof window !== 'undefined' ? !window.matchMedia?.('(pointer: coarse)').matches : true}
             />
           )}
           <div

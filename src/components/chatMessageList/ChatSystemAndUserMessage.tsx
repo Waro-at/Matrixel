@@ -94,13 +94,13 @@ export const ChatSystemAndUserMessage: React.FC<ChatSystemAndUserMessageProps> =
 }) => {
           if (msg.type === 'system_notice') {
             const isP2PNotice =
-              msg.id.startsWith('n-p2p-') ||
-              msg.content.startsWith('🟢') ||
-              msg.content.startsWith('🔴');
+              (msg.id ?? '').startsWith('n-p2p-') ||
+              (msg.content ?? '').startsWith('🟢') ||
+              (msg.content ?? '').startsWith('🔴');
             if (simpleMode && !isP2PNotice) return null;
             const isP2PDisconnectNotice =
               isP2PNotice &&
-              (msg.content.startsWith('🔴') ||
+              ((msg.content ?? '').startsWith('🔴') ||
                 /beendet|getrennt|unterbrochen|abgebrochen|verloren|fehler|disconnected|lost|error/i.test(
                   msg.content
                 ));

@@ -66,8 +66,16 @@ export class MxSqliteChatUpserter {
         }
       } else {
         const keepIds = new Set(incomingMsgs.map((m) => m.id));
+        const explicitDelSet = new Set(explicitDeletedIds);
+        const maxIncomingTs = incomingMsgs.reduce((mx, m) => Math.max(mx, Number(m?.createdAt || 0)), 0);
         for (const em of existingFlat) {
           if (!keepIds.has(em.id)) {
+            const emTs = Number(em.createdAt || 0);
+            // Schutz gegen Überschreiben neuerer Parallel-Nachrichten (z. B. aus C++ oder Heim-Sync):
+            if (!explicitDelSet.has(em.id) && maxIncomingTs > 0 && emTs > maxIncomingTs + 1000) {
+              if (!deletedInDb.has(em.id)) mergedById.set(em.id, em);
+              continue;
+            }
             db.prepare('UPDATE user_messages SET deleted_at_ms = ?, updated_at_ms = ? WHERE message_id = ?').run(now, now, em.id);
             db.prepare('UPDATE ai_messages SET deleted_at_ms = ?, updated_at_ms = ? WHERE message_id = ?').run(now, now, em.id);
             db.prepare('UPDATE status_reports SET deleted_at_ms = ?, updated_at_ms = ? WHERE report_id = ?').run(now, now, em.id);
@@ -345,7 +353,12 @@ export class MxSqliteChatUpserter {
       const sb = mem.summaryBlocks[i];
       const summaryText = String(sb?.text ?? sb?.summary ?? '').trim();
       if (!summaryText) continue;
-      const kbId = sb.id ? `${chatId}::${sb.id}` : `kb-${chatId}-${i + 1}`;
+      const rawSbId = String(sb.id || '').trim();
+      const kbId = rawSbId
+        ? rawSbId.startsWith('kb-') || rawSbId.startsWith(`${chatId}::`)
+          ? rawSbId
+          : `${chatId}::${rawSbId}`
+        : `kb-${chatId}-${i + 1}`;
       const ts = Number(sb.updatedAt || sb.createdAt || now);
       const covered =
         typeof sb.fromMsgIndex === 'number' && typeof sb.toMsgIndex === 'number'

@@ -246,9 +246,12 @@ export function registerSpellcheckRoutes(app: Express): void {
     });
 
   const fetchLanguageToolSuggestions = async (
-    word: string,
-    ltLang: string
+    _word: string,
+    _ltLang: string
   ): Promise<string[] | null> => {
+    return null;
+  };
+  const _disabledUpstreamLanguageTool = async (word: string, ltLang: string): Promise<string[] | null> => {
     try {
       const form = new URLSearchParams();
       form.set('text', word);

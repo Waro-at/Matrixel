@@ -3,90 +3,32 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "components"
 import "chat"
+import "chat/ChatMarkdownSplitter.js" as MdSplit
 
 MxCard {
     id: chatRoot
     property bool sidebarVisible: true
     property bool embeddedInSnapDock: false
+    readonly property int minimumComfortableHeight: Math.max(224, Math.ceil(composerBar.implicitHeight) + (embeddedInSnapDock ? 88 : 124))
     property string staffeleiImagePath: ""
+
     signal openModelSelectorRequested()
     signal openFilePickerRequested()
     signal openSketchRequested()
 
-    function appendToPrompt(txt) {
-        composerBar.appendToPrompt(txt);
-    }
-
-    // Zerlegt Prosa-Abschnitte zusätzlich in Markdown-Textblöcke & echte Matrixel-Tabellen
-    function sanitizeProseSegment(raw) {
-        if (!raw) return "";
-        return String(raw)
-            .replace(/background(-color)?\s*:\s*[^;"']+;?/gi, "")
-            .replace(/bgcolor\s*=\s*["'][^"']*["']/gi, "")
-            .replace(/color\s*:\s*#(000|000000|111|222|333)\b;?/gi, "");
-    }
-
-    function splitTablesFromProse(proseText, outList) {
-        var lines = proseText.split("\n");
-        var curProse = [];
-        var i = 0;
-        while (i < lines.length) {
-            var line = lines[i].trim();
-            var nextLine = (i + 1 < lines.length) ? lines[i + 1].trim() : "";
-            var isTblHdr = line.startsWith("|") && line.endsWith("|") && line.length > 2;
-            var isTblSep = nextLine.startsWith("|") && nextLine.indexOf("---") !== -1;
-
-            if (isTblHdr && isTblSep) {
-                if (curProse.length > 0) {
-                    var flushed = curProse.join("\n").trim();
-                    if (flushed.length > 0) outList.push({ kind: "prose", content: flushed, lang: "", headers: [], rows: [] });
-                    curProse = [];
-                }
-                var hdrCells = line.slice(1, -1).split("|").map(function(c) { return c.trim(); });
-                var tblRows = [];
-                i += 2;
-                while (i < lines.length) {
-                    var rLine = lines[i].trim();
-                    if (!(rLine.startsWith("|") && rLine.endsWith("|"))) break;
-                    tblRows.push(rLine.slice(1, -1).split("|").map(function(c) { return c.trim(); }));
-                    i++;
-                }
-                outList.push({ kind: "table", content: "", lang: "", headers: hdrCells, rows: tblRows });
-                continue;
-            }
-            curProse.push(lines[i]);
-            i++;
-        }
-        if (curProse.length > 0) {
-            var tailProse = curProse.join("\n").trim();
-            if (tailProse.length > 0) outList.push({ kind: "prose", content: tailProse, lang: "", headers: [], rows: [] });
-        }
-    }
-
-    // Zerlegt KI-Antworten in Codeblöcke (MxCodeBlock), Tabellen (MxMarkdownTable) & GPU-Markdown
-    function splitMarkdownBlocks(rawText) {
-        var text = rawText || "";
-        var parts = [];
-        var regex = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
-        var lastIdx = 0;
-        var match;
-        while ((match = regex.exec(text)) !== null) {
-            if (match.index > lastIdx) {
-                splitTablesFromProse(text.slice(lastIdx, match.index), parts);
-            }
-            parts.push({ kind: "code", lang: match[1] || "bash", content: match[2].replace(/\n$/, ""), headers: [], rows: [] });
-            lastIdx = regex.lastIndex;
-        }
-        if (lastIdx < text.length) {
-            splitTablesFromProse(text.slice(lastIdx), parts);
-        }
-        if (parts.length === 0) parts.push({ kind: "prose", content: text, lang: "", headers: [], rows: [] });
-        return parts;
-    }
+    function cleanAssistantDisplayContent(rawText) { return MdSplit.cleanAssistantDisplayContent(rawText); }
+    function extractEmbeddedThinking(rawText, explicitReasoning) { return MdSplit.extractEmbeddedThinking(rawText, explicitReasoning); }
+    function sanitizeProseSegment(raw) { return MdSplit.sanitizeProseSegment(raw); }
+    function splitMarkdownBlocks(rawText) { return MdSplit.splitMarkdownBlocks(rawText); }
+    function appendToPrompt(txt) { composerBar.appendToPrompt(txt); }
 
     Connections {
         target: VoiceTig
         function onTranscriptReady(txt) { chatRoot.appendToPrompt(txt); }
+    }
+    Connections {
+        target: UiInspector
+        function onSnippetPicked(txt) { chatRoot.appendToPrompt(txt); }
     }
 
     Connections {
@@ -103,19 +45,13 @@ MxCard {
         target: AiEngine
         function onJumpToMessageRequested(msgIdx) {
             if (msgIdx >= 0 && msgIdx < msgList.count) {
+                pearlRail.stickToBottom = false;
                 msgList.positionViewAtIndex(msgIdx, ListView.Center);
             }
         }
         function onInsertStarterPromptRequested(pTxt) {
             AiEngine.sendPrompt(pTxt);
-        }
-        function onStreamChunkArrived() {
-            if (msgList.atYEnd || msgList.contentHeight <= msgList.height + 180) {
-                msgList.positionViewAtEnd();
-            }
-        }
-        function onActiveConversationChanged() {
-            Qt.callLater(function() { msgList.positionViewAtEnd(); });
+            pearlRail.jumpToAbsoluteEnd();
         }
         function onAssistantReplyCompleted(cleanTxt) {
             if (AiEngine.autoReadAloud && cleanTxt.length > 0) VoiceTig.speakText(cleanTxt);
@@ -141,10 +77,18 @@ MxCard {
             onCollapseRequested: chatRoot.sidebarVisible = false
         }
 
-        ColumnLayout {
+        Item {
+            id: rightChatColumnHost
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 8
+
+            ColumnLayout {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: composerBar.top
+                anchors.bottomMargin: 8
+                spacing: 8
 
             RowLayout {
                 visible: !chatRoot.embeddedInSnapDock
@@ -170,8 +114,6 @@ MxCard {
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
-
-
             }
 
             // Optionales 0-€-Orchester-Zweitmeinungs-Banner
@@ -236,15 +178,27 @@ MxCard {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumHeight: 28
+                Layout.preferredHeight: 1
                 spacing: 6
 
                 ListView {
                     id: msgList
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    Layout.minimumHeight: 28
                     clip: true
                     spacing: 10
+                    boundsBehavior: Flickable.StopAtBounds
                     model: AiEngine.messages
+                    footer: Item {
+                        width: 1
+                        height: Math.round(76 * SettingsEngine.uiScale)
+                    }
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AsNeeded
+                        minimumSize: 0.06
+                    }
 
                     MxCard {
                         visible: msgList.count === 0
@@ -282,203 +236,231 @@ MxCard {
                         width: msgList.width
                         readonly property bool isNotice: model.role === "notice"
                         readonly property bool isUser: model.role === "user"
-                        readonly property var blocks: isNotice ? [] : chatRoot.splitMarkdownBlocks(model.content)
+                        readonly property bool isTerminalLog: isUser && String(model.content || "").trim().indexOf("[Terminal ") === 0
+                        readonly property string cleanText: isUser ? String(model.content || "") : chatRoot.cleanAssistantDisplayContent(model.content)
+                        readonly property string mergedThoughts: isUser ? "" : chatRoot.extractEmbeddedThinking(model.content, model.reasoning)
+                        readonly property bool isLiveGenerating: !isUser && !isNotice && AiEngine.generating && (index === msgList.count - 1)
                         property bool showThoughts: false
-                        height: isNotice ? noticePill.implicitHeight : bubbleCard.implicitHeight
+                        height: isNotice ? noticePill.implicitHeight : corridorBox.implicitHeight
 
-                        ChatStatusNoticePill {
-                            id: noticePill
-                            visible: msgRow.isNotice
-                            width: msgRow.width
-                            noticeText: model.content
-                            noticeKind: model.modelLabel
+                        ListModel { id: segModel }
+
+                        function syncSegModel() {
+                            var parts = (isNotice || isTerminalLog || cleanText.length === 0)
+                                        ? [] : chatRoot.splitMarkdownBlocks(cleanText);
+                            var common = Math.min(segModel.count, parts.length);
+                            for (var i = 0; i < common; ++i) {
+                                var p = parts[i];
+                                var hj = p.kind === "table" ? JSON.stringify(p.headers || []) : "";
+                                var rj = p.kind === "table" ? JSON.stringify(p.rows || []) : "";
+                                var cur = segModel.get(i);
+                                if (cur.kind !== p.kind) segModel.setProperty(i, "kind", p.kind);
+                                if (cur.lang !== (p.lang || "")) segModel.setProperty(i, "lang", p.lang || "");
+                                if (cur.content !== (p.content || "")) segModel.setProperty(i, "content", p.content || "");
+                                if (cur.headersJson !== hj) segModel.setProperty(i, "headersJson", hj);
+                                if (cur.rowsJson !== rj) segModel.setProperty(i, "rowsJson", rj);
+                            }
+                            for (var j = common; j < parts.length; ++j) {
+                                var np = parts[j];
+                                segModel.append({
+                                    kind: np.kind,
+                                    lang: np.lang || "",
+                                    content: np.content || "",
+                                    headersJson: np.kind === "table" ? JSON.stringify(np.headers || []) : "",
+                                    rowsJson: np.kind === "table" ? JSON.stringify(np.rows || []) : ""
+                                });
+                            }
+                            if (segModel.count > parts.length) {
+                                segModel.remove(parts.length, segModel.count - parts.length);
+                            }
                         }
 
-                        MxCard {
-                            id: bubbleCard
-                            visible: !msgRow.isNotice
-                            width: Math.min(msgRow.width * 0.92, 920)
-                            anchors.right: msgRow.isUser ? parent.right : undefined
-                            anchors.left: msgRow.isUser ? undefined : parent.left
-                            tintRole: msgRow.isUser ? "emerald" : "none"
-                            surfaceRole: !msgRow.isUser
-                            padding: 11
+                        onCleanTextChanged: syncSegModel()
+                        onIsNoticeChanged: syncSegModel()
+                        onIsTerminalLogChanged: syncSegModel()
+                        Component.onCompleted: syncSegModel()
 
-                            ColumnLayout {
+                        Item {
+                            id: corridorBox
+                            width: Math.min(msgRow.width - 12, 840)
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            implicitHeight: msgRow.isTerminalLog ? termCapsule.implicitHeight : bubbleCard.implicitHeight
+
+                            ChatTerminalLogCapsule {
+                                id: termCapsule
+                                visible: msgRow.isTerminalLog
                                 width: parent.width
-                                spacing: 7
+                                rawContent: msgRow.cleanText
+                            }
 
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 5
+                            MxCard {
+                                id: bubbleCard
+                                visible: !msgRow.isNotice && !msgRow.isTerminalLog
+                                width: msgRow.isUser ? Math.min(parent.width * 0.84, 640) : parent.width
+                                anchors.right: msgRow.isUser ? parent.right : undefined
+                                anchors.left: msgRow.isUser ? undefined : parent.left
+                                tintRole: msgRow.isUser ? "emerald" : "none"
+                                surfaceRole: !msgRow.isUser
+                                padding: msgRow.isUser ? 11 : 14
 
-                                    Text {
-                                        text: msgRow.isUser
-                                              ? (SettingsEngine.activeUserIcon + " " + SettingsEngine.activeUserLabel)
-                                              : ("🤖 " + (model.modelLabel.length > 0 ? model.modelLabel : AiEngine.activeModelLabel)
-                                                 + (model.durationLabel.length > 0 ? " · ⏱ " + model.durationLabel : ""))
-                                        color: msgRow.isUser ? Design.accent : Design.textMuted
-                                        font.family: Design.fontSans
-                                        font.pixelSize: 11
-                                        font.bold: true
-                                        elide: Text.ElideRight
+                                ColumnLayout {
+                                    width: parent.width
+                                    spacing: 8
+
+                                    RowLayout {
                                         Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Text {
+                                            text: msgRow.isUser
+                                                  ? (SettingsEngine.activeUserIcon + " " + SettingsEngine.activeUserLabel)
+                                                  : ("🤖 " + (model.modelLabel.length > 0 ? model.modelLabel : AiEngine.activeModelLabel)
+                                                     + (model.durationLabel.length > 0 ? " · ⏱ " + model.durationLabel : ""))
+                                            color: msgRow.isUser ? Design.accent : Design.textMuted
+                                            font.family: Design.fontSans
+                                            font.pixelSize: 11
+                                            font.bold: true
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+
+                                        MxButton {
+                                            visible: !msgRow.isUser && msgRow.mergedThoughts.length > 0
+                                            compact: true
+                                            variant: "soft"
+                                            iconText: "🧠"
+                                            text: (msgRow.showThoughts || (msgRow.isLiveGenerating && msgRow.cleanText.length === 0)) ? "Denken ▴" : "Denken ▾"
+                                            tooltip: "Deutsches Denk-Protokoll ein-/ausklappen"
+                                            onClicked: msgRow.showThoughts = !msgRow.showThoughts
+                                        }
                                     }
 
-                                    MxButton {
-                                        visible: !msgRow.isUser && model.reasoning.length > 0
-                                        compact: true
-                                        variant: "soft"
-                                        iconText: "🧠"
-                                        text: msgRow.showThoughts ? "Denken ▴" : "Denken ▾"
-                                        tooltip: "Deutsches Denk-Protokoll ein-/ausklappen"
-                                        onClicked: msgRow.showThoughts = !msgRow.showThoughts
+                                    // Live-Status & faltbarer Denk-Block (ruhig gekapselt, damit beim 1. Antwortwort kein 300px-Kollaps entsteht!)
+                                    MxCard {
+                                        id: thinkCard
+                                        readonly property bool compactLivePreview: !msgRow.showThoughts && msgRow.isLiveGenerating && msgRow.cleanText.length === 0
+                                        visible: !msgRow.isUser && ((msgRow.mergedThoughts.length > 0 && (msgRow.showThoughts || compactLivePreview))
+                                                 || compactLivePreview)
+                                        Layout.fillWidth: true
+                                        Layout.maximumHeight: compactLivePreview ? 96 : 16000
+                                        implicitHeight: compactLivePreview
+                                                        ? Math.min(96, thinkEdit.implicitHeight + 16)
+                                                        : (thinkEdit.implicitHeight + 16)
+                                        tintRole: "violet"
+                                        padding: 8
+
+                                        Flickable {
+                                            anchors.fill: parent
+                                            clip: true
+                                            contentWidth: width
+                                            contentHeight: thinkEdit.implicitHeight
+                                            contentY: thinkCard.compactLivePreview ? Math.max(0, contentHeight - height) : contentY
+                                            interactive: !thinkCard.compactLivePreview
+
+                                            TextEdit {
+                                                id: thinkEdit
+                                                width: (parent && parent.width > 80) ? parent.width : Math.max(220, msgRow.width - 88)
+                                                readOnly: true
+                                                selectByMouse: !thinkCard.compactLivePreview
+                                                wrapMode: TextEdit.Wrap
+                                                text: msgRow.mergedThoughts.length > 0
+                                                      ? ("💭 " + msgRow.mergedThoughts)
+                                                      : "⏳ Verbindet über IPv4 & denkt nach …"
+                                                color: Design.textMuted
+                                                font.family: Design.fontSans
+                                                font.pixelSize: 12
+                                            }
+                                        }
                                     }
 
-                                    MxButton {
-                                        visible: !msgRow.isUser
-                                        compact: true
-                                        variant: "ghost"
-                                        iconText: "🤝"
-                                        tooltip: "Lokale 0-€-Zweitmeinung vom KI-Orchester einholen"
-                                        onClicked: {
+                                    ChatMessageFooterAndMedia {
+                                        Layout.fillWidth: true
+                                        aboveProse: true
+                                        boardReceipt: model.boardReceipt || ""
+                                        imagePath: model.imagePath || ""
+                                        imagePaths: model.imagePaths || []
+                                        onOpenStaffeleiRequested: function(p) { chatRoot.staffeleiImagePath = p; }
+                                    }
+
+                                    // Gerenderte Blöcke: Persistentes ListModel (0 Loader-Abriss beim Streaming -> 0 Schluckauf!)
+                                    Repeater {
+                                        model: segModel
+                                        delegate: Loader {
+                                            Layout.fillWidth: true
+                                            readonly property string segKind: model.kind
+                                            readonly property string segContent: model.content
+                                            readonly property string segLang: model.lang
+                                            readonly property var segHeaders: (model.headersJson && model.headersJson.length > 2) ? JSON.parse(model.headersJson) : []
+                                            readonly property var segRows: (model.rowsJson && model.rowsJson.length > 2) ? JSON.parse(model.rowsJson) : []
+                                            sourceComponent: segKind === "code" ? codeComp
+                                                           : (segKind === "table" ? tableComp : proseComp)
+                                        }
+                                    }
+
+                                    ChatMessageFooterAndMedia {
+                                        visible: !msgRow.isLiveGenerating || msgRow.cleanText.length > 0
+                                        Layout.fillWidth: true
+                                        aboveProse: false
+                                        isUser: msgRow.isUser
+                                        msgId: model.msgId || ""
+                                        contentText: msgRow.cleanText
+                                        timeLabel: model.timeLabel || ""
+                                        modelLabel: model.modelLabel || ""
+                                        tokenStats: model.tokenStats || ""
+                                        tokPerSec: model.tokPerSec || ""
+                                        durationSec: model.durationSec || ""
+                                        onSecondOpinionRequested: function(txt) {
                                             secondOpinionBanner.replyText = "";
                                             secondOpinionBanner.waitingReply = true;
                                             Orchester.delegateScoreSheet("baumeister",
-                                                "Prüfe diese KI-Antwort kritisch und ergänze in 4 kurzen Stichpunkten auf Deutsch mögliche Verbesserungen oder Tipps:",
-                                                model.content);
+                                                "Prüfe diese Antwort kritisch in 4 Stichpunkten auf Deutsch:", txt);
                                         }
-                                    }
-
-                                    MxButton {
-                                        compact: true
-                                        variant: "ghost"
-                                        iconText: "📋"
-                                        tooltip: "Nachricht in die Zwischenablage kopieren"
-                                        onClicked: AiEngine.copyToClipboard(model.content)
-                                    }
-
-                                    MxButton {
-                                        visible: !msgRow.isUser
-                                        compact: true
-                                        variant: VoiceTig.speaking ? "danger" : "ghost"
-                                        iconText: VoiceTig.speaking ? "⏹" : "🔊"
-                                        tooltip: "Antwort vorlesen / stoppen"
-                                        onClicked: VoiceTig.speakText(model.content)
-                                    }
-
-                                    MxButton {
-                                        visible: !msgRow.isUser
-                                        compact: true
-                                        variant: "ghost"
-                                        iconText: "📄"
-                                        tooltip: "Antwort als farbiges DIN-A4-PDF in ~/Matrixel-Heimat/Dokumente speichern"
-                                        onClicked: {
-                                            var saved = DocExporter.exportDocument(AiEngine.activeConversationTitle, model.content, "pdf", Design.accent.toString());
-                                            StageCtrl.showOsToast("📄 DIN-A4-PDF erstellt: " + saved);
-                                        }
-                                    }
-
-                                    MxButton {
-                                        compact: true
-                                        variant: "ghost"
-                                        iconText: "✂️"
-                                        tooltip: "Chat bis genau hierher ohne Alt-Ballast abspalten"
-                                        onClicked: {
-                                            AiEngine.splitChatUpTo(model.msgId);
-                                            StageCtrl.showOsToast("✂️ Frischer Zweig-Chat bis zu dieser Nachricht abgespalten!");
-                                        }
-                                    }
-                                }
-
-                                // Faltbarer Denk-Block
-                                MxCard {
-                                    visible: model.reasoning.length > 0 && msgRow.showThoughts
-                                    Layout.fillWidth: true
-                                    tintRole: "violet"
-                                    padding: 8
-
-                                    TextEdit {
-                                        width: parent.width
-                                        readOnly: true
-                                        selectByMouse: true
-                                        wrapMode: TextEdit.Wrap
-                                        text: "💭 " + model.reasoning
-                                        color: Design.textMuted
-                                        font.family: Design.fontSans
-                                        font.pixelSize: 11
-                                    }
-                                }
-
-                                ChatMessageFooterAndMedia {
-                                    Layout.fillWidth: true
-                                    aboveProse: true
-                                    boardReceipt: model.boardReceipt || ""
-                                    imagePath: model.imagePath || ""
-                                    onOpenStaffeleiRequested: function(p) { chatRoot.staffeleiImagePath = p; }
-                                }
-
-                                // Gerenderte Blöcke: Markdown-Prosa, Tabellen & interaktive Codeblöcke
-                                Repeater {
-                                    model: msgRow.blocks
-                                    delegate: Loader {
-                                        Layout.fillWidth: true
-                                        property var seg: modelData
-                                        sourceComponent: modelData.kind === "code" ? codeComp
-                                                       : (modelData.kind === "table" ? tableComp : proseComp)
-                                    }
-                                }
-
-                                ChatMessageFooterAndMedia {
-                                    Layout.fillWidth: true
-                                    aboveProse: false
-                                    isUser: msgRow.isUser
-                                    msgId: model.msgId || ""
-                                    contentText: model.content || ""
-                                    timeLabel: model.timeLabel || ""
-                                    modelLabel: model.modelLabel || ""
-                                    tokenStats: model.tokenStats || ""
-                                    tokPerSec: model.tokPerSec || ""
-                                    durationSec: model.durationSec || ""
-                                    onSecondOpinionRequested: function(txt) {
-                                        secondOpinionBanner.replyText = "";
-                                        secondOpinionBanner.waitingReply = true;
-                                        Orchester.delegateScoreSheet("baumeister",
-                                            "Prüfe diese Antwort kritisch in 4 Stichpunkten auf Deutsch:", txt);
                                     }
                                 }
                             }
                         }
 
+                        ChatStatusNoticePill {
+                            id: noticePill
+                            visible: msgRow.isNotice
+                            width: Math.min(msgRow.width - 12, 840)
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            noticeText: model.content
+                            noticeKind: model.modelLabel
+                        }
+
                         Component {
                             id: proseComp
                             TextEdit {
+                                width: (parent && parent.width > 80) ? parent.width : Math.max(220, msgRow.width - 72)
                                 readOnly: true
                                 selectByMouse: true
                                 textFormat: TextEdit.MarkdownText
                                 wrapMode: TextEdit.Wrap
-                                text: chatRoot.sanitizeProseSegment(seg.content)
+                                text: chatRoot.sanitizeProseSegment(segContent)
                                 color: Design.textPrimary
                                 selectionColor: Design.selectionBg
                                 selectedTextColor: Design.selectionFg
                                 font.family: Design.fontSans
-                                font.pixelSize: Math.round(13 * SettingsEngine.uiScale)
+                                font.pixelSize: Math.round((msgRow.isUser ? 13.5 : 14.5) * SettingsEngine.uiScale)
                             }
                         }
 
                         Component {
                             id: tableComp
                             MxMarkdownTable {
-                                headers: seg.headers
-                                rows: seg.rows
+                                width: (parent && parent.width > 80) ? parent.width : Math.max(220, msgRow.width - 72)
+                                headers: segHeaders
+                                rows: segRows
                             }
                         }
 
                         Component {
                             id: codeComp
                             MxCodeBlock {
-                                language: seg.lang
-                                codeText: seg.content
+                                width: (parent && parent.width > 80) ? parent.width : Math.max(220, msgRow.width - 72)
+                                language: segLang
+                                codeText: segContent
                                 ptyUnlocked: StageCtrl.terminalUnlocked
                                 onCopyRequested: function(c) { AiEngine.copyToClipboard(c); }
                                 onRunInPtyRequested: function(c) { AiEngine.executeSnippetInPty(c, StageCtrl.terminalUnlocked); }
@@ -493,6 +475,7 @@ MxCard {
 
                 // EINHEITLICHE RECHTE PERLEN- & NAVIGATIONSSÄULE (0 Überlappungen!)
                 ChatPearlRail {
+                    id: pearlRail
                     visible: msgList.count > 0
                     Layout.fillHeight: true
                     Layout.topMargin: 8
@@ -502,13 +485,24 @@ MxCard {
                 }
             }
 
+            }
+
             ChatComposerPanel {
                 id: composerBar
-                Layout.fillWidth: true
+                onPromptSubmitted: Qt.callLater(pearlRail.jumpToAbsoluteEnd)
+                compactDock: chatRoot.embeddedInSnapDock
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Math.min(composerBar.implicitHeight, Math.max(124, rightChatColumnHost.height - 44))
                 onOpenModelSelectorRequested: chatRoot.openModelSelectorRequested()
                 onOpenFilePickerRequested: chatRoot.openFilePickerRequested()
                 onOpenSketchRequested: chatRoot.openSketchRequested()
-                onOpenMemoryRequested: DesktopGrid.spawnCapsule("memory", "KI-Gedächtnis", "🧠", "", false)
+                onOpenStaffeleiRequested: function(p) { chatRoot.staffeleiImagePath = p; }
+                onOpenMemoryRequested: {
+                    if (!StageCtrl.chatSheetCollapsed && StageCtrl.chatSnapRatio > 0.58) StageCtrl.chatSnapRatio = 0.45;
+                    DesktopGrid.spawnCapsule("memory", "KI-Gedächtnis", "🧠", "", false);
+                }
                 onOpenArchiveRequested: {
                     AiEngine.sidebarViewMode = "archive";
                     DesktopGrid.summonOrToggleChatMenuLeft();
@@ -517,59 +511,8 @@ MxCard {
         }
     }
 
-    // 🖼️ STAFFELEI-LEUCHTTISCH-VOLLANSICHT FÜR CHAT-BILDER
-    Rectangle {
-        visible: chatRoot.staffeleiImagePath.length > 0
-        anchors.fill: parent
-        z: 90
-        color: Qt.rgba(0.03, 0.05, 0.08, 0.88)
-        radius: Design.radiusCard
-
-        MouseArea { anchors.fill: parent; onClicked: chatRoot.staffeleiImagePath = "" }
-
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 14
-            spacing: 10
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Text {
-                    Layout.fillWidth: true
-                    text: "🖼️ Staffelei: " + chatRoot.staffeleiImagePath.split("/").pop()
-                    color: "#FFFFFF"
-                    font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Bold
-                    elide: Text.ElideMiddle
-                }
-                MxButton {
-                    compact: true; variant: "primary"; label: "✏️ Ins Skizzenbrett"
-                    onClicked: {
-                        var p = chatRoot.staffeleiImagePath;
-                        chatRoot.staffeleiImagePath = "";
-                        SketchStudio.importBackgroundImage(p);
-                        DesktopGrid.spawnCapsule("sketch", "Skizzen-Brett", "🎨", "", false);
-                    }
-                }
-                MxButton {
-                    compact: true; variant: "secondary"; label: "⬇️ Speichern"
-                    onClicked: {
-                        var dst = AiEngine.saveChatImageToPictures(chatRoot.staffeleiImagePath);
-                        StageCtrl.showOsToast("💾 Bild gespeichert: " + dst);
-                    }
-                }
-                MxButton {
-                    compact: true; variant: "danger"; label: "✕ Schließen"
-                    onClicked: chatRoot.staffeleiImagePath = ""
-                }
-            }
-
-            Image {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                fillMode: Image.PreserveAspectFit
-                source: chatRoot.staffeleiImagePath.length > 0 ? ("file://" + chatRoot.staffeleiImagePath) : ""
-            }
-        }
+    ChatStaffeleiOverlay {
+        imagePath: chatRoot.staffeleiImagePath
+        onCloseRequested: chatRoot.staffeleiImagePath = ""
     }
 }

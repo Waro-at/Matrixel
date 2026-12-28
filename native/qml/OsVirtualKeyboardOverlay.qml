@@ -6,9 +6,8 @@ import "components"
 Rectangle {
     id: vkRoot
     visible: OsTools.virtualKeyboardVisible
-    anchors.horizontalCenter: parent.horizontalCenter
-    anchors.bottom: parent.bottom
-    anchors.bottomMargin: 12
+    x: parent ? Math.round((parent.width - width) / 2) : 40
+    y: parent ? (parent.height - height - 12) : 400
     width: Math.min((parent ? parent.width : 800) - 40, 820)
     height: 218
     z: 940

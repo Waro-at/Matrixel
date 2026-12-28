@@ -1,3 +1,4 @@
+import { defaultKiStimmbuchClient } from '../../core/orchester/KiStimmbuchClient';
 export type TerminalZiel = 'local' | 'pi-ssh';
 
 export interface TerminalLaufErgebnis {
@@ -75,16 +76,40 @@ export class TerminalBrueckeClient {
   }
 
   public get timeoutSekunden(): number {
-    const raw = localStorage.getItem('mx.termBridge.timeoutSec');
-    if (raw === null) return 900;
+    const wa = defaultKiStimmbuchClient.gibDaten().werkzeugAgent;
+    const stdSek = wa.standardTerminalTimeoutSek;
+    const maxSek = wa.maxTerminalTimeoutSek;
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('mx.termBridge.timeoutSec') : null;
+    if (raw === null) return stdSek;
     const n = Number(raw);
-    if (!Number.isFinite(n) || n < 0) return 900;
-    return n === 0 ? 0 : Math.min(7200, Math.max(30, Math.round(n)));
+    if (!Number.isFinite(n) || n <= 0) return stdSek;
+    return Math.min(maxSek, Math.max(30, Math.round(n)));
   }
 
   public set timeoutSekunden(sek: number) {
-    const clean = sek <= 0 ? 0 : Math.min(7200, Math.max(30, Math.round(sek)));
-    localStorage.setItem('mx.termBridge.timeoutSec', String(clean));
+    const wa = defaultKiStimmbuchClient.gibDaten().werkzeugAgent;
+    const clean = sek <= 0 ? wa.standardTerminalTimeoutSek : Math.min(wa.maxTerminalTimeoutSek, Math.max(30, Math.round(sek)));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('mx.termBridge.timeoutSec', String(clean));
+    }
+    this.benachrichtige();
+  }
+
+  public get maxToolRunden(): number {
+    const wa = defaultKiStimmbuchClient.gibDaten().werkzeugAgent;
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('mx.termBridge.maxToolRounds') : null;
+    if (raw === null) return wa.standardMaxRunden;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return wa.standardMaxRunden;
+    return Math.min(wa.maxErlaubteRunden, Math.max(3, Math.round(n)));
+  }
+
+  public set maxToolRunden(runden: number) {
+    const wa = defaultKiStimmbuchClient.gibDaten().werkzeugAgent;
+    const clean = Math.min(wa.maxErlaubteRunden, Math.max(3, Math.round(runden || wa.standardMaxRunden)));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('mx.termBridge.maxToolRounds', String(clean));
+    }
     this.benachrichtige();
   }
 
@@ -163,17 +188,7 @@ export class TerminalBrueckeClient {
         localStorage.removeItem('mx.termBridge.unlocked');
       }
       if (typeof sessionStorage !== 'undefined') {
-        const raw = sessionStorage.getItem(TerminalBrueckeClient.AUTOPILOT_SESSION_KEY);
-        if (raw) {
-          const ids = JSON.parse(raw);
-          if (Array.isArray(ids)) {
-            for (const id of ids) {
-              if (typeof id === 'string' && id.trim()) {
-                this.freigegebeneAutopilotChats.add(id);
-              }
-            }
-          }
-        }
+        sessionStorage.removeItem(TerminalBrueckeClient.AUTOPILOT_SESSION_KEY);
       }
     } catch {}
   }

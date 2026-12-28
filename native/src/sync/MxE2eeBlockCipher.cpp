@@ -263,13 +263,22 @@ QStringList MxE2eeBlockCipher::loadLocalKeyCandidates(bool preferSharedFirst) {
         const QString pUser = ko.value(QStringLiteral("MX_E2EE_PERSONAL_") + user).toString();
         const QString pGen = ko.value(QStringLiteral("MX_E2EE_PERSONAL_KEY")).toString();
         const QString shared = ko.value(QStringLiteral("MX_E2EE_SHARED_KEY")).toString();
+        QStringList extraPersonal;
+        for (auto it = ko.begin(); it != ko.end(); ++it) {
+            if (it.key().startsWith(QStringLiteral("MX_E2EE_PERSONAL_")) &&
+                it.key() != QStringLiteral("MX_E2EE_PERSONAL_KEY")) {
+                extraPersonal.append(it.value().toString());
+            }
+        }
         if (preferSharedFirst) {
             pushUnique(shared);
-            pushUnique(pUser);
             pushUnique(pGen);
+            pushUnique(pUser);
+            for (const QString& ep : extraPersonal) pushUnique(ep);
         } else {
-            pushUnique(pUser);
             pushUnique(pGen);
+            pushUnique(pUser);
+            for (const QString& ep : extraPersonal) pushUnique(ep);
             pushUnique(shared);
         }
     }

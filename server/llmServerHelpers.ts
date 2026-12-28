@@ -2,7 +2,7 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type { FunctionDeclaration } from '@google/genai';
 import { syncLocalEnvFromFile, hasConfiguredEnvKey } from './envAndAuth.ts';
 
-const VERALTETE_ODER_INTERNE_GEMINI_IDS = /^(gemini-1\.|gemini-2\.0|gemini-pro$|gemini-4-(hydrogen|argon|neon|carbon)$|gemini-nano-banana-2\.1$|gemini-3\.1-flash-lite-image$|gemini-3\.8-)/i;
+const VERALTETE_ODER_INTERNE_GEMINI_IDS = /^(gemini-1\.|gemini-2\.0|gemini-pro$|gemini-nano-banana-2\.1$|gemini-3\.1-flash-lite-image$|gemini-3\.8-)/i;
 
 export function isDirectGeminiImageModel(rawModel: unknown): boolean {
   if (typeof rawModel !== 'string') return false;

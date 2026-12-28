@@ -30,7 +30,8 @@ MxUmschichtungsController::MxUmschichtungsController(MxSqliteVault* vault, QObje
         if (m_focusMode != 0 && m_focusMode != 1 && m_focusMode != 4) m_focusMode = 0;
         m_atelierTabOpen = (m_vault->getSetting(QStringLiteral("ui.atelierTabOpen"), QStringLiteral("1")) == QStringLiteral("1"));
         m_sidebarOpen = (m_vault->getSetting(QStringLiteral("ui.sidebarOpen"), QStringLiteral("1")) == QStringLiteral("1"));
-        m_terminalUnlocked = (m_vault->getSetting(QStringLiteral("sec.terminalUnlocked"), QStringLiteral("1")) == QStringLiteral("1"));
+        m_terminalUnlocked = false;
+        m_vault->setSetting(QStringLiteral("sec.terminalUnlocked"), QStringLiteral("0"));
     }
 }
 
@@ -161,7 +162,7 @@ void MxUmschichtungsController::setKiLockRightColumn(bool locked) {
 void MxUmschichtungsController::setTerminalUnlocked(bool unlocked) {
     if (m_terminalUnlocked == unlocked) return;
     m_terminalUnlocked = unlocked;
-    if (m_vault) m_vault->setSetting(QStringLiteral("sec.terminalUnlocked"), m_terminalUnlocked ? QStringLiteral("1") : QStringLiteral("0"));
+    if (m_vault && !m_terminalUnlocked) m_vault->setSetting(QStringLiteral("sec.terminalUnlocked"), QStringLiteral("0"));
     emit securityChanged();
 }
 

@@ -56,6 +56,29 @@ QString MxOrchesterAndZoellner::scrubPromptForCloud(const QString& input) {
     QString out = input;
     int hits = 0;
 
+    // 0. Private SSH-/PEM-Schlüsselblöcke
+    static const QRegularExpression pemRe(
+        QStringLiteral("-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"));
+    if (pemRe.match(out).hasMatch()) {
+        out.replace(pemRe, QStringLiteral("[PRIVATE-KEY-GESCHÜTZT]"));
+        ++hits;
+    }
+
+    // 0b. JWTs & explizite ENV-Secrets
+    static const QRegularExpression jwtRe(
+        QStringLiteral("\\beyJ[A-Za-z0-9_\\-]{15,}\\.[A-Za-z0-9_\\-]{15,}\\.[A-Za-z0-9_\\-]{10,}\\b"));
+    if (jwtRe.match(out).hasMatch()) {
+        out.replace(jwtRe, QStringLiteral("[TOKEN-GESCHÜTZT]"));
+        ++hits;
+    }
+    static const QRegularExpression envSecRe(
+        QStringLiteral("\\b(API_KEY|OPENAI_API_KEY|OPENROUTER_API_KEY|GEMINI_API_KEY|ANTHROPIC_API_KEY|SECRET|CLIENT_SECRET|PRIVATE_KEY|ACCESS_TOKEN)\\s*([:=])\\s*([^\\s\"']{8,})"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (envSecRe.match(out).hasMatch()) {
+        out.replace(envSecRe, QStringLiteral("\\1\\2[GEHEIMNIS-GESCHÜTZT]"));
+        ++hits;
+    }
+
     // 1. API-Keys & geheime Tokens (OpenAI/OpenRouter sk-..., Google AIza..., GitHub ghp_...)
     static const QRegularExpression keyRe(
         QStringLiteral("\\b(sk-[A-Za-z0-9_\\-]{20,}|AIza[0-9A-Za-z_\\-]{30,}|ghp_[A-Za-z0-9]{25,}|xox[baprs]-[A-Za-z0-9\\-]{20,})\\b"));

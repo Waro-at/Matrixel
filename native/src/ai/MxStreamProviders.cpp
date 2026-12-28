@@ -1,7 +1,9 @@
 #include "../vault/MxTrueTimeEngine.hpp"
 #include "ai/MxStreamProviders.hpp"
 
+#include <QAbstractSocket>
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkRequest>
@@ -13,10 +15,234 @@ IMxStreamProvider::IMxStreamProvider(QNetworkAccessManager* net, QObject* parent
     : QObject(parent)
     , m_net(net) {}
 
-void IMxStreamProvider::abort() {
-    if (m_reply) m_reply->abort();
+IMxStreamProvider::~IMxStreamProvider() {
+    abort();
 }
+void IMxStreamProvider::abort() {
+    m_streamDoneEmitted = true;
+    if (m_ipv4Timer) {
+        m_ipv4Timer->stop();
+        m_ipv4Timer->deleteLater();
+        m_ipv4Timer = nullptr;
+    }
+    if (m_sslSock) {
+        m_sslSock->disconnect(this);
+        m_sslSock->abort();
+        m_sslSock->deleteLater();
+        m_sslSock = nullptr;
+    }
+    if (m_reply) {
+        m_reply->disconnect(this);
+        m_reply->abort();
+        m_reply->deleteLater();
+        m_reply = nullptr;
+    }
+}
+void IMxStreamProvider::postHttpsSseIpv4First(
+    const QUrl& url,
+    const std::vector<std::pair<QByteArray, QByteArray>>& extraHeaders,
+    const QByteArray& jsonBody) {
+    m_lineBuffer.clear();
+    m_errorSample.clear();
+    m_rawSockBuf.clear();
+    m_ssePayloadBuf.clear();
+    m_headersParsed = false;
+    m_isChunked = false;
+    m_streamDoneEmitted = false;
+    m_httpStatus = 0;
 
+    if (url.scheme().toLower() != QLatin1String("https")) {
+        QNetworkRequest netReq(url);
+        netReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        for (const auto& kv : extraHeaders) netReq.setRawHeader(kv.first, kv.second);
+        attachReplyHandlers(m_net->post(netReq, jsonBody));
+        return;
+    }
+
+    auto* sock = new QSslSocket(this);
+    m_sslSock = sock;
+    auto* timer = new QTimer(this);
+    timer->setSingleShot(true);
+    m_ipv4Timer = timer;
+    const qint64 reqMonoStart = MxTrueTimeEngine::monotonicNowMs();
+
+    auto fallbackToQnam = [this, url, extraHeaders, jsonBody]() {
+        if (m_streamDoneEmitted || m_headersParsed) return;
+        if (m_ipv4Timer) { m_ipv4Timer->stop(); m_ipv4Timer->deleteLater(); m_ipv4Timer = nullptr; }
+        if (m_sslSock) {
+            m_sslSock->disconnect(this);
+            m_sslSock->abort();
+            m_sslSock->deleteLater();
+            m_sslSock = nullptr;
+        }
+        QNetworkRequest netReq(url);
+        netReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        for (const auto& kv : extraHeaders) netReq.setRawHeader(kv.first, kv.second);
+        attachReplyHandlers(m_net->post(netReq, jsonBody));
+    };
+
+    connect(timer, &QTimer::timeout, this, fallbackToQnam);
+    timer->start(3500);
+
+    connect(sock, &QSslSocket::encrypted, this, [this, sock, url, extraHeaders, jsonBody]() {
+        if (m_ipv4Timer) { m_ipv4Timer->stop(); m_ipv4Timer->deleteLater(); m_ipv4Timer = nullptr; }
+        QByteArray path = url.path(QUrl::FullyEncoded).toUtf8();
+        if (path.isEmpty()) path = "/";
+        if (url.hasQuery()) path += "?" + url.query(QUrl::FullyEncoded).toUtf8();
+
+        QByteArray reqBytes = "POST " + path + " HTTP/1.1\r\n";
+        reqBytes += "Host: " + url.host().toUtf8() + "\r\n";
+        reqBytes += "Content-Type: application/json\r\n";
+        reqBytes += "Accept: text/event-stream\r\n";
+        reqBytes += "Connection: close\r\n";
+        reqBytes += "Content-Length: " + QByteArray::number(jsonBody.size()) + "\r\n";
+        for (const auto& kv : extraHeaders) {
+            reqBytes += kv.first + ": " + kv.second + "\r\n";
+        }
+        reqBytes += "\r\n";
+        sock->write(reqBytes);
+        sock->write(jsonBody);
+        sock->flush();
+    });
+
+    auto drainPayloadLines = [this](bool flushRemainder) {
+        int nl = -1;
+        while ((nl = m_ssePayloadBuf.indexOf('\n')) >= 0) {
+            const QByteArray line = m_ssePayloadBuf.left(nl).trimmed();
+            m_ssePayloadBuf.remove(0, nl + 1);
+            if (!line.isEmpty() && m_httpStatus >= 200 && m_httpStatus < 300) parseLine(line);
+        }
+        if (flushRemainder && !m_ssePayloadBuf.trimmed().isEmpty()) {
+            if (m_httpStatus >= 200 && m_httpStatus < 300) parseLine(m_ssePayloadBuf.trimmed());
+            m_ssePayloadBuf.clear();
+        }
+    };
+
+    auto pumpSocketBytes = [this, sock, reqMonoStart, drainPayloadLines]() {
+        if (!sock) return;
+        const QByteArray fresh = sock->readAll();
+        if (fresh.isEmpty()) return;
+        m_rawSockBuf.append(fresh);
+
+        if (!m_headersParsed) {
+            const int hdrEnd = m_rawSockBuf.indexOf("\r\n\r\n");
+            if (hdrEnd < 0) return;
+            const QByteArray hdrBlock = m_rawSockBuf.left(hdrEnd);
+            m_rawSockBuf.remove(0, hdrEnd + 4);
+            m_headersParsed = true;
+
+            const QList<QByteArray> hdrLines = hdrBlock.split('\n');
+            if (!hdrLines.isEmpty()) {
+                const QList<QByteArray> parts = hdrLines.first().trimmed().split(' ');
+                if (parts.size() >= 2) m_httpStatus = parts[1].toInt();
+            }
+            for (int i = 1; i < hdrLines.size(); ++i) {
+                const QByteArray hl = hdrLines[i].trimmed();
+                const int colon = hl.indexOf(':');
+                if (colon <= 0) continue;
+                const QByteArray k = hl.left(colon).trimmed().toLower();
+                const QByteArray v = hl.mid(colon + 1).trimmed();
+                if (k == "transfer-encoding" && v.toLower().contains("chunked")) m_isChunked = true;
+                if (k == "date" && !v.isEmpty()) {
+                    const qint64 rtt = std::max<qint64>(0, MxTrueTimeEngine::monotonicNowMs() - reqMonoStart);
+                    MxTrueTimeEngine::instance().observeHttpDateHeader(v, rtt);
+                }
+            }
+        }
+
+        if (m_isChunked) {
+            while (true) {
+                const int crlf = m_rawSockBuf.indexOf("\r\n");
+                if (crlf < 0) break;
+                if (crlf == 0) { m_rawSockBuf.remove(0, 2); continue; }
+                QByteArray sizeHex = m_rawSockBuf.left(crlf).trimmed();
+                const int semi = sizeHex.indexOf(';');
+                if (semi >= 0) sizeHex = sizeHex.left(semi).trimmed();
+                bool ok = false;
+                const int chunkLen = sizeHex.toInt(&ok, 16);
+                if (!ok || chunkLen < 0) { m_rawSockBuf.remove(0, crlf + 2); continue; }
+                if (chunkLen == 0) {
+                    if (m_rawSockBuf.size() >= crlf + 4) m_rawSockBuf.remove(0, crlf + 4);
+                    break;
+                }
+                if (m_rawSockBuf.size() < crlf + 2 + chunkLen + 2) break;
+                const QByteArray chunkData = m_rawSockBuf.mid(crlf + 2, chunkLen);
+                m_rawSockBuf.remove(0, crlf + 2 + chunkLen + 2);
+                if (m_errorSample.size() < 1024) m_errorSample.append(chunkData.left(1024 - m_errorSample.size()));
+                m_ssePayloadBuf.append(chunkData);
+            }
+        } else {
+            if (m_errorSample.size() < 1024) m_errorSample.append(m_rawSockBuf.left(1024 - m_errorSample.size()));
+            m_ssePayloadBuf.append(m_rawSockBuf);
+            m_rawSockBuf.clear();
+        }
+        drainPayloadLines(false);
+    };
+
+    connect(sock, &QSslSocket::readyRead, this, pumpSocketBytes);
+
+    auto finishSslStream = [this, sock, pumpSocketBytes, drainPayloadLines, fallbackToQnam]() {
+        if (m_streamDoneEmitted) return;
+        if (!m_headersParsed) {
+            fallbackToQnam();
+            return;
+        }
+        pumpSocketBytes();
+        drainPayloadLines(true);
+        m_streamDoneEmitted = true;
+
+        QString err;
+        if (m_httpStatus < 200 || m_httpStatus >= 300) {
+            QString detail;
+            const QJsonObject errJson = QJsonDocument::fromJson(m_errorSample).object();
+            if (errJson.contains(QStringLiteral("error"))) {
+                const QJsonValue ev = errJson.value(QStringLiteral("error"));
+                detail = ev.isObject() ? ev.toObject().value(QStringLiteral("message")).toString() : ev.toString();
+            }
+            if (detail.isEmpty() && !m_errorSample.trimmed().isEmpty()) {
+                detail = QString::fromUtf8(m_errorSample.trimmed().left(280));
+            }
+            err = QStringLiteral("HTTP %1").arg(m_httpStatus);
+            if (!detail.isEmpty()) err += QStringLiteral(": ") + detail;
+        }
+        if (m_sslSock) {
+            m_sslSock->disconnect(this);
+            m_sslSock->deleteLater();
+            m_sslSock = nullptr;
+        }
+        if (err.isEmpty() && !m_pendingToolCalls.empty()) {
+            const auto calls = std::move(m_pendingToolCalls);
+            m_pendingToolCalls.clear();
+            emit toolCallsRequested(calls);
+            return;
+        }
+        emit streamFinished(err);
+    };
+
+    connect(sock, &QSslSocket::disconnected, this, finishSslStream);
+    connect(sock, &QAbstractSocket::errorOccurred, this, [this, sock, finishSslStream, fallbackToQnam](QAbstractSocket::SocketError se) {
+        if (m_streamDoneEmitted) return;
+        if (!m_headersParsed) {
+            fallbackToQnam();
+            return;
+        }
+        if (se == QAbstractSocket::RemoteHostClosedError) {
+            finishSslStream();
+            return;
+        }
+        m_streamDoneEmitted = true;
+        const QString err = sock ? sock->errorString() : QStringLiteral("Netzwerkfehler");
+        if (m_sslSock) {
+            m_sslSock->disconnect(this);
+            m_sslSock->deleteLater();
+            m_sslSock = nullptr;
+        }
+        emit streamFinished(err);
+    });
+
+    const quint16 port = static_cast<quint16>(url.port(443));
+    sock->connectToHostEncrypted(url.host(), port, QIODevice::ReadWrite, QAbstractSocket::IPv4Protocol);
+}
 void IMxStreamProvider::attachReplyHandlers(QNetworkReply* reply) {
     m_reply = reply;
     m_lineBuffer.clear();
@@ -34,9 +260,7 @@ void IMxStreamProvider::attachReplyHandlers(QNetworkReply* reply) {
     connect(reply, &QNetworkReply::readyRead, this, [this]() {
         if (!m_reply) return;
         const QByteArray chunk = m_reply->readAll();
-        if (m_errorSample.size() < 1024) {
-            m_errorSample.append(chunk.left(1024 - m_errorSample.size()));
-        }
+        if (m_errorSample.size() < 1024) m_errorSample.append(chunk.left(1024 - m_errorSample.size()));
         m_lineBuffer.append(chunk);
         int nl = -1;
         while ((nl = m_lineBuffer.indexOf('\n')) >= 0) {
@@ -55,9 +279,7 @@ void IMxStreamProvider::attachReplyHandlers(QNetworkReply* reply) {
         if (m_reply && m_reply->error() != QNetworkReply::NoError
             && m_reply->error() != QNetworkReply::OperationCanceledError) {
             const QByteArray rest = m_reply->readAll();
-            if (m_errorSample.size() < 1024 && !rest.isEmpty()) {
-                m_errorSample.append(rest.left(1024 - m_errorSample.size()));
-            }
+            if (m_errorSample.size() < 1024 && !rest.isEmpty()) m_errorSample.append(rest.left(1024 - m_errorSample.size()));
             const int httpCode = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             QString detail;
             const QJsonObject errJson = QJsonDocument::fromJson(m_errorSample).object();
@@ -74,6 +296,12 @@ void IMxStreamProvider::attachReplyHandlers(QNetworkReply* reply) {
         if (m_reply) {
             m_reply->deleteLater();
             m_reply = nullptr;
+        }
+        if (err.isEmpty() && !m_pendingToolCalls.empty()) {
+            const auto calls = std::move(m_pendingToolCalls);
+            m_pendingToolCalls.clear();
+            emit toolCallsRequested(calls);
+            return;
         }
         emit streamFinished(err);
     });
@@ -92,12 +320,17 @@ void MxOllamaStreamProvider::startStream(const StreamTurnRequest& req) {
     for (int i = std::max(0, n - 18); i < n; ++i) {
         const auto& hRow = req.history[static_cast<std::size_t>(i)];
         if (hRow.role != QLatin1String("user") && hRow.role != QLatin1String("assistant")) continue;
+        if (hRow.content.trimmed().isEmpty() && i < n - 1) continue;
         QJsonObject o;
-        o.insert(QStringLiteral("role"), req.history[static_cast<std::size_t>(i)].role);
-        o.insert(QStringLiteral("content"), req.history[static_cast<std::size_t>(i)].content);
-        if (i == n - 1 && !req.visionBase64.isEmpty()) {
+        o.insert(QStringLiteral("role"), hRow.role);
+        o.insert(QStringLiteral("content"), hRow.content);
+        if (i == n - 1 && (!req.visionItems.empty() || (!req.visionItems.empty() || !req.visionBase64.isEmpty()))) {
             QJsonArray imgs;
-            imgs.append(QString::fromLatin1(req.visionBase64));
+            if (!req.visionItems.empty()) {
+                for (const auto& vi : req.visionItems) if (!vi.base64Data.isEmpty()) imgs.append(QString::fromLatin1(vi.base64Data));
+            } else {
+                imgs.append(QString::fromLatin1(req.visionBase64));
+            }
             o.insert(QStringLiteral("images"), imgs);
         }
         msgs.append(o);
@@ -112,93 +345,138 @@ void MxOllamaStreamProvider::startStream(const StreamTurnRequest& req) {
     netReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     attachReplyHandlers(m_net->post(netReq, QJsonDocument(payload).toJson(QJsonDocument::Compact)));
 }
-
 void MxOllamaStreamProvider::parseLine(const QByteArray& line) {
-    const QJsonObject obj = QJsonDocument::fromJson(line).object();
-    const QJsonObject msgObj = obj.value(QStringLiteral("message")).toObject();
-    QString chunk = msgObj.value(QStringLiteral("content")).toString();
-    const QString explicitThink = msgObj.value(QStringLiteral("thinking")).toString();
-    if (!explicitThink.isEmpty()) emit deltaReceived(QString(), explicitThink);
-    if (chunk.isEmpty()) return;
+    const QJsonObject root = QJsonDocument::fromJson(line).object();
+    const QJsonObject msgObj = root.value(QStringLiteral("message")).toObject();
+    QString content = msgObj.value(QStringLiteral("content")).toString();
+    const QString explThinking = msgObj.value(QStringLiteral("thinking")).toString();
+    if (!explThinking.isEmpty()) emit deltaReceived(QString(), explThinking);
+    if (content.isEmpty()) return;
 
-    if (chunk.contains(QStringLiteral("<think>"))) {
-        m_insideThinkTag = true;
-        chunk.replace(QStringLiteral("<think>"), QString());
-    }
-    if (m_insideThinkTag) {
-        const int endIdx = chunk.indexOf(QStringLiteral("</think>"));
-        if (endIdx >= 0) {
-            const QString rPart = chunk.left(endIdx);
-            const QString cPart = chunk.mid(endIdx + 8);
-            m_insideThinkTag = false;
-            emit deltaReceived(cPart, rPart);
+    QString outText;
+    QString outThink;
+    int pos = 0;
+    while (pos < content.size()) {
+        if (!m_insideThinkTag) {
+            const int idx = content.indexOf(QStringLiteral("<think>"), pos);
+            if (idx < 0) { outText += content.mid(pos); break; }
+            outText += content.mid(pos, idx - pos);
+            m_insideThinkTag = true;
+            pos = idx + 7;
         } else {
-            emit deltaReceived(QString(), chunk);
+            const int idx = content.indexOf(QStringLiteral("</think>"), pos);
+            if (idx < 0) { outThink += content.mid(pos); break; }
+            outThink += content.mid(pos, idx - pos);
+            m_insideThinkTag = false;
+            pos = idx + 8;
         }
-    } else {
-        emit deltaReceived(chunk, QString());
     }
+    if (!outText.isEmpty() || !outThink.isEmpty()) emit deltaReceived(outText, outThink);
 }
 
-// ─── 2) OPENROUTER HTTPS SSE (Multimodal Vision + Capability Reasoning) ──────
-void MxOpenRouterStreamProvider::startStream(const StreamTurnRequest& req) {
-    QJsonArray msgs;
-    QJsonObject sysObj;
-    sysObj.insert(QStringLiteral("role"), QStringLiteral("system"));
-    sysObj.insert(QStringLiteral("content"), req.systemPrompt);
-    msgs.append(sysObj);
+QString sanitizeHistoryTextForProvider(const QString& raw, bool isAssistant) {
+    if (!isAssistant) return raw.trimmed();
+    QString s = raw;
+    static const QRegularExpression reStrip(
+        QStringLiteral("<(?:think|thinking_ampel|board_receipt|board_action|memory_db_action|os_action|personal_os_action|recall_archive)>[\\s\\S]*?</(?:think|thinking_ampel|board_receipt|board_action|memory_db_action|os_action|personal_os_action|recall_archive)>"));
+    s.remove(reStrip);
+    return s.trimmed();
+}
+
+// ─── 3) GEMINI DIREKT HTTPS SSE (IPv4-First + Live-Thinking + Rollen-Schutz) ─
+void MxGeminiStreamProvider::startStream(const StreamTurnRequest& req) {
+    QJsonArray contents;
+    QString lastRole;
+    QJsonArray accParts;
+
+    auto flushTurn = [&]() {
+        if (!lastRole.isEmpty() && !accParts.isEmpty()) {
+            QJsonObject item;
+            item.insert(QStringLiteral("role"), lastRole);
+            item.insert(QStringLiteral("parts"), accParts);
+            contents.append(item);
+        }
+        accParts = QJsonArray{};
+    };
 
     const int n = static_cast<int>(req.history.size());
     for (int i = std::max(0, n - 22); i < n; ++i) {
         const auto& row = req.history[static_cast<std::size_t>(i)];
         if (row.role != QLatin1String("user") && row.role != QLatin1String("assistant")) continue;
-        QJsonObject o;
-        o.insert(QStringLiteral("role"), row.role);
-        if (i == n - 1 && row.role == QStringLiteral("user") && !req.visionBase64.isEmpty()) {
-            QJsonArray contentArr;
-            QJsonObject txtPart;
-            txtPart.insert(QStringLiteral("type"), QStringLiteral("text"));
-            txtPart.insert(QStringLiteral("text"), row.content);
-            contentArr.append(txtPart);
+        const bool hasVis = (i == n - 1 && row.role == QStringLiteral("user") && (!req.visionItems.empty() || !req.visionBase64.isEmpty()));
+        const QString cleanTxt = sanitizeHistoryTextForProvider(row.content, row.role == QLatin1String("assistant"));
+        if (cleanTxt.isEmpty() && !hasVis) continue;
 
-            QJsonObject imgUrlObj;
-            imgUrlObj.insert(QStringLiteral("url"),
-                QStringLiteral("data:") + req.visionMimeType + QStringLiteral(";base64,") + QString::fromLatin1(req.visionBase64));
-            QJsonObject imgPart;
-            imgPart.insert(QStringLiteral("type"), QStringLiteral("image_url"));
-            imgPart.insert(QStringLiteral("image_url"), imgUrlObj);
-            contentArr.append(imgPart);
-            o.insert(QStringLiteral("content"), contentArr);
-        } else {
-            o.insert(QStringLiteral("content"), row.content);
+        const QString gemRole = (row.role == QStringLiteral("assistant")) ? QStringLiteral("model") : QStringLiteral("user");
+        if (contents.isEmpty() && lastRole.isEmpty() && gemRole == QLatin1String("model")) continue;
+        if (gemRole != lastRole) {
+            flushTurn();
+            lastRole = gemRole;
         }
-        msgs.append(o);
+        if (!cleanTxt.isEmpty()) {
+            QJsonObject p;
+            p.insert(QStringLiteral("text"), cleanTxt);
+            accParts.append(p);
+        }
+        if (hasVis) {
+            auto addGmImg = [&](const QString& mime, const QByteArray& b64) {
+                if (b64.isEmpty()) return;
+                QJsonObject inlineData;
+                inlineData.insert(QStringLiteral("mime_type"), mime);
+                inlineData.insert(QStringLiteral("data"), QString::fromLatin1(b64));
+                QJsonObject imgPart;
+                imgPart.insert(QStringLiteral("inline_data"), inlineData);
+                accParts.append(imgPart);
+            };
+            if (!req.visionItems.empty()) {
+                for (const auto& vi : req.visionItems) addGmImg(vi.mimeType, vi.base64Data);
+            } else {
+                addGmImg(req.visionMimeType, req.visionBase64);
+            }
+        }
     }
+    flushTurn();
 
+    QJsonObject sysPart;
+    sysPart.insert(QStringLiteral("text"), req.systemPrompt);
+    QJsonObject sysInst;
+    sysInst.insert(QStringLiteral("parts"), QJsonArray{sysPart});
+
+    MxNativeToolAgent::appendGeminiToolRounds(contents, req.toolRounds);
+    if (!req.synthesisDirective.isEmpty()) {
+        QJsonObject synPart;
+        synPart.insert(QStringLiteral("text"), req.synthesisDirective);
+        QJsonObject synTurn;
+        synTurn.insert(QStringLiteral("role"), QStringLiteral("user"));
+        synTurn.insert(QStringLiteral("parts"), QJsonArray{synPart});
+        contents.append(synTurn);
+    }
     QJsonObject payload;
-    payload.insert(QStringLiteral("model"), req.model.rawModelId);
-    payload.insert(QStringLiteral("stream"), true);
-    payload.insert(QStringLiteral("messages"), msgs);
-
-    if (req.model.supportsThinking) {
-        QJsonObject reasoning;
-        const QString eff = (req.thinkingDepth == QStringLiteral("high") || req.thinkingDepth == QStringLiteral("RED"))
-            ? QStringLiteral("high")
-            : ((req.thinkingDepth == QStringLiteral("low") || req.thinkingDepth == QStringLiteral("GREEN"))
-               ? QStringLiteral("low") : QStringLiteral("medium"));
-        reasoning.insert(QStringLiteral("effort"), eff);
-        payload.insert(QStringLiteral("reasoning"), reasoning);
+    payload.insert(QStringLiteral("contents"), contents);
+    payload.insert(QStringLiteral("systemInstruction"), sysInst);
+    MxNativeToolAgent::injectGeminiTools(payload, req.terminalUnlocked);
+    if (req.forceNoTools) {
+        QJsonObject fcCfg;
+        fcCfg.insert(QStringLiteral("mode"), QStringLiteral("NONE"));
+        QJsonObject tCfg;
+        tCfg.insert(QStringLiteral("functionCallingConfig"), fcCfg);
+        payload.insert(QStringLiteral("toolConfig"), tCfg);
     }
 
-    QNetworkRequest netReq(QUrl(QStringLiteral("https://openrouter.ai/api/v1/chat/completions")));
-    netReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    netReq.setRawHeader("Authorization", QByteArray("Bearer ") + req.apiKey.toUtf8());
-    netReq.setRawHeader("HTTP-Referer", "https://matrixel.local");
-    netReq.setRawHeader("X-Title", "Matrixel Native OS C++20");
-    attachReplyHandlers(m_net->post(netReq, QJsonDocument(payload).toJson(QJsonDocument::Compact)));
+    if (req.model.supportsThinking || req.model.rawModelId.contains(QLatin1String("gemini"), Qt::CaseInsensitive)) {
+        QJsonObject thinkCfg;
+        thinkCfg.insert(QStringLiteral("includeThoughts"), true);
+        QJsonObject genCfg;
+        genCfg.insert(QStringLiteral("thinkingConfig"), thinkCfg);
+        payload.insert(QStringLiteral("generationConfig"), genCfg);
+    }
+
+    const QString url = QStringLiteral("https://generativelanguage.googleapis.com/v1beta/models/")
+        + req.model.rawModelId + QStringLiteral(":streamGenerateContent?alt=sse&key=") + req.apiKey;
+    postHttpsSseIpv4First(QUrl(url), {}, QJsonDocument(payload).toJson(QJsonDocument::Compact));
 }
 
-void MxOpenRouterStreamProvider::parseLine(const QByteArray& line) {
+void MxGeminiStreamProvider::parseLine(const QByteArray& line) {
     if (!line.startsWith("data:")) return;
     const QByteArray slice = line.mid(5).trimmed();
     if (slice == "[DONE]" || slice.isEmpty()) return;
@@ -209,66 +487,25 @@ void MxOpenRouterStreamProvider::parseLine(const QByteArray& line) {
         if (!em.isEmpty()) emit deltaReceived(QStringLiteral("\n⚠️ ") + em, QString());
         return;
     }
-    const QJsonArray choices = root.value(QStringLiteral("choices")).toArray();
-    if (choices.isEmpty()) return;
-    const QJsonObject delta = choices.first().toObject().value(QStringLiteral("delta")).toObject();
-    const QString cDelta = delta.value(QStringLiteral("content")).toString();
-    QString rDelta = delta.value(QStringLiteral("reasoning")).toString();
-    if (rDelta.isEmpty()) rDelta = delta.value(QStringLiteral("reasoning_content")).toString();
-    if (!cDelta.isEmpty() || !rDelta.isEmpty()) emit deltaReceived(cDelta, rDelta);
-}
-
-// ─── 3) GEMINI DIREKT HTTPS SSE (Multimodal Vision + Thinking) ───────────────
-void MxGeminiStreamProvider::startStream(const StreamTurnRequest& req) {
-    QJsonArray contents;
-    const int n = static_cast<int>(req.history.size());
-    for (int i = std::max(0, n - 22); i < n; ++i) {
-        const auto& row = req.history[static_cast<std::size_t>(i)];
-        if (row.role != QLatin1String("user") && row.role != QLatin1String("assistant")) continue;
-        QJsonArray parts;
-        QJsonObject p;
-        p.insert(QStringLiteral("text"), row.content);
-        parts.append(p);
-        if (i == n - 1 && row.role == QStringLiteral("user") && !req.visionBase64.isEmpty()) {
-            QJsonObject inlineData;
-            inlineData.insert(QStringLiteral("mime_type"), req.visionMimeType);
-            inlineData.insert(QStringLiteral("data"), QString::fromLatin1(req.visionBase64));
-            QJsonObject imgPart;
-            imgPart.insert(QStringLiteral("inline_data"), inlineData);
-            parts.append(imgPart);
-        }
-        QJsonObject item;
-        item.insert(QStringLiteral("role"), row.role == QStringLiteral("assistant") ? QStringLiteral("model") : QStringLiteral("user"));
-        item.insert(QStringLiteral("parts"), parts);
-        contents.append(item);
+    const QJsonObject uMeta = root.value(QStringLiteral("usageMetadata")).toObject();
+    if (!uMeta.isEmpty()) {
+        emit usageReceived(uMeta.value(QStringLiteral("promptTokenCount")).toInt(),
+                           uMeta.value(QStringLiteral("candidatesTokenCount")).toInt()
+                           + uMeta.value(QStringLiteral("thoughtsTokenCount")).toInt());
     }
-
-    QJsonObject sysPart;
-    sysPart.insert(QStringLiteral("text"), req.systemPrompt);
-    QJsonObject sysInst;
-    sysInst.insert(QStringLiteral("parts"), QJsonArray{sysPart});
-
-    QJsonObject payload;
-    payload.insert(QStringLiteral("contents"), contents);
-    payload.insert(QStringLiteral("systemInstruction"), sysInst);
-
-    const QString url = QStringLiteral("https://generativelanguage.googleapis.com/v1beta/models/")
-        + req.model.rawModelId + QStringLiteral(":streamGenerateContent?alt=sse&key=") + req.apiKey;
-    QNetworkRequest netReq{QUrl(url)};
-    netReq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    attachReplyHandlers(m_net->post(netReq, QJsonDocument(payload).toJson(QJsonDocument::Compact)));
-}
-
-void MxGeminiStreamProvider::parseLine(const QByteArray& line) {
-    if (!line.startsWith("data:")) return;
-    const QByteArray slice = line.mid(5).trimmed();
-    if (slice == "[DONE]" || slice.isEmpty()) return;
-
-    const QJsonArray cands = QJsonDocument::fromJson(slice).object().value(QStringLiteral("candidates")).toArray();
+    const QJsonArray cands = root.value(QStringLiteral("candidates")).toArray();
     if (cands.isEmpty()) return;
-    const QJsonArray parts = cands.first().toObject().value(QStringLiteral("content")).toObject().value(QStringLiteral("parts")).toArray();
+    const QJsonObject firstCand = cands.first().toObject();
+    const QString finReason = firstCand.value(QStringLiteral("finishReason")).toString();
+    if (!finReason.isEmpty() && finReason != QStringLiteral("STOP") && finReason != QStringLiteral("MAX_TOKENS")) {
+        m_apiFinishError = (finReason == QStringLiteral("MALFORMED_FUNCTION_CALL"))
+            ? QStringLiteral("Direkter Tool-Aufruf im Text-Modus blockiert (MALFORMED_FUNCTION_CALL)")
+            : (QStringLiteral("Gemini FinishReason: ") + finReason);
+    }
+    const QJsonArray parts = firstCand.value(QStringLiteral("content")).toObject().value(QStringLiteral("parts")).toArray();
     for (const QJsonValue& pv : parts) {
         const QJsonObject po = pv.toObject();
+        if (MxNativeToolAgent::extractGeminiPartToolCall(m_pendingToolCalls, po)) continue;
         const QString txt = po.value(QStringLiteral("text")).toString();
         if (txt.isEmpty()) continue;
         if (po.value(QStringLiteral("thought")).toBool(false)) {

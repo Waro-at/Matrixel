@@ -399,7 +399,6 @@ WaylandCompositor {
                                 anchors.fill: parent
                             }
                         }
-                    }
 
                     Rectangle {
                         id: zenReturnPill
@@ -439,7 +438,7 @@ WaylandCompositor {
 
                     Rectangle {
                         visible: StageCtrl.osToastMessage.length > 0
-                        z: 880
+                        z: 9900
                         anchors.top: parent.top; anchors.topMargin: 12
                         anchors.horizontalCenter: parent.horizontalCenter
                         height: 34; width: toastLbl.implicitWidth + 28; radius: 17
@@ -449,6 +448,7 @@ WaylandCompositor {
                             text: StageCtrl.osToastMessage
                             color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true
                         }
+                    }
                     }
                 }
             }
@@ -510,6 +510,13 @@ WaylandCompositor {
                 }
             }
 
+            Connections {
+                target: AiEngine
+                function onSaveChatImageDialogRequested(srcPath, suggestedName) {
+                    filePicker.openSaveDialog(srcPath, suggestedName);
+                }
+            }
+
             MxNativeFileDialogOverlay {
                 id: filePicker
                 property string pickerTarget: "chat"
@@ -541,31 +548,33 @@ WaylandCompositor {
                 onToggleFileSplitRequested: FileMgr.splitView = !FileMgr.splitView
             }
 
+            Rectangle {
+                visible: StageCtrl.zenFullScreen
+                z: 9800
+                x: root.width - width - 10
+                y: 10
+                height: 30; width: zenExitRow.implicitWidth + 20; radius: 15
+                color: Design.cardBg
+                opacity: zenExitMa.containsMouse ? 0.98 : 0.72
+                border.width: 1; border.color: Design.accent
+                RowLayout {
+                    id: zenExitRow; anchors.centerIn: parent; spacing: 6
+                    MxVectorIcon { width: 13; height: 13; shape: "zenCollapse"; strokeColor: Design.accent }
+                    Text { text: "Leisten einblenden (F11)"; font.pixelSize: 11; font.bold: true; color: Design.textPrimary }
+                }
+                MouseArea {
+                    id: zenExitMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: StageCtrl.zenFullScreen = false
+                }
+            }
+
             MxGlobalTooltip {}
+            MxUiInspectorOverlay {}
         }
 
     XdgShell {
         onToplevelCreated: function(toplevel, xdgSurface) {
             WaylandHub.registerXdgSurface(toplevel, xdgSurface)
-        }
-    }
-
-    Rectangle {
-        visible: stageRoot.zenAllBarsHidden
-        z: 9800
-        anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 10
-        height: 30; width: zenExitRow.implicitWidth + 20; radius: 15
-        color: Design.cardBg
-        opacity: zenExitMa.containsMouse ? 0.98 : 0.72
-        border.width: 1; border.color: Design.accent
-        RowLayout {
-            id: zenExitRow; anchors.centerIn: parent; spacing: 6
-            MxVectorIcon { width: 13; height: 13; shape: "zenCollapse"; strokeColor: Design.accent }
-            Text { text: "Leisten einblenden (F11)"; font.pixelSize: 11; font.bold: true; color: Design.textPrimary }
-        }
-        MouseArea {
-            id: zenExitMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: stageRoot.zenAllBarsHidden = false
         }
     }
 

@@ -42,6 +42,18 @@ export interface KiWebRechercheKonfig {
   suchZusammenfassungsPrompt: string;
 }
 
+export interface KiWerkzeugAgentKonfig {
+  standardMaxRunden: number;
+  maxErlaubteRunden: number;
+  ohneAutopilotMaxRunden: number;
+  rundenStufen: number[];
+  standardTerminalTimeoutSek: number;
+  maxTerminalTimeoutSek: number;
+  terminalTimeoutStufenSek: number[];
+  syntheseSystemHinweis: string;
+  notfallAbschlussText: string;
+}
+
 export interface KiStimmbuchDaten {
   version: number;
   denkRouter: KiDenkRouterKonfig;
@@ -49,6 +61,7 @@ export interface KiStimmbuchDaten {
   audioTranskription: KiAudioTranskriptionKonfig;
   vorleseStimme: KiVorleseStimmeKonfig;
   webRecherche: KiWebRechercheKonfig;
+  werkzeugAgent: KiWerkzeugAgentKonfig;
 }
 
 export interface KiStimmbuchDateiStatus {
@@ -94,6 +107,13 @@ export class KiStimmbuchWerkzeuge {
     const at = (quelle.audioTranskription ?? {}) as Partial<KiAudioTranskriptionKonfig>;
     const vs = (quelle.vorleseStimme ?? {}) as Partial<KiVorleseStimmeKonfig>;
     const wr = (quelle.webRecherche ?? {}) as Partial<KiWebRechercheKonfig>;
+    const wa = (quelle.werkzeugAgent ?? {}) as Partial<KiWerkzeugAgentKonfig>;
+    const rundenStufen = Array.isArray(wa.rundenStufen)
+      ? wa.rundenStufen.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 1 && n <= 40).map((n) => Math.round(n))
+      : basis.werkzeugAgent.rundenStufen;
+    const terminalTimeoutStufenSek = Array.isArray(wa.terminalTimeoutStufenSek)
+      ? wa.terminalTimeoutStufenSek.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 30 && n <= 1800).map((n) => Math.round(n))
+      : basis.werkzeugAgent.terminalTimeoutStufenSek;
     const erlaubteStimmen = Array.isArray(vs.erlaubteStimmen)
       ? vs.erlaubteStimmen.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).map((s) => s.trim())
       : basis.vorleseStimme.erlaubteStimmen;
@@ -136,6 +156,17 @@ export class KiStimmbuchWerkzeuge {
         minDirektTextZeichen: Math.round(zahlImBereich(wr.minDirektTextZeichen, basis.webRecherche.minDirektTextZeichen, 40, 2000)),
         urlZusammenfassungsPrompt: textOderFallback(wr.urlZusammenfassungsPrompt, basis.webRecherche.urlZusammenfassungsPrompt, 12),
         suchZusammenfassungsPrompt: textOderFallback(wr.suchZusammenfassungsPrompt, basis.webRecherche.suchZusammenfassungsPrompt, 12),
+      },
+      werkzeugAgent: {
+        standardMaxRunden: Math.round(zahlImBereich(wa.standardMaxRunden, basis.werkzeugAgent.standardMaxRunden, 3, 40)),
+        maxErlaubteRunden: Math.round(zahlImBereich(wa.maxErlaubteRunden, basis.werkzeugAgent.maxErlaubteRunden, 5, 40)),
+        ohneAutopilotMaxRunden: Math.round(zahlImBereich(wa.ohneAutopilotMaxRunden, basis.werkzeugAgent.ohneAutopilotMaxRunden, 3, 25)),
+        rundenStufen: rundenStufen.length > 0 ? rundenStufen : basis.werkzeugAgent.rundenStufen,
+        standardTerminalTimeoutSek: Math.round(zahlImBereich(wa.standardTerminalTimeoutSek, basis.werkzeugAgent.standardTerminalTimeoutSek, 30, 1800)),
+        maxTerminalTimeoutSek: Math.round(zahlImBereich(wa.maxTerminalTimeoutSek, basis.werkzeugAgent.maxTerminalTimeoutSek, 60, 1800)),
+        terminalTimeoutStufenSek: terminalTimeoutStufenSek.length > 0 ? terminalTimeoutStufenSek : basis.werkzeugAgent.terminalTimeoutStufenSek,
+        syntheseSystemHinweis: textOderFallback(wa.syntheseSystemHinweis, basis.werkzeugAgent.syntheseSystemHinweis, 20),
+        notfallAbschlussText: textOderFallback(wa.notfallAbschlussText, basis.werkzeugAgent.notfallAbschlussText, 15),
       },
     };
   }

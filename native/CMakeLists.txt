@@ -1,12 +1,31 @@
 cmake_minimum_required(VERSION 3.22)
-project(matrixel-native VERSION 2.41.2 LANGUAGES CXX)
+project(matrixel-native VERSION 2.42.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bin")
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Quick QuickControls2 QuickDialogs2 WaylandCompositor DBus Network Sql)
+
+add_library(mx_core STATIC
+    core/MxSqlite3Api.cpp
+    core/MxCoreJson.cpp
+    core/MxCoreCrypto.cpp
+    core/MxCoreSchemaV3.cpp
+    core/MxCoreHubStore.cpp
+    core/MxCoreSyncEngine.cpp
+    core/MxCoreSyncLock.cpp
+    core/MxCoreBlockMover.cpp
+    core/MxCoreMigrationV3.cpp
+    core/MxCoreCalendarMemorySchema.cpp
+    core/MxCoreCalendarMemoryMigration.cpp
+)
+target_include_directories(mx_core PUBLIC core)
+target_compile_options(mx_core PRIVATE -Wall -Wextra -Werror=return-type -O2)
+target_link_libraries(mx_core PUBLIC ${CMAKE_DL_LIBS})
+
 
 add_executable(matrixel-native
     src/main.cpp
@@ -16,6 +35,11 @@ add_executable(matrixel-native
     src/ui/MxDesignEngine.cpp
     src/ui/MxDesignEngineCustom.cpp
     src/ui/MxSpellChecker.cpp
+    src/ui/MxUiInspector.hpp
+    src/ui/MxUiInspector.cpp
+    src/ui/MxUiInspectorRenderer.cpp
+    src/ui/MxUiInspectorDolmetscher.cpp
+    src/ui/MxUiInspectorEvents.cpp
     src/memory/MxMemorySuperCompress.cpp
     src/ui/MxPatternImageProvider.hpp
     src/ui/MxPatternImageProvider.cpp
@@ -65,7 +89,9 @@ add_executable(matrixel-native
     src/vault/MxSqliteVault.cpp
     src/vault/MxSqliteVaultMemory.cpp
     src/vault/MxSqliteVaultFolders.cpp
+    src/vault/MxSqliteVaultSplitExport.cpp
     src/vault/MxSqliteVaultKnowledge.cpp
+    src/vault/MxSqliteVaultV3Ops.cpp
     src/vault/MxLocalVaultChatImporter.hpp
     src/vault/MxLocalVaultChatImporter.cpp
     src/easel/MxEaselEngine.hpp
@@ -78,6 +104,9 @@ add_executable(matrixel-native
     src/ai/MxNativeModelSlots.cpp
     src/ai/MxStreamProviders.hpp
     src/ai/MxStreamProviders.cpp
+    src/ai/MxStreamProvidersCloud.cpp
+    src/ai/MxNativeToolAgent.hpp
+    src/ai/MxNativeToolAgent.cpp
     src/ai/MxNativeAiEngine.hpp
     src/ai/MxNativeAiEngine.cpp
     src/ai/MxNativeAiComposerCockpit.cpp
@@ -101,6 +130,8 @@ add_executable(matrixel-native
     src/sync/MxE2eeBlockCipher.hpp
     src/sync/MxE2eeBlockCipher.cpp
     src/sync/MxNotesBoardMutations.cpp
+    src/sync/MxCoreNativeSyncClient.hpp
+    src/sync/MxCoreNativeSyncClient.cpp
     src/os/MxDisplayAndPolkit.hpp
     src/os/MxDisplayAndPolkit.cpp
     src/os/MxVoiceAndTigerente.hpp
@@ -132,7 +163,7 @@ add_executable(matrixel-native
     qml/qml.qrc
 )
 
-target_include_directories(matrixel-native PRIVATE src)
+target_include_directories(matrixel-native PRIVATE src core)
 target_compile_options(matrixel-native PRIVATE -Wall -Wextra -Werror=return-type -O2)
 
 target_link_libraries(matrixel-native PRIVATE
@@ -145,6 +176,7 @@ target_link_libraries(matrixel-native PRIVATE
     Qt6::DBus
     Qt6::Network
     Qt6::Sql
+    mx_core
     util
     ${CMAKE_DL_LIBS}
 )

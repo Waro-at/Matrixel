@@ -2364,5 +2364,7 @@
     }
   },
   "thinking.auto.label": "Auto (KI)",
-  "thinking.auto.tip": "KI wählt die optimale Denktiefe automatisch passend zur Aufgabe"
+  "thinking.auto.tip": "KI wählt die optimale Denktiefe automatisch passend zur Aufgabe",
+  "settings.field.max_tool_rounds": "Werkzeug-Runden pro Antwort",
+  "settings.field.max_tool_rounds_desc": "Maximale Anzahl automatischer Werkzeug- und Terminal-Aufrufe pro KI-Antwort (inkl. automatischer Abschluss-Zusammenfassung)."
 }

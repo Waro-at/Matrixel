@@ -1,7 +1,9 @@
+#include "ai/MxModelSelectorBase.hpp"
 #include "MxChatModels.hpp"
 
 #include <QDate>
 #include <QDateTime>
+#include <QLocale>
 #include <QRegularExpression>
 
 namespace mx {
@@ -74,6 +76,21 @@ QHash<int, QByteArray> MxConversationListModel::roleNames() const {
 }
 
 void MxConversationListModel::setRows(std::vector<VaultConversationRow> rows) {
+    if (rows.size() == m_rows.size()) {
+        bool same = true;
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const auto& a = rows[i];
+            const auto& b = m_rows[i];
+            if (a.id != b.id || a.title != b.title || a.updatedAt != b.updatedAt
+                || a.pinned != b.pinned || a.archived != b.archived
+                || a.folderName != b.folderName || a.msgCount != b.msgCount
+                || a.matchSnippet != b.matchSnippet) {
+                same = false;
+                break;
+            }
+        }
+        if (same) return;
+    }
     beginResetModel();
     m_rows = std::move(rows);
     endResetModel();
@@ -120,15 +137,46 @@ QVariant MxMessageListModel::data(const QModelIndex& index, int role) const {
         case RoleNameRole: return m.role;
         case ContentRole: return m.content;
         case ReasoningRole: return m.reasoning;
-        case ModelLabelRole: return m.modelLabel;
+        case ModelLabelRole: {
+            QString lbl = m.modelLabel;
+            lbl.replace(QStringLiteral("::"), QStringLiteral(":"));
+            return lbl;
+        }
         case DurationLabelRole:
+        case DurationSecRole:
             return m.durationMs > 0
                 ? QString::number(static_cast<double>(m.durationMs) / 1000.0, 'f', 1) + QStringLiteral(" s")
                 : QString();
+        case TimeLabelRole:
+            return m.createdAt > 0
+                ? QDateTime::fromMSecsSinceEpoch(m.createdAt).toString(QStringLiteral("HH:mm"))
+                : QString();
+        case TokenStatsRole: {
+            if (m.role != QStringLiteral("assistant")) return QString();
+            const QLocale loc(QLocale::German);
+            if (m.inputTokens > 0 || m.outputTokens > 0) {
+                return QStringLiteral("In ") + loc.toString(m.inputTokens)
+                    + QStringLiteral(" / Out ") + loc.toString(m.outputTokens) + QStringLiteral(" Token");
+            }
+            const int estOut = std::max(1, static_cast<int>((m.content.size() + m.reasoning.size()) / 4));
+            return m.content.isEmpty() ? QString() : (QStringLiteral("Out ~") + loc.toString(estOut) + QStringLiteral(" Token"));
+        }
+        case TokPerSecRole: {
+            if (m.role != QStringLiteral("assistant") || m.durationMs < 250) return QString();
+            const int outTok = m.outputTokens > 0
+                ? m.outputTokens
+                : std::max(1, static_cast<int>((m.content.size() + m.reasoning.size()) / 4));
+            const double tps = static_cast<double>(outTok) / (static_cast<double>(m.durationMs) / 1000.0);
+            return tps > 0.1 ? (QString::number(tps, 'f', 1) + QStringLiteral(" tok/s")) : QString();
+        }
         case BashSnippetRole:
             return m.role == QStringLiteral("assistant") ? extractFirstBashBlock(m.content) : QString();
         case IndexNrRole:
             return m.indexNr;
+        case ImagePathRole:
+            return m.imagePath;
+        case ImagePathsRole:
+            return m.imagePaths;
         default: return {};
     }
 }
@@ -141,12 +189,62 @@ QHash<int, QByteArray> MxMessageListModel::roleNames() const {
         {ReasoningRole, "reasoning"},
         {ModelLabelRole, "modelLabel"},
         {DurationLabelRole, "durationLabel"},
+        {DurationSecRole, "durationSec"},
+        {TimeLabelRole, "timeLabel"},
+        {TokenStatsRole, "tokenStats"},
+        {TokPerSecRole, "tokPerSec"},
         {BashSnippetRole, "bashSnippet"},
-        {IndexNrRole, "indexNr"}
+        {IndexNrRole, "indexNr"},
+        {ImagePathRole, "imagePath"},
+        {ImagePathsRole, "imagePaths"}
     };
 }
 
+static bool sameMsgRow(const VaultMessageRow& a, const VaultMessageRow& b) {
+    const bool sameLabel = (a.role == QLatin1String("user") && b.role == QLatin1String("user"))
+        || (a.modelLabel == b.modelLabel);
+    return a.id == b.id && a.role == b.role && a.content == b.content
+        && a.reasoning == b.reasoning && sameLabel
+        && a.indexNr == b.indexNr && a.imagePath == b.imagePath
+        && a.imagePaths == b.imagePaths;
+}
+
 void MxMessageListModel::setMessages(std::vector<VaultMessageRow> msgs) {
+    const bool sameConv = !m_msgs.empty() && !msgs.empty()
+        && !m_msgs.front().convId.isEmpty()
+        && m_msgs.front().convId == msgs.front().convId;
+
+    if (sameConv) {
+        const std::size_t oldN = m_msgs.size();
+        const std::size_t newN = msgs.size();
+        if (oldN > newN) {
+            beginRemoveRows(QModelIndex(), static_cast<int>(newN), static_cast<int>(oldN) - 1);
+            m_msgs.resize(newN);
+            endRemoveRows();
+        }
+        const std::size_t commonN = m_msgs.size();
+        int firstDiff = -1, lastDiff = -1;
+        for (std::size_t i = 0; i < commonN; ++i) {
+            if (!sameMsgRow(msgs[i], m_msgs[i])) {
+                m_msgs[i] = msgs[i];
+                if (firstDiff < 0) firstDiff = static_cast<int>(i);
+                lastDiff = static_cast<int>(i);
+            }
+        }
+        if (firstDiff >= 0) {
+            emit dataChanged(index(firstDiff, 0), index(lastDiff, 0));
+        }
+        if (newN > commonN) {
+            beginInsertRows(QModelIndex(), static_cast<int>(commonN), static_cast<int>(newN) - 1);
+            for (std::size_t i = commonN; i < newN; ++i) {
+                m_msgs.push_back(std::move(msgs[i]));
+            }
+            endInsertRows();
+        }
+        if (oldN != newN) emit countChanged();
+        return;
+    }
+
     beginResetModel();
     m_msgs = std::move(msgs);
     endResetModel();
@@ -167,15 +265,45 @@ void MxMessageListModel::appendMessage(const VaultMessageRow& msg) {
     emit countChanged();
 }
 
-void MxMessageListModel::updateLastAssistant(const QString& content, const QString& reasoning, qint64 durationMs) {
-    if (m_msgs.empty()) return;
-    const int lastIdx = static_cast<int>(m_msgs.size()) - 1;
-    auto& last = m_msgs.back();
+void MxMessageListModel::updateLastAssistant(const QString& content, const QString& reasoning, qint64 durationMs, int inTokens, int outTokens) {
+    int lastIdx = -1;
+    for (int i = static_cast<int>(m_msgs.size()) - 1; i >= 0; --i) {
+        if (m_msgs[static_cast<std::size_t>(i)].role == QLatin1String("assistant")) { lastIdx = i; break; }
+        if (m_msgs[static_cast<std::size_t>(i)].role == QLatin1String("user")) break;
+    }
+    if (lastIdx < 0) {
+        VaultMessageRow ph;
+        ph.id = QStringLiteral("msg-live-%1").arg(QDateTime::currentMSecsSinceEpoch());
+        ph.role = QStringLiteral("assistant");
+        appendMessage(ph);
+        lastIdx = static_cast<int>(m_msgs.size()) - 1;
+    }
+    auto& last = m_msgs[static_cast<std::size_t>(lastIdx)];
+    const bool contentChanged = (last.content != content);
+    const bool reasoningChanged = (last.reasoning != reasoning);
+    const bool timeChanged = (last.durationMs != durationMs);
+    const bool tokChanged = ((inTokens > 0 && last.inputTokens != inTokens)
+                             || (outTokens > 0 && last.outputTokens != outTokens));
     last.content = content;
     last.reasoning = reasoning;
     last.durationMs = durationMs;
-    const QModelIndex qIdx = index(lastIdx, 0);
-    emit dataChanged(qIdx, qIdx, {ContentRole, ReasoningRole, DurationLabelRole, BashSnippetRole});
+    if (inTokens > 0) last.inputTokens = inTokens;
+    if (outTokens > 0) last.outputTokens = outTokens;
+
+    QList<int> changedRoles;
+    if (contentChanged) {
+        changedRoles << ContentRole << BashSnippetRole;
+    }
+    if (reasoningChanged) {
+        changedRoles << ReasoningRole;
+    }
+    if (timeChanged || tokChanged || contentChanged) {
+        changedRoles << DurationLabelRole << DurationSecRole << TokenStatsRole << TokPerSecRole;
+    }
+    if (!changedRoles.isEmpty()) {
+        const QModelIndex qIdx = index(lastIdx, 0);
+        emit dataChanged(qIdx, qIdx, changedRoles);
+    }
 }
 
 

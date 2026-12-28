@@ -1,5 +1,7 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { loadMxCoreAddon } from '../sync/MxCoreAddonLoader';
 import type {
   ChatBlockWindowQuery,
   ChatBlockWindowResult,
@@ -12,6 +14,7 @@ import { MxStatusReport, type MxStatusPlacement, type MxStatusReportKind } from 
 import { MxMessageBlock } from '../../src/core/chatDb/MxMessageBlock';
 import { initializeChatSqliteSchema, resolveCanonicalChatDbPath } from './MxChatSqliteSchema';
 import { MxSqliteChatUpserter } from './MxSqliteChatUpserter';
+import { MxSqliteMemoryHydrator } from './MxSqliteMemoryHydrator';
 import { openNativeSqlite, type SqliteDatabaseLike } from './nodeSqliteTypes';
 
 export class MxChatSqliteStore implements IMxChatDbAdapter {
@@ -25,6 +28,10 @@ export class MxChatSqliteStore implements IMxChatDbAdapter {
     }
     this.db = openNativeSqlite(this.dbPath);
     initializeChatSqliteSchema(this.db);
+    if (this.dbPath !== ':memory:') {
+      const sysDir = path.join(os.homedir(), '.local', 'share', 'matrixel', 'system');
+      try { loadMxCoreAddon()?.clientMigrate(this.dbPath, sysDir, ''); } catch {}
+    }
     if (this.dbPath !== ':memory:' && fs.existsSync(this.dbPath)) {
       try { fs.chmodSync(this.dbPath, 0o600); } catch {}
     }
@@ -79,13 +86,26 @@ export class MxChatSqliteStore implements IMxChatDbAdapter {
               WHERE mb.chat_id = c.chat_id AND mb.deleted_at_ms IS NULL AND am.deleted_at_ms IS NULL)
            ) AS msg_count
          FROM chats c
-        WHERE c.deleted_at_ms IS NULL
+        WHERE c.deleted_at_ms IS NULL AND c.chat_id NOT IN ('__mx_notes_todo_board_v2__', 'matrixel_notes_todo_board_v2')
         ORDER BY c.pinned DESC, c.sort_rank ASC, c.updated_at_ms DESC`
       )
       .all();
 
-    return rows.map((r) => {
-      const meta = typeof r.meta_json === 'string' ? (JSON.parse(r.meta_json) as Record<string, unknown>) : {};
+    const parsedMetas = rows.map((r) => {
+      try {
+        return typeof r.meta_json === 'string' ? (JSON.parse(r.meta_json) as Record<string, unknown>) : {};
+      } catch {
+        return {} as Record<string, unknown>;
+      }
+    });
+    const rawMemMap = new Map<string, unknown>();
+    rows.forEach((r, idx) => rawMemMap.set(String(r.chat_id), parsedMetas[idx]?.memory));
+    const hydratedMemMap = MxSqliteMemoryHydrator.hydrateCatalogMemoryMap(this.db, rawMemMap);
+
+    return rows.map((r, idx) => {
+      const baseMeta = parsedMetas[idx];
+      const sqlMem = hydratedMemMap.get(String(r.chat_id));
+      const meta = sqlMem ? { ...baseMeta, memory: sqlMem } : baseMeta;
       const folder = String(r.folder_name || '');
       const archived = r.archived_at_ms !== null && r.archived_at_ms !== undefined;
       return {
@@ -232,7 +252,9 @@ export class MxChatSqliteStore implements IMxChatDbAdapter {
       .get(chatId);
     if (!chatRow) return null;
 
-    const meta = typeof chatRow.meta_json === 'string' ? (JSON.parse(chatRow.meta_json) as Record<string, unknown>) : {};
+    const rawMeta = typeof chatRow.meta_json === 'string' ? (JSON.parse(chatRow.meta_json) as Record<string, unknown>) : {};
+    const hydratedMemory = MxSqliteMemoryHydrator.hydrateConversationMemory(this.db, chatId, rawMeta.memory);
+    const meta = hydratedMemory ? { ...rawMeta, memory: hydratedMemory } : rawMeta;
     const folder = String(chatRow.folder_name || '');
     const archived = chatRow.archived_at_ms !== null && chatRow.archived_at_ms !== undefined;
     const win = this.loadBlockWindow(chatId, windowQuery ?? {});
@@ -418,11 +440,11 @@ export class MxChatSqliteStore implements IMxChatDbAdapter {
       .prepare(
         `SELECT mb.chat_id, mb.block_timestamp_ms, mb.block_seq, 'user' AS role, um.message_id, um.content, 0 AS sub_seq
            FROM user_messages um JOIN message_blocks mb ON mb.block_id = um.block_id JOIN chats c ON c.chat_id = mb.chat_id
-          WHERE c.deleted_at_ms IS NULL AND mb.deleted_at_ms IS NULL AND um.deleted_at_ms IS NULL AND LOWER(um.content) LIKE ?
+          WHERE c.deleted_at_ms IS NULL AND c.chat_id NOT IN ('__mx_notes_todo_board_v2__', 'matrixel_notes_todo_board_v2') AND mb.deleted_at_ms IS NULL AND um.deleted_at_ms IS NULL AND LOWER(um.content) LIKE ?
          UNION ALL
          SELECT mb.chat_id, mb.block_timestamp_ms, mb.block_seq, 'assistant' AS role, am.message_id, am.content, (am.seq_in_block + 1) AS sub_seq
            FROM ai_messages am JOIN message_blocks mb ON mb.block_id = am.block_id JOIN chats c ON c.chat_id = mb.chat_id
-          WHERE c.deleted_at_ms IS NULL AND mb.deleted_at_ms IS NULL AND am.deleted_at_ms IS NULL AND LOWER(am.content) LIKE ?
+          WHERE c.deleted_at_ms IS NULL AND c.chat_id NOT IN ('__mx_notes_todo_board_v2__', 'matrixel_notes_todo_board_v2') AND mb.deleted_at_ms IS NULL AND am.deleted_at_ms IS NULL AND LOWER(am.content) LIKE ?
           ORDER BY block_timestamp_ms ASC, block_seq ASC, sub_seq ASC`
       )
       .all(likePat, likePat);

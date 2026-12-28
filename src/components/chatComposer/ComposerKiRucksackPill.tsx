@@ -177,12 +177,22 @@ export const ComposerKiRucksackPill: React.FC<ComposerKiRucksackPillProps> = ({
       trailingUserTok += Math.ceil((msgCharsList[i] ?? 0) / 3.8);
     }
 
-    const fallbackWinChars = msgCharsList
-      .slice(-Math.max(1, winSize))
-      .reduce((s, c) => s + c, 0);
+    const recentSlice = msgCharsList.slice(-Math.max(1, winSize));
+    const dietedWinChars = recentSlice.reduce((s, c, idx) => {
+      const isRecentTail = idx >= recentSlice.length - 4;
+      const eff = !isRecentTail && c > 3800 ? 1880 : c;
+      return s + eff;
+    }, 0);
+    const fallbackWinChars = Math.min(88_000, dietedWinChars);
+    const realisticCeilingTok =
+      systemIndexTokens + toolOverheadTokens + memSummaryTok + Math.ceil(fallbackWinChars / 3.8) + trailingUserTok;
+    const effectiveAnchorTok =
+      lastAnchorTotalTok > 0 && lastAnchorTotalTok <= realisticCeilingTok * 1.85
+        ? lastAnchorTotalTok
+        : 0;
     const baseConvTok =
-      lastAnchorTotalTok > 0
-        ? Math.max(0, lastAnchorTotalTok + trailingUserTok - systemIndexTokens - toolOverheadTokens)
+      effectiveAnchorTok > 0
+        ? Math.max(0, effectiveAnchorTok + trailingUserTok - systemIndexTokens - toolOverheadTokens)
         : memSummaryTok + Math.ceil(fallbackWinChars / 3.8);
 
     return { historyPoints: points, conversationTokens: baseConvTok };

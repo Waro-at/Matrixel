@@ -11,7 +11,7 @@ import "chat"
 Item {
     id: sidebarWin
     signal chatSelected()
-    property string viewMode: "timeline"
+    property string viewMode: "folders"
 
     function groupHeaderTitle(grp) {
         if (grp === "pinned") return Design.icon("chat.pin") + "  " + I18n.t("sidebar.groupPinned");
@@ -48,7 +48,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: { AiEngine.startWelcomeDraft(""); sidebarWin.chatSelected(); }
+                onClicked: { AiEngine.createNewChat(); sidebarWin.chatSelected(); }
             }
         }
 
@@ -111,8 +111,8 @@ Item {
 
                 Repeater {
                     model: [
-                        { id: "timeline", lbl: Design.icon("chat.timeline") + " " + I18n.t("sidebar.viewTimeline") },
                         { id: "folders",  lbl: Design.icon("chat.folderClosed") + " " + I18n.t("sidebar.viewFolders") },
+                        { id: "timeline", lbl: Design.icon("chat.timeline") + " " + I18n.t("sidebar.viewTimeline") },
                         { id: "archive",  lbl: Design.icon("chat.archive") + " " + I18n.t("sidebar.viewArchive")
                                                + (AiEngine.archivedChats.length > 0 ? " (" + AiEngine.archivedChats.length + ")" : "") }
                     ]
@@ -273,7 +273,7 @@ Item {
         property string targetFolder: ""
         property bool hasDefaultAi: false
 
-        contentItem: ColumnLayout {
+        ColumnLayout {
             id: fPopCol
             width: folderPopover.availableWidth
             spacing: 4

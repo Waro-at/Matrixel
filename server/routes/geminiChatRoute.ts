@@ -1,4 +1,6 @@
+import { WERKS_KI_STIMMBUCH } from '../../src/core/orchester/KiStimmbuchSchema.ts';
 import { terminalBrueckeDienst } from '../terminal/TerminalBrueckeDienst';
+import { defaultDatenschutzZoellner } from '../../src/core/orchester/DatenschutzZoellnerEngine';
 import fs from 'fs';
 import path from 'path';
 import { getChatDbAdapter } from '../chatDb/MxChatDbRegistry.ts';
@@ -120,12 +122,9 @@ export function registerGeminiChatRoute(app: Express): void {
       (sanitizedRequestedModel && isDirectGeminiImageModel(sanitizedRequestedModel)
         ? sanitizedRequestedModel
         : liveImageCandidates[0]) || '';
-    const requestedModel =
-      (sanitizedRequestedModel && isDirectGeminiImageModel(sanitizedRequestedModel)
-        ? sanitizedRequestedModel
-        : liveChatCandidates[0] || sanitizedRequestedModel) || '';
+    const requestedModel = sanitizedRequestedModel || '';
     if (!requestedModel) {
-      res.status(422).json({ error: 'Kein aktives Gemini-Modell für diesen API-Schlüssel gefunden. Bitte Schlüssel oder Live-Modellliste prüfen.' });
+      res.status(422).json({ error: 'Kein gültiges Modell ausgewählt. Bitte wähle oben im Modell-Wähler ein anderes Modell (oder prüfe den Dirigenten).' });
       return;
     }
 
@@ -201,10 +200,21 @@ export function registerGeminiChatRoute(app: Express): void {
             parts.push({ text: 'Analysiere diesen Anhang.' });
           }
           return {
-            role: m.role === 'assistant' ? 'model' : 'user',
+            role: (m.role === 'assistant' ? 'model' : 'user') as 'user' | 'model',
             parts,
           };
-        });
+        })
+        .filter((turn) => turn.parts.length > 0)
+        .reduce<Array<{ role: 'user' | 'model'; parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> }>>((acc, turn) => {
+          if (acc.length === 0 && turn.role === 'model') return acc;
+          const prev = acc[acc.length - 1];
+          if (prev && prev.role === turn.role) {
+            prev.parts.push(...turn.parts);
+          } else {
+            acc.push({ role: turn.role, parts: [...turn.parts] });
+          }
+          return acc;
+        }, []);
 
       const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user');
       const currentAttachments = lastUserMessage?.attachments ?? [];
@@ -1191,7 +1201,8 @@ export function registerGeminiChatRoute(app: Express): void {
                  sshTarget: tTarget === 'pi-ssh' ? body.terminalTarget?.sshTarget : undefined,
                });
                sendStep(stepId, '💻 Autopilot · ' + reason + ' (EXIT=' + (erg.exitCode ?? '?') + ')', erg.ok ? 'done' : 'error');
-               const outTxt = ((erg.stdout || '') + (erg.stderr ? '\n[STDERR]\n' + erg.stderr : '')).slice(-14000) || '(leer)';
+               const rohOutTxt = ((erg.stdout || '') + (erg.stderr ? '\n[STDERR]\n' + erg.stderr : '')).slice(-14000) || '(leer)';
+                const outTxt = defaultDatenschutzZoellner.pruefeUndAnonymisiere(rohOutTxt).anonymisierterText;
                functionResponseParts.push({
                  functionResponse: {
                    id: call.id,
@@ -1556,26 +1567,7 @@ export function registerGeminiChatRoute(app: Express): void {
       };
 
       try {
-        try {
-          await runModelStream(requestedModel);
-        } catch (primaryErr: unknown) {
-          const fallbackModel = liveChatCandidates.find((id) => id !== requestedModel);
-          const msg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
-          const isNotFoundOrUnavailable =
-            !abortController.signal.aborted &&
-            !overallStreamedAnyContent &&
-            Boolean(fallbackModel) &&
-            (msg.includes('404') || msg.includes('NOT_FOUND') || msg.includes('503') || msg.includes('UNAVAILABLE'));
-          if (!isNotFoundOrUnavailable || !fallbackModel) {
-            throw primaryErr;
-          }
-          writeSse({
-            model: fallbackModel,
-            status: `Wechsle automatisch auf verfügbares Live-Modell ${fallbackModel}…`,
-          });
-          sendStep('fallback', `Automatischer Wechsel auf ${fallbackModel}`, 'done');
-          await runModelStream(fallbackModel);
-        }
+        await runModelStream(requestedModel);
       } finally {
         clearInterval(waitTicker);
       }

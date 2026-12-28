@@ -57,8 +57,14 @@ public:
         ReasoningRole,
         ModelLabelRole,
         DurationLabelRole,
+        DurationSecRole,
+        TimeLabelRole,
+        TokenStatsRole,
+        TokPerSecRole,
         BashSnippetRole,
-        IndexNrRole
+        IndexNrRole,
+        ImagePathRole,
+        ImagePathsRole
     };
 
     explicit MxMessageListModel(QObject* parent = nullptr);
@@ -70,7 +76,7 @@ public:
 
     void setMessages(std::vector<VaultMessageRow> msgs);
     void appendMessage(const VaultMessageRow& msg);
-    void updateLastAssistant(const QString& content, const QString& reasoning, qint64 durationMs);
+    void updateLastAssistant(const QString& content, const QString& reasoning, qint64 durationMs, int inTokens = 0, int outTokens = 0);
     const std::vector<VaultMessageRow>& messages() const { return m_msgs; }
     Q_INVOKABLE QVariantList pearlOverview(const QString& filter = QString()) const;
     Q_INVOKABLE QVariantMap pearlAt(int row) const;

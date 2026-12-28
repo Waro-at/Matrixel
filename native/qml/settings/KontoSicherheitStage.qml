@@ -76,7 +76,7 @@ ColumnLayout {
             spacing: 12
             Text { text: "🔐 2-Schlüssel-E2EE-Tresor (AES-256-GCM · PBKDF2-SHA256)"; color: Design.text; font.pixelSize: 15; font.bold: true }
             Text {
-                text: "Matrixel trennt deinen persönlichen Schlüssel (👤 Mein Raum) strikt vom gemeinsamen Familienschlüssel (🏠 Gemeinsam, z. B. Walter & Romana). Anhand der 4-stelligen Prüf-ID (#XXXX) könnt ihr vergleichen, ob auf PC, Pi und Tablet dasselbe Passwort aktiv ist."
+                text: "Dein persönlicher E2EE-Benutzerschlüssel verschlüsselt deinen gesamten Tresor Ende-zu-Ende. Anhand der 4-stelligen Prüf-ID (#XXXX) siehst du sofort, ob auf PC, 1-TB-Pi und Tablet dasselbe Passwort aktiv ist. Teilen mit anderen läuft direkt per Einladung (WhatsApp-Prinzip) – ganz ohne Räume."
                 color: Design.textMuted
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
@@ -114,7 +114,7 @@ ColumnLayout {
                     spacing: 4
                     RowLayout {
                         Layout.fillWidth: true
-                        Text { text: "👤 1. Persönlicher Schlüssel (Mein Raum)"; color: Design.text; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+                        Text { text: "🔐 Persönlicher E2EE-Benutzerschlüssel"; color: Design.text; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
                         Text {
                             text: accRoot.personalPass.length > 0
                                 ? ("Entwurf: " + SettingsEngine.previewKeyCheckId(accRoot.personalPass) + " · Aktiv: " + SettingsEngine.personalE2eeKeyId)

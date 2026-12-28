@@ -21,20 +21,46 @@ export type { SettingsModalProps };
 export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
   const { t } = useTranslation();
   const ctrl = useSettingsModalController(props);
+  const computeIsCompactPhoneViewport = React.useCallback((): boolean => {
+    if (typeof window === 'undefined') return false;
+    if (window.innerWidth < 768) return true;
+    // Nur echte Handys im Querformat (kurze physische Bildschirmseite < 600px),
+    // NIEMALS ein Tablet/PC, bei dem nur die Bildschirmtastatur innerHeight verkleinert!
+    const screenShortSide = Math.min(
+      window.screen?.width || window.innerWidth,
+      window.screen?.height || window.innerHeight
+    );
+    return window.innerHeight <= 540 && screenShortSide < 600;
+  }, []);
+
   const [isMobileViewport, setIsMobileViewport] = React.useState<boolean>(() =>
-    typeof window !== 'undefined'
-      ? window.innerWidth < 768 || window.innerHeight <= 540
-      : false
+    computeIsCompactPhoneViewport()
   );
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(max-width: 767px), (max-height: 540px)');
-    const sync = () => setIsMobileViewport(mq.matches);
+    const sync = () => {
+      const active = document.activeElement as HTMLElement | null;
+      const isEditingField =
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.tagName === 'SELECT' ||
+          active.isContentEditable);
+      // Waehrend ein Eingabefeld fokussiert ist (virtuelle Tastatur offen),
+      // niemals das Layout-Geruest wechseln/unmounten (verhindert Scroll-Reset auf 0!).
+      if (isEditingField) return;
+      const next = computeIsCompactPhoneViewport();
+      setIsMobileViewport((prev) => (prev === next ? prev : next));
+    };
     sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
+    window.addEventListener('resize', sync);
+    window.addEventListener('orientationchange', sync);
+    return () => {
+      window.removeEventListener('resize', sync);
+      window.removeEventListener('orientationchange', sync);
+    };
+  }, [computeIsCompactPhoneViewport]);
 
   if (!props.isOpen) return null;
 
@@ -224,7 +250,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
           minWidth={680}
           maxWidth={1580}
           ariaLabel={t('settings.title')}
-          className={`w-full max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-[34px] overflow-hidden ${surfaceSoulClass}`}
+          className={`w-full max-h-[90vh] max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-[34px] overflow-hidden ${surfaceSoulClass}`}
         >
           {innerDeck}
         </ResizableModalFrame>

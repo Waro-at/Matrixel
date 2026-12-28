@@ -16,10 +16,20 @@ ColumnLayout {
         ColumnLayout {
             width: parent.width; spacing: 10
             RowLayout {
-                Layout.fillWidth: true
+                Layout.fillWidth: true; spacing: 8
                 Text { text: "🍓 1-TB-Raspberry-Pi Heim-Sync & Tailscale-Fallback"; color: Design.text; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true }
-                MxButton { label: "📡 Dual-Ping testen"; variant: "secondary"; onClicked: SettingsEngine.pingHeimServers() }
-                MxButton { label: "🔄 Jetzt synchronisieren"; variant: "primary"; onClicked: SettingsEngine.syncAllPiChatsToVault() }
+                MxButton {
+                    label: NotesSync.syncPaused ? "⏸ Auto-Sync PAUSIERT (Einschalten)" : "▶ Auto-Sync AKTIV (Pausieren)"
+                    variant: NotesSync.syncPaused ? "secondary" : "primary"
+                    onClicked: NotesSync.syncPaused = !NotesSync.syncPaused
+                }
+                MxButton {
+                    label: NotesSync.syncIntervalSec <= 30 ? "⏱ 30 s" : (NotesSync.syncIntervalSec <= 60 ? "⏱ 60 s" : "⏱ 5 Min")
+                    variant: "secondary"
+                    onClicked: NotesSync.syncIntervalSec = (NotesSync.syncIntervalSec <= 30 ? 60 : (NotesSync.syncIntervalSec <= 60 ? 300 : 30))
+                }
+                MxButton { label: "📡 Dual-Ping"; variant: "secondary"; onClicked: SettingsEngine.pingHeimServers() }
+                MxButton { label: "🔄 Einmal-Sync"; variant: "primary"; onClicked: NotesSync.probeAndFetchPiConversations() }
             }
             Text {
                 visible: SettingsEngine.statusBanner.length > 0

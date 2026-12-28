@@ -1,10 +1,10 @@
 import { getSupabaseConfigInfo } from '../../supabase';
 import type { IChatSyncProvider } from './IChatSyncProvider';
-import { MxBlockSyncV2Provider } from './MxBlockSyncV2Provider';
+import { MxCoreDaemonSyncBridgeProvider } from './MxCoreDaemonSyncBridgeProvider';
 import { SupabaseExternalSyncProvider } from './SupabaseExternalSyncProvider';
 
 export class ChatSyncProviderRouter {
-  private readonly blockSyncProvider = new MxBlockSyncV2Provider();
+  private readonly blockSyncProvider = new MxCoreDaemonSyncBridgeProvider();
   private readonly externalSupabaseProvider = new SupabaseExternalSyncProvider();
 
   public isLocalBlockSyncEndpoint(url?: string): boolean {
@@ -16,7 +16,7 @@ export class ChatSyncProviderRouter {
     return raw.startsWith('http://') || raw.startsWith('https://');
   }
 
-  public getBlockSyncProvider(): MxBlockSyncV2Provider {
+  public getBlockSyncProvider(): MxCoreDaemonSyncBridgeProvider {
     return this.blockSyncProvider;
   }
 

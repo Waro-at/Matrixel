@@ -1,19 +1,25 @@
+#include <QMimeData>
 #include "os/MxLinuxUserContext.hpp"
 #include "ai/MxNativeAiEngine.hpp"
 
 #include <QBuffer>
-#include <QFileInfo>
-#include <QImage>
 #include <QClipboard>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
+#include <QImageReader>
+#include <QPainter>
+#include <QUrl>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QPixmap>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QUuid>
+#include <QVariantMap>
 
 namespace mx {
 
@@ -29,6 +35,126 @@ bool isFileKiLockedLocal(const QString& absPath) {
 }
 } // namespace
 
+QString MxNativeAiEngine::attachedFileLabel() const {
+    if (!m_attachments.empty()) return m_attachments.front().badgeLabel;
+    return m_attachedFileLabel;
+}
+bool MxNativeAiEngine::attachedIsImage() const {
+    for (const auto& it : m_attachments) if (it.isImage) return true;
+    return false;
+}
+bool MxNativeAiEngine::attachedKiLocked() const {
+    return !m_attachments.empty() ? m_attachments.front().kiLocked : m_attachedKiLocked;
+}
+bool MxNativeAiEngine::attachedOriginalSize() const {
+    return !m_attachments.empty() ? (m_attachments.front().quality == QLatin1String("original")) : m_attachedOriginalSize;
+}
+
+QVariantList MxNativeAiEngine::attachmentItems() const {
+    QVariantList out;
+    for (size_t i = 0; i < m_attachments.size(); ++i) {
+        const auto& it = m_attachments[i];
+        QVariantMap m;
+        m.insert(QStringLiteral("index"), static_cast<int>(i));
+        m.insert(QStringLiteral("id"), it.id);
+        m.insert(QStringLiteral("filePath"), it.filePath);
+        m.insert(QStringLiteral("fileName"), it.fileName);
+        m.insert(QStringLiteral("isImage"), it.isImage);
+        m.insert(QStringLiteral("isGif"), QFileInfo(it.filePath).suffix().compare(QLatin1String("gif"), Qt::CaseInsensitive) == 0);
+        m.insert(QStringLiteral("kiLocked"), it.kiLocked);
+        m.insert(QStringLiteral("quality"), it.quality);
+        m.insert(QStringLiteral("previewUrl"), it.previewUrl);
+        m.insert(QStringLiteral("badgeLabel"), it.badgeLabel);
+        m.insert(QStringLiteral("sizeKb"), it.sizeKb);
+        m.insert(QStringLiteral("dims"), (it.outW > 0 && it.outH > 0)
+            ? QStringLiteral("%1×%2").arg(it.outW).arg(it.outH) : QString());
+        const QString qShort = (it.quality == QLatin1String("compact")) ? QStringLiteral("Kompakt")
+                             : (it.quality == QLatin1String("original")) ? QStringLiteral("Original")
+                             : QStringLiteral("Standard");
+        m.insert(QStringLiteral("qualityLabel"), qShort + QStringLiteral(" · %1 KB").arg(qMax(1, it.sizeKb)));
+        out.push_back(m);
+    }
+    return out;
+}
+
+bool MxNativeAiEngine::rebuildPendingImageItem(PendingAttachmentItem& item) {
+    const QString ext = QFileInfo(item.filePath).suffix().toLower();
+    QImage img(item.filePath);
+    if (img.isNull()) return false;
+    item.origW = img.width();
+    item.origH = img.height();
+
+    if (ext == QLatin1String("gif")) {
+        QFile rawF(item.filePath);
+        if (!rawF.open(QIODevice::ReadOnly)) return false;
+        const QByteArray rawGif = rawF.readAll();
+        if (rawGif.isEmpty()) return false;
+        item.rawBytes = rawGif; // Tresor behaelt immer das echte animierte GIF!
+        item.outW = item.origW;
+        item.outH = item.origH;
+        if (item.quality != QLatin1String("compact") && rawGif.size() <= 6 * 1024 * 1024) {
+            item.mimeType = QStringLiteral("image/gif");
+            item.base64Payload = rawGif.toBase64();
+            item.sizeKb = qMax(1, static_cast<int>(rawGif.size() / 1024));
+        } else {
+            QImageReader rdr(item.filePath);
+            QVector<QImage> frames;
+            for (QImage fr = rdr.read(); !fr.isNull() && frames.size() < 48; fr = rdr.read()) frames.push_back(fr);
+            if (frames.size() >= 2) {
+                const int cellW = qMin(720, item.origW), cellH = qMin(540, item.origH);
+                QImage sheet(cellW * 2, cellH * 2, QImage::Format_ARGB32_Premultiplied);
+                sheet.fill(QColor(18, 22, 28));
+                QPainter pt(&sheet);
+                const int idx[4] = {0, static_cast<int>(frames.size() / 3), static_cast<int>((frames.size() * 2) / 3), static_cast<int>(frames.size() - 1)};
+                for (int k = 0; k < 4; ++k) {
+                    const QImage sc = frames[idx[k]].scaled(cellW - 4, cellH - 4, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                    pt.drawImage((k % 2) * cellW + (cellW - sc.width()) / 2, (k / 2) * cellH + (cellH - sc.height()) / 2, sc);
+                }
+                pt.end();
+                img = sheet;
+            }
+            QByteArray webpBytes;
+            QBuffer buf(&webpBytes);
+            buf.open(QIODevice::WriteOnly);
+            if (!img.save(&buf, "WEBP", 80)) { webpBytes.clear(); buf.seek(0); img.save(&buf, "PNG"); item.mimeType = QStringLiteral("image/png"); }
+            else item.mimeType = QStringLiteral("image/webp");
+            item.base64Payload = webpBytes.toBase64();
+            item.sizeKb = qMax(1, static_cast<int>(webpBytes.size() / 1024));
+        }
+        item.previewUrl = QUrl::fromLocalFile(item.filePath).toString();
+        item.badgeLabel = item.fileName + QStringLiteral(" (GIF %1×%2 · %3 KB)").arg(item.outW).arg(item.outH).arg(item.sizeKb);
+        return true;
+    }
+
+    QByteArray encoded;
+    if (item.quality == QLatin1String("original")) {
+        QFile rawF(item.filePath);
+        if (rawF.open(QIODevice::ReadOnly)) {
+            encoded = rawF.readAll();
+            item.mimeType = (ext == QLatin1String("png")) ? QStringLiteral("image/png")
+                          : (ext == QLatin1String("webp")) ? QStringLiteral("image/webp") : QStringLiteral("image/jpeg");
+            item.outW = item.origW; item.outH = item.origH;
+        }
+    } else {
+        const int maxDim = (item.quality == QLatin1String("compact")) ? 1024 : 1600;
+        const int webpQ = (item.quality == QLatin1String("compact")) ? 76 : 86;
+        if (img.width() > maxDim || img.height() > maxDim) img = img.scaled(maxDim, maxDim, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        item.outW = img.width(); item.outH = img.height();
+        QBuffer buf(&encoded); buf.open(QIODevice::WriteOnly);
+        if (img.save(&buf, "WEBP", webpQ)) item.mimeType = QStringLiteral("image/webp");
+        else { encoded.clear(); buf.seek(0); img.save(&buf, "PNG"); item.mimeType = QStringLiteral("image/png"); }
+    }
+    if (encoded.isEmpty()) return false;
+    item.rawBytes = encoded;
+    item.base64Payload = encoded.toBase64();
+    item.sizeKb = qMax(1, static_cast<int>(encoded.size() / 1024));
+    item.previewUrl = QStringLiteral("image://mxmedia/") + item.filePath;
+    const QString modeLbl = (item.quality == QLatin1String("original")) ? QStringLiteral("Original")
+                          : (item.quality == QLatin1String("compact")) ? QStringLiteral("Kompakt") : QStringLiteral("Standard");
+    item.badgeLabel = item.fileName + QStringLiteral(" (%1 %2×%3 · %4 KB)").arg(modeLbl).arg(item.outW).arg(item.outH).arg(item.sizeKb);
+    return true;
+}
+
 bool MxNativeAiEngine::attachFileForContext(const QString& filePath, bool isKiLocked) {
     const QFileInfo fi(filePath);
     if (!fi.exists() || !fi.isFile()) {
@@ -37,24 +163,27 @@ bool MxNativeAiEngine::attachFileForContext(const QString& filePath, bool isKiLo
         return false;
     }
     const bool diskLocked = isKiLocked || isFileKiLockedLocal(filePath);
-
     const QString ext = fi.suffix().toLower();
     const QStringList imgExts = {
         QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
-        QStringLiteral("webp"), QStringLiteral("bmp")
+        QStringLiteral("webp"), QStringLiteral("gif"), QStringLiteral("bmp")
     };
     if (imgExts.contains(ext)) {
-        m_attachedFilePath = fi.absoluteFilePath();
-        m_attachedIsImgFlag = true;
-        m_attachedKiLocked = diskLocked;
-        if (!rebuildImageAttachmentPayload()) {
+        PendingAttachmentItem item;
+        item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        item.filePath = fi.absoluteFilePath();
+        item.fileName = fi.fileName();
+        item.isImage = true;
+        item.kiLocked = diskLocked;
+        item.quality = QStringLiteral("standard");
+        if (!rebuildPendingImageItem(item)) {
             m_statusText = QStringLiteral("⚠️ Bild konnte nicht dekodiert werden.");
             emit statusChanged();
             return false;
         }
-        m_statusText = m_attachedKiLocked
-            ? (QStringLiteral("🔒 Bild gesperrt geladen (Pille im Bild klicken zum Freigeben): ") + fi.fileName())
-            : (QStringLiteral("🖼️ Bild bereit für KI: ") + fi.fileName());
+        m_attachments.push_back(std::move(item));
+        m_attachedFilePath = fi.absoluteFilePath();
+        m_statusText = QStringLiteral("🖼️ %1 Anhang/Anhänge bereit").arg(m_attachments.size());
         emit attachmentChanged();
         emit statusChanged();
         return true;
@@ -73,54 +202,137 @@ bool MxNativeAiEngine::attachFileForContext(const QString& filePath, bool isKiLo
         emit statusChanged();
         return false;
     }
-    m_attachedFilePath = fi.absoluteFilePath();
-    m_attachedIsImgFlag = false;
-    m_attachedKiLocked = false;
-    m_attachedImageBase64.clear();
-    m_attachedImageMime.clear();
-    m_attachedIsImageFile = false;
-    m_attachedFileLabel = QStringLiteral("📄 ") + fi.fileName()
-        + QStringLiteral(" (") + QString::number(raw.size() / 1024.0, 'f', 1) + QStringLiteral(" KB)");
-    m_attachedFileContent = QStringLiteral("\n\n[Lokale Datei im KI-Rucksack: ") + filePath + QStringLiteral("]\n```\n")
+    PendingAttachmentItem item;
+    item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    item.filePath = fi.absoluteFilePath();
+    item.fileName = fi.fileName();
+    item.isImage = false;
+    item.kiLocked = false;
+    item.sizeKb = qMax(1, static_cast<int>(raw.size() / 1024));
+    item.badgeLabel = fi.fileName() + QStringLiteral(" (%1 KB)").arg(item.sizeKb);
+    item.textContent = QStringLiteral("\n\n[Lokale Datei im KI-Rucksack: ") + filePath + QStringLiteral("]\n```\n")
         + QString::fromUtf8(raw) + QStringLiteral("\n```");
-    m_statusText = QStringLiteral("📎 Im KI-Rucksack bereit: ") + fi.fileName();
+    m_attachments.push_back(std::move(item));
     emit attachmentChanged();
     emit statusChanged();
     return true;
 }
 
-void MxNativeAiEngine::toggleAttachmentKiLock() {
-    if (m_attachedFileLabel.isEmpty()) return;
-    m_attachedKiLocked = !m_attachedKiLocked;
-    m_statusText = m_attachedKiLocked
-        ? QStringLiteral("🔒 Bild für KI gesperrt – wird nicht übertragen.")
+void MxNativeAiEngine::removeAttachmentAt(int index) {
+    if (index < 0 || index >= static_cast<int>(m_attachments.size())) return;
+    m_attachments.erase(m_attachments.begin() + index);
+    emit attachmentChanged();
+}
+
+void MxNativeAiEngine::toggleAttachmentLockAt(int index) {
+    if (index < 0 || index >= static_cast<int>(m_attachments.size())) return;
+    auto& it = m_attachments[static_cast<size_t>(index)];
+    it.kiLocked = !it.kiLocked;
+    m_statusText = it.kiLocked
+        ? QStringLiteral("🔒 Bild lokal gesperrt – wird nicht an die KI übertragen.")
         : QStringLiteral("🔓 Bild für KI-Analyse freigegeben.");
     emit attachmentChanged();
     emit statusChanged();
 }
 
-void MxNativeAiEngine::toggleAttachmentOriginalSize() {
-    if (!m_attachedIsImgFlag || m_attachedFilePath.isEmpty()) return;
-    m_attachedOriginalSize = !m_attachedOriginalSize;
-    rebuildImageAttachmentPayload();
-    m_statusText = m_attachedOriginalSize
-        ? QStringLiteral("📐 Bild wird in voller Originalgröße verwendet.")
-        : QStringLiteral("⚡ Bild wird KI-gerecht komprimiert übertragen.");
+void MxNativeAiEngine::cycleAttachmentQualityAt(int index) {
+    if (index < 0 || index >= static_cast<int>(m_attachments.size())) return;
+    auto& it = m_attachments[static_cast<size_t>(index)];
+    if (!it.isImage) return;
+    const QString nxt = (it.quality == QLatin1String("standard")) ? QStringLiteral("original")
+                      : (it.quality == QLatin1String("original")) ? QStringLiteral("compact")
+                      : QStringLiteral("standard");
+    setAttachmentQualityAt(index, nxt);
+}
+
+void MxNativeAiEngine::setAttachmentQualityAt(int index, const QString& quality) {
+    if (index < 0 || index >= static_cast<int>(m_attachments.size())) return;
+    auto& it = m_attachments[static_cast<size_t>(index)];
+    if (!it.isImage) return;
+    it.quality = quality;
+    rebuildPendingImageItem(it);
+    m_statusText = QStringLiteral("📐 Bildqualität: ") + it.badgeLabel;
     emit attachmentChanged();
     emit statusChanged();
+}
+
+void MxNativeAiEngine::toggleAttachmentKiLock() { toggleAttachmentLockAt(0); }
+void MxNativeAiEngine::toggleAttachedKiLock() { toggleAttachmentLockAt(0); }
+void MxNativeAiEngine::toggleAttachmentOriginalSize() { cycleAttachmentQualityAt(0); }
+void MxNativeAiEngine::toggleAttachedOriginalSize() { cycleAttachmentQualityAt(0); }
+
+static bool isImageUrlPath(const QString& p) {
+    const QString ext = QFileInfo(p).suffix().toLower();
+    return ext == QLatin1String("png") || ext == QLatin1String("jpg") || ext == QLatin1String("jpeg")
+        || ext == QLatin1String("webp") || ext == QLatin1String("gif") || ext == QLatin1String("bmp");
+}
+
+bool MxNativeAiEngine::clipboardHasImage() const {
+    QClipboard* cb = QGuiApplication::clipboard();
+    if (!cb) return false;
+    const QMimeData* md = cb->mimeData();
+    if (!md) return false;
+    if (md->hasImage()) return true;
+    for (const QString& fmt : md->formats()) {
+        if (fmt.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)
+                || fmt.contains(QLatin1String("qt-image"), Qt::CaseInsensitive)
+                || fmt.contains(QLatin1String("pixmap"), Qt::CaseInsensitive)) {
+            return true;
+        }
+    }
+    if (md->hasUrls()) {
+        for (const QUrl& u : md->urls()) {
+            if (u.isLocalFile() && isImageUrlPath(u.toLocalFile())) return true;
+        }
+    }
+    if (!md->hasText() && !cb->image().isNull()) return true;
+    return false;
 }
 
 bool MxNativeAiEngine::pasteClipboardImage() {
     QClipboard* cb = QGuiApplication::clipboard();
     if (!cb) return false;
-    const QImage img = cb->image();
+    const QMimeData* md = cb->mimeData();
+    if (md && md->hasUrls()) {
+        bool anyAdded = false;
+        for (const QUrl& u : md->urls()) {
+            if (u.isLocalFile() && isImageUrlPath(u.toLocalFile()) && QFile::exists(u.toLocalFile())) {
+                if (attachFileForContext(u.toLocalFile(), false)) anyAdded = true;
+            }
+        }
+        if (anyAdded) return true;
+    }
+    if (md && md->formats().contains(QStringLiteral("image/gif"))) {
+        const QByteArray gifData = md->data(QStringLiteral("image/gif"));
+        if (gifData.startsWith("GIF8")) {
+            const QString shotDir = MxLinuxUserContext::userHeimatSubdir(QStringLiteral("Screenshots"));
+            QDir().mkpath(shotDir);
+            const QString gPath = shotDir + QStringLiteral("/clipboard-") + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz")) + QStringLiteral(".gif");
+            QFile gf(gPath);
+            if (gf.open(QIODevice::WriteOnly)) { gf.write(gifData); gf.close(); return attachFileForContext(gPath, false); }
+        }
+    }
+    QImage img = cb->image();
+    if (img.isNull() && md) {
+        for (const QString& fmt : md->formats()) {
+            if (fmt.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)) {
+                img.loadFromData(md->data(fmt));
+                if (!img.isNull()) break;
+            }
+        }
+    }
     if (img.isNull()) return false;
     const QString shotDir = MxLinuxUserContext::userHeimatSubdir(QStringLiteral("Screenshots"));
     QDir().mkpath(shotDir);
     const QString path = shotDir + QStringLiteral("/clipboard-")
-        + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")) + QStringLiteral(".png");
+        + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz")) + QStringLiteral(".png");
     if (!img.save(path, "PNG")) return false;
-    return attachFileForContext(path, false);
+    const bool ok = attachFileForContext(path, false);
+    if (ok) {
+        m_statusText = QStringLiteral("📋 Screenshot aus Zwischenablage eingefügt");
+        emit statusChanged();
+    }
+    return ok;
 }
 
 bool MxNativeAiEngine::captureAndAttachScreenshot() {
@@ -128,11 +340,10 @@ bool MxNativeAiEngine::captureAndAttachScreenshot() {
     if (!scr) return false;
     const QPixmap shot = scr->grabWindow(0);
     if (shot.isNull()) return false;
-
     const QString shotDir = MxLinuxUserContext::userHeimatSubdir(QStringLiteral("Screenshots"));
     QDir().mkpath(shotDir);
     const QString path = shotDir + QStringLiteral("/screenshot-")
-        + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")) + QStringLiteral(".webp");
+        + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz")) + QStringLiteral(".webp");
     if (!shot.save(path, "WEBP", 85)) {
         const QString pngPath = path.left(path.size() - 5) + QStringLiteral(".png");
         if (!shot.save(pngPath, "PNG")) return false;
@@ -142,25 +353,28 @@ bool MxNativeAiEngine::captureAndAttachScreenshot() {
 }
 
 void MxNativeAiEngine::attachWindowContext(const QString& label, const QString& markdownContext) {
-    m_attachedImageMime.clear();
-    m_attachedImageBase64.clear();
-    m_attachedFileLabel = label.trimmed().isEmpty() ? QStringLiteral("🪟 Fenster-Kontext") : label.trimmed();
-    m_attachedFileContent = QStringLiteral("\n\n--- ANGEHÄNGTES MATRIXEL-OS FENSTER ---\n") + markdownContext + QStringLiteral("\n--- ENDE FENSTER-KONTEXT ---\n");
-    m_statusText = QStringLiteral("🪟 Fenster im KI-Rucksack bereit: ") + m_attachedFileLabel;
+    PendingAttachmentItem item;
+    item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    item.fileName = label.trimmed().isEmpty() ? QStringLiteral("🪟 Fenster-Kontext") : label.trimmed();
+    item.badgeLabel = item.fileName;
+    item.isImage = false;
+    item.sizeKb = qMax(1, static_cast<int>(markdownContext.toUtf8().size() / 1024));
+    item.textContent = QStringLiteral("\n\n--- ANGEHÄNGTES MATRIXEL-OS FENSTER ---\n") + markdownContext + QStringLiteral("\n--- ENDE FENSTER-KONTEXT ---\n");
+    m_attachments.push_back(std::move(item));
+    m_statusText = QStringLiteral("🪟 Fenster im KI-Rucksack bereit: ") + item.badgeLabel;
     emit attachmentChanged();
     emit statusChanged();
 }
 
 void MxNativeAiEngine::clearAttachment() {
+    m_attachments.clear();
     m_attachedPath.clear();
-    m_attachedIsImageFile = false;
-    m_attachedKiLocked = false;
-    m_attachedOriginalSize = false;
+    m_attachedFilePath.clear();
     m_attachedFileLabel.clear();
     m_attachedFileContent.clear();
     m_attachedImageMime.clear();
     m_attachedImageBase64.clear();
-    m_attachedFilePath.clear();
+    m_attachedIsImageFile = false;
     m_attachedIsImgFlag = false;
     m_attachedKiLocked = false;
     m_attachedOriginalSize = false;
@@ -195,7 +409,7 @@ QVariantList MxNativeAiEngine::browsePickerEntries(const QString& dirPath, const
         QDir::AllEntries | QDir::NoDotAndDotDot,
         QDir::DirsFirst | QDir::IgnoreCase | QDir::Name);
 
-    const QStringList imgExts = {QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("webp"), QStringLiteral("bmp")};
+    const QStringList imgExts = {QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("webp"), QStringLiteral("gif"), QStringLiteral("bmp")};
     for (const QFileInfo& fi : list) {
         if (fi.fileName().startsWith(QLatin1Char('.'))) continue;
         const bool isDir = fi.isDir();
@@ -293,16 +507,6 @@ void MxNativeAiEngine::requestJumpToMessage(int zeroBasedIndex) {
     emit jumpToMessageRequested(std::max(0, zeroBasedIndex));
 }
 
-QString MxNativeAiEngine::saveChatImageToPictures(const QString& srcPath) {
-    if (srcPath.isEmpty() || !QFileInfo::exists(srcPath)) return {};
-    const QString picDir = MxLinuxUserContext::userHeimatSubdir(QStringLiteral("Bilder"));
-    QDir().mkpath(picDir);
-    const QFileInfo fi(srcPath);
-    const QString dst = picDir + QStringLiteral("/") + fi.fileName();
-    if (QFileInfo(srcPath).absoluteFilePath() == QFileInfo(dst).absoluteFilePath()) return dst;
-    QFile::remove(dst);
-    return QFile::copy(srcPath, dst) ? dst : srcPath;
-}
 
 void MxNativeAiEngine::togglePinnedFile(const QString& absPath) {
     if (absPath.trimmed().isEmpty()) return;
@@ -345,106 +549,4 @@ QString MxNativeAiEngine::stepPromptHistory(int delta, const QString& currentDra
     return m_promptHistory.at(m_historyCursor);
 }
 
-bool MxNativeAiEngine::hasSecretInText(const QString& text) const {
-    if (text.size() < 14) return false;
-    static const QRegularExpression reSecret(
-        QStringLiteral("(sk-[A-Za-z0-9_-]{18,}|sk-or-v1-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{28,}|\\b[A-Z]{2}\\d{2}[A-Z0-9]{12,30}\\b)"));
-    return reSecret.match(text).hasMatch();
-}
-
-QString MxNativeAiEngine::scrubSecretsInText(const QString& text) const {
-    QString out = text;
-    static const QRegularExpression reKey(
-        QStringLiteral("(sk-[A-Za-z0-9_-]{18,}|sk-or-v1-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{28,})"));
-    static const QRegularExpression reIban(QStringLiteral("\\b[A-Z]{2}\\d{2}[A-Z0-9]{12,30}\\b"));
-    out.replace(reKey, QStringLiteral("[🛡️ API-SCHLÜSSEL GESCHÜTZT]"));
-    out.replace(reIban, QStringLiteral("[🛡️ IBAN GESCHÜTZT]"));
-    return out;
-}
-
-QString MxNativeAiEngine::computeSmartThinkingDepth(const QString& prompt) const {
-    const QString low = prompt.trimmed().toLower();
-    if (low.size() < 36 && !attachedIsImage() && m_pinnedFiles.isEmpty()) {
-        static const QRegularExpression reQuick(QStringLiteral("^(ja|ok|okay|danke|passt|weiter|super|perfekt|gut|mach das|los)[!?. ]*$"));
-        if (reQuick.match(low).hasMatch()) return QStringLiteral("low");
-    }
-    static const QRegularExpression reDeep(
-        QStringLiteral("(architektur|konzept|warum|fehler|bug|crash|c\\+\\+|qml|cmake|sdk|refactor|überleg|durchdenk|prüfe|analyse|konferenz|sicherheit)"));
-    if (prompt.size() > 260 || attachedIsImage() || !m_pinnedFiles.isEmpty() || reDeep.match(low).hasMatch()) {
-        return QStringLiteral("high");
-    }
-    if (prompt.size() < 75) return QStringLiteral("low");
-    return QStringLiteral("medium");
-}
-
-void MxNativeAiEngine::reencodeAttachedImage() {
-    if (m_attachedPath.isEmpty()) return;
-    QImage img(m_attachedPath);
-    if (img.isNull()) return;
-    const QFileInfo fi(m_attachedPath);
-    QByteArray raw;
-    QBuffer buf(&raw);
-    buf.open(QIODevice::WriteOnly);
-    if (m_attachedOriginalSize) {
-        img.save(&buf, "PNG");
-        m_attachedImageMime = QStringLiteral("image/png");
-    } else {
-        if (img.width() > 1600 || img.height() > 1600)
-            img = img.scaled(1600, 1600, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        if (!img.save(&buf, "WEBP", 85)) { raw.clear(); buf.seek(0); img.save(&buf, "JPEG", 85); m_attachedImageMime = QStringLiteral("image/jpeg"); }
-        else { m_attachedImageMime = QStringLiteral("image/webp"); }
-    }
-    m_attachedImageBase64 = m_attachedKiLocked ? QByteArray() : raw.toBase64();
-    const QString modeStr = m_attachedOriginalSize ? QStringLiteral("Original ") : QStringLiteral("KI-komprimiert ");
-    const QString lockStr = m_attachedKiLocked ? QStringLiteral("🔒 Gesperrt · ") : QStringLiteral("🔓 Freigegeben · ");
-    m_attachedFileLabel = lockStr + modeStr + fi.fileName() + QStringLiteral(" (")
-        + QString::number(img.width()) + QStringLiteral("×") + QString::number(img.height())
-        + QStringLiteral(" · ") + QString::number(qMax(1, raw.size() / 1024)) + QStringLiteral(" KB)");
-}
-void MxNativeAiEngine::toggleAttachedKiLock() {
-    if (!m_attachedIsImageFile) return;
-    m_attachedKiLocked = !m_attachedKiLocked;
-    reencodeAttachedImage();
-    emit attachmentChanged();
-}
-void MxNativeAiEngine::toggleAttachedOriginalSize() {
-    if (!m_attachedIsImageFile) return;
-    m_attachedOriginalSize = !m_attachedOriginalSize;
-    reencodeAttachedImage();
-    emit attachmentChanged();
-}
-NativeModelDescriptor MxNativeAiEngine::resolveFallbackConductor(const QString& failedFullId) const {
-    const QString condId = m_catalog.effectiveSlotModelId(QStringLiteral("os.dirigent"), QStringLiteral("chat"));
-    if (!condId.isEmpty() && condId != failedFullId) {
-        const NativeModelDescriptor c = m_catalog.findModel(condId);
-        if (!c.fullId.isEmpty()) return c;
-    }
-    const QVariantList all = m_catalog.filteredModels();
-    const NativeModelDescriptor failedDesc = m_catalog.findModel(failedFullId);
-    for (const auto& v : all) {
-        const QString fid = v.toMap().value(QStringLiteral("fullId")).toString();
-        const NativeModelDescriptor d = m_catalog.findModel(fid);
-        if (!d.fullId.isEmpty() && d.fullId != failedFullId && d.provider != failedDesc.provider && d.provider != QStringLiteral("ollama")) return d;
-    }
-    for (const auto& v : all) {
-        const QString fid = v.toMap().value(QStringLiteral("fullId")).toString();
-        const NativeModelDescriptor d = m_catalog.findModel(fid);
-        if (!d.fullId.isEmpty() && d.fullId != failedFullId && d.provider == QStringLiteral("ollama")) return d;
-    }
-    const QString firstAny = m_catalog.firstAvailableModelId(QStringLiteral("chat"));
-    if (!firstAny.isEmpty() && firstAny != failedFullId) return m_catalog.findModel(firstAny);
-    return {};
-}
-void MxNativeAiEngine::acceptFallbackRecommendation() {
-    if (m_fallbackRecommendId.isEmpty()) return;
-    m_catalog.selectSlotModel(QStringLiteral("chat.fenster"), m_fallbackRecommendId, true);
-    m_activeModelId = m_fallbackRecommendId;
-    m_statusText = QStringLiteral("✅ Empfehlung übernommen: ") + m_fallbackRecommendLabel;
-    m_fallbackRecommendId.clear(); m_fallbackRecommendLabel.clear(); m_fallbackReason.clear();
-    emit fallbackNoticeChanged(); emit statusChanged(); emit activeConversationChanged();
-}
-void MxNativeAiEngine::dismissFallbackRecommendation() {
-    m_fallbackRecommendId.clear(); m_fallbackRecommendLabel.clear(); m_fallbackReason.clear();
-    emit fallbackNoticeChanged();
-}
 } // namespace mx

@@ -369,7 +369,7 @@ ColumnLayout {
                     MxSlider {
                         Layout.fillWidth: true
                         from: 0; to: 28; stepSize: 1
-                        value: Design.cornerRadiusOverride < 0 ? Design.radiusCard : Design.cornerRadiusOverride
+                        value: (Design.cornerRadiusOverride === undefined || Design.cornerRadiusOverride < 0) ? Number(Design.radiusCard || 12) : Number(Design.cornerRadiusOverride)
                         onMoved: Design.cornerRadiusOverride = Math.round(value)
                     }
                     MxButton {
@@ -472,19 +472,19 @@ ColumnLayout {
 
             MxCheckBox {
                 Layout.fillWidth: true
-                checked: SettingsEngine.warnArchiveTokens
+                checked: Boolean(SettingsEngine.warnArchiveTokens)
                 text: "📚 Archiv-Token-Warnhinweis über dem Eingabefeld anzeigen"
                 onToggled: function(c) { SettingsEngine.warnArchiveTokens = c; }
             }
             MxCheckBox {
                 Layout.fillWidth: true
-                checked: SettingsEngine.warnWebSearch
+                checked: Boolean(SettingsEngine.warnWebSearch)
                 text: "🌐 Web-Suche-Kostenhinweis über dem Eingabefeld anzeigen"
                 onToggled: function(c) { SettingsEngine.warnWebSearch = c; }
             }
             MxCheckBox {
                 Layout.fillWidth: true
-                checked: SettingsEngine.warnHighThinking
+                checked: Boolean(SettingsEngine.warnHighThinking)
                 text: "🧠 Hinweis bei hoher Denkstufe (Maximal/Hoch) anzeigen"
                 onToggled: function(c) { SettingsEngine.warnHighThinking = c; }
             }

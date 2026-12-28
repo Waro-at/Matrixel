@@ -35,8 +35,8 @@ export const ComposerAttachmentStrip: React.FC<ComposerAttachmentStripProps> = (
             {attachments.map((att) => {
               const effectiveBytes = !att.sendOriginalQuality && att.compactSizeBytes ? att.compactSizeBytes : att.sizeBytes;
               const sizeStr = formatCompactFileSize(effectiveBytes);
-              const isAudio = att.mimeType.startsWith('audio/');
-              const isVideo = att.mimeType.startsWith('video/');
+              const isAudio = (att.mimeType ?? '').startsWith('audio/');
+              const isVideo = (att.mimeType ?? '').startsWith('video/');
               const isArchive = isArchiveFile(att.name, att.mimeType);
 
               return (

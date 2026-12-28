@@ -312,7 +312,9 @@ public:
     Q_INVOKABLE QColor withAlpha(const QColor& c, qreal alpha) const;
 
     Q_INVOKABLE void showGlobalTooltip(const QString& text, qreal globalX, qreal globalY);
+    Q_INVOKABLE void showGlobalTooltip(QObject* anchorItem, const QString& text);
     Q_INVOKABLE void hideGlobalTooltip();
+    Q_INVOKABLE void hideGlobalTooltip(QObject* anchorItem);
 
 signals:
     void themeChanged();

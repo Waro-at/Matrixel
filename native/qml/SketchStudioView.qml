@@ -7,8 +7,13 @@ import "sketch"
 
 Rectangle {
     id: studioRoot
+    property string externalImagePath: ""
+    property string queuedExternalImage: ""
+    property string lastImportedImage: ""
+    property double lastImportMs: 0
     signal openBgImagePickerRequested()
     signal transferToAtelierRequested(string imgPath)
+    onExternalImagePathChanged: if (externalImagePath.length > 0) studioRoot.importExternalImage(externalImagePath)
 
     // STUDIO-INSEL-SCHUTZ: 100 % unabhängig vom OS-Design! Randloses Papier bis zum letzten Pixel!
     color: sketchArea.paperColor
@@ -502,7 +507,42 @@ Rectangle {
         onCloseRequested: studioRoot.sammelmappeOpen = false
     }
 
+    Timer {
+        id: deferredImportTimer
+        interval: 35; repeat: true
+        running: studioRoot.queuedExternalImage.length > 0
+        onTriggered: {
+            if (sketchArea.width >= 80 && sketchArea.height >= 80) {
+                var fp = studioRoot.queuedExternalImage;
+                studioRoot.queuedExternalImage = "";
+                sketchArea.insertImageFile(fp);
+            }
+        }
+    }
+
     function importExternalImage(fp) {
-        sketchArea.insertImageFile(fp);
+        if (!fp || fp.length === 0) return;
+        var now = Date.now();
+        if (fp === studioRoot.lastImportedImage && (now - studioRoot.lastImportMs) < 450) return;
+        studioRoot.lastImportedImage = fp;
+        studioRoot.lastImportMs = now;
+        if (sketchArea.width >= 80 && sketchArea.height >= 80) sketchArea.insertImageFile(fp);
+        else studioRoot.queuedExternalImage = fp;
+    }
+
+    Connections {
+        target: AiEngine
+        enabled: studioRoot.visible
+        function onSketchExternalImageRequested(localFilePath) {
+            var p = AiEngine.takePendingSketchImagePath();
+            var usePath = (p && p.length > 0) ? p : localFilePath;
+            if (usePath && usePath.length > 0) studioRoot.importExternalImage(usePath);
+        }
+    }
+
+    Component.onCompleted: {
+        var pending = AiEngine.takePendingSketchImagePath();
+        var startImg = (pending && pending.length > 0) ? pending : studioRoot.externalImagePath;
+        if (startImg && startImg.length > 0) studioRoot.importExternalImage(startImg);
     }
 }

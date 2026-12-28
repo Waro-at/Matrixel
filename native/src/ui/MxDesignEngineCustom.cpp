@@ -1,3 +1,4 @@
+#include <QQuickItem>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -193,6 +194,19 @@ void MxDesignEngine::showGlobalTooltip(const QString& text, qreal globalX, qreal
     m_tooltipY = globalY;
     m_tooltipVisible = true;
     emit tooltipChanged();
+}
+
+void MxDesignEngine::showGlobalTooltip(QObject* anchorItem, const QString& text) {
+    if (auto* item = qobject_cast<QQuickItem*>(anchorItem)) {
+        const QPointF gp = item->mapToGlobal(QPointF(item->width() * 0.5, item->height() + 4.0));
+        showGlobalTooltip(text, gp.x(), gp.y());
+        return;
+    }
+    showGlobalTooltip(text, m_tooltipX, m_tooltipY);
+}
+
+void MxDesignEngine::hideGlobalTooltip(QObject*) {
+    hideGlobalTooltip();
 }
 
 void MxDesignEngine::hideGlobalTooltip() {

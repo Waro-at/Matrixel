@@ -81,6 +81,7 @@ export class GeminiCatalogAdapter implements IModelCatalogAdapter {
           const id = typeof raw.name === 'string' ? raw.name.replace(/^models\//i, '').trim() : '';
           if (!id || seen.has(id)) continue;
           const idLow = id.toLowerCase();
+
           const supportsGenerate = methods.includes('generateContent');
           const supportsImagePredict =
             methods.includes('predict') && (idLow.includes('imagen') || idLow.includes('image'));

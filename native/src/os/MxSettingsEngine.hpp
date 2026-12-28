@@ -91,7 +91,6 @@ class MxSettingsEngine : public QObject {
     Q_PROPERTY(QString piLanUrl READ piLanUrl WRITE setPiLanUrl NOTIFY settingsChanged)
     Q_PROPERTY(QString piTailscaleUrl READ piTailscaleUrl WRITE setPiTailscaleUrl NOTIFY settingsChanged)
     Q_PROPERTY(QString networkMode READ networkMode WRITE setNetworkMode NOTIFY settingsChanged)
-    Q_PROPERTY(QString syncRoomName READ syncRoomName WRITE setSyncRoomName NOTIFY settingsChanged)
     Q_PROPERTY(bool syncAutoSse READ syncAutoSse WRITE setSyncAutoSse NOTIFY settingsChanged)
     Q_PROPERTY(int piLanPingMs READ piLanPingMs NOTIFY networkStatusChanged)
     Q_PROPERTY(int piTailscalePingMs READ piTailscalePingMs NOTIFY networkStatusChanged)
@@ -228,8 +227,6 @@ public:
     void setPiTailscaleUrl(const QString& url);
     QString networkMode() const { return m_state.value(QStringLiteral("networkMode"), QStringLiteral("heim")).toString(); }
     void setNetworkMode(const QString& mode);
-    QString syncRoomName() const { return m_state.value(QStringLiteral("syncRoomName"), QStringLiteral("waro-heimat")).toString(); }
-    void setSyncRoomName(const QString& room);
     bool syncAutoSse() const { return m_state.value(QStringLiteral("syncAutoSse"), true).toBool(); }
     void setSyncAutoSse(bool v);
     int piLanPingMs() const { return m_piLanPingMs; }

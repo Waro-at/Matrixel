@@ -124,14 +124,13 @@ Rectangle {
         }
     }
 
-    // MODUS B: SKIZZE IM ATELIER (Studio-Insel-Schutz!)
-    Item {
+    // MODUS B: SKIZZE IM ATELIER (Studio-Insel-Schutz, lazy geladen damit kein unsichtbarer Hintergrund-Listener lauscht!)
+    Loader {
         anchors.fill: parent
         anchors.margins: 8
-        visible: Easel.viewTab === "sketch"
-        SketchStudioView {
-            anchors.fill: parent
-        }
+        active: stageRoot.visible && Easel.viewTab === "sketch"
+        visible: active
+        sourceComponent: SketchStudioView {}
     }
 
     // MODUS C: GROSSE HAUPT-BILDLEINWAND (wie Walters Screenshot 1)

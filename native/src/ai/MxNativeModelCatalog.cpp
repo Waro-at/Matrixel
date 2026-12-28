@@ -430,7 +430,7 @@ void MxNativeModelCatalog::setActiveModelForSort(const QString& fullId) {
     if (m_activeModelId == fullId) return;
     m_activeModelId = fullId;
     if (!fullId.isEmpty()) {
-        ModelSlotMemory& mainSlot = m_slots[QStringLiteral("chat.haupt")];
+        ModelSlotMemory& mainSlot = m_slots[QStringLiteral("chat.fenster")];
         mainSlot.selectedId = fullId;
         mainSlot.lastNonNoAiId = fullId;
     }
@@ -438,18 +438,72 @@ void MxNativeModelCatalog::setActiveModelForSort(const QString& fullId) {
 }
 
 NativeModelDescriptor MxNativeModelCatalog::findModel(const QString& fullId) const {
+    const QString trimmedId = fullId.trimmed();
     for (const auto& m : m_allModels) {
-        if (m.fullId == fullId) return m;
+        if (m.fullId == trimmedId) return m;
     }
+
+    QString prov;
+    QString raw;
+    const int dbl = trimmedId.indexOf(QStringLiteral("::"));
+    if (dbl > 0) {
+        prov = trimmedId.left(dbl).toLower();
+        raw = trimmedId.mid(dbl + 2);
+    } else {
+        const int sgl = trimmedId.indexOf(QLatin1Char(':'));
+        if (sgl > 0) {
+            const QString cand = trimmedId.left(sgl).toLower();
+            if (cand == QLatin1String("openrouter") || cand == QLatin1String("gemini")
+                || cand == QLatin1String("openai") || cand == QLatin1String("anthropic")
+                || cand == QLatin1String("mistral") || cand == QLatin1String("ollama")) {
+                prov = cand;
+                raw = trimmedId.mid(sgl + 1);
+            }
+        }
+    }
+    while (raw.startsWith(QLatin1Char(':'))) raw.remove(0, 1);
+    if (prov.isEmpty()) {
+        prov = QStringLiteral("ollama");
+        raw = trimmedId;
+    }
+
+    // Tote Google-Direct Stealth-Slugs automatisch auf aktive OpenRouter-Slugs umleiten
+    const QString rawLower = raw.toLower();
+    if (prov == QLatin1String("gemini")) {
+        if (rawLower.contains(QLatin1String("gemini-4-neon")) || rawLower.contains(QLatin1String("gemini-neon-latest"))) {
+            prov = QStringLiteral("openrouter");
+            raw = QStringLiteral("google/gemini-neon-latest");
+        } else if (rawLower.contains(QLatin1String("gemini-4-carbon")) || rawLower.contains(QLatin1String("gemini-carbon-latest"))) {
+            prov = QStringLiteral("openrouter");
+            raw = QStringLiteral("~google/gemini-carbon-latest");
+        } else if (rawLower.contains(QLatin1String("gemini-4-argon")) || rawLower.contains(QLatin1String("gemini-argon-latest"))) {
+            prov = QStringLiteral("openrouter");
+            raw = QStringLiteral("google/gemini-argon-latest");
+        }
+    }
+
+    const QString canonicalId = prov + QStringLiteral("::") + raw;
+    for (const auto& m : m_allModels) {
+        if (m.fullId == canonicalId || (m.provider == prov && m.rawModelId == raw)) return m;
+    }
+    const QString altRaw = raw.startsWith(QLatin1Char('~')) ? raw.mid(1) : (QStringLiteral("~") + raw);
+    for (const auto& m : m_allModels) {
+        if (m.provider == prov && m.rawModelId == altRaw) return m;
+    }
+
     NativeModelDescriptor fallback;
-    fallback.fullId = fullId;
-    const int sep = fullId.indexOf(QStringLiteral("::"));
-    fallback.provider = (sep > 0) ? fullId.left(sep) : QStringLiteral("ollama");
-    fallback.providerLabel = fallback.provider;
-    fallback.rawModelId = (sep > 0) ? fullId.mid(sep + 2) : fullId;
-    fallback.cleanTitle = fallback.rawModelId.isEmpty() ? QStringLiteral("KI-Modell") : fallback.rawModelId;
+    fallback.fullId = canonicalId;
+    fallback.provider = prov;
+    fallback.providerLabel = prov;
+    fallback.rawModelId = raw;
+    fallback.cleanTitle = raw.isEmpty() ? QStringLiteral("KI-Modell") : raw;
     fallback.displayName = fallback.cleanTitle;
-    fallback.badge = fallback.provider.toUpper();
+    fallback.badge = prov.toUpper();
+    fallback.supportsThinking = rawLower.contains(QLatin1String("gemini")) || rawLower.contains(QLatin1String("claude"))
+        || rawLower.contains(QLatin1String("deepseek-r1")) || rawLower.contains(QLatin1String("qwq"));
+    fallback.supportsVision = rawLower.contains(QLatin1String("gemini")) || rawLower.contains(QLatin1String("claude"))
+        || rawLower.contains(QLatin1String("gpt-4"));
+    fallback.supportsTools = true;
     return fallback;
 }
 

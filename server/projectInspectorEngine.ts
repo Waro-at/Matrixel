@@ -43,7 +43,7 @@ const MAX_SCAN_FILES = 2000;
 const MAX_SINGLE_FILE_BYTES = 5 * 1024 * 1024;
 
 export const PROJECT_INSPECTOR_SERVER_HINT =
-  'Projekt-Inspektor (Dirigenten-Lesezugriff auf Matrixel): Du hast schreibgeschützten Live-Zugriff auf den lokalen Projektordner über `search_project_code` (Stichwort- & Dateipfad-Suche) und `read_project_file` (zeilengenaues Lesen echter Projektdateien). WICHTIG: Nutze diese Werkzeuge IMMER zuerst, bevor du Architektur-Fragen zu Matrixel beantwortest, Fehler diagnostizierst oder Code-Änderungen planst – erfinde niemals Dateipfade, Zeilennummern oder Funktionsnamen! Rufe sie NICHT bei alltäglichen Privatgesprächen ohne Bezug zum Code auf. HINWEIS: Das komplette Live-Projekt-Inhaltsverzeichnis (`__REPO_MAP__.md`) ist bereits direkt unten im System-Prompt eingebettet – rufe `read_project_file` nur noch gezielt für konkret benötigte Codedateien auf.';
+  'Projekt-Inspektor (Dirigenten-Lesezugriff auf Matrixel): Du hast schreibgeschützten Live-Zugriff auf den lokalen Projektordner über `search_project_code` (Stichwort- & Dateipfad-Suche) und `read_project_file` (zeilengenaues Lesen echter Projektdateien). WICHTIG: Nutze diese Werkzeuge IMMER zuerst, bevor du Architektur-Fragen zu Matrixel beantwortest, Fehler diagnostizierst oder Code-Änderungen planst – erfinde niemals Dateipfade, Zeilennummern oder Funktionsnamen! Rufe sie NICHT bei alltäglichen Privatgesprächen ohne Bezug zum Code auf. HINWEIS (Token-Disziplin): `__REPO_MAP__.md` wird NICHT mehr ungefragt in jeden Prompt kopiert (-23.000 Tokens/Runde). Nutze bei Bedarf gezielt `search_project_code` oder `read_project_file(path="__REPO_MAP__.md")`.';
 
 export const PROJECT_INSPECTOR_SERVER_DECLARATIONS: FunctionDeclaration[] = [
   {
@@ -197,18 +197,7 @@ export class ProjectInspectorPromptContext {
   }
 
   public async buildSystemPromptBlock(): Promise<string> {
-    try {
-      const mapLines = await buildLiveRepoMapLines(this.resolvedRoot);
-      return [
-        PROJECT_INSPECTOR_SERVER_HINT,
-        '',
-        '=== LIVE PROJEKT-INHALTSVERZEICHNIS (__REPO_MAP__.md) ===',
-        ...mapLines,
-        '=== ENDE PROJEKT-INHALTSVERZEICHNIS ===',
-      ].join('\n');
-    } catch {
-      return PROJECT_INSPECTOR_SERVER_HINT;
-    }
+    return PROJECT_INSPECTOR_SERVER_HINT;
   }
 }
 

@@ -25,6 +25,7 @@ class MxMemoryEngine : public QObject {
     Q_PROPERTY(int imageRetentionTurns READ imageRetentionTurns WRITE setImageRetentionTurns NOTIFY settingsChanged)
     Q_PROPERTY(int docRetentionTurns READ docRetentionTurns WRITE setDocRetentionTurns NOTIFY settingsChanged)
     Q_PROPERTY(bool autoSuperCompress READ autoSuperCompress WRITE setAutoSuperCompress NOTIFY settingsChanged)
+    Q_PROPERTY(bool archiveRecallEnabled READ archiveRecallEnabled WRITE setArchiveRecallEnabled NOTIFY settingsChanged)
     Q_PROPERTY(int maxSummaryBlocks READ maxSummaryBlocks WRITE setMaxSummaryBlocks NOTIFY settingsChanged)
     Q_PROPERTY(int superCompressBatch READ superCompressBatch WRITE setSuperCompressBatch NOTIFY settingsChanged)
     Q_PROPERTY(bool showStartupManual READ showStartupManual WRITE setShowStartupManual NOTIFY settingsChanged)
@@ -89,6 +90,9 @@ public:
     void setDocRetentionTurns(int v);
     bool autoSuperCompress() const { return m_autoSuperCompress; }
     void setAutoSuperCompress(bool on);
+    bool archiveRecallEnabled() const { return m_archiveRecallEnabled; }
+    void setArchiveRecallEnabled(bool on);
+    Q_INVOKABLE void toggleArchiveRecall() { setArchiveRecallEnabled(!m_archiveRecallEnabled); }
     int maxSummaryBlocks() const { return m_maxSummaryBlocks; }
     void setMaxSummaryBlocks(int v);
     int superCompressBatch() const { return m_superCompressBatch; }
@@ -143,6 +147,8 @@ public:
     // Echter 3-Schichten-Prompt-Assembler fuer MxNativeAiEngine
     QString assembleLayeredSystemPrompt() const;
     std::vector<VaultMessageRow> sliceShortTermHistory(const std::vector<VaultMessageRow>& allWithoutPendingAssistant) const;
+    QString buildArchiveRecallContext(const std::vector<VaultMessageRow>& allWithoutPendingAssistant, const QString& userPrompt) const;
+    QString queryArchiveSlice(const std::vector<VaultMessageRow>& allWithoutPendingAssistant, int fromIdx1, int toIdx1, const QString& query, int maxHits = 6) const;
     void markPromptCacheWarm();
 
     Q_INVOKABLE void reloadForActiveConversation();
@@ -236,6 +242,7 @@ private:
     QVariantMap m_promptXray;
 
     bool m_autoSuperCompress {false};
+    bool m_archiveRecallEnabled {false};
     int m_maxSummaryBlocks {14};
     int m_superCompressBatch {4};
     bool m_showStartupManual {false};

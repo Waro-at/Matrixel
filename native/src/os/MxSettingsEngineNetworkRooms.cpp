@@ -197,7 +197,7 @@ void MxSettingsEngine::pingHeimServers() {
 
 QString MxSettingsEngine::generateHouseCouplingCode() const {
     const QJsonObject payload{{QStringLiteral("lan"), piLanUrl()}, {QStringLiteral("ts"), piTailscaleUrl()},
-                              {QStringLiteral("room"), syncRoomName()}, {QStringLiteral("fp"), m_sharedKeyId}};
+                              {QStringLiteral("userId"), m_activeUserId}, {QStringLiteral("fp"), m_personalKeyId}};
     return QStringLiteral("MX-HAUS-1:") + QString::fromLatin1(QJsonDocument(payload).toJson(QJsonDocument::Compact).toBase64());
 }
 
@@ -206,15 +206,10 @@ bool MxSettingsEngine::applyHouseCouplingCode(const QString& code) {
     if (!c.startsWith(QStringLiteral("MX-HAUS-1:"))) return false;
     const QByteArray raw = QByteArray::fromBase64(c.mid(10).toLatin1());
     const QJsonObject o = QJsonDocument::fromJson(raw).object();
-    if (o.isEmpty()) {
-        const QStringList legacy = QString::fromUtf8(raw).split(QLatin1Char('|'));
-        if (legacy.size() >= 3) { setPiLanUrl(legacy[0]); setPiTailscaleUrl(legacy[1]); setSyncRoomName(legacy[2]); return true; }
-        return false;
-    }
+    if (o.isEmpty()) return false;
     setPiLanUrl(o.value(QStringLiteral("lan")).toString());
     setPiTailscaleUrl(o.value(QStringLiteral("ts")).toString());
-    setSyncRoomName(o.value(QStringLiteral("room")).toString());
-    m_statusBanner = QStringLiteral("🍓 Haus-Kopplung übernommen (%1 · Raum %2)").arg(piLanUrl(), syncRoomName());
+    m_statusBanner = QStringLiteral("🍓 Haus-Kopplung übernommen (%1 · Benutzer %2)").arg(piLanUrl(), m_activeUserId);
     emit statusChanged();
     return true;
 }
@@ -372,9 +367,9 @@ QVariantList MxSettingsEngine::cockpitTelemetry() const {
         QVariantMap{{QStringLiteral("code"), QStringLiteral("SCHUTZ // KI-SCHLOSS & E2EE")},
                     {QStringLiteral("value"), QStringLiteral("%1 Räume geschützt").arg(lockedRooms)},
                     {QStringLiteral("sub"), QStringLiteral("E2EE %1 / %2").arg(m_personalKeyId, m_sharedKeyId)}},
-        QVariantMap{{QStringLiteral("code"), QStringLiteral("RAUM // MODULE & KOPPLUNG")},
+        QVariantMap{{QStringLiteral("code"), QStringLiteral("SYNC // MODULE & BENUTZER")},
                     {QStringLiteral("value"), QStringLiteral("%1 .mxapp Kapseln").arg(m_mxAppCapsules.size())},
-                    {QStringLiteral("sub"), QStringLiteral("Raum: %1").arg(syncRoomName())}}
+                    {QStringLiteral("sub"), QStringLiteral("Benutzer: %1").arg(m_activeUserId)}}
     };
 }
 

@@ -12,7 +12,7 @@ Item {
     Rectangle {
         id: pillBox
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(pillRoot.width * 0.86, row.implicitWidth + 22)
+        width: Math.min(pillRoot.width * 0.88, row.implicitWidth + 28)
         implicitHeight: Math.max(24, row.implicitHeight + 8)
         radius: 12
         color: Design.withAlpha(Design.surfaceElevated, 0.72)
@@ -22,12 +22,16 @@ Item {
         RowLayout {
             id: row
             anchors.centerIn: parent
-            width: Math.min(parent.width - 18, implicitWidth)
-            spacing: 6
+            width: Math.min(parent.width - 20, implicitWidth)
+            spacing: 8
 
-            Text {
-                text: pillRoot.noticeKind === "model_switch" ? "🔀" : "ℹ️"
-                font.pixelSize: 11
+            MxVectorIcon {
+                Layout.preferredWidth: 14
+                Layout.preferredHeight: 14
+                width: 14
+                height: 14
+                shape: pillRoot.noticeKind === "model_switch" ? "🔀" : "ℹ️"
+                strokeColor: pillRoot.noticeKind === "model_switch" ? Design.accent : Design.textMuted
             }
 
             Text {
@@ -38,7 +42,7 @@ Item {
                 font.pixelSize: 11
                 font.bold: pillRoot.noticeKind === "model_switch"
                 wrapMode: Text.WordWrap
-                horizontalAlignment: Text.AlignHCenter
+                horizontalAlignment: Text.AlignLeft
             }
         }
     }

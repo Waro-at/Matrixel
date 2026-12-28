@@ -22,7 +22,7 @@ install -m 755 "$NATIVE_DIR/packaging/matrixel-native-session" "$STAGE/usr/bin/m
 cp -a "$NATIVE_DIR/share/"* "$STAGE/usr/share/matrixel/"
 
 # Gemäß Matrixel Open-Source-Charta: IMMER mit vollem Quellcode ausgeliefert!
-cp -a "$NATIVE_DIR/CMakeLists.txt" "$NATIVE_DIR/src" "$NATIVE_DIR/qml" "$NATIVE_DIR/share" "$NATIVE_DIR/packaging" \
+cp -a "$NATIVE_DIR/CMakeLists.txt" "$NATIVE_DIR/core" "$NATIVE_DIR/src" "$NATIVE_DIR/qml" "$NATIVE_DIR/share" "$NATIVE_DIR/packaging" \
   "$STAGE/usr/share/matrixel-native/src-opensource/"
 
 cat <<DESKTOP > "$STAGE/usr/share/applications/matrixel-native.desktop"
@@ -70,7 +70,7 @@ DEB_OUT="$TRESOR_DL/matrixel-native_${VERSION}_${ARCH}.deb"
 SRC_TAR="$TRESOR_DL/Matrixel-Native-OS-v${VERSION}-OpenSource-Cpp20.tar.gz"
 
 dpkg-deb --build --root-owner-group "$STAGE" "$DEB_OUT"
-tar -czf "$SRC_TAR" -C "$ROOT_DIR" native/CMakeLists.txt native/src native/qml native/share native/packaging ARCHITEKTUR-AUSBRUCH-LINUX-OS.md
+tar -czf "$SRC_TAR" -C "$ROOT_DIR" native/CMakeLists.txt native/core native/src native/qml native/share native/packaging ARCHITEKTUR-AUSBRUCH-LINUX-OS.md
 
 sha256sum "$DEB_OUT" "$SRC_TAR" > "$TRESOR_DL/SHA256SUMS-matrixel-native-v${VERSION}.txt"
 ls -lh "$DEB_OUT" "$SRC_TAR" "$TRESOR_DL/SHA256SUMS-matrixel-native-v${VERSION}.txt"

@@ -81,7 +81,7 @@ Rectangle {
             MxModelSelector {
                 id: delegatedSelector
                 Layout.fillWidth: true
-                slotId: "chat.haupt"
+                slotId: "chat.fenster"
                 capability: "chat"
                 selectorPreset: selectorOverlay.localOnlyMode ? "localLocked" : "orchestraSlot"
                 localOnly: selectorOverlay.localOnlyMode

@@ -1,370 +1,289 @@
 #include "MxNotesAndSyncEngine.hpp"
+#include "../../core/MxCoreCrypto.hpp"
+#include "../../core/MxSqlite3Api.hpp"
 
 #include <QBuffer>
+#include <QClipboard>
 #include <QDateTime>
-#include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
-#include <QStandardPaths>
+#include <QMimeData>
 #include <QUrl>
-#include <functional>
+#include <QVariantMap>
 
 namespace mx {
+
 namespace {
-bool mutateActiveCategory(QJsonArray &cats, const QString &activeId, const std::function<void(QJsonObject &)> &fn)
-{
-    for (int i = 0; i < cats.size(); ++i) {
-        QJsonObject c = cats[i].toObject();
-        if (activeId.isEmpty() || c.value(QStringLiteral("id")).toString() == activeId) {
-            fn(c);
-            cats[i] = c;
-            return true;
+
+struct EncodedAttachmentPayload {
+    bool ok {false};
+    QString fileName;
+    QString mimeType;
+    QByteArray rawBytes;
+    QString errorMessage;
+};
+
+static EncodedAttachmentPayload encodeFromImage(const QImage& sourceImg, const QString& fallbackName) {
+    EncodedAttachmentPayload out;
+    if (sourceImg.isNull()) {
+        out.errorMessage = QStringLiteral("⚠️ Bild ist leer.");
+        return out;
+    }
+    QImage scaled = sourceImg;
+    constexpr int kMaxEdge = 1600;
+    if (scaled.width() > kMaxEdge || scaled.height() > kMaxEdge) {
+        scaled = scaled.scaled(kMaxEdge, kMaxEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    QByteArray encoded;
+    QBuffer buf(&encoded);
+    buf.open(QIODevice::WriteOnly);
+    if (scaled.save(&buf, "WEBP", 84) && !encoded.isEmpty()) {
+        out.mimeType = QStringLiteral("image/webp");
+        out.fileName = fallbackName + QStringLiteral(".webp");
+    } else {
+        encoded.clear();
+        buf.seek(0);
+        if (!scaled.save(&buf, "PNG") || encoded.isEmpty()) {
+            out.errorMessage = QStringLiteral("⚠️ Bild konnte nicht kodiert werden.");
+            return out;
+        }
+        out.mimeType = QStringLiteral("image/png");
+        out.fileName = fallbackName + QStringLiteral(".png");
+    }
+    out.rawBytes = encoded;
+    out.ok = true;
+    return out;
+}
+
+static EncodedAttachmentPayload decodePathOrDataUri(const QString& rawInput) {
+    EncodedAttachmentPayload out;
+    const QString trimmed = rawInput.trimmed();
+    if (trimmed.isEmpty()) {
+        out.errorMessage = QStringLiteral("⚠️ Kein Bildpfad angegeben.");
+        return out;
+    }
+
+    // 1. Direkte Behandlung von data:image/...;base64,... OHNE QUrl (schützt '+' Zeichen!)
+    if (trimmed.startsWith(QLatin1String("data:"), Qt::CaseInsensitive)) {
+        const int commaPos = trimmed.indexOf(QLatin1Char(','));
+        if (commaPos <= 5) {
+            out.errorMessage = QStringLiteral("⚠️ Ungültige Bild-Daten-URI.");
+            return out;
+        }
+        const QString header = trimmed.mid(5, commaPos - 5);
+        const QByteArray b64 = trimmed.mid(commaPos + 1).trimmed().toUtf8();
+        const QByteArray decoded = QByteArray::fromBase64(b64);
+        if (decoded.isEmpty()) {
+            out.errorMessage = QStringLiteral("⚠️ Base64-Bilddaten konnten nicht gelesen werden.");
+            return out;
+        }
+        const QString mime = header.section(QLatin1Char(';'), 0, 0).trimmed().toLower();
+        if (mime == QLatin1String("image/gif") || mime == QLatin1String("image/webp")) {
+            out.ok = true;
+            out.mimeType = mime;
+            out.fileName = mime.endsWith(QLatin1String("gif")) ? QStringLiteral("skizze.gif") : QStringLiteral("skizze.webp");
+            out.rawBytes = decoded;
+            return out;
+        }
+        QImage img;
+        if (!img.loadFromData(decoded)) {
+            out.errorMessage = QStringLiteral("⚠️ Eingefügtes Bildformat nicht lesbar.");
+            return out;
+        }
+        return encodeFromImage(img, QStringLiteral("skizze"));
+    }
+
+    // 2. Lokaler Dateipfad oder file:// URL
+    QString localPath = trimmed;
+    if (localPath.startsWith(QLatin1String("file://"), Qt::CaseInsensitive)) {
+        localPath = QUrl(localPath).toLocalFile();
+    }
+    QFileInfo fi(localPath);
+    if (!fi.exists() || !fi.isReadable()) {
+        out.errorMessage = QStringLiteral("⚠️ Datei konnte nicht gelesen werden: ") + fi.fileName();
+        return out;
+    }
+
+    // Animierte GIFs / fertige WebPs bis 6 MB verlustfrei als echte Bytes übernehmen (kein file:// Bruch!)
+    const QString ext = fi.suffix().toLower();
+    if ((ext == QLatin1String("gif") || ext == QLatin1String("webp")) && fi.size() <= 6 * 1024 * 1024) {
+        QFile f(localPath);
+        if (f.open(QIODevice::ReadOnly)) {
+            out.rawBytes = f.readAll();
+            if (!out.rawBytes.isEmpty()) {
+                out.ok = true;
+                out.mimeType = (ext == QLatin1String("gif")) ? QStringLiteral("image/gif") : QStringLiteral("image/webp");
+                out.fileName = fi.fileName();
+                return out;
+            }
         }
     }
-    return false;
+
+    QImageReader reader(localPath);
+    reader.setAutoTransform(true);
+    const QImage img = reader.read();
+    if (img.isNull()) {
+        out.errorMessage = QStringLiteral("⚠️ Bilddatei konnte nicht dekodiert werden.");
+        return out;
+    }
+    return encodeFromImage(img, fi.completeBaseName().isEmpty() ? QStringLiteral("bild") : fi.completeBaseName());
 }
 
-QJsonObject encodeImageOrAnimatedFileToAttachment(const QString &rawPath)
-{
-    QString cleanPath = rawPath.trimmed();
-    if (cleanPath.startsWith(QStringLiteral("file://"))) {
-        cleanPath = QUrl(cleanPath).toLocalFile();
-    }
-    QFileInfo fi(cleanPath);
-    if (!fi.exists() || !fi.isFile()) return {};
-
-    const QString suffix = fi.suffix().toLower();
-    QImageReader probe(cleanPath);
-    const bool isAnimated = (suffix == QStringLiteral("gif")) || (probe.supportsAnimation() && probe.imageCount() > 1);
-
-    if (isAnimated) {
-        const QString mediaDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-            + QStringLiteral("/matrixel/notes-media");
-        QDir().mkpath(mediaDir);
-        const QString safeName = QStringLiteral("anim_%1_%2").arg(QDateTime::currentMSecsSinceEpoch()).arg(fi.fileName());
-        const QString destPath = mediaDir + QLatin1Char('/') + safeName;
-        QFile::copy(cleanPath, destPath);
-        const QString fileUrl = QUrl::fromLocalFile(destPath).toString();
-        return QJsonObject{
-            {QStringLiteral("id"), QStringLiteral("att_%1").arg(QDateTime::currentMSecsSinceEpoch())},
-            {QStringLiteral("name"), fi.fileName()},
-            {QStringLiteral("mimeType"), suffix == QStringLiteral("gif") ? QStringLiteral("image/gif") : QStringLiteral("image/webp")},
-            {QStringLiteral("animated"), true},
-            {QStringLiteral("dataUrl"), fileUrl}
-        };
-    }
-
-    QImage img(cleanPath);
-    if (img.isNull()) return {};
-    if (img.width() > 1440 || img.height() > 1440) {
-        img = img.scaled(1440, 1440, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    }
-    QByteArray webpBytes;
-    QBuffer buf(&webpBytes);
-    buf.open(QIODevice::WriteOnly);
-    if (!img.save(&buf, "WEBP", 84)) {
-        webpBytes.clear();
-        buf.seek(0);
-        img.save(&buf, "PNG");
-    }
-    const QString mime = webpBytes.startsWith("RIFF") ? QStringLiteral("image/webp") : QStringLiteral("image/png");
-    const QString dataUrl = QStringLiteral("data:%1;base64,%2").arg(mime, QString::fromLatin1(webpBytes.toBase64()));
-    return QJsonObject{
-        {QStringLiteral("id"), QStringLiteral("att_%1").arg(QDateTime::currentMSecsSinceEpoch())},
-        {QStringLiteral("name"), fi.fileName()},
-        {QStringLiteral("mimeType"), mime},
-        {QStringLiteral("animated"), false},
-        {QStringLiteral("dataUrl"), dataUrl}
-    };
-}
-
-static bool applyCategoryMutation(QJsonObject &rawWrapper, const QString &activeId, const std::function<void(QJsonObject &)> &fn)
-{
-    const bool hasData = rawWrapper.contains(QStringLiteral("data"));
-    QJsonObject boardObj = hasData ? rawWrapper.value(QStringLiteral("data")).toObject() : rawWrapper;
-    QJsonArray cats = boardObj.value(QStringLiteral("categories")).toArray();
-    if (!mutateActiveCategory(cats, activeId, fn)) return false;
-    boardObj.insert(QStringLiteral("categories"), cats);
-    if (hasData) rawWrapper.insert(QStringLiteral("data"), boardObj);
-    else rawWrapper = boardObj;
-    return true;
-}
 } // namespace
 
-bool MxNotesAndSyncEngine::attachImageToTodo(const QString &todoId, const QString &filePath)
-{
-    const QJsonObject att = encodeImageOrAnimatedFileToAttachment(filePath);
-    if (att.isEmpty() || todoId.trimmed().isEmpty()) return false;
-    const bool hit = applyCategoryMutation(m_rawWrapper, m_activeCatId, [&](QJsonObject &cat) {
-        QJsonArray todos = cat.value(QStringLiteral("todos")).toArray();
-        for (int i = 0; i < todos.size(); ++i) {
-            QJsonObject t = todos[i].toObject();
-            if (t.value(QStringLiteral("id")).toString() == todoId) {
-                QJsonArray atts = t.value(QStringLiteral("attachments")).toArray();
-                atts.append(att);
-                t.insert(QStringLiteral("attachments"), atts);
-                todos[i] = t;
-                break;
-            }
-        }
-        cat.insert(QStringLiteral("todos"), todos);
-    });
-    if (!hit) return false;
-    saveBoardAtomically(m_rawWrapper);
-    rebuildBoardViews();
-    emit boardChanged();
-    return true;
-}
+QVariantList MxNotesAndSyncEngine::loadAttachmentsForOwner(const QString& ownerKind, const QString& ownerId) const {
+    QVariantList list;
+    if (!m_vault || ownerId.isEmpty()) return list;
+    mx::core::MxSqlDb db;
+    if (!db.open(m_vault->dbPath().toStdString())) return list;
 
-void MxNotesAndSyncEngine::removeTodoAttachment(const QString &todoId, const QString &attId)
-{
-    const bool hit = applyCategoryMutation(m_rawWrapper, m_activeCatId, [&](QJsonObject &cat) {
-        QJsonArray todos = cat.value(QStringLiteral("todos")).toArray();
-        for (int i = 0; i < todos.size(); ++i) {
-            QJsonObject t = todos[i].toObject();
-            if (t.value(QStringLiteral("id")).toString() == todoId) {
-                QJsonArray out;
-                for (const QJsonValue &v : t.value(QStringLiteral("attachments")).toArray()) {
-                    if (v.toObject().value(QStringLiteral("id")).toString() != attId) out.append(v);
-                }
-                t.insert(QStringLiteral("attachments"), out);
-                todos[i] = t;
-                break;
-            }
-        }
-        cat.insert(QStringLiteral("todos"), todos);
-    });
-    if (!hit) return;
-    saveBoardAtomically(m_rawWrapper);
-    rebuildBoardViews();
-    emit boardChanged();
-}
+    auto st = db.prepare(
+        "SELECT attachment_id, file_name, mime_type, byte_size, data_b64 "
+        "FROM media_attachments "
+        "WHERE owner_kind = ?1 AND owner_id = ?2 AND deleted_at_ms IS NULL "
+        "ORDER BY sort_order ASC, created_at_ms ASC;");
+    st.bindText(1, ownerKind.toStdString());
+    st.bindText(2, ownerId.toStdString());
+    while (st.stepRow()) {
+        const QString aid = QString::fromStdString(st.colText(0));
+        const QString fname = QString::fromStdString(st.colText(1));
+        const QString mime = QString::fromStdString(st.colText(2));
+        const qint64 bsize = static_cast<qint64>(st.colInt64(3));
+        const QString b64 = QString::fromStdString(st.colText(4));
+        if (b64.isEmpty()) continue;
 
-bool MxNotesAndSyncEngine::attachImageToNote(const QString &noteId, const QString &filePath)
-{
-    const QJsonObject att = encodeImageOrAnimatedFileToAttachment(filePath);
-    if (att.isEmpty() || noteId.trimmed().isEmpty()) return false;
-    const bool hit = applyCategoryMutation(m_rawWrapper, m_activeCatId, [&](QJsonObject &cat) {
-        QJsonArray notes = cat.value(QStringLiteral("notes")).toArray();
-        for (int i = 0; i < notes.size(); ++i) {
-            QJsonObject n = notes[i].toObject();
-            if (n.value(QStringLiteral("id")).toString() == noteId) {
-                QJsonArray atts = n.value(QStringLiteral("attachments")).toArray();
-                atts.append(att);
-                n.insert(QStringLiteral("attachments"), atts);
-                notes[i] = n;
-                break;
-            }
-        }
-        cat.insert(QStringLiteral("notes"), notes);
-    });
-    if (!hit) return false;
-    saveBoardAtomically(m_rawWrapper);
-    rebuildBoardViews();
-    emit boardChanged();
-    return true;
-}
-
-void MxNotesAndSyncEngine::removeNoteAttachment(const QString &noteId, const QString &attId)
-{
-    const bool hit = applyCategoryMutation(m_rawWrapper, m_activeCatId, [&](QJsonObject &cat) {
-        QJsonArray notes = cat.value(QStringLiteral("notes")).toArray();
-        for (int i = 0; i < notes.size(); ++i) {
-            QJsonObject n = notes[i].toObject();
-            if (n.value(QStringLiteral("id")).toString() == noteId) {
-                QJsonArray out;
-                for (const QJsonValue &v : n.value(QStringLiteral("attachments")).toArray()) {
-                    if (v.toObject().value(QStringLiteral("id")).toString() != attId) out.append(v);
-                }
-                n.insert(QStringLiteral("attachments"), out);
-                notes[i] = n;
-                break;
-            }
-        }
-        cat.insert(QStringLiteral("notes"), notes);
-    });
-    if (!hit) return;
-    saveBoardAtomically(m_rawWrapper);
-    rebuildBoardViews();
-    emit boardChanged();
-}
-
-void MxNotesAndSyncEngine::setNoteSortMode(const QString& m) {
-    const QString norm = m.trimmed().isEmpty() ? QStringLiteral("custom") : m.trimmed();
-    if (m_noteSortMode == norm) return;
-    m_noteSortMode = norm;
-    rebuildBoardViews();
-    emit boardChanged();
-}
-
-void MxNotesAndSyncEngine::setNoteColor(const QString& noteId, const QString& colorKey) {
-    if (noteId.isEmpty() || colorKey.isEmpty()) return;
-    QJsonArray cats = m_rawWrapper.value(QStringLiteral("categories")).toArray();
-    for (int ci = 0; ci < cats.size(); ++ci) {
-        QJsonObject c = cats[ci].toObject();
-        if (c.value(QStringLiteral("id")).toString() != activeCategoryId()) continue;
-        QJsonArray notes = c.value(QStringLiteral("notes")).toArray();
-        for (int ni = 0; ni < notes.size(); ++ni) {
-            QJsonObject n = notes[ni].toObject();
-            if (n.value(QStringLiteral("id")).toString() == noteId) {
-                n[QStringLiteral("color")] = colorKey;
-                n[QStringLiteral("updatedAt")] = QDateTime::currentMSecsSinceEpoch();
-                notes[ni] = n;
-                c[QStringLiteral("notes")] = notes;
-                cats[ci] = c;
-                m_rawWrapper[QStringLiteral("categories")] = cats;
-                saveBoardAtomically(m_rawWrapper);
-                rebuildBoardViews();
-                emit boardChanged();
-                return;
-            }
-        }
+        const QString dataUrl = QStringLiteral("data:") + (mime.isEmpty() ? QStringLiteral("image/webp") : mime)
+                              + QStringLiteral(";base64,") + b64;
+        QVariantMap m;
+        m.insert(QStringLiteral("id"), aid);
+        m.insert(QStringLiteral("name"), fname);
+        m.insert(QStringLiteral("mimeType"), mime);
+        m.insert(QStringLiteral("byteSize"), bsize);
+        m.insert(QStringLiteral("dataUrl"), dataUrl);
+        list.push_back(m);
     }
+    return list;
 }
 
-void MxNotesAndSyncEngine::reorderNote(const QString& draggedNoteId, const QString& targetNoteId) {
-    if (draggedNoteId.isEmpty() || targetNoteId.isEmpty() || draggedNoteId == targetNoteId) return;
-    QJsonArray cats = m_rawWrapper.value(QStringLiteral("categories")).toArray();
-    for (int ci = 0; ci < cats.size(); ++ci) {
-        QJsonObject c = cats[ci].toObject();
-        if (c.value(QStringLiteral("id")).toString() != activeCategoryId()) continue;
-        QJsonArray notes = c.value(QStringLiteral("notes")).toArray();
-        int fromIdx = -1, toIdx = -1;
-        for (int i = 0; i < notes.size(); ++i) {
-            const QString id = notes[i].toObject().value(QStringLiteral("id")).toString();
-            if (id == draggedNoteId) fromIdx = i;
-            if (id == targetNoteId) toIdx = i;
-        }
-        if (fromIdx < 0 || toIdx < 0) return;
-        const QJsonValue moved = notes.takeAt(fromIdx);
-        notes.insert(toIdx, moved);
-        c[QStringLiteral("notes")] = notes;
-        cats[ci] = c;
-        m_rawWrapper[QStringLiteral("categories")] = cats;
-        m_noteSortMode = QStringLiteral("custom");
-        saveBoardAtomically(m_rawWrapper);
-        rebuildBoardViews();
+bool MxNotesAndSyncEngine::insertMediaAttachmentRow(const QString& ownerKind, const QString& ownerId, const QString& filePathOrUrl) {
+    if (!m_vault || ownerId.trimmed().isEmpty()) return false;
+    const EncodedAttachmentPayload enc = decodePathOrDataUri(filePathOrUrl);
+    if (!enc.ok) {
+        m_boardStatus = enc.errorMessage;
         emit boardChanged();
-        return;
+        return false;
     }
+
+    mx::core::MxSqlDb db;
+    if (!db.open(m_vault->dbPath().toStdString())) return false;
+
+    const std::string aid = "att-" + mx::core::MxCoreCrypto::randomUuidV4().substr(0, 12);
+    const std::string rawStd(enc.rawBytes.constData(), static_cast<size_t>(enc.rawBytes.size()));
+    const std::string sha = mx::core::MxCoreCrypto::sha256Hex(rawStd);
+    const std::string b64 = enc.rawBytes.toBase64().toStdString();
+    const int64_t ts = static_cast<int64_t>(QDateTime::currentMSecsSinceEpoch());
+
+    auto st = db.prepare(
+        "INSERT INTO media_attachments(attachment_id, owner_kind, owner_id, file_name, mime_type, "
+        "byte_size, sha256_hex, data_b64, rel_path, sort_order, created_at_ms, updated_at_ms, deleted_at_ms, row_rev) "
+        "VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '', "
+        "(SELECT COALESCE(MAX(sort_order), -1) + 1 FROM media_attachments WHERE owner_kind = ?2 AND owner_id = ?3 AND deleted_at_ms IS NULL), "
+        "?9, ?9, NULL, 1);");
+    st.bindText(1, aid);
+    st.bindText(2, ownerKind.toStdString());
+    st.bindText(3, ownerId.trimmed().toStdString());
+    st.bindText(4, enc.fileName.toStdString());
+    st.bindText(5, enc.mimeType.toStdString());
+    st.bindInt64(6, static_cast<int64_t>(enc.rawBytes.size()));
+    st.bindText(7, sha);
+    st.bindText(8, b64);
+    st.bindInt64(9, ts);
+    if (!st.stepDone()) return false;
+
+    m_boardStatus = QStringLiteral("🖼️ Bild angehängt: ") + enc.fileName;
+    notifyLocalSqlMutation();
+    return true;
 }
 
-void MxNotesAndSyncEngine::moveNoteStep(const QString& noteId, int delta) {
-    QJsonArray cats = m_rawWrapper.value(QStringLiteral("categories")).toArray();
-    for (int ci = 0; ci < cats.size(); ++ci) {
-        QJsonObject c = cats[ci].toObject();
-        if (c.value(QStringLiteral("id")).toString() != activeCategoryId()) continue;
-        QJsonArray notes = c.value(QStringLiteral("notes")).toArray();
-        for (int i = 0; i < notes.size(); ++i) {
-            if (notes[i].toObject().value(QStringLiteral("id")).toString() == noteId) {
-                const int target = qBound(0, i + delta, notes.size() - 1);
-                if (target == i) return;
-                const QJsonValue v = notes.takeAt(i);
-                notes.insert(target, v);
-                c[QStringLiteral("notes")] = notes;
-                cats[ci] = c;
-                m_rawWrapper[QStringLiteral("categories")] = cats;
-                m_noteSortMode = QStringLiteral("custom");
-                saveBoardAtomically(m_rawWrapper);
-                rebuildBoardViews();
-                emit boardChanged();
-                return;
-            }
-        }
-    }
+bool MxNotesAndSyncEngine::attachImageToNewTodo(const QString& title, const QString& filePathOrUrl) {
+    if (!m_vault || m_activeCatId.isEmpty()) return false;
+    const QString cleanTitle = title.trimmed().isEmpty() ? QStringLiteral("Bild-Aufgabe") : title.trimmed();
+    addTodo(cleanTitle, false, QString());
+    if (m_activeTodos.isEmpty()) return false;
+    const QString newTodoId = m_activeTodos.first().toMap().value(QStringLiteral("id")).toString();
+    return insertMediaAttachmentRow(QStringLiteral("todo"), newTodoId, filePathOrUrl);
 }
 
-void MxNotesAndSyncEngine::moveTodoStep(const QString& todoId, int delta) {
-    QJsonArray cats = m_rawWrapper.value(QStringLiteral("categories")).toArray();
-    for (int ci = 0; ci < cats.size(); ++ci) {
-        QJsonObject c = cats[ci].toObject();
-        if (c.value(QStringLiteral("id")).toString() != activeCategoryId()) continue;
-        QJsonArray todos = c.value(QStringLiteral("todos")).toArray();
-        for (int i = 0; i < todos.size(); ++i) {
-            if (todos[i].toObject().value(QStringLiteral("id")).toString() == todoId) {
-                const int target = qBound(0, i + delta, todos.size() - 1);
-                if (target == i) return;
-                const QJsonValue v = todos.takeAt(i);
-                todos.insert(target, v);
-                c[QStringLiteral("todos")] = todos;
-                cats[ci] = c;
-                m_rawWrapper[QStringLiteral("categories")] = cats;
-                saveBoardAtomically(m_rawWrapper);
-                rebuildBoardViews();
-                emit boardChanged();
-                return;
-            }
-        }
-    }
+bool MxNotesAndSyncEngine::attachImageToTodo(const QString& todoId, const QString& filePathOrUrl) {
+    return insertMediaAttachmentRow(QStringLiteral("todo"), todoId, filePathOrUrl);
 }
 
-void MxNotesAndSyncEngine::convertTodoToNote(const QString& todoId) {
-    QJsonArray cats = m_rawWrapper.value(QStringLiteral("categories")).toArray();
-    for (int ci = 0; ci < cats.size(); ++ci) {
-        QJsonObject c = cats[ci].toObject();
-        if (c.value(QStringLiteral("id")).toString() != activeCategoryId()) continue;
-        QJsonArray todos = c.value(QStringLiteral("todos")).toArray();
-        for (int i = 0; i < todos.size(); ++i) {
-            const QJsonObject t = todos[i].toObject();
-            if (t.value(QStringLiteral("id")).toString() == todoId) {
-                todos.removeAt(i);
-                QJsonArray notes = c.value(QStringLiteral("notes")).toArray();
-                QJsonObject n;
-                n[QStringLiteral("id")] = QStringLiteral("note-") + QString::number(QDateTime::currentMSecsSinceEpoch());
-                n[QStringLiteral("title")] = t.value(QStringLiteral("text")).toString();
-                n[QStringLiteral("content")] = t.value(QStringLiteral("description")).toString();
-                n[QStringLiteral("color")] = QStringLiteral("amber");
-                n[QStringLiteral("attachments")] = t.value(QStringLiteral("attachments")).toArray();
-                n[QStringLiteral("updatedAt")] = QDateTime::currentMSecsSinceEpoch();
-                notes.prepend(n);
-                c[QStringLiteral("todos")] = todos;
-                c[QStringLiteral("notes")] = notes;
-                cats[ci] = c;
-                m_rawWrapper[QStringLiteral("categories")] = cats;
-                saveBoardAtomically(m_rawWrapper);
-                rebuildBoardViews();
-                emit boardChanged();
-                return;
-            }
-        }
-    }
+bool MxNotesAndSyncEngine::attachImageToNote(const QString& noteId, const QString& filePathOrUrl) {
+    return insertMediaAttachmentRow(QStringLiteral("note"), noteId, filePathOrUrl);
 }
 
-void MxNotesAndSyncEngine::convertNoteToTodo(const QString& noteId) {
-    QJsonArray cats = m_rawWrapper.value(QStringLiteral("categories")).toArray();
-    for (int ci = 0; ci < cats.size(); ++ci) {
-        QJsonObject c = cats[ci].toObject();
-        if (c.value(QStringLiteral("id")).toString() != activeCategoryId()) continue;
-        QJsonArray notes = c.value(QStringLiteral("notes")).toArray();
-        for (int i = 0; i < notes.size(); ++i) {
-            const QJsonObject n = notes[i].toObject();
-            if (n.value(QStringLiteral("id")).toString() == noteId) {
-                notes.removeAt(i);
-                QJsonArray todos = c.value(QStringLiteral("todos")).toArray();
-                QJsonObject t;
-                t[QStringLiteral("id")] = QStringLiteral("todo-") + QString::number(QDateTime::currentMSecsSinceEpoch());
-                t[QStringLiteral("text")] = n.value(QStringLiteral("title")).toString().isEmpty()
-                    ? n.value(QStringLiteral("content")).toString().left(80)
-                    : n.value(QStringLiteral("title")).toString();
-                t[QStringLiteral("description")] = n.value(QStringLiteral("content")).toString();
-                t[QStringLiteral("done")] = false;
-                t[QStringLiteral("important")] = false;
-                t[QStringLiteral("attachments")] = n.value(QStringLiteral("attachments")).toArray();
-                t[QStringLiteral("createdAt")] = QDateTime::currentMSecsSinceEpoch();
-                todos.prepend(t);
-                c[QStringLiteral("notes")] = notes;
-                c[QStringLiteral("todos")] = todos;
-                cats[ci] = c;
-                m_rawWrapper[QStringLiteral("categories")] = cats;
-                saveBoardAtomically(m_rawWrapper);
-                rebuildBoardViews();
-                emit boardChanged();
-                return;
-            }
-        }
+static EncodedAttachmentPayload readClipboardAttachment() {
+    EncodedAttachmentPayload out;
+    const QClipboard* cb = QGuiApplication::clipboard();
+    if (!cb || !cb->mimeData()) {
+        out.errorMessage = QStringLiteral("⚠️ Zwischenablage ist leer.");
+        return out;
     }
+    const QMimeData* md = cb->mimeData();
+    if (md->hasImage()) {
+        const QImage img = qvariant_cast<QImage>(md->imageData());
+        return encodeFromImage(img, QStringLiteral("zwischenablage"));
+    }
+    if (md->hasUrls() && !md->urls().isEmpty()) {
+        return decodePathOrDataUri(md->urls().first().toString());
+    }
+    if (md->hasText() && !md->text().trimmed().isEmpty()) {
+        return decodePathOrDataUri(md->text().trimmed());
+    }
+    out.errorMessage = QStringLiteral("⚠️ Kein Bild in der Zwischenablage gefunden.");
+    return out;
+}
+
+bool MxNotesAndSyncEngine::pasteClipboardToTodo(const QString& todoId) {
+    const EncodedAttachmentPayload enc = readClipboardAttachment();
+    if (!enc.ok) {
+        m_boardStatus = enc.errorMessage;
+        emit boardChanged();
+        return false;
+    }
+    const QString dataUri = QStringLiteral("data:") + enc.mimeType + QStringLiteral(";base64,")
+                          + QString::fromLatin1(enc.rawBytes.toBase64());
+    return insertMediaAttachmentRow(QStringLiteral("todo"), todoId, dataUri);
+}
+
+bool MxNotesAndSyncEngine::pasteClipboardToNote(const QString& noteId) {
+    const EncodedAttachmentPayload enc = readClipboardAttachment();
+    if (!enc.ok) {
+        m_boardStatus = enc.errorMessage;
+        emit boardChanged();
+        return false;
+    }
+    const QString dataUri = QStringLiteral("data:") + enc.mimeType + QStringLiteral(";base64,")
+                          + QString::fromLatin1(enc.rawBytes.toBase64());
+    return insertMediaAttachmentRow(QStringLiteral("note"), noteId, dataUri);
+}
+
+void MxNotesAndSyncEngine::removeTodoAttachment(const QString& /*todoId*/, const QString& attId) {
+    if (!m_vault || attId.trimmed().isEmpty()) return;
+    mx::core::MxSqlDb db;
+    if (!db.open(m_vault->dbPath().toStdString())) return;
+    const int64_t ts = static_cast<int64_t>(QDateTime::currentMSecsSinceEpoch());
+    auto st = db.prepare( "UPDATE media_attachments SET deleted_at_ms = ?2, updated_at_ms = ?2 WHERE attachment_id = ?1;");
+    st.bindText(1, attId.trimmed().toStdString());
+    st.bindInt64(2, ts);
+    if (st.stepDone()) notifyLocalSqlMutation();
+}
+
+void MxNotesAndSyncEngine::removeNoteAttachment(const QString& /*noteId*/, const QString& attId) {
+    removeTodoAttachment(QString(), attId);
 }
 
 } // namespace mx

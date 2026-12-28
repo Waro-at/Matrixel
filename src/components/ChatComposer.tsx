@@ -332,7 +332,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     onSendToWorkbench,
   });
 
-  const hasImageAttachment = attachments.some((att) => att.mimeType.startsWith('image/'));
+  const hasImageAttachment = attachments.some((att) => (att.mimeType ?? '').startsWith('image/'));
   const showVisionButton =
     !isNoAiMode &&
     !isGenerating &&

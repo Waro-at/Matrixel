@@ -6,9 +6,10 @@ import {
 } from '../terminal/TerminalBrueckeDienst.ts';
 
 function istLokalesOderHeimnetz(req: Request): boolean {
+  const roleHdr = String(req.header('x-matrixel-user-role') || '').trim().toLowerCase();
+  if (roleHdr === 'kind' || roleHdr === 'child' || roleHdr === 'gast' || roleHdr === 'guest') return false;
   if (process.env.MATRIXEL_ALLOW_REMOTE_TERMINAL === 'true') return true;
-  const fwd = (req.header('x-forwarded-for') || '').split(',')[0].trim();
-  const raw = (fwd || req.socket.remoteAddress || req.ip || '').trim();
+  const raw = (req.socket.remoteAddress || '').trim();
   const ip = raw.startsWith('::ffff:') ? raw.slice(7) : raw;
   return (
     ip === '::1' ||

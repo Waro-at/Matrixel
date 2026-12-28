@@ -13,20 +13,40 @@ Popup {
     padding: 10
     modal: false
     focus: true
+    clip: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    function resolveOverlayHost(refItem) {
-        if (Overlay.overlay) return Overlay.overlay;
-        if (refItem && refItem.Window.window && refItem.Window.window.contentItem) {
-            return refItem.Window.window.contentItem;
+    function ensureOverlayHost(refItem) {
+        var host = null;
+        if (refItem && refItem.Window && refItem.Window.window && refItem.Window.window.contentItem) {
+            host = refItem.Window.window.contentItem;
+        } else if (Overlay.overlay) {
+            host = Overlay.overlay;
         }
-        return pop.parent;
+        if (host && pop.parent !== host) {
+            pop.parent = host;
+        }
+        if (pop.contentItem) {
+            pop.contentItem.clip = true;
+        }
+        return host || pop.parent;
+    }
+
+    function effectiveTargetHeight() {
+        var contentH = pop.desiredContentHeight;
+        if (pop.contentItem && pop.contentItem.implicitHeight > contentH) {
+            contentH = pop.contentItem.implicitHeight;
+        }
+        return Math.min(pop.maxHeight, contentH + pop.topPadding + pop.bottomPadding);
+    }
+
+    onAboutToShow: {
+        if (pop.contentItem) pop.contentItem.clip = true;
     }
 
     function openBelow(targetItem) {
-        var host = resolveOverlayHost(targetItem);
+        var host = ensureOverlayHost(targetItem);
         if (host && targetItem) {
-            if (pop.parent !== host) pop.parent = host;
             var pt = targetItem.mapToItem(host, 0, 0);
             var w = Math.max(220, Math.min(pop.preferredWidth, host.width - 16));
             pop.width = w;
@@ -34,19 +54,19 @@ Popup {
             var px = pop.alignRight ? (pt.x + targetItem.width - w) : pt.x;
             pop.x = Math.max(8, Math.min(px, host.width - w - 8));
 
-            var targetH = Math.min(pop.maxHeight, pop.desiredContentHeight + pop.topPadding + pop.bottomPadding);
+            var targetH = effectiveTargetHeight();
             var spaceBelow = host.height - (pt.y + targetItem.height + pop.anchorGap) - 8;
             var spaceAbove = pt.y - pop.anchorGap - 8;
 
             if (spaceBelow < Math.min(260, targetH) && spaceAbove > spaceBelow) {
-                pop.height = Math.max(150, Math.min(targetH, spaceAbove));
+                pop.height = Math.max(140, Math.min(targetH, spaceAbove));
                 pop.y = Math.max(8, pt.y - pop.height - pop.anchorGap);
             } else {
-                pop.height = Math.max(150, Math.min(targetH, spaceBelow));
+                pop.height = Math.max(140, Math.min(targetH, spaceBelow));
                 pop.y = pt.y + targetItem.height + pop.anchorGap;
             }
         }
-        pop.open();
+        if (pop.parent) pop.open();
     }
 
     function toggleBelow(targetItem) {
@@ -55,9 +75,8 @@ Popup {
     }
 
     function openAbove(targetItem) {
-        var host = resolveOverlayHost(targetItem);
+        var host = ensureOverlayHost(targetItem);
         if (host && targetItem) {
-            if (pop.parent !== host) pop.parent = host;
             var pt = targetItem.mapToItem(host, 0, 0);
             var w = Math.max(220, Math.min(pop.preferredWidth, host.width - 16));
             pop.width = w;
@@ -65,19 +84,19 @@ Popup {
             var px = pop.alignRight ? (pt.x + targetItem.width - w) : pt.x;
             pop.x = Math.max(8, Math.min(px, host.width - w - 8));
 
-            var targetH = Math.min(pop.maxHeight, pop.desiredContentHeight + pop.topPadding + pop.bottomPadding);
+            var targetH = effectiveTargetHeight();
             var spaceAbove = pt.y - pop.anchorGap - 8;
             var spaceBelow = host.height - (pt.y + targetItem.height + pop.anchorGap) - 8;
 
             if (spaceAbove >= 160 || spaceAbove >= spaceBelow) {
-                pop.height = Math.max(150, Math.min(targetH, spaceAbove));
+                pop.height = Math.max(140, Math.min(targetH, spaceAbove));
                 pop.y = Math.max(8, pt.y - pop.height - pop.anchorGap);
             } else {
-                pop.height = Math.max(150, Math.min(targetH, spaceBelow));
+                pop.height = Math.max(140, Math.min(targetH, spaceBelow));
                 pop.y = pt.y + targetItem.height + pop.anchorGap;
             }
         }
-        pop.open();
+        if (pop.parent) pop.open();
     }
 
     function toggleAbove(targetItem) {
@@ -86,28 +105,26 @@ Popup {
     }
 
     function openAtPoint(sourceItem, localX, localY) {
-        var host = resolveOverlayHost(sourceItem);
+        var host = ensureOverlayHost(sourceItem);
         if (host && sourceItem) {
-            if (pop.parent !== host) pop.parent = host;
             var pt = sourceItem.mapToItem(host, localX, localY);
             var w = Math.max(240, Math.min(pop.preferredWidth, host.width - 16));
-            var h = Math.max(160, Math.min(pop.maxHeight, pop.desiredContentHeight + pop.topPadding + pop.bottomPadding));
+            var h = Math.max(150, effectiveTargetHeight());
             pop.width = w;
             pop.height = Math.min(h, host.height - 16);
             pop.x = Math.max(8, Math.min(pt.x, host.width - w - 8));
             pop.y = Math.max(8, Math.min(pt.y, host.height - pop.height - 8));
         }
-        pop.open();
+        if (pop.parent) pop.open();
     }
 
-
     function openOverlayClamped(ox, oy) {
-        var host = Overlay.overlay;
+        var host = Overlay.overlay || pop.parent;
+        if (host && pop.parent !== host) pop.parent = host;
         var w = pop.preferredWidth;
-        var h = Math.max(44, Math.min(pop.maxHeight, pop.desiredContentHeight + pop.topPadding + pop.bottomPadding));
+        var h = Math.max(44, effectiveTargetHeight());
         pop.width = w;
         if (host) {
-            if (pop.parent !== host) pop.parent = host;
             pop.height = Math.min(h, host.height - 16);
             pop.x = Math.max(8, Math.min(ox, host.width - w - 8));
             pop.y = Math.max(8, Math.min(oy, host.height - pop.height - 8));
@@ -116,7 +133,7 @@ Popup {
             pop.x = ox;
             pop.y = oy;
         }
-        pop.open();
+        if (pop.parent) pop.open();
     }
 
     enter: Transition {
@@ -131,6 +148,7 @@ Popup {
         color: Design.menuBg
         border.width: Math.max(1, Design.borderWidth)
         border.color: Design.menuBorder
+        clip: true
 
         Rectangle {
             visible: !Design.hasBevel && Design.menuRadius > 0

@@ -98,6 +98,7 @@ void MxMemoryEngine::loadMemorySettings() {
     m_cacheRetentionMinutes = std::clamp(m_vault->getSetting(QStringLiteral("mem.cacheMinutes"), QStringLiteral("20")).toInt(), 0, 60);
     m_imageRetentionTurns = std::clamp(m_vault->getSetting(QStringLiteral("mem.imageTurns"), QStringLiteral("2")).toInt(), 0, 999);
     m_docRetentionTurns = std::clamp(m_vault->getSetting(QStringLiteral("mem.docTurns"), QStringLiteral("3")).toInt(), 0, 999);
+    m_archiveRecallEnabled = (m_vault->getSetting(QStringLiteral("mem.archiveRecall"), QStringLiteral("0")) == QLatin1String("1"));
 }
 
 void MxMemoryEngine::setWindowSize(int v) {
@@ -380,14 +381,26 @@ QString MxMemoryEngine::assembleLayeredSystemPrompt() const {
             out << QStringLiteral("\n[Komprimierte Gedächtnis-Blöcke]");
             const int totalB = static_cast<int>(m_summaryBlocks.size());
             const int startB = std::max(0, totalB - 12);
-            if (startB > 0) {
-                out << QStringLiteral("_(Ältere Blöcke 1–%1 im Tresor archiviert · %2 aktive Kernblöcke folgen)_").arg(startB).arg(totalB - startB);
+            if (startB > 0 && !m_archiveRecallEnabled) {
+                out << QStringLiteral("_(Ältere Blöcke 1–%1 im Tresor archiviert · 📖 Einschalten schaltet das gesamte Inhaltsverzeichnis + Original-Abruf frei)_").arg(startB);
+            } else if (startB > 0 && m_archiveRecallEnabled) {
+                out << QStringLiteral("[Kompaktes Kapitel-Inhaltsverzeichnis älterer Blöcke 1–%1 (Originalverlauf via <recall_archive> abrufbar)]").arg(startB);
+                for (int i = 0; i < startB; ++i) {
+                    const QVariantMap bm = m_summaryBlocks.at(i).toMap();
+                    QString shortSum = bm.value(QStringLiteral("summary")).toString().simplified();
+                    if (shortSum.size() > 190) shortSum = shortSum.left(190) + QStringLiteral("…");
+                    out << QStringLiteral("• ") + bm.value(QStringLiteral("rangeLabel")).toString()
+                           + QStringLiteral(": ") + shortSum;
+                }
             }
             for (int i = startB; i < totalB; ++i) {
                 const QVariantMap bm = m_summaryBlocks.at(i).toMap();
                 out << QStringLiteral("• ") + bm.value(QStringLiteral("rangeLabel")).toString()
                        + QStringLiteral(": ") + bm.value(QStringLiteral("summary")).toString();
             }
+            out << (m_archiveRecallEnabled
+                ? QStringLiteral("\nArchiv-Status: FREIGEGEBEN (📖 Tiefe Erinnerung EIN). Lade KEINE alten Nachrichten auf Verdacht! Nur wenn dir für die aktuelle Frage ein konkretes Original-Detail aus einem obigen Block (Msg X–Y) fehlt, gib als einzige Zeile <recall_archive>{\"from\":X,\"to\":Y,\"query\":\"optionales Stichwort\"}</recall_archive> aus – Matrixel lädt dann exakt nur diesen Ausschnitt nach.")
+                : QStringLiteral("\nArchiv-Status: GESPERRT (📖 Tiefe Erinnerung AUS). Verlasse dich auf das komprimierte Inhaltsverzeichnis und die letzten Nachrichten."));
         }
     }
     return out.join(QLatin1Char('\n'));

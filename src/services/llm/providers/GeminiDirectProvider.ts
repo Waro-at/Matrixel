@@ -1,3 +1,4 @@
+import { getConfiguredMaxToolRounds, getToolLimitSynthesisPrompt, getToolLimitFallbackNotice } from '../../../utils/terminalAutopilotTool';
 import { terminalBrueckeClient } from '../../../modules/terminalBruecke/TerminalBrueckeClient';
 function terminalAutopilotTarget() { return { target: terminalBrueckeClient.ziel, sshTarget: terminalBrueckeClient.piSsh }; }
 import { isTerminalAutopilotUnlocked } from '../../../utils/terminalAutopilotTool';
@@ -367,7 +368,8 @@ export class GeminiDirectProvider implements ILlmStreamProvider {
       }
 
       if (!accumulated.trim() && generatedImageCount === 0) {
-        throw new Error('Das Modell hat eine leere Antwort zurückgegeben.');
+        accumulated = getToolLimitFallbackNotice().trim();
+        callbacks.onToken(accumulated);
       }
 
       const durationMs = Math.max(1, Math.round(performance.now() - startTime));

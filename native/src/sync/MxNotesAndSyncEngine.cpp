@@ -1,339 +1,375 @@
-#include "os/MxLinuxUserContext.hpp"
-#include <algorithm>
-#include <QBuffer>
-#include <QFileInfo>
-#include <QImage>
-#include <QUrl>
-#include "sync/MxNotesAndSyncEngine.hpp"
+#include "MxNotesAndSyncEngine.hpp"
+#include "../../core/MxCoreCrypto.hpp"
+#include "../../core/MxCoreJson.hpp"
+#include "../../core/MxCoreSyncEngine.hpp"
+#include "../../core/MxSqlite3Api.hpp"
 
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
-#include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkReply>
-#include <QNetworkRequest>
-#include <QSaveFile>
-#include <QUuid>
+#include <QJsonObject>
+#include <QStandardPaths>
+#include <QVariantMap>
 
 namespace mx {
 
-MxNotesAndSyncEngine::MxNotesAndSyncEngine(MxSqliteVault* vault, QObject* parent)
-    : QObject(parent)
-    , m_vault(vault) {
-    m_boardPath = resolveBoardFilePath();
-    if (!m_boardPath.isEmpty() && QFile::exists(m_boardPath)) {
-        m_watcher.addPath(m_boardPath);
-    }
-    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString& p) {
-        if (QFile::exists(p) && !m_watcher.files().contains(p)) m_watcher.addPath(p);
-        reloadBoard();
-    });
-    reloadBoard();
-    probeAndFetchPiConversations();
+namespace {
+
+static QString readStringField(const QJsonObject& obj, const char* k1, const char* k2 = nullptr) {
+    QString v = obj.value(QLatin1String(k1)).toString().trimmed();
+    if (v.isEmpty() && k2) v = obj.value(QLatin1String(k2)).toString().trimmed();
+    return v;
 }
 
-QString MxNotesAndSyncEngine::resolveBoardFilePath() const {
-    const QString h = QDir::homePath();
-    const QStringList candidates = {
-        MxLinuxUserContext::resolveUserOsStateFile(QStringLiteral("notes-todo-board.json")),
-        h + QStringLiteral("/Matrixel-Heimat/users/romana/.os-state/notes-todo-board.json"),
-        h + QStringLiteral("/Matrixel-Heimat/Gemeinsam/.os-state/notes-todo-board.json")
-    };
-    for (const QString& c : candidates) {
-        if (QFile::exists(c)) return c;
+} // namespace
+
+MxNotesAndSyncEngine::MxNotesAndSyncEngine(MxSqliteVault* vault, QObject* parent)
+    : QObject(parent), m_vault(vault), m_syncClient(this) {
+    if (m_vault) {
+        m_syncPaused = (m_vault->getSetting(QStringLiteral("home.sync.paused"), QStringLiteral("1")) != QLatin1String("0"));
+        bool okSec = false;
+        const int dbSec = m_vault->getSetting(QStringLiteral("home.sync.intervalSec"), QStringLiteral("60")).toInt(&okSec);
+        m_syncIntervalSec = (okSec && dbSec >= 15) ? qMin(3600, dbSec) : 60;
     }
-    return candidates.first();
+
+    m_pushDebounce.setSingleShot(true);
+    m_pushDebounce.setInterval(4000);
+    connect(&m_pushDebounce, &QTimer::timeout, this, [this]() {
+        if (!m_syncPaused && !m_syncing) syncNow(false);
+    });
+
+    connect(&m_periodicSync, &QTimer::timeout, this, [this]() {
+        if (!m_syncPaused && !m_syncing) syncNow(false);
+    });
+
+    connect(&m_syncClient, &::MxCoreNativeSyncClient::syncStatusChanged, this,
+            [this](const QString& ampel, const QString& txt) {
+        m_syncAmpel = m_syncPaused ? QStringLiteral("off") : ampel;
+        m_piStatus = m_syncPaused ? QStringLiteral("⏸ Heim-Sync pausiert (lokaler Betrieb)") : txt;
+        m_syncing = (ampel == QLatin1String("yellow"));
+        emit syncChanged();
+    });
+    connect(&m_syncClient, &::MxCoreNativeSyncClient::remoteRecordsApplied, this, [this](qint64 applied) {
+        m_suppressAutoPushUntilMs = QDateTime::currentMSecsSinceEpoch() + 4500;
+        if (m_vault) m_vault->stampOwnDbChange();
+        if (applied > 0) {
+            reloadBoard();
+            if (m_vault) m_vault->reloadAfterRemoteSync();
+        }
+    });
+    connect(&m_syncClient, &::MxCoreNativeSyncClient::syncCycleFinished, this, [this](bool /*ok*/, qint64 /*applied*/) {
+        m_suppressAutoPushUntilMs = QDateTime::currentMSecsSinceEpoch() + 4500;
+        if (m_vault) {
+            m_vault->stampOwnDbChange();
+            m_vault->setWatcherSuspended(false);
+        }
+        m_syncing = false;
+        emit syncChanged();
+    });
+
+    if (m_vault) {
+        connect(m_vault, &MxSqliteVault::externalVaultChanged, this, [this](const QString&) {
+            m_suppressAutoPushUntilMs = QDateTime::currentMSecsSinceEpoch() + 4500;
+        });
+        connect(m_vault, &MxSqliteVault::vaultStatsChanged, this, [this]() {
+            if (m_syncPaused || m_syncing) return;
+            if (QDateTime::currentMSecsSinceEpoch() < m_suppressAutoPushUntilMs) return;
+            m_pushDebounce.start();
+        });
+    }
+
+    configureSyncClientFromSettings();
+    reloadBoard();
+    applySyncTimerSchedule();
+    if (!m_syncPaused) {
+        QTimer::singleShot(3000, this, [this]() {
+            if (!m_syncPaused) probeAndFetchPiConversations();
+        });
+    }
+}
+
+void MxNotesAndSyncEngine::applySyncTimerSchedule() {
+    m_periodicSync.stop();
+    if (m_syncPaused) {
+        m_pushDebounce.stop();
+        m_syncAmpel = QStringLiteral("off");
+        m_piStatus = QStringLiteral("⏸ Heim-Sync pausiert (lokaler Betrieb)");
+    } else {
+        m_periodicSync.setInterval(qMax(15, m_syncIntervalSec) * 1000);
+        m_periodicSync.start();
+        m_piStatus = QStringLiteral("▶ Auto-Sync aktiv (alle %1 s)").arg(m_syncIntervalSec);
+    }
+    emit syncChanged();
+}
+
+void MxNotesAndSyncEngine::setSyncPaused(bool paused) {
+    if (m_syncPaused == paused) return;
+    m_syncPaused = paused;
+    if (m_vault) {
+        m_vault->setSetting(QStringLiteral("home.sync.paused"), paused ? QStringLiteral("1") : QStringLiteral("0"));
+        m_vault->stampOwnDbChange();
+    }
+    applySyncTimerSchedule();
+}
+
+void MxNotesAndSyncEngine::setSyncIntervalSec(int sec) {
+    const int clean = qBound(15, sec, 3600);
+    if (m_syncIntervalSec == clean) return;
+    m_syncIntervalSec = clean;
+    if (m_vault) {
+        m_vault->setSetting(QStringLiteral("home.sync.intervalSec"), QString::number(clean));
+        m_vault->stampOwnDbChange();
+    }
+    applySyncTimerSchedule();
+}
+
+void MxNotesAndSyncEngine::configureSyncClientFromSettings() {
+    if (!m_vault) return;
+    const QString homeDir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
+    const QString sysDir = homeDir + QStringLiteral("/.local/share/matrixel/system");
+
+    QJsonObject settingsObj;
+    {
+        QFile f(sysDir + QStringLiteral("/native-settings.json"));
+        if (f.open(QIODevice::ReadOnly)) settingsObj = QJsonDocument::fromJson(f.readAll()).object();
+    }
+    QString primaryUrl = readStringField(settingsObj, "piLanUrl", "piServerUrl");
+    if (primaryUrl.isEmpty()) primaryUrl = readStringField(settingsObj, "homeServerUrl");
+    if (primaryUrl.isEmpty()) primaryUrl = QStringLiteral("http://192.168.0.145:3000");
+    QString fallbackUrl = readStringField(settingsObj, "piTailscaleUrl", "tailscaleServerUrl");
+    if (fallbackUrl.isEmpty()) fallbackUrl = readStringField(settingsObj, "fallbackServerUrl");
+    if (fallbackUrl.isEmpty()) fallbackUrl = QStringLiteral("http://100.122.208.56:3000");
+
+    m_syncClient.configure(m_vault->dbPath(), primaryUrl, fallbackUrl, m_vault->localSelfUserId());
 }
 
 void MxNotesAndSyncEngine::setActiveCategoryId(const QString& cid) {
-    if (m_activeCatId == cid || cid.isEmpty()) return;
-    m_activeCatId = cid;
+    if (cid.trimmed().isEmpty() || cid == m_activeCatId) return;
+    m_activeCatId = cid.trimmed();
+    if (m_vault) m_vault->setSetting(QStringLiteral("board.activeCategoryId"), m_activeCatId);
     rebuildBoardViews();
     emit boardChanged();
 }
 
 void MxNotesAndSyncEngine::setTodoFilter(const QString& f) {
-    if (m_todoFilter == f) return;
-    m_todoFilter = f;
-    rebuildBoardViews();
-    emit boardChanged();
-}
-
-void MxNotesAndSyncEngine::setSearchQuery(const QString& q) {
-    if (m_searchQuery == q) return;
-    m_searchQuery = q;
+    const QString v = f.trimmed().isEmpty() ? QStringLiteral("all") : f.trimmed();
+    if (v == m_todoFilter) return;
+    m_todoFilter = v;
     rebuildBoardViews();
     emit boardChanged();
 }
 
 void MxNotesAndSyncEngine::setNoteColorFilter(const QString& c) {
-    if (m_noteColorFilter == c) return;
-    m_noteColorFilter = c;
+    const QString v = c.trimmed().isEmpty() ? QStringLiteral("all") : c.trimmed();
+    if (v == m_noteColorFilter) return;
+    m_noteColorFilter = v;
+    rebuildBoardViews();
+    emit boardChanged();
+}
+
+void MxNotesAndSyncEngine::setNoteSortMode(const QString& m) {
+    const QString v = m.trimmed().isEmpty() ? QStringLiteral("custom") : m.trimmed();
+    if (v == m_noteSortMode) return;
+    m_noteSortMode = v;
+    rebuildBoardViews();
+    emit boardChanged();
+}
+
+void MxNotesAndSyncEngine::setSearchQuery(const QString& q) {
+    if (q == m_searchQuery) return;
+    m_searchQuery = q;
     rebuildBoardViews();
     emit boardChanged();
 }
 
 void MxNotesAndSyncEngine::reloadBoard() {
-    QFile f(m_boardPath);
-    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
-        m_boardStatus = QStringLiteral("Noch keine Board-Datei gefunden.");
-        emit boardChanged();
-        return;
+    if (!m_vault) return;
+    if (m_activeCatId.isEmpty()) {
+        m_activeCatId = m_vault->getSetting(QStringLiteral("board.activeCategoryId"));
     }
-    m_rawWrapper = QJsonDocument::fromJson(f.readAll()).object();
     rebuildBoardViews();
     emit boardChanged();
+}
+
+void MxNotesAndSyncEngine::notifyLocalSqlMutation() {
+    rebuildBoardViews();
+    if (m_vault) m_vault->reloadUnlockedTodosFromSql();
+    emit boardChanged();
+    m_pushDebounce.start();
 }
 
 void MxNotesAndSyncEngine::rebuildBoardViews() {
     m_categories.clear();
-    m_totalOpen = 0;
     m_activeTodos.clear();
     m_activeNotes.clear();
     m_activeOpenCount = 0;
     m_activeDoneCount = 0;
+    m_totalOpen = 0;
+    if (!m_vault || m_vault->dbPath().isEmpty()) return;
 
-    const QJsonObject boardData = m_rawWrapper.contains(QStringLiteral("data"))
-        ? m_rawWrapper.value(QStringLiteral("data")).toObject()
-        : m_rawWrapper;
-    const QJsonArray cats = boardData.value(QStringLiteral("categories")).toArray();
-    const QString needle = m_searchQuery.trimmed().toLower();
+    mx::core::MxSqlDb db;
+    if (!db.open(m_vault->dbPath().toStdString())) return;
 
-    int totalOpenAll = 0;
-    for (const QJsonValue& cv : cats) {
-        const QJsonObject co = cv.toObject();
-        const QString cid = co.value(QStringLiteral("id")).toString();
-        if (cid.isEmpty()) continue;
-        if (m_activeCatId.isEmpty()) m_activeCatId = cid;
+    auto catStmt = db.prepare(
+        "SELECT c.category_id, c.owner_user_id, c.name, c.icon, c.color, c.ai_visible, "
+        "(SELECT COUNT(*) FROM todo_items t WHERE t.category_id = c.category_id AND t.deleted_at_ms IS NULL AND t.done = 0), "
+        "(SELECT COUNT(*) FROM todo_items t WHERE t.category_id = c.category_id AND t.deleted_at_ms IS NULL AND t.done = 1), "
+        "(SELECT COUNT(*) FROM pin_notes n WHERE n.category_id = c.category_id AND n.deleted_at_ms IS NULL) "
+        "FROM board_categories c WHERE c.deleted_at_ms IS NULL ORDER BY c.sort_order ASC, c.name COLLATE NOCASE ASC;");
 
-        const QJsonArray cTodos = co.value(QStringLiteral("todos")).toArray();
-        const QJsonArray cNotes = co.value(QStringLiteral("notes")).toArray();
+    bool foundActive = false;
+    while (catStmt.stepRow()) {
+        const QString cid = QString::fromStdString(catStmt.colText(0));
+        const QString ownerUserId = QString::fromStdString(catStmt.colText(1));
+        const QString cname = QString::fromStdString(catStmt.colText(2));
+        const QString icon = QString::fromStdString(catStmt.colText(3));
+        const QString color = QString::fromStdString(catStmt.colText(4));
+        const bool aiVis = catStmt.colInt(5) != 0;
+        const int openCnt = catStmt.colInt(6);
+        const int doneCnt = catStmt.colInt(7);
+        const int noteCnt = catStmt.colInt(8);
+        m_totalOpen += openCnt;
 
-        int openCount = 0;
-        int doneCount = 0;
-        for (const QJsonValue& tv : cTodos) {
-            if (tv.toObject().value(QStringLiteral("done")).toBool(false)) ++doneCount;
-            else { ++openCount; ++totalOpenAll; }
-        }
-
-        const bool aiVis = co.contains(QStringLiteral("aiVisible")) ? co.value(QStringLiteral("aiVisible")).toBool(true)
-                                                                    : !co.value(QStringLiteral("aiLocked")).toBool(false);
-        QVariantMap cm;
-        cm.insert(QStringLiteral("id"), cid);
-        cm.insert(QStringLiteral("name"), co.value(QStringLiteral("name")).toString());
-        cm.insert(QStringLiteral("icon"), co.value(QStringLiteral("icon")).toString(QStringLiteral("📋")));
-        cm.insert(QStringLiteral("aiVisible"), aiVis);
-        cm.insert(QStringLiteral("openCount"), openCount);
-        cm.insert(QStringLiteral("noteCount"), cNotes.size());
-        m_categories.append(cm);
+        QVariantMap m;
+        m.insert(QStringLiteral("id"), cid);
+        m.insert(QStringLiteral("ownerUserId"), ownerUserId);
+        m.insert(QStringLiteral("name"), cname);
+        m.insert(QStringLiteral("icon"), icon.isEmpty() ? QStringLiteral("📋") : icon);
+        m.insert(QStringLiteral("color"), color);
+        m.insert(QStringLiteral("aiVisible"), aiVis);
+        m.insert(QStringLiteral("aiLocked"), !aiVis);
+        m.insert(QStringLiteral("openCount"), openCnt);
+        m.insert(QStringLiteral("doneCount"), doneCnt);
+        m.insert(QStringLiteral("noteCount"), noteCnt);
+        m_categories.push_back(m);
 
         if (cid == m_activeCatId) {
-            m_activeCatName = co.value(QStringLiteral("name")).toString();
+            foundActive = true;
+            m_activeCatName = cname;
             m_activeCatAiVisible = aiVis;
-            m_activeOpenCount = openCount;
-            m_activeDoneCount = doneCount;
-
-            for (const QJsonValue& tv : cTodos) {
-                const QJsonObject to = tv.toObject();
-                const QString txt = to.value(QStringLiteral("text")).toString();
-                const QString desc = to.value(QStringLiteral("description")).toString();
-                const bool done = to.value(QStringLiteral("done")).toBool(false);
-                const bool imp = to.value(QStringLiteral("important")).toBool(false);
-
-                if (m_todoFilter == QStringLiteral("important") && !imp) continue;
-                if (m_todoFilter == QStringLiteral("open") && done) continue;
-                if (m_todoFilter == QStringLiteral("done") && !done) continue;
-                if (m_todoFilter == QStringLiteral("ideas") && !txt.contains(QStringLiteral("💡")) && !txt.toLower().contains(QStringLiteral("idee"))) continue;
-                if (m_todoFilter == QStringLiteral("bugs") && !txt.toLower().contains(QStringLiteral("fehler")) && !txt.toLower().contains(QStringLiteral("bug"))) continue;
-                if (m_todoFilter == QStringLiteral("tests") && !txt.toLower().contains(QStringLiteral("test"))) continue;
-                if (!needle.isEmpty() && !txt.toLower().contains(needle) && !desc.toLower().contains(needle)) continue;
-
-                QVariantMap tm;
-                tm.insert(QStringLiteral("id"), to.value(QStringLiteral("id")).toString());
-                tm.insert(QStringLiteral("text"), txt);
-                tm.insert(QStringLiteral("description"), desc);
-                tm.insert(QStringLiteral("done"), done);
-                tm.insert(QStringLiteral("important"), imp);
-                QVariantList tAtts;
-                for (const QJsonValue& av : to.value(QStringLiteral("attachments")).toArray()) {
-                    const QJsonObject ao = av.toObject();
-                    QVariantMap am;
-                    am.insert(QStringLiteral("id"), ao.value(QStringLiteral("id")).toString());
-                    am.insert(QStringLiteral("name"), ao.value(QStringLiteral("name")).toString(QStringLiteral("Bild")));
-                    am.insert(QStringLiteral("dataUrl"), ao.value(QStringLiteral("dataUrl")).toString());
-                    if (!am.value(QStringLiteral("dataUrl")).toString().isEmpty()) tAtts.append(am);
-                }
-                tm.insert(QStringLiteral("attachments"), tAtts);
-                m_activeTodos.append(tm);
-            }
-
-            for (const QJsonValue& nv : cNotes) {
-                const QJsonObject no = nv.toObject();
-                const QString title = no.value(QStringLiteral("title")).toString();
-                const QString content = no.value(QStringLiteral("content")).toString();
-                const QString color = no.value(QStringLiteral("color")).toString(QStringLiteral("amber"));
-                const bool pinned = no.value(QStringLiteral("pinned")).toBool(false);
-
-                if (m_noteColorFilter == QStringLiteral("pinned") && !pinned) continue;
-                if (m_noteColorFilter != QStringLiteral("all") && m_noteColorFilter != QStringLiteral("pinned") && color != m_noteColorFilter) continue;
-                if (!needle.isEmpty() && !title.toLower().contains(needle) && !content.toLower().contains(needle)) continue;
-
-                QVariantMap nm;
-                nm.insert(QStringLiteral("id"), no.value(QStringLiteral("id")).toString());
-                nm.insert(QStringLiteral("title"), title);
-                nm.insert(QStringLiteral("content"), content);
-                nm.insert(QStringLiteral("color"), color);
-                nm.insert(QStringLiteral("pinned"), pinned);
-                QVariantList nAtts;
-                for (const QJsonValue& av : no.value(QStringLiteral("attachments")).toArray()) {
-                    const QJsonObject ao = av.toObject();
-                    QVariantMap am;
-                    am.insert(QStringLiteral("id"), ao.value(QStringLiteral("id")).toString());
-                    am.insert(QStringLiteral("name"), ao.value(QStringLiteral("name")).toString(QStringLiteral("Bild")));
-                    am.insert(QStringLiteral("dataUrl"), ao.value(QStringLiteral("dataUrl")).toString());
-                    if (!am.value(QStringLiteral("dataUrl")).toString().isEmpty()) nAtts.append(am);
-                }
-                nm.insert(QStringLiteral("attachments"), nAtts);
-                m_activeNotes.append(nm);
-            }
+            m_activeOpenCount = openCnt;
+            m_activeDoneCount = doneCnt;
         }
     }
-    m_boardStatus = QStringLiteral("%1 Listen · %2 offene Aufgaben im gesamten Haus").arg(m_categories.size()).arg(totalOpenAll);
-}
 
-bool MxNotesAndSyncEngine::saveBoardAtomically(const QJsonObject& rootWrapper) {
-    QDir().mkpath(QFileInfo(m_boardPath).absolutePath());
-    QSaveFile sf(m_boardPath);
-    if (!sf.open(QIODevice::WriteOnly)) return false;
-    sf.write(QJsonDocument(rootWrapper).toJson(QJsonDocument::Indented));
-    if (!sf.commit()) return false;
-    m_rawWrapper = rootWrapper;
-    rebuildBoardViews();
-    emit boardChanged();
-    return true;
-}
-
-static QJsonObject mutateActiveCat(QJsonObject wrapper, const QString& activeCatId, const std::function<void(QJsonObject&)>& fn) {
-    const bool wrapped = wrapper.contains(QStringLiteral("data"));
-    QJsonObject bd = wrapped ? wrapper.value(QStringLiteral("data")).toObject() : wrapper;
-    QJsonArray cats = bd.value(QStringLiteral("categories")).toArray();
-    for (int i = 0; i < cats.size(); ++i) {
-        QJsonObject co = cats.at(i).toObject();
-        if (co.value(QStringLiteral("id")).toString() == activeCatId) {
-            fn(co);
-            co.insert(QStringLiteral("updatedAt"), QDateTime::currentMSecsSinceEpoch());
-            cats.replace(i, co);
-            break;
-        }
+    if (!foundActive && !m_categories.isEmpty()) {
+        const QVariantMap first = m_categories.first().toMap();
+        m_activeCatId = first.value(QStringLiteral("id")).toString();
+        m_activeCatName = first.value(QStringLiteral("name")).toString();
+        m_activeCatSpaceId = first.value(QStringLiteral("spaceId")).toString();
+        m_activeCatAiVisible = first.value(QStringLiteral("aiVisible")).toBool();
+        m_activeOpenCount = first.value(QStringLiteral("openCount")).toInt();
+        m_activeDoneCount = first.value(QStringLiteral("doneCount")).toInt();
     }
-    bd.insert(QStringLiteral("categories"), cats);
-    bd.insert(QStringLiteral("updatedAt"), QDateTime::currentMSecsSinceEpoch());
-    if (wrapped) {
-        wrapper.insert(QStringLiteral("data"), bd);
-        wrapper.insert(QStringLiteral("updatedAt"), QDateTime::currentMSecsSinceEpoch());
-        return wrapper;
+    if (m_activeCatId.isEmpty()) return;
+
+    const QString needle = m_searchQuery.trimmed().toLower();
+
+    auto tStmt = db.prepare(
+        "SELECT todo_id, title, description, done, important, ai_created, due_at_ms, author_label, "
+        "completed_by_label, updated_at_ms FROM todo_items "
+        "WHERE category_id = ?1 AND deleted_at_ms IS NULL "
+        "ORDER BY done ASC, important DESC, sort_order ASC, updated_at_ms DESC;");
+    tStmt.bindText(1, m_activeCatId.toStdString());
+    while (tStmt.stepRow()) {
+        const QString tid = QString::fromStdString(tStmt.colText(0));
+        const QString title = QString::fromStdString(tStmt.colText(1));
+        const QString desc = QString::fromStdString(tStmt.colText(2));
+        const bool done = tStmt.colInt(3) != 0;
+        const bool imp = tStmt.colInt(4) != 0;
+        if (m_todoFilter == QLatin1String("open") && done) continue;
+        if (m_todoFilter == QLatin1String("done") && !done) continue;
+        if (m_todoFilter == QLatin1String("important") && (!imp || done)) continue;
+        if (!needle.isEmpty() && !title.toLower().contains(needle) && !desc.toLower().contains(needle)) continue;
+
+        QVariantMap tm;
+        tm.insert(QStringLiteral("id"), tid);
+        tm.insert(QStringLiteral("text"), title);
+        tm.insert(QStringLiteral("title"), title);
+        tm.insert(QStringLiteral("description"), desc);
+        tm.insert(QStringLiteral("done"), done);
+        tm.insert(QStringLiteral("important"), imp);
+        tm.insert(QStringLiteral("aiCreated"), tStmt.colInt(5) != 0);
+        tm.insert(QStringLiteral("dueAtMs"), static_cast<qlonglong>(tStmt.colInt64(6)));
+        tm.insert(QStringLiteral("authorLabel"), QString::fromStdString(tStmt.colText(7)));
+        tm.insert(QStringLiteral("completedByLabel"), QString::fromStdString(tStmt.colText(8)));
+        tm.insert(QStringLiteral("updatedAt"), static_cast<qlonglong>(tStmt.colInt64(9)));
+        tm.insert(QStringLiteral("attachments"), loadAttachmentsForOwner(QStringLiteral("todo"), tid));
+        m_activeTodos.push_back(tm);
     }
-    return bd;
+
+    std::string noteOrder = "pinned DESC, sort_order ASC, updated_at_ms DESC";
+    if (m_noteSortMode == QLatin1String("updated")) noteOrder = "pinned DESC, updated_at_ms DESC";
+    else if (m_noteSortMode == QLatin1String("title")) noteOrder = "pinned DESC, title COLLATE NOCASE ASC";
+
+    auto nStmt = db.prepare(
+        "SELECT note_id, title, content, color, pinned, important, author_label, updated_at_ms "
+        "FROM pin_notes WHERE category_id = ?1 AND deleted_at_ms IS NULL ORDER BY " + noteOrder + ";");
+    nStmt.bindText(1, m_activeCatId.toStdString());
+    while (nStmt.stepRow()) {
+        const QString nid = QString::fromStdString(nStmt.colText(0));
+        const QString title = QString::fromStdString(nStmt.colText(1));
+        const QString content = QString::fromStdString(nStmt.colText(2));
+        const QString color = QString::fromStdString(nStmt.colText(3));
+        if (m_noteColorFilter != QLatin1String("all") && !m_noteColorFilter.isEmpty() && color != m_noteColorFilter) continue;
+        if (!needle.isEmpty() && !title.toLower().contains(needle) && !content.toLower().contains(needle)) continue;
+
+        QVariantMap nm;
+        nm.insert(QStringLiteral("id"), nid);
+        nm.insert(QStringLiteral("title"), title);
+        nm.insert(QStringLiteral("content"), content);
+        nm.insert(QStringLiteral("color"), color.isEmpty() ? QStringLiteral("amber") : color);
+        nm.insert(QStringLiteral("pinned"), nStmt.colInt(4) != 0);
+        nm.insert(QStringLiteral("important"), nStmt.colInt(5) != 0);
+        nm.insert(QStringLiteral("authorLabel"), QString::fromStdString(nStmt.colText(6)));
+        nm.insert(QStringLiteral("updatedAt"), static_cast<qlonglong>(nStmt.colInt64(7)));
+        nm.insert(QStringLiteral("attachments"), loadAttachmentsForOwner(QStringLiteral("note"), nid));
+        m_activeNotes.push_back(nm);
+    }
 }
 
-void MxNotesAndSyncEngine::addCategory(const QString& name, const QString& icon) {
-    const QString trimmed = name.trimmed();
-    if (trimmed.isEmpty()) return;
-    const bool wrapped = m_rawWrapper.contains(QStringLiteral("data"));
-    QJsonObject bd = wrapped ? m_rawWrapper.value(QStringLiteral("data")).toObject() : m_rawWrapper;
-    QJsonArray cats = bd.value(QStringLiteral("categories")).toArray();
-    const QString nid = QStringLiteral("cat_") + QUuid::createUuid().toString(QUuid::Id128).left(10);
-    QJsonObject co;
-    co.insert(QStringLiteral("id"), nid);
-    co.insert(QStringLiteral("name"), trimmed);
-    co.insert(QStringLiteral("icon"), icon.isEmpty() ? QStringLiteral("✨") : icon);
-    co.insert(QStringLiteral("aiVisible"), true);
-    co.insert(QStringLiteral("todos"), QJsonArray{});
-    co.insert(QStringLiteral("notes"), QJsonArray{});
-    co.insert(QStringLiteral("updatedAt"), QDateTime::currentMSecsSinceEpoch());
-    cats.append(co);
-    bd.insert(QStringLiteral("categories"), cats);
-    QJsonObject w = m_rawWrapper;
-    if (wrapped) w.insert(QStringLiteral("data"), bd); else w = bd;
-    m_activeCatId = nid;
-    saveBoardAtomically(w);
+void MxNotesAndSyncEngine::probeAndFetchPiConversations() {
+    if (m_syncClient.isBusy()) return;
+    m_suppressAutoPushUntilMs = QDateTime::currentMSecsSinceEpoch() + 10000;
+    configureSyncClientFromSettings();
+    if (m_vault) m_vault->setWatcherSuspended(true);
+    m_syncClient.syncUserNow(false);
 }
 
-void MxNotesAndSyncEngine::toggleActiveCategoryAiLock() {
-    saveBoardAtomically(mutateActiveCat(m_rawWrapper, m_activeCatId, [](QJsonObject& co) {
-        const bool cur = co.contains(QStringLiteral("aiVisible")) ? co.value(QStringLiteral("aiVisible")).toBool(true) : true;
-        co.insert(QStringLiteral("aiVisible"), !cur);
-    }));
+void MxNotesAndSyncEngine::syncNow(bool forceFullSnapshot) {
+    if (m_syncPaused && !forceFullSnapshot) return;
+    if (m_syncClient.isBusy()) return;
+    m_suppressAutoPushUntilMs = QDateTime::currentMSecsSinceEpoch() + 10000;
+    configureSyncClientFromSettings();
+    if (m_vault) m_vault->setWatcherSuspended(true);
+    m_syncClient.syncUserNow(forceFullSnapshot);
 }
 
-void MxNotesAndSyncEngine::toggleTodoDone(const QString& todoId) {
-    saveBoardAtomically(mutateActiveCat(m_rawWrapper, m_activeCatId, [&](QJsonObject& co) {
-        QJsonArray arr = co.value(QStringLiteral("todos")).toArray();
-        for (int i = 0; i < arr.size(); ++i) {
-            QJsonObject o = arr.at(i).toObject();
-            if (o.value(QStringLiteral("id")).toString() == todoId) {
-                o.insert(QStringLiteral("done"), !o.value(QStringLiteral("done")).toBool(false));
-                o.insert(QStringLiteral("updatedAt"), QDateTime::currentMSecsSinceEpoch());
-                arr.replace(i, o);
-                break;
-            }
-        }
-        co.insert(QStringLiteral("todos"), arr);
-    }));
+void MxNotesAndSyncEngine::importPiConversationToVault(const QString& /*convId*/, const QString& /*title*/) {
+    syncNow(false);
 }
 
-void MxNotesAndSyncEngine::toggleTodoImportant(const QString& todoId) {
-    saveBoardAtomically(mutateActiveCat(m_rawWrapper, m_activeCatId, [&](QJsonObject& co) {
-        QJsonArray arr = co.value(QStringLiteral("todos")).toArray();
-        for (int i = 0; i < arr.size(); ++i) {
-            QJsonObject o = arr.at(i).toObject();
-            if (o.value(QStringLiteral("id")).toString() == todoId) {
-                o.insert(QStringLiteral("important"), !o.value(QStringLiteral("important")).toBool(false));
-                arr.replace(i, o);
-                break;
-            }
-        }
-        co.insert(QStringLiteral("todos"), arr);
-    }));
+QVariantList MxNotesAndSyncEngine::fetchHubUsersDirectory() {
+    configureSyncClientFromSettings();
+    return m_syncClient.fetchHubUsersDirectory();
 }
 
-
-void MxNotesAndSyncEngine::addTodo(const QString& text, bool important, const QString& description) {
-    const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty()) return;
-    saveBoardAtomically(mutateActiveCat(m_rawWrapper, m_activeCatId, [&](QJsonObject& co) {
-        QJsonArray arr = co.value(QStringLiteral("todos")).toArray();
-        QJsonObject o;
-        o.insert(QStringLiteral("id"), QStringLiteral("td_") + QUuid::createUuid().toString(QUuid::Id128).left(10));
-        o.insert(QStringLiteral("text"), trimmed);
-        if (!description.trimmed().isEmpty()) o.insert(QStringLiteral("description"), description.trimmed());
-        o.insert(QStringLiteral("done"), false);
-        o.insert(QStringLiteral("important"), important);
-        o.insert(QStringLiteral("createdAt"), QDateTime::currentMSecsSinceEpoch());
-        o.insert(QStringLiteral("updatedAt"), QDateTime::currentMSecsSinceEpoch());
-        arr.prepend(o);
-        co.insert(QStringLiteral("todos"), arr);
-    }));
+QVariantList MxNotesAndSyncEngine::fetchPendingInvites() {
+    configureSyncClientFromSettings();
+    return m_syncClient.fetchPendingInvites();
 }
 
-void MxNotesAndSyncEngine::updateTodo(const QString& todoId, const QString& text, const QString& description) {
-    const QString trimmed = text.trimmed();
-    if (todoId.isEmpty() || trimmed.isEmpty()) return;
-    saveBoardAtomically(mutateActiveCat(m_rawWrapper, m_activeCatId, [&](QJsonObject& co) {
-        QJsonArray arr = co.value(QStringLiteral("todos")).toArray();
-        for (int i = 0; i < arr.size(); ++i) {
-            QJsonObject o = arr.at(i).toObject();
-            if (o.value(QStringLiteral("id")).toString() == todoId) {
-                o.insert(QStringLiteral("text"), trimmed);
-                o.insert(QStringLiteral("description"), description.trimmed());
-                o.insert(QStringLiteral("updatedAt"), QDateTime::currentMSecsSinceEpoch());
-                arr.replace(i, o);
-                break;
-            }
-        }
-        co.insert(QStringLiteral("todos"), arr);
-    }));
+bool MxNotesAndSyncEngine::sendInviteToUser(const QString& targetUserId, const QString& targetKind, const QString& targetId, const QString& targetLabel) {
+    configureSyncClientFromSettings();
+    return m_syncClient.sendInviteToUser(targetUserId, targetKind, targetId, targetLabel);
+}
+
+bool MxNotesAndSyncEngine::respondToUserInvite(const QString& inviteId, bool accept) {
+    configureSyncClientFromSettings();
+    const bool ok = m_syncClient.respondToUserInvite(inviteId, accept, nullptr);
+    if (ok) reloadBoard();
+    return ok;
 }
 
 } // namespace mx

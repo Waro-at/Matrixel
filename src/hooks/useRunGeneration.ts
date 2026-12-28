@@ -1,6 +1,10 @@
+import { terminalBrueckeClient } from '../modules/terminalBruecke/TerminalBrueckeClient';
 import { defaultKiChatOsSchreibBruecke } from '../modules/chatNavigation/KiChatOsSchreibBruecke';
 import { defaultModelCapabilityRegistry } from '../core/models/ModelCapabilityRegistry';
 import { defaultDatenschutzZoellner } from '../core/orchester/DatenschutzZoellnerEngine';
+import { defaultKiOrchesterRegistry } from '../core/orchester/KiOrchesterRegistry';
+import { KI_PULT_INHERIT } from '../core/orchester/AbstraktesKiPult';
+import { modelRegistry } from '../core/models/ModelRegistry';
 import { defaultKiDirigentenGesetz } from '../core/orchester/KiDirigentenGesetzEngine';
 import { wendeKiMemoryDbAktionenAn } from '../modules/ueberGedaechtnis/UeberGedaechtnisSchreibBruecke';
 import { loadEnabledModules } from '../modules/moduleRegistry';
@@ -259,6 +263,7 @@ export function useRunGeneration({
       routedBy?: ThinkingRoutedBy;
       userMessageForTurn?: ChatMessage;
       wasNewConversation?: boolean;
+      isConductorFallbackRetry?: boolean;
     }
   ) => {
     const controller = new AbortController();
@@ -692,9 +697,15 @@ export function useRunGeneration({
       return cloned;
     })();
 
+    let cloudSafeMessages = manualAugmentedMessages;
     if (istCloudLauf && !options?.isVisionHelper && latestUserPromptForManual) {
       const zollCheck = defaultDatenschutzZoellner.pruefeUndAnonymisiere(latestUserPromptForManual);
       if (zollCheck.hatSensibleDaten) {
+        cloudSafeMessages = manualAugmentedMessages.map((msg, idx) =>
+          idx === manualAugmentedMessages.length - 1 && msg.role === 'user'
+            ? { ...msg, content: defaultDatenschutzZoellner.pruefeUndAnonymisiere(msg.content).anonymisierterText }
+            : msg
+        );
         const zollText =
           language === 'de'
             ? '🛡️ Datenschutz-Zöllner: Sensible Angaben erkannt (' + zollCheck.kurzZusammenfassungDe + ')'
@@ -714,11 +725,12 @@ export function useRunGeneration({
       }
     }
 
+    try {
     await streamChatCompletion({
       conversationId,
       profile: targetProfile,
       model: activeUsedModel,
-      messages: manualAugmentedMessages,
+      messages: cloudSafeMessages,
       archivedMessages,
       memoryBlocks: convMemory?.summaryBlocks?.length ? convMemory.summaryBlocks : memoryBlocks,
       allowArchiveAccess: archiveAllowedForRun,
@@ -1167,6 +1179,44 @@ export function useRunGeneration({
             releaseProtectedTurnUserMsg(turnUserMessage?.id);
             return;
           }
+          const hasPartialStream = Boolean(existingAssistant?.content && existingAssistant.content.trim().length > 0);
+          if (!controller.signal.aborted && !hasPartialStream && !options?.isConductorFallbackRetry) {
+            const dirigentKey = defaultKiOrchesterRegistry.gibEffektivesModell('hb.dirigent');
+            const dirigentEntry =
+              dirigentKey && dirigentKey !== KI_PULT_INHERIT && dirigentKey !== 'auto'
+                ? modelRegistry.resolveEntry(dirigentKey)
+                : null;
+            const dirigentProfile = dirigentEntry
+              ? DEFAULT_PROFILES.find((p) => p.id === dirigentEntry.profileId)
+              : undefined;
+            const isSameAsFailed =
+              !dirigentEntry ||
+              !dirigentProfile ||
+              (dirigentProfile.id === targetProfile.id &&
+                (dirigentEntry.selectModelId === activeUsedModel || dirigentEntry.modelId === activeUsedModel));
+            if (dirigentEntry && dirigentProfile && !isSameAsFailed) {
+              updateMsgState((m) => ({
+                ...m,
+                statusText: `🎻 Gewähltes Modell antwortet nicht – Dirigent (${dirigentEntry.displayName}) übernimmt…`,
+              }));
+              releaseProtectedTurnUserMsg(turnUserMessage?.id);
+              void runGeneration(conversationId, conversationTitle, rawHistoryForRequest, assistantMessageId, {
+                ...options,
+                profileOverride: { ...dirigentProfile, selectedModel: dirigentEntry.selectModelId },
+                isOneTimeModelOverride: true,
+                isConductorFallbackRetry: true,
+              });
+              return;
+            }
+          }
+
+          const chooseOtherHint = options?.isConductorFallbackRetry
+            ? '\n\n💡 **Hinweis:** Auch der eingestellte **Dirigent** konnte nicht antworten. Bitte wähle oben im Modell-Wähler ein anderes Modell aus.'
+            : '\n\n💡 **Hinweis:** Bitte wähle oben im Modell-Wähler ein anderes Modell aus (oder hinterlege in der KI-Zentrale einen aktiven **Dirigenten** als Fallback).';
+          const enrichedErrorMessage = errorMessage.includes('Bitte wähle oben im Modell-Wähler')
+            ? errorMessage
+            : `${errorMessage}${chooseOtherHint}`;
+
           const errorSender = resolveAssistantSenderInfo(
             targetProfile,
             activeUsedModel,
@@ -1181,7 +1231,7 @@ export function useRunGeneration({
               createdAt: Date.now(),
             }),
             ...errorSender,
-            content: errorMessage,
+            content: enrichedErrorMessage,
             statusText: undefined,
             activitySteps: undefined,
             startedAt: undefined,
@@ -1319,6 +1369,11 @@ export function useRunGeneration({
         },
       },
     });
+    } finally {
+      if (!options?.isVisionHelper) {
+        terminalBrueckeClient.sperreAlleFreigaben(conversationId);
+      }
+    }
   };
 
 

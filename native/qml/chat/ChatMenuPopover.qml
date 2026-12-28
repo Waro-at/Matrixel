@@ -1,333 +1,171 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Matrixel.Native 1.0
 import "../components"
 
-/**
- * Kompaktes 4-Zonen-Chat-Popover statt 11-Zeilen-Menütapete:
- *  Zone 1: Schnell-Leiste nebeneinander (Pin, Name, Kopie, Zweig, Archiv)
- *  Zone 2: 1-Klick-Ordner-Chips (+ Direkt-Anlegen)
- *  Zone 3: Export-Zeile (DIN-A4 PDF, Markdown, JSON)
- *  Zone 4: 2-Stufen-Löschschutz direkt im Knopf
- */
 MxPopover {
-    id: menuPop
-    preferredWidth: 304
-    maxHeight: 420
-    desiredContentHeight: bodyCol.implicitHeight + 6
+    id: menuPopover
+    preferredWidth: 288
+    desiredContentHeight: menuPopCol.implicitHeight + 10
+    padding: 8
 
     property string targetConvId: ""
     property string targetTitle: ""
     property string targetFolder: ""
     property bool targetPinned: false
     property bool targetArchived: false
-    property bool confirmDeleteArmed: false
-    property bool creatingFolderInline: false
+    property bool showFolderList: false
 
-    signal requestInlineRename(string convId)
+    signal requestInlineRename(string convId, string currentTitle)
 
-    function openForChat(anchorItem, lx, ly, chatInfo) {
-        targetConvId = chatInfo.convId || "";
-        targetTitle = chatInfo.title || "";
-        targetFolder = chatInfo.folderName || "";
-        targetPinned = !!chatInfo.pinned;
-        targetArchived = !!chatInfo.archived;
-        confirmDeleteArmed = false;
-        creatingFolderInline = false;
-        newFolderInput.text = "";
-        openAtPoint(anchorItem, lx, ly);
+    function openAt(anchorItem, convId, title, folder, pinned, archived) {
+        targetConvId = convId || "";
+        targetTitle = title || "";
+        targetFolder = folder || "";
+        targetPinned = !!pinned;
+        targetArchived = !!archived;
+        showFolderList = false;
+        if (anchorItem) openBelow(anchorItem);
+        else open();
     }
 
-    Timer {
-        id: disarmTimer
-        interval: 3200
-        repeat: false
-        onTriggered: menuPop.confirmDeleteArmed = false
+    function openForChat(anchorItem, lx, ly, info) {
+        var d = info || {};
+        targetConvId = d.convId || "";
+        targetTitle = d.title || "";
+        targetFolder = d.folderName || d.folder || "";
+        targetPinned = !!d.pinned;
+        targetArchived = !!d.archived;
+        showFolderList = false;
+        if (anchorItem) openAtPoint(anchorItem, lx !== undefined ? lx : 0, ly !== undefined ? ly : 0);
+        else open();
     }
 
-    contentItem: ColumnLayout {
-        id: bodyCol
-        width: menuPop.availableWidth
-        spacing: 8
+    ColumnLayout {
+        id: menuPopCol
+        width: menuPopover.availableWidth
+        spacing: 3
 
-        // ZONE 1: Schnell-Leiste nebeneinander
-        RowLayout {
+        ColumnLayout {
             Layout.fillWidth: true
-            spacing: 4
-
-            Repeater {
-                model: [
-                    { act: "pin", ic: Design.icon("chat.pin"), lbl: I18n.t("sidebar.quickPin"), active: menuPop.targetPinned },
-                    { act: "rename", ic: Design.icon("chat.rename"), lbl: I18n.t("sidebar.quickRename"), active: false },
-                    { act: "copy", ic: Design.icon("chat.duplicate"), lbl: I18n.t("sidebar.quickCopy"), active: false },
-                    { act: "split", ic: Design.icon("chat.split"), lbl: I18n.t("sidebar.quickSplit"), active: false },
-                    { act: "archive",
-                      ic: menuPop.targetArchived ? Design.icon("chat.unarchive") : Design.icon("chat.archive"),
-                      lbl: menuPop.targetArchived ? I18n.t("sidebar.quickRestore") : I18n.t("sidebar.quickArchive"),
-                      active: menuPop.targetArchived }
-                ]
-                delegate: Rectangle {
-                    Layout.fillWidth: true
-                    height: 42
-                    radius: Design.radiusSm
-                    color: qMa.containsMouse
-                           ? Design.activeItemBg
-                           : (modelData.active ? Design.accentSoft : Design.btnSoftBg)
-                    border.width: 1
-                    border.color: modelData.active ? Design.accent : Design.cardBorder
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 1
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: modelData.ic
-                            font.pixelSize: 13
-                        }
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: modelData.lbl
-                            color: Design.textPrimary
-                            font.family: Design.fontSans
-                            font.pixelSize: 9
-                            font.bold: true
-                        }
-                    }
-
-                    MouseArea {
-                        id: qMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            var cid = menuPop.targetConvId;
-                            menuPop.close();
-                            if (modelData.act === "pin") AiEngine.togglePinConversation(cid);
-                            else if (modelData.act === "rename") menuPop.requestInlineRename(cid);
-                            else if (modelData.act === "copy") AiEngine.duplicateConversation(cid);
-                            else if (modelData.act === "split") AiEngine.splitConversationTail(cid);
-                            else if (modelData.act === "archive") AiEngine.toggleArchiveConversation(cid);
-                        }
-                    }
-                }
+            Layout.leftMargin: 6; Layout.rightMargin: 6; Layout.topMargin: 2; Layout.bottomMargin: 4
+            spacing: 2
+            Text {
+                Layout.fillWidth: true
+                text: menuPopover.targetTitle.length > 0 ? menuPopover.targetTitle : "Chat-Optionen"
+                color: Design.textPrimary
+                font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Bold
+                elide: Text.ElideRight
+            }
+            Text {
+                Layout.fillWidth: true
+                text: menuPopover.targetFolder.length > 0 ? ("Ordner: " + menuPopover.targetFolder) : "Ohne Ordner"
+                color: Design.textMuted
+                font.family: Design.fontSans; font.pixelSize: 11
+                elide: Text.ElideRight
             }
         }
 
-        Rectangle { Layout.fillWidth: true; height: 1; color: Design.divider }
+        Rectangle { Layout.fillWidth: true; height: 1; color: Design.borderSubtle; opacity: 0.65 }
 
-        // ZONE 2: 1-Klick-Ordner-Chips
-        Text {
-            text: I18n.t("sidebar.folderZoneLabel")
-            color: Design.textMuted
-            font.family: Design.fontSans
-            font.pixelSize: 9
-            font.bold: true
+        MxButton {
+            Layout.fillWidth: true; compact: true; variant: "ghost"
+            label: menuPopover.targetPinned ? "📌 Loslösen" : "📌 Anheften"
+            onClicked: { AiEngine.togglePinChat(menuPopover.targetConvId); menuPopover.close(); }
         }
 
-        Flow {
-            Layout.fillWidth: true
-            spacing: 5
+        MxButton {
+            Layout.fillWidth: true; compact: true; variant: "ghost"
+            label: menuPopover.targetFolder.length > 0
+                   ? ("📁 Ordner wechseln…  (" + menuPopover.targetFolder + ")")
+                   : "📁 Ordner wechseln…"
+            onClicked: menuPopover.showFolderList = !menuPopover.showFolderList
+        }
 
-            // "Keiner"-Chip
-            Rectangle {
-                height: 24
-                radius: 12
-                width: noneLbl.implicitWidth + 16
-                color: menuPop.targetFolder === "" ? Design.activeItemBg : Design.btnSoftBg
-                border.width: 1
-                border.color: menuPop.targetFolder === "" ? Design.accent : Design.cardBorder
-                Text {
-                    id: noneLbl
-                    anchors.centerIn: parent
-                    text: "× " + I18n.t("sidebar.noFolderChip")
-                    color: Design.textSecondary
-                    font.family: Design.fontSans
-                    font.pixelSize: 10
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        AiEngine.assignConversationFolder(menuPop.targetConvId, "");
-                        menuPop.close();
-                    }
-                }
-            }
-
-            // Vorhandene Projekt-Ordner
+        ColumnLayout {
+            visible: menuPopover.showFolderList
+            Layout.fillWidth: true; Layout.leftMargin: 12; spacing: 2
             Repeater {
                 model: AiEngine.folderNames
-                delegate: Rectangle {
-                    readonly property bool isCur: menuPop.targetFolder === modelData
-                    height: 24
-                    radius: 12
-                    width: Math.min(180, fChipLbl.implicitWidth + 16)
-                    color: isCur ? Design.activeItemBg : (fChipMa.containsMouse ? Design.accentSoft : Design.btnSoftBg)
-                    border.width: 1
-                    border.color: isCur ? Design.accent : Design.cardBorder
-
-                    Text {
-                        id: fChipLbl
-                        anchors.centerIn: parent
-                        width: Math.min(164, implicitWidth)
-                        text: Design.icon("chat.folderClosed") + " " + modelData
-                        color: isCur ? Design.activeItemFg : Design.textPrimary
-                        font.family: Design.fontSans
-                        font.pixelSize: 10
-                        font.bold: isCur
-                        elide: Text.ElideRight
-                    }
-                    MouseArea {
-                        id: fChipMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            AiEngine.assignConversationFolder(menuPop.targetConvId, modelData);
-                            menuPop.close();
-                        }
-                    }
-                }
-            }
-
-            // "+ Ordner"-Chip
-            Rectangle {
-                height: 24
-                radius: 12
-                width: addChipLbl.implicitWidth + 16
-                color: Design.btnSoftBg
-                border.width: 1
-                border.color: Design.accent
-                Text {
-                    id: addChipLbl
-                    anchors.centerIn: parent
-                    text: I18n.t("sidebar.newFolderBtn")
-                    color: Design.accent
-                    font.family: Design.fontSans
-                    font.pixelSize: 10
-                    font.bold: true
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        menuPop.creatingFolderInline = !menuPop.creatingFolderInline;
-                        if (menuPop.creatingFolderInline) newFolderInput.forceActiveFocus();
-                    }
-                }
-            }
-        }
-
-        RowLayout {
-            visible: menuPop.creatingFolderInline
-            Layout.fillWidth: true
-            spacing: 5
-            MxInput {
-                id: newFolderInput
-                Layout.fillWidth: true
-                placeholderText: I18n.t("sidebar.newFolderPlaceholder")
-                onAccepted: {
-                    if (text.trim().length > 0) {
-                        AiEngine.assignConversationFolder(menuPop.targetConvId, text.trim());
-                        menuPop.close();
-                    }
-                }
-            }
-            MxButton {
-                compact: true
-                variant: "primary"
-                text: I18n.t("sidebar.ok")
-                onClicked: {
-                    if (newFolderInput.text.trim().length > 0) {
-                        AiEngine.assignConversationFolder(menuPop.targetConvId, newFolderInput.text.trim());
-                        menuPop.close();
-                    }
-                }
-            }
-        }
-
-        Rectangle { Layout.fillWidth: true; height: 1; color: Design.divider }
-
-        // ZONE 3: Export in EINER Zeile (PDF | MD | JSON)
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 5
-
-            Text {
-                text: I18n.t("sidebar.exportZoneLabel")
-                color: Design.textMuted
-                font.family: Design.fontSans
-                font.pixelSize: 9
-                font.bold: true
-            }
-
-            Item { Layout.fillWidth: true }
-
-            Repeater {
-                model: [
-                    { fmt: "pdf", lbl: Design.icon("chat.exportPdf") + " PDF" },
-                    { fmt: "md",  lbl: Design.icon("chat.exportMd") + " MD" },
-                    { fmt: "json", lbl: Design.icon("chat.exportJson") + " JSON" }
-                ]
                 delegate: MxButton {
-                    compact: true
-                    variant: "soft"
-                    text: modelData.lbl
+                    Layout.fillWidth: true; compact: true
+                    variant: modelData === menuPopover.targetFolder ? "soft" : "ghost"
+                    label: "📁 " + modelData
                     onClicked: {
-                        var cid = menuPop.targetConvId;
-                        var title = menuPop.targetTitle;
-                        menuPop.close();
-                        var outPath = "";
-                        if (modelData.fmt === "pdf") {
-                            outPath = DocExporter.exportDocument(title, AiEngine.conversationMarkdown(cid), "pdf", Design.accent.toString());
-                        } else {
-                            outPath = AiEngine.exportConversation(cid, modelData.fmt);
-                        }
-                        if (outPath.length > 0) StageCtrl.showOsToast("✅ Gesichert: " + outPath);
+                        AiEngine.moveChatToFolder(menuPopover.targetConvId, modelData);
+                        menuPopover.close();
                     }
                 }
             }
         }
 
-        Rectangle { Layout.fillWidth: true; height: 1; color: Design.divider }
+        MxButton {
+            visible: menuPopover.targetFolder.length > 0
+            Layout.fillWidth: true; compact: true; variant: "ghost"
+            label: "📤 Aus „" + menuPopover.targetFolder + "“ entfernen"
+            onClicked: { AiEngine.moveChatToFolder(menuPopover.targetConvId, ""); menuPopover.close(); }
+        }
 
-        // ZONE 4: 2-Stufen-Löschschutz direkt im Knopf
-        Rectangle {
-            Layout.fillWidth: true
-            height: 30
-            radius: Design.radiusSm
-            color: menuPop.confirmDeleteArmed
-                   ? Design.dangerBg
-                   : (delMa.containsMouse ? Qt.rgba(Design.dangerFg.r, Design.dangerFg.g, Design.dangerFg.b, 0.14) : "transparent")
-            border.width: menuPop.confirmDeleteArmed ? 1 : 0
-            border.color: Design.dangerFg
-
-            Text {
-                anchors.centerIn: parent
-                text: Design.icon("chat.delete") + "  "
-                      + (menuPop.confirmDeleteArmed ? I18n.t("sidebar.deleteConfirm") : I18n.t("sidebar.deleteBtn"))
-                color: Design.dangerFg
-                font.family: Design.fontSans
-                font.pixelSize: 11
-                font.bold: true
+        MxButton {
+            Layout.fillWidth: true; compact: true; variant: "ghost"
+            label: "✏️ Umbenennen"
+            onClicked: {
+                var id = menuPopover.targetConvId;
+                var t = menuPopover.targetTitle;
+                menuPopover.close();
+                menuPopover.requestInlineRename(id, t);
             }
+        }
 
-            MouseArea {
-                id: delMa
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    if (!menuPop.confirmDeleteArmed) {
-                        menuPop.confirmDeleteArmed = true;
-                        disarmTimer.restart();
-                    } else {
-                        var cid = menuPop.targetConvId;
-                        menuPop.close();
-                        AiEngine.deleteConversation(cid);
-                    }
-                }
+        MxButton {
+            Layout.fillWidth: true; compact: true; variant: "ghost"
+            label: "📋 Duplizieren"
+            onClicked: { AiEngine.duplicateChat(menuPopover.targetConvId); menuPopover.close(); }
+        }
+
+        MxButton {
+            Layout.fillWidth: true; compact: true; variant: "ghost"
+            label: menuPopover.targetArchived ? "📤 Aus Archiv holen" : "🗄️ Archivieren"
+            onClicked: { AiEngine.toggleArchiveChat(menuPopover.targetConvId); menuPopover.close(); }
+        }
+
+        MxButton {
+            Layout.fillWidth: true; compact: true; variant: "ghost"
+            label: "🖨️ Als PDF exportieren"
+            onClicked: {
+                var p = AiEngine.exportConversation(menuPopover.targetConvId, "pdf");
+                menuPopover.close();
+                if (p.length > 0) StageCtrl.showOsToast("🖨️ PDF exportiert: " + p);
             }
+        }
+
+        MxButton {
+            Layout.fillWidth: true; compact: true; variant: "ghost"
+            label: "⬇️ Als Chat-Datei (.json) exportieren"
+            onClicked: {
+                var p = AiEngine.exportConversation(menuPopover.targetConvId, "json");
+                menuPopover.close();
+                if (p.length > 0) StageCtrl.showOsToast("💾 JSON-Sicherung inkl. Bildern: " + p);
+            }
+        }
+
+        MxButton {
+            Layout.fillWidth: true; compact: true; variant: "ghost"
+            label: "📄 Als Markdown (.md) exportieren"
+            onClicked: {
+                var p = AiEngine.exportConversation(menuPopover.targetConvId, "md");
+                menuPopover.close();
+                if (p.length > 0) StageCtrl.showOsToast("📄 Markdown exportiert: " + p);
+            }
+        }
+
+        Rectangle { Layout.fillWidth: true; height: 1; color: Design.borderSubtle; opacity: 0.65 }
+
+        MxButton {
+            Layout.fillWidth: true; compact: true; variant: "danger"
+            label: "🗑️ Löschen"
+            onClicked: { AiEngine.deleteConversation(menuPopover.targetConvId); menuPopover.close(); }
         }
     }
 }

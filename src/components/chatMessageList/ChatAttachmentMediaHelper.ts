@@ -37,10 +37,10 @@ export function getLegacyDataUrl(att: ChatAttachment): string | undefined {
 }
 
 export function getAttachmentImageUrl(att: Attachment): string | undefined {
-  if (att.mimeType.startsWith('image/') && att.mediaId) {
+  if ((att.mimeType ?? '').startsWith('image/') && att.mediaId) {
     const easelUrl = getCachedEaselMediaBlobUrl(att.mediaId);
     if (easelUrl) return easelUrl;
-    if (att.mediaId.startsWith('idb_')) {
+    if ((att.mediaId ?? '').startsWith('idb_')) {
       void ensureEaselMediaBlobUrl(att.mediaId);
     }
     const vaultUrl = getVaultMediaSyncUrl(att.mediaId);
@@ -50,15 +50,15 @@ export function getAttachmentImageUrl(att: Attachment): string | undefined {
     return att.previewUrl;
   }
   const objUrl = att.blobUrl || getAttachmentObjectUrl(att.id);
-  if (att.mimeType.startsWith('image/') && objUrl) return objUrl;
+  if ((att.mimeType ?? '').startsWith('image/') && objUrl) return objUrl;
   if (att.previewUrl && att.previewUrl.startsWith('blob:')) {
     return att.previewUrl;
   }
-  if (att.mimeType.startsWith('image/') && att.dataBase64) {
+  if ((att.mimeType ?? '').startsWith('image/') && att.dataBase64) {
     return `data:${att.mimeType};base64,${att.dataBase64}`;
   }
   const legacyUrl = getLegacyDataUrl(att);
-  if (att.mimeType.startsWith('image/') && legacyUrl) return legacyUrl;
+  if ((att.mimeType ?? '').startsWith('image/') && legacyUrl) return legacyUrl;
   return undefined;
 }
 
@@ -73,7 +73,7 @@ export function getAttachmentMediaOrBlobUrl(att: Attachment): string | undefined
   if (att.mediaId) {
     const easelUrl = getCachedEaselMediaBlobUrl(att.mediaId);
     if (easelUrl) return easelUrl;
-    if (att.mediaId.startsWith('idb_')) {
+    if ((att.mediaId ?? '').startsWith('idb_')) {
       void ensureEaselMediaBlobUrl(att.mediaId);
     }
     const vaultUrl = getVaultMediaSyncUrl(att.mediaId);

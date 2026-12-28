@@ -1,25 +1,12 @@
-import type { Express, Request, Response } from 'express';
-import { localBlockSyncDaemon } from '../chatDb/MxLocalBlockSyncDaemon';
+import express, { type Express, type Request, type Response } from 'express';
+import { localBlockSyncDaemon } from '../chatDb/MxLocalBlockSyncDaemon.ts';
 import { getGeminiClient } from '../llmServerHelpers.ts';
 import { defaultOsKiStimmbuchDateiDienst } from '../orchester/OsKiStimmbuchDateiDienst.ts';
-import { heimSyncBlockHubEngine, type BlockHubPushPacket } from '../sync/HeimSyncBlockHubEngine.ts';
-import { heimSyncEchtzeitHub } from '../sync/HeimSyncEchtzeitHub.ts';
+import { registriereHeimSyncV3Routen } from '../sync/HeimSyncV3Routen.ts';
 
 export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
-  app.use('/api/home-sync/v2', (req: Request, res: Response, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Private-Network', 'true');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader(
-      'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, apikey, Prefer, X-Client-Info, Access-Control-Request-Private-Network'
-    );
-    if (req.method === 'OPTIONS') {
-      res.status(204).end();
-      return;
-    }
-    next();
-  });
+  // 1. E2EE Hub-Endpunkte (ausschließlich C++20 libmx_core v3)
+  registriereHeimSyncV3Routen(app);
 
   const pruefeHeimSyncSchluessel = (req: Request, res: Response): boolean => {
     const expectedToken = (process.env.MATRIXEL_HOME_SYNC_KEY || '').trim();
@@ -40,151 +27,84 @@ export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
     return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
   };
 
+  // 2. Lokale Daemon-Steuerung (v3 + Kompatibilitäts-Aliase für MeinKontoUndSchluesselStage)
+  const registerClientEndpoints = (prefix: string) => {
+    app.get(`${prefix}/client-status`, (_req: Request, res: Response) => {
+      res.json(localBlockSyncDaemon.getStatus());
+    });
+
+    app.get(`${prefix}/client-seals`, async (_req: Request, res: Response) => {
+      const snap = await localBlockSyncDaemon.fetchPiSealsSnapshot();
+      res.json(snap);
+    });
+
+    app.post(`${prefix}/client-sync-now`, express.json({ limit: '64kb' }), async (req: Request, res: Response) => {
+      if (!isLoopbackReq(req) && !pruefeHeimSyncSchluessel(req, res)) return;
+      const rounds = Math.min(400, Math.max(1, Number(req.body?.maxRounds ?? 120)));
+      const st = await localBlockSyncDaemon.triggerSyncNow(rounds);
+      res.json(st);
+    });
+
+    app.post(`${prefix}/client-config`, express.json({ limit: '64kb' }), async (req: Request, res: Response) => {
+      if (!isLoopbackReq(req)) {
+        res.status(403).json({ ok: false, message: 'Nur lokal (127.0.0.1) erlaubt.' });
+        return;
+      }
+      const { piLanUrl, piTailscaleUrl, syncUserId } = (req.body || {}) as {
+        piLanUrl?: string;
+        piTailscaleUrl?: string;
+        syncUserId?: string;
+      };
+      localBlockSyncDaemon.saveLocalSyncConfig({ piLanUrl, piTailscaleUrl, syncUserId });
+      void localBlockSyncDaemon.triggerSyncNow(120);
+      res.json({ ok: true, status: localBlockSyncDaemon.getStatus() });
+    });
+
+    app.post(`${prefix}/local-keyring`, express.json({ limit: '64kb' }), async (req: Request, res: Response) => {
+      if (!isLoopbackReq(req)) {
+        res.status(403).json({ ok: false, message: 'Schlüssel-Ablage ist strikt auf 127.0.0.1 beschränkt.' });
+        return;
+      }
+      const { personalKey, houseKey, userId, forceOverwriteSeals } = (req.body || {}) as {
+        personalKey?: string;
+        houseKey?: string;
+        userId?: string;
+        forceOverwriteSeals?: boolean;
+      };
+      if (typeof userId === 'string' && userId.trim()) {
+        localBlockSyncDaemon.saveLocalSyncConfig({ syncUserId: userId.trim() });
+      }
+      const saved = localBlockSyncDaemon.saveLocalE2eeKeys({ personalKey, houseKey, userId });
+      if (saved.ok) {
+        const st = localBlockSyncDaemon.getStatus();
+        if (forceOverwriteSeals) {
+          if (personalKey?.trim()) {
+            await localBlockSyncDaemon.sealRoomOnPi({
+              ownerId: st.personalOwnerId,
+              passphrase: personalKey.trim(),
+              forceOverwrite: true,
+            });
+          }
+          if (houseKey?.trim()) {
+            await localBlockSyncDaemon.sealRoomOnPi({
+              ownerId: st.familyOwnerId,
+              passphrase: houseKey.trim(),
+              forceOverwrite: true,
+            });
+          }
+        }
+        void localBlockSyncDaemon.triggerSyncNow(120);
+      }
+      res.json({ ...saved, status: localBlockSyncDaemon.getStatus() });
+    });
+  };
+
+  registerClientEndpoints('/api/home-sync/v3');
+  registerClientEndpoints('/api/home-sync/v2');
+
   localBlockSyncDaemon.startBackgroundLoop();
 
-  app.get('/api/home-sync/v2/status', (_req: Request, res: Response) => {
-    res.json(heimSyncBlockHubEngine.getHubStatus());
-  });
-
-  app.get('/api/home-sync/v2/events', (req: Request, res: Response) => {
-    if (!pruefeHeimSyncSchluessel(req, res)) return;
-    heimSyncEchtzeitHub.verbindeClient(req, res);
-  });
-
-  app.get('/api/home-sync/v2/delta', (req: Request, res: Response) => {
-    if (!pruefeHeimSyncSchluessel(req, res)) return;
-    const ownerId = typeof req.query.owner_id === 'string' ? req.query.owner_id.trim() : '';
-    if (!ownerId) {
-      res.status(400).json({ ok: false, message: 'owner_id fehlt.' });
-      return;
-    }
-    const sinceSeq = Number(req.query.since_seq ?? 0);
-    const limit = Number(req.query.limit ?? 800);
-    const chatId = typeof req.query.chat_id === 'string' ? req.query.chat_id.trim() : undefined;
-    const rawTypes = typeof req.query.types === 'string' ? req.query.types.trim() : '';
-    const parsedTypes = rawTypes
-      ? new Set(
-          rawTypes
-            .split(',')
-            .map((t) => t.trim())
-            .filter((t): t is 'chats' | 'komp' | 'blocks' => t === 'chats' || t === 'komp' || t === 'blocks')
-        )
-      : undefined;
-    const types = parsedTypes && parsedTypes.size > 0 ? parsedTypes : undefined;
-    res.json(heimSyncBlockHubEngine.pullDelta(ownerId, sinceSeq, limit, { chatId, types }));
-  });
-
-  app.post('/api/home-sync/v2/push', (req: Request, res: Response) => {
-    if (!pruefeHeimSyncSchluessel(req, res)) return;
-    const body = (req.body || {}) as BlockHubPushPacket;
-    const ownerId = typeof body.ownerId === 'string' ? body.ownerId.trim() : '';
-    if (!ownerId) {
-      res.status(400).json({ ok: false, message: 'ownerId fehlt.' });
-      return;
-    }
-    const result = heimSyncBlockHubEngine.pushPacket(body);
-    for (const ev of result.sseEvents) {
-      heimSyncEchtzeitHub.sendeZeilenImpulse(ev.table, ev.eventType, [ev.row]);
-    }
-    res.json({
-      ok: true,
-      ownerId: result.ownerId,
-      currentSeq: result.currentSeq,
-      writtenChats: result.writtenChats,
-      writtenBlocks: result.writtenBlocks,
-      writtenKompBlocks: result.writtenKompBlocks,
-    });
-  });
-
-  app.get('/api/home-sync/v2/seals', (req: Request, res: Response) => {
-    if (!pruefeHeimSyncSchluessel(req, res)) return;
-    const rawIds = typeof req.query.owner_ids === 'string' ? req.query.owner_ids : '';
-    const ownerIds = rawIds
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 12);
-    const seals: Record<string, ReturnType<typeof heimSyncBlockHubEngine.getRoomSeal>> = {};
-    for (const oid of ownerIds) {
-      seals[oid] = heimSyncBlockHubEngine.getRoomSeal(oid);
-    }
-    res.json({ ok: true, seals });
-  });
-
-  app.post('/api/home-sync/v2/seals', (req: Request, res: Response) => {
-    if (!pruefeHeimSyncSchluessel(req, res)) return;
-    const { ownerId, keyId, canaryCipher, forceOverwrite } = (req.body || {}) as {
-      ownerId?: string;
-      keyId?: string;
-      canaryCipher?: string;
-      forceOverwrite?: boolean;
-    };
-    const out = heimSyncBlockHubEngine.upsertRoomSeal({
-      ownerId: String(ownerId || ''),
-      keyId: String(keyId || ''),
-      canaryCipher: String(canaryCipher || ''),
-      forceOverwrite: Boolean(forceOverwrite),
-    });
-    if (out.conflict) {
-      res.status(409).json(out);
-      return;
-    }
-    res.json(out);
-  });
-
-  app.get('/api/home-sync/v2/client-status', (_req: Request, res: Response) => {
-    res.json(localBlockSyncDaemon.getStatus());
-  });
-
-  app.get('/api/home-sync/v2/client-seals', async (_req: Request, res: Response) => {
-    const snap = await localBlockSyncDaemon.fetchPiSealsSnapshot();
-    res.json(snap);
-  });
-
-  app.post('/api/home-sync/v2/client-sync-now', async (req: Request, res: Response) => {
-    if (!isLoopbackReq(req) && !pruefeHeimSyncSchluessel(req, res)) return;
-    const rounds = Math.min(200, Math.max(1, Number(req.body?.maxRounds ?? 60)));
-    const st = await localBlockSyncDaemon.triggerSyncNow(rounds);
-    res.json(st);
-  });
-
-  app.post('/api/home-sync/v2/local-keyring', async (req: Request, res: Response) => {
-    if (!isLoopbackReq(req)) {
-      res
-        .status(403)
-        .json({ ok: false, message: 'Schlüssel-Ablage ist strikt auf 127.0.0.1 beschränkt.' });
-      return;
-    }
-    const { personalKey, houseKey, userId, forceOverwriteSeals } = (req.body || {}) as {
-      personalKey?: string;
-      houseKey?: string;
-      userId?: string;
-      forceOverwriteSeals?: boolean;
-    };
-    const saved = localBlockSyncDaemon.saveLocalE2eeKeys({ personalKey, houseKey, userId });
-    if (saved.ok) {
-      const st = localBlockSyncDaemon.getStatus();
-      if (forceOverwriteSeals) {
-        if (personalKey?.trim()) {
-          await localBlockSyncDaemon.sealRoomOnPi({
-            ownerId: st.personalOwnerId,
-            passphrase: personalKey.trim(),
-            forceOverwrite: true,
-          });
-        }
-        if (houseKey?.trim()) {
-          await localBlockSyncDaemon.sealRoomOnPi({
-            ownerId: st.familyOwnerId,
-            passphrase: houseKey.trim(),
-            forceOverwrite: true,
-          });
-        }
-      }
-      void localBlockSyncDaemon.triggerSyncNow(60);
-    }
-    res.json({ ...saved, status: localBlockSyncDaemon.getStatus() });
-  });
-
+  // 3. Skizzenatelier KI-Spiegelung (/api/whiteboard/reflect)
   app.post('/api/whiteboard/reflect', async (req: Request, res: Response) => {
     const ai = getGeminiClient();
     if (!ai) {

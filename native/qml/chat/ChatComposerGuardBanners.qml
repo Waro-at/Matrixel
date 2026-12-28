@@ -52,7 +52,7 @@ ColumnLayout {
 
     // 2) Dirigenten-Fallback-Empfehlungsbanner
     Rectangle {
-        visible: AiEngine.hasFallbackRecommendation && AiEngine.fallbackRecommendLabel.trim().length > 0 && AiEngine.fallbackReason.trim().length > 0
+        visible: AiEngine.fallbackBannerVisible && AiEngine.fallbackRecommendLabel.trim().length > 0 && AiEngine.fallbackReason.trim().length > 0
         Layout.fillWidth: true
         implicitHeight: fbCol.implicitHeight + 12
         radius: Math.min(Design.radiusSm, 12)

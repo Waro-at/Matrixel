@@ -168,7 +168,7 @@ QString MxNativeModelCatalog::resolveStandardForSlot(const QString& slotId, cons
             return dirSlot.pinnedStandardId;
     }
 
-    const ModelSlotMemory mainSlot = m_slots.value(QStringLiteral("chat.haupt"));
+    const ModelSlotMemory mainSlot = m_slots.value(QStringLiteral("chat.fenster"));
     if (!mainSlot.pinnedStandardId.isEmpty()) return mainSlot.pinnedStandardId;
     if (!m_activeModelId.isEmpty()) return m_activeModelId;
     return firstAvailableModelId(capability);
@@ -399,8 +399,9 @@ QString MxNativeModelCatalog::selectSlotModel(const QString& slotId, const QStri
     ++m_slotRev;
     emit slotsChanged();
 
-    if (slotId == QLatin1String("chat.haupt") && !modelId.isEmpty()) {
-        emit mainChatModelSelected(modelId);
+    if (slotId == QLatin1String("chat.fenster")) {
+        const QString eff = modelId.isEmpty() ? resolveStandardForSlot(slotId, QStringLiteral("chat")) : modelId;
+        if (!eff.isEmpty()) emit mainChatModelSelected(eff);
     }
     return modelId;
 }
@@ -417,7 +418,7 @@ void MxNativeModelCatalog::setSlotNoAi(const QString& slotId, bool noAi) {
         if (sm.selectedId.isEmpty() || sm.selectedId == QLatin1String("__none__")) {
             sm.selectedId = sm.lastNonNoAiId.isEmpty() ? resolveStandardForSlot(slotId, QStringLiteral("chat")) : sm.lastNonNoAiId;
         }
-        if (slotId == QLatin1String("chat.haupt") && !sm.selectedId.isEmpty()) {
+        if (slotId == QLatin1String("chat.fenster") && !sm.selectedId.isEmpty()) {
             emit mainChatModelSelected(sm.selectedId);
         }
     }
@@ -489,7 +490,7 @@ void MxNativeModelCatalog::setSlotThinkingDepth(const QString& slotId, const QSt
     saveSlotsToVault();
     ++m_slotRev;
     emit slotsChanged();
-    if (slotId == QLatin1String("chat.haupt") || slotId == QLatin1String("os.dirigent") || slotId == QLatin1String("chat.fenster")) emit mainChatThinkingChanged(depth);
+    if (slotId == QLatin1String("chat.fenster") || slotId == QLatin1String("os.dirigent") || slotId == QLatin1String("chat.fenster")) emit mainChatThinkingChanged(depth);
 }
 
 QString MxNativeModelCatalog::slotThinkingDepth(const QString& slotId) const {

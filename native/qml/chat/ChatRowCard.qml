@@ -28,7 +28,15 @@ Rectangle {
     signal pinToggled(string cid)
     signal renamedInline(string cid, string newTitle)
     signal jumpParentRequested(string pcid)
-    signal openMenuRequested(Item anchorItem, var a2, var a3)
+    signal openMenuRequested(Item anchorItem, real localX, real localY)
+
+    function startInlineRename() {
+        rowCard.isRenaming = true;
+        Qt.callLater(function() {
+            renameField.forceActiveFocus();
+            renameField.selectAll();
+        });
+    }
 
     width: parent ? parent.width : 280
     implicitHeight: mainCol.implicitHeight + (compact ? 14 : 16)
@@ -58,7 +66,7 @@ Rectangle {
         cursorShape: Qt.PointingHandCursor
         onClicked: function(mouse) {
             if (mouse.button === Qt.RightButton) {
-                rowCard.openMenuRequested(moreBtn, rowCard.chatData.id ? rowCard.chatData : { id: rowCard.convId, convId: rowCard.convId, title: rowCard.titleText, pinned: rowCard.pinned, archived: rowCard.archived }, mouse.y)
+                rowCard.openMenuRequested(rowCard, mouse.x, mouse.y)
             } else {
                 if (rowCard.matchMsgIndex >= 0) AiEngine.selectConversationAndJump(rowCard.convId, rowCard.matchMsgIndex)
                 else AiEngine.selectConversation(rowCard.convId)
@@ -87,6 +95,7 @@ Rectangle {
             }
 
             MxInput {
+                id: renameField
                 visible: rowCard.isRenaming
                 Layout.fillWidth: true
                 text: rowCard.titleText
@@ -139,8 +148,7 @@ Rectangle {
                     MouseArea {
                         id: moreMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onClicked: function(m) {
-                            var obj = rowCard.chatData && rowCard.chatData.id ? rowCard.chatData : { id: rowCard.convId, convId: rowCard.convId, title: rowCard.titleText, pinned: rowCard.pinned, archived: rowCard.archived }
-                            rowCard.openMenuRequested(moreBtn, obj, m.y)
+                            rowCard.openMenuRequested(moreBtn, m.x, m.y)
                         }
                     }
                 }

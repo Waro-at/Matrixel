@@ -49,7 +49,7 @@ QString chooseEntryIcon(const QFileInfo& info) {
     const QString ext = info.suffix().toLower();
     if (ext == QStringLiteral("pdf")) return QStringLiteral("📕");
     if (ext == QStringLiteral("odt") || ext == QStringLiteral("docx") || ext == QStringLiteral("doc")) return QStringLiteral("📄");
-    if (ext == QStringLiteral("png") || ext == QStringLiteral("webp") || ext == QStringLiteral("jpg")) return QStringLiteral("🖼️");
+    if (ext == QStringLiteral("png") || ext == QStringLiteral("webp") || ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") || ext == QStringLiteral("gif")) return QStringLiteral("🖼️");
     if (ext == QStringLiteral("cpp") || ext == QStringLiteral("hpp") || ext == QStringLiteral("ts") || ext == QStringLiteral("tsx") || ext == QStringLiteral("qml")) return QStringLiteral("⚙️");
     if (ext == QStringLiteral("md") || ext == QStringLiteral("txt") || ext == QStringLiteral("json")) return QStringLiteral("📝");
     if (ext == QStringLiteral("tar") || ext == QStringLiteral("gz") || ext == QStringLiteral("zip") || ext == QStringLiteral("apk") || ext == QStringLiteral("appimage")) return QStringLiteral("📦");
@@ -474,7 +474,7 @@ QVariantList MxFileManager::listDirectoryEntries(const QString& dirPath, bool sh
         QString icon = fi.isDir() ? QStringLiteral("📁") : QStringLiteral("📄");
         if (!fi.isDir()) {
             if (ext == QStringLiteral("md") || ext == QStringLiteral("txt")) icon = QStringLiteral("📝");
-            else if (ext == QStringLiteral("png") || ext == QStringLiteral("webp") || ext == QStringLiteral("jpg")) icon = QStringLiteral("🖼️");
+            else if (ext == QStringLiteral("png") || ext == QStringLiteral("webp") || ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") || ext == QStringLiteral("gif")) icon = QStringLiteral("🖼️");
             else if (ext == QStringLiteral("pdf")) icon = QStringLiteral("📕");
             else if (ext == QStringLiteral("cpp") || ext == QStringLiteral("hpp") || ext == QStringLiteral("qml") || ext == QStringLiteral("ts")) icon = QStringLiteral("🧩");
         }

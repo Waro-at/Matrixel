@@ -128,11 +128,11 @@ MxStripChartBase {
         id: detailPop
         alignRight: true
         preferredWidth: chartRoot.popoverWidth
-        desiredContentHeight: popCol.implicitHeight
         maxHeight: 400
 
-        contentItem: ColumnLayout {
+        ColumnLayout {
             id: popCol
+            width: parent ? parent.width : (chartRoot.popoverWidth - 20)
             spacing: 8
 
             RowLayout {

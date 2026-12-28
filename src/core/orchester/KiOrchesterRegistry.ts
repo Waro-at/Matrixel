@@ -72,14 +72,7 @@ export class KiOrchesterRegistry {
         if (hauptRoh && hauptRoh !== KI_PULT_INHERIT && hauptRoh !== 'auto') {
           const entry = modelRegistry.resolveEntry(hauptRoh);
           if (entry) {
-            let healedAlias = false;
-            for (const k of ['hb.dirigent', 'st.chat.haupt'] as const) {
-              if (this.zuweisungen[k] && this.zuweisungen[k] !== entry.key && /^gemini-4-/i.test(this.zuweisungen[k])) {
-                this.zuweisungen[k] = entry.key;
-                healedAlias = true;
-              }
-            }
-            if (healedAlias) this.speichereInSsd();
+
             const curDef = loadDefaultAi();
             if (!curDef || curDef.providerId !== entry.profileId || curDef.model !== entry.selectModelId) {
               saveDefaultAi(entry.profileId, entry.selectModelId);

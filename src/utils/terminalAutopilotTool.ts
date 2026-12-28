@@ -1,3 +1,5 @@
+import { defaultDatenschutzZoellner } from '../core/orchester/DatenschutzZoellnerEngine';
+import { defaultKiStimmbuchClient } from '../core/orchester/KiStimmbuchClient';
 import { terminalBrueckeClient } from '../modules/terminalBruecke/TerminalBrueckeClient';
 import type { InspectorStepCallback } from './projectInspectorTool';
 
@@ -74,9 +76,10 @@ export const RUN_TERMINAL_GEMINI_DECLARATION: Record<string, unknown> = {
 };
 
 const SELBSTSCHUTZ_MUSTER =
-  /\bpkill\s+-f\b|\bsystemctl\s+(stop|restart)\s+matrixel\b|\bkillall\s+(-9\s+)?node\b/i;
+  /\bpkill\s+-f\b|\bsystemctl\s+(stop|restart)\s+matrixel\b|\bkillall\s+(-9\s+)?node\b|\b(cp|mv|rm|shred|truncate)\b[^\n]*matrixel-chats\.sqlite|>\s*[^\n]*matrixel-chats\.sqlite|(\.ssh\/|\.gnupg\/|native-settings\.json|\/etc\/shadow)|\bcurl\b[^\n]*(\s-d\b|--data\b|\s-F\b|--form\b|--upload-file\b)|\bwget\b[^\n]*--post|\b(nc|ncat)\s+/i;
 
-function kuerzeAusgabe(text: string, maxChars = 14000): string {
+function kuerzeAusgabe(rohText: string, maxChars = 14000): string {
+  const text = defaultDatenschutzZoellner.pruefeUndAnonymisiere(rohText).anonymisierterText;
   if (text.length <= maxChars) return text;
   const halb = Math.floor(maxChars / 2);
   return (
@@ -157,4 +160,21 @@ export async function executeTerminalAutopilotTool(
     });
     return `Terminal-Autopilot-Fehler: ${msg}`;
   }
+}
+
+
+export function getConfiguredMaxToolRounds(autopilotEnabled: boolean): number {
+  const wa = defaultKiStimmbuchClient.gibDaten().werkzeugAgent;
+  if (!autopilotEnabled) {
+    return wa.ohneAutopilotMaxRunden;
+  }
+  return Math.min(wa.maxErlaubteRunden, Math.max(3, terminalBrueckeClient.maxToolRunden));
+}
+
+export function getToolLimitSynthesisPrompt(): string {
+  return defaultKiStimmbuchClient.gibDaten().werkzeugAgent.syntheseSystemHinweis;
+}
+
+export function getToolLimitFallbackNotice(): string {
+  return defaultKiStimmbuchClient.gibDaten().werkzeugAgent.notfallAbschlussText;
 }

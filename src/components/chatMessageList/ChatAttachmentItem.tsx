@@ -140,8 +140,8 @@ export const ChatAttachmentItem: React.FC<ChatAttachmentItemProps> = ({
     const imgUrl = getAttachmentImageUrl(att);
     const mediaUrl = getAttachmentMediaOrBlobUrl(att);
     const sizeLabel = formatAttachmentBytes(att.sizeBytes);
-    const isAudio = att.mimeType.startsWith('audio/');
-    const isVideo = att.mimeType.startsWith('video/');
+    const isAudio = (att.mimeType ?? '').startsWith('audio/');
+    const isVideo = (att.mimeType ?? '').startsWith('video/');
     const isArchive = isArchiveAttachment(att);
 
     const viewOnlyEvents = isViewOnly
