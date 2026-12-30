@@ -54,7 +54,7 @@ MxModelSelectorBase {
         anchors.fill: parent
         implicitHeight: selRoot.capsuleHeight
         implicitWidth: Math.min(selRoot.compact ? 250 : 300, capsuleRow.implicitWidth + 18)
-        radius: selRoot.capsuleHeight * 0.5
+        radius: Math.min(selRoot.capsuleHeight * 0.5, Design.radiusControl)
         opacity: selRoot.selectorEnabled ? 1.0 : Number(selRoot.m.disabledOpacity || 0.35)
         color: modelPopover.visible
                ? Design.activeItemBg
@@ -86,7 +86,7 @@ MxModelSelectorBase {
                     spacing: 6
 
                     MxVectorIcon {
-                        width: 14; height: 14
+                        width: 21; height: 21
                         kind: selRoot.primaryIconKind
                         strokeColor: selRoot.providerStroke
                         fillColor: selRoot.providerStroke
@@ -113,13 +113,13 @@ MxModelSelectorBase {
 
                     Rectangle {
                         visible: !selRoot.isNoAi && selRoot.capability === "chat"
-                        width: 5; height: 5; radius: 2.5
+                        width: 5; height: 5; radius: Math.min(2.5, Design.radiusIndicator)
                         color: selRoot.depthDotColor
                         opacity: 0.85
                     }
 
                     MxVectorIcon {
-                        width: 10; height: 10
+                        width: 15; height: 15
                         kind: modelPopover.visible ? "chevronUp" : "chevronDown"
                         strokeColor: Design.textMuted
                         strokeWidth: 1.35
@@ -166,7 +166,7 @@ MxModelSelectorBase {
 
             Rectangle {
                 visible: selRoot.quickNoAiVisible
-                width: 21; height: 21; radius: 10.5
+                width: 27; height: 27; radius: Math.min(10.5, Design.radiusControl)
                 opacity: selRoot.quickNoAiEnabled ? (selRoot.anyHovered || selRoot.isNoAi ? 1.0 : 0.62) : 0.32
                 color: selRoot.isNoAi
                        ? Design.accentSoft
@@ -174,7 +174,7 @@ MxModelSelectorBase {
 
                 MxVectorIcon {
                     anchors.centerIn: parent
-                    width: 12; height: 12
+                    width: 18; height: 18
                     kind: "ban"
                     strokeColor: selRoot.isNoAi ? Design.accent : Design.textMuted
                     strokeWidth: 1.35
@@ -201,7 +201,7 @@ MxModelSelectorBase {
 
             Rectangle {
                 visible: selRoot.quickFavoriteVisible && !selRoot.isNoAi
-                width: 21; height: 21; radius: 10.5
+                width: 27; height: 27; radius: Math.min(10.5, Design.radiusControl)
                 opacity: selRoot.effectiveQuickFavoriteEnabled ? (selRoot.anyHovered || selRoot.isFav ? 1.0 : 0.62) : 0.32
                 color: favMouse.containsMouse && selRoot.effectiveQuickFavoriteEnabled
                        ? Design.withAlpha(Design.starColor, 0.14)
@@ -209,7 +209,7 @@ MxModelSelectorBase {
 
                 MxVectorIcon {
                     anchors.centerIn: parent
-                    width: 12; height: 12
+                    width: 18; height: 18
                     kind: selRoot.isFav ? "starFilled" : "star"
                     strokeColor: selRoot.isFav ? Design.starColor : Design.textMuted
                     fillColor: Design.starColor
@@ -250,7 +250,7 @@ MxModelSelectorBase {
                 Layout.fillWidth: true
                 spacing: 6
                 MxVectorIcon {
-                    width: 14; height: 14
+                    width: 21; height: 21
                     kind: selRoot.primaryIconKind
                     strokeColor: selRoot.providerStroke
                     fillColor: selRoot.providerStroke
@@ -321,7 +321,7 @@ MxModelSelectorBase {
                 visible: selRoot.inheritVisible
                 Layout.fillWidth: true
                 height: 30
-                radius: Design.radiusSm
+                radius: Design.radiusTable
                 opacity: selRoot.inheritEnabled ? 1.0 : 0.35
                 color: selRoot.isInheriting ? Design.activeItemBg : (inhMa.containsMouse && selRoot.inheritEnabled ? Design.accentSoft : "transparent")
                 border.width: selRoot.isInheriting ? 1 : 0
@@ -333,12 +333,12 @@ MxModelSelectorBase {
                         Layout.fillWidth: true
                         text: "Dirigent wählt aus (Automatik)"
                         color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12
-                        font.bold: selRoot.isInheriting
+                        font.weight: (selRoot.isInheriting) ? Font.Medium : Font.Normal
                     }
                     Text {
                         visible: selRoot.isInheriting
                         text: "✓ Aktiv"
-                        color: Design.accent; font.family: Design.fontSans; font.pixelSize: 10; font.bold: true
+                        color: Design.accent; font.family: Design.fontSans; font.pixelSize: 10; font.weight: Font.Medium
                     }
                 }
                 MouseArea {
@@ -352,14 +352,14 @@ MxModelSelectorBase {
                 visible: selRoot.noAiVisible
                 Layout.fillWidth: true
                 height: 30
-                radius: Design.radiusSm
+                radius: Design.radiusTable
                 opacity: selRoot.noAiEnabled ? 1.0 : 0.35
                 color: selRoot.isNoAi ? Design.activeItemBg : (noAiRowMa.containsMouse && selRoot.noAiEnabled ? Design.accentSoft : "transparent")
                 border.width: selRoot.isNoAi ? 1 : 0
                 border.color: Design.activeItemBorder
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 7
-                    MxVectorIcon { width: 13; height: 13; kind: "ban"; strokeColor: selRoot.isNoAi ? Design.accent : Design.textMuted }
+                    MxVectorIcon { width: 20; height: 20; kind: "ban"; strokeColor: selRoot.isNoAi ? Design.accent : Design.textMuted }
                     Text {
                         Layout.fillWidth: true
                         text: { var t = selRoot.tr("modelSelector.noAiOption"); return (t === "modelSelector.noAiOption" || t.length === 0) ? "Keine KI (Notiz-Modus)" : t; }
@@ -384,7 +384,7 @@ MxModelSelectorBase {
                 clip: true
                 spacing: 2
                 model: selRoot.modelRows
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: MxScrollBar { policy: ScrollBar.AsNeeded }
 
                 delegate: MxModelSelectorRow {
                     width: modelList.width
@@ -400,7 +400,9 @@ MxModelSelectorBase {
                     favoriteEnabled: selRoot.favoriteEnabled
                     onHovered: selRoot.highlightedIdx = index
                     onClickedRow: {
-                        if (selRoot.activateRow(index) && !selRoot.editPreselection)
+                        if (typeof selRoot === "undefined" || !selRoot) return;
+                        var keepOpen = selRoot.editPreselection;
+                        if (selRoot.activateRow(index) && !keepOpen)
                             modelPopover.close();
                     }
                     onTogglePinRequested: selRoot.toggleRowPin(String(modelData.id || ""))

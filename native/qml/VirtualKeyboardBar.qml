@@ -25,7 +25,7 @@ Rectangle {
                 text: "⌨️ " + I18n.t("os.vkbd.title", "Matrixel Wohnzimmer-Bildschirmtastatur")
                 color: Design.textPrimary
                 font.pixelSize: 12
-                font.bold: true
+                font.weight: Font.Medium
                 Layout.fillWidth: true
             }
             MxButton {

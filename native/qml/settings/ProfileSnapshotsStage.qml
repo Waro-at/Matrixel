@@ -32,7 +32,7 @@ ColumnLayout {
                     color: Design.textPrimary
                     font.family: Design.fontSans
                     font.pixelSize: 14
-                    font.bold: true
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
                 }
                 Text {
@@ -40,7 +40,7 @@ ColumnLayout {
                     color: Design.accent
                     font.family: Design.fontMono
                     font.pixelSize: 11
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
             }
 
@@ -95,7 +95,7 @@ ColumnLayout {
                 color: Design.textPrimary
                 font.family: Design.fontSans
                 font.pixelSize: 13
-                font.bold: true
+                font.weight: Font.Medium
             }
 
             Text {
@@ -129,7 +129,7 @@ ColumnLayout {
                                 color: Design.textPrimary
                                 font.family: Design.fontSans
                                 font.pixelSize: 12
-                                font.bold: true
+                                font.weight: Font.Medium
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -202,7 +202,7 @@ ColumnLayout {
                             color: Design.accent
                             font.family: Design.fontSans
                             font.pixelSize: 11
-                            font.bold: true
+                            font.weight: Font.Medium
                             Layout.fillWidth: true
                         }
                         MxButton {
@@ -256,7 +256,7 @@ ColumnLayout {
                         color: Design.textPrimary
                         font.family: Design.fontSans
                         font.pixelSize: 13
-                        font.bold: true
+                        font.weight: Font.Medium
                     }
                     Text {
                         text: "Datei: " + ConfigEngine.userOverridesPath

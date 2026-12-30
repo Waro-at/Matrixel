@@ -1,0 +1,83 @@
+{
+  "defaultAvatar": "/avatars/eule.png",
+  "defaultName": "Walter",
+  "avatars": [
+    {
+      "id": "eule",
+      "labelKey": "avatar.eule",
+      "fallbackLabel": "Kristall-Eule",
+      "path": "/avatars/eule.png",
+      "emoji": "🦉"
+    },
+    {
+      "id": "fuchs",
+      "labelKey": "avatar.fuchs",
+      "fallbackLabel": "Kupferfuchs",
+      "path": "/avatars/fuchs.png",
+      "emoji": "🦊"
+    },
+    {
+      "id": "frosch",
+      "labelKey": "avatar.frosch",
+      "fallbackLabel": "Smaragd-Frosch",
+      "path": "/avatars/frosch.png",
+      "emoji": "🐸"
+    },
+    {
+      "id": "katze",
+      "labelKey": "avatar.katze",
+      "fallbackLabel": "Sternen-Katze",
+      "path": "/avatars/katze.png",
+      "emoji": "🐱"
+    },
+    {
+      "id": "wolf",
+      "labelKey": "avatar.wolf",
+      "fallbackLabel": "Cyber-Wolf",
+      "path": "/avatars/wolf.png",
+      "emoji": "🐺"
+    },
+    {
+      "id": "drache",
+      "labelKey": "avatar.drache",
+      "fallbackLabel": "Wissens-Drache",
+      "path": "/avatars/drache.png",
+      "emoji": "🐉"
+    },
+    {
+      "id": "loewe",
+      "labelKey": "avatar.loewe",
+      "fallbackLabel": "Sonnen-Löwe",
+      "path": "/avatars/loewe.png",
+      "emoji": "🦁"
+    },
+    {
+      "id": "baer",
+      "labelKey": "avatar.baer",
+      "fallbackLabel": "Kosmos-Bär",
+      "path": "/avatars/baer.png",
+      "emoji": "🐻"
+    },
+    {
+      "id": "fisch",
+      "labelKey": "avatar.fisch",
+      "fallbackLabel": "Sternbild-Fisch",
+      "path": "/avatars/fisch.png",
+      "emoji": "🐟"
+    },
+    {
+      "id": "stier",
+      "labelKey": "avatar.stier",
+      "fallbackLabel": "Sternbild-Stier",
+      "path": "/avatars/stier.png",
+      "emoji": "🐂"
+    },
+    {
+      "id": "pferd",
+      "labelKey": "avatar.pferd",
+      "fallbackLabel": "Sternbild-Pferd",
+      "path": "/avatars/pferd.png",
+      "emoji": "🐴"
+    }
+  ]
+}

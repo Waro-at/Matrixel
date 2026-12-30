@@ -29,7 +29,7 @@ Item {
         y: seamsRoot.pad + dr * (seamsRoot.cellH + seamsRoot.cellGap)
         width: dcs * seamsRoot.cellW + (dcs - 1) * seamsRoot.cellGap
         height: drs * seamsRoot.cellH + (drs - 1) * seamsRoot.cellGap
-        radius: Design.radiusModal
+        radius: Design.radiusWindow
         color: Design.withAlpha(Design.emerald, 0.20)
         border.width: 2.5
         border.color: Design.emerald
@@ -44,7 +44,7 @@ Item {
             readonly property bool vert: parent.side === "left" || parent.side === "right"
             width: vert ? 6 : parent.width - 12
             height: vert ? parent.height - 12 : 6
-            radius: 3
+            radius: Design.radiusTrack
             x: parent.side === "left" ? parent.width - 3 : (parent.side === "right" ? -3 : 6)
             y: parent.side === "top" ? parent.height - 3 : (parent.side === "bottom" ? -3 : 6)
             color: Design.emerald
@@ -62,7 +62,7 @@ Item {
             anchors.centerIn: parent
             width: Math.min(parent.width - 16, dockLbl.implicitWidth + 24)
             height: 30
-            radius: 15
+            radius: Math.min(height * 0.5, Design.radiusChip)
             color: Design.surfaceElevated
             border.width: 1.5
             border.color: Design.emerald
@@ -76,7 +76,7 @@ Item {
                 color: Design.textPrimary
                 font.family: Design.fontSans
                 font.pixelSize: 12
-                font.bold: true
+                font.weight: Font.Medium
             }
         }
     }
@@ -105,7 +105,7 @@ Item {
                 anchors.centerIn: parent
                 width: seamItem.isVert ? (seamDragMa.containsMouse || seamDragMa.pressed ? 3 : 1) : parent.width
                 height: seamItem.isVert ? parent.height : (seamDragMa.containsMouse || seamDragMa.pressed ? 3 : 1)
-                radius: 2
+                radius: Math.min(2, Design.radiusTrack)
                 color: (seamDragMa.containsMouse || seamDragMa.pressed)
                        ? Design.emerald
                        : Design.withAlpha(Design.accent, 0.52)
@@ -145,7 +145,7 @@ Item {
                 anchors.centerIn: parent
                 width: seamItem.isVert ? 20 : 34
                 height: seamItem.isVert ? 34 : 20
-                radius: 10
+                radius: Math.min(height * 0.5, Design.radiusControl)
                 color: unbondMa.containsMouse ? Design.activeItemBg : Design.surfaceElevated
                 border.width: 1.5
                 border.color: unbondMa.containsMouse ? Design.emerald : Design.accent

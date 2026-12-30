@@ -55,54 +55,9 @@ Item {
         function onSettingsChanged() { gridHost.syncViewportGrid() }
     }
 
-    Rectangle {
+    MxCinemaBackdrop {
         id: desktopBackdropRoot
         anchors.fill: parent
-        color: Design.bg
-        readonly property var stops: Design.activeBackdropStops
-
-        Rectangle {
-            anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: desktopBackdropRoot.stops.length > 0 ? desktopBackdropRoot.stops[0] : Design.bg }
-                GradientStop { position: 0.52; color: desktopBackdropRoot.stops.length > 1 ? desktopBackdropRoot.stops[1] : Design.surface }
-                GradientStop { position: 1.0; color: desktopBackdropRoot.stops.length > 2 ? desktopBackdropRoot.stops[2] : Design.bg }
-            }
-        }
-
-        Image {
-            visible: Design.customWallpaperUrl.length > 0 && Design.wallpaperBlur === 0
-            anchors.fill: parent
-            source: Design.customWallpaperUrl
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            smooth: true
-        }
-
-        Image {
-            visible: Design.customWallpaperUrl.length > 0 && Design.wallpaperBlur > 0
-            anchors.fill: parent
-            source: Design.customWallpaperUrl
-            sourceSize.width: Math.max(28, Math.round(480 / (1.0 + Design.wallpaperBlur * 0.42)))
-            sourceSize.height: Math.max(18, Math.round(280 / (1.0 + Design.wallpaperBlur * 0.42)))
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            smooth: true
-        }
-
-        Image {
-            visible: Design.activePatternUrl.length > 0 && Design.activePatternOpacity > 0.005
-            anchors.fill: parent
-            source: Design.activePatternUrl
-            fillMode: Image.Tile
-            opacity: Design.activePatternOpacity
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            color: Qt.rgba(0, 0, 0, Design.wallpaperDimming)
-            visible: Design.wallpaperDimming > 0.005
-        }
     }
 
     MouseArea {
@@ -160,7 +115,7 @@ Item {
                 y: gridHost.pad + r * (gridHost.cellH + gridHost.cellGap)
                 width: gridHost.cellW
                 height: gridHost.cellH
-                radius: Design.radiusModal
+                radius: Design.radiusCard
                 color: Qt.rgba(Design.accent.r, Design.accent.g, Design.accent.b, 0.04)
                 border.width: 1.5
                 border.color: Qt.rgba(Design.accent.r, Design.accent.g, Design.accent.b, 0.36)
@@ -191,9 +146,9 @@ Item {
                     readonly property string itemTint: modelData.tint || ""
                     readonly property bool isLocked: modelData.kiLocked === true
 
-                    width: Math.round(104 * gridHost.uiScaleFactor)
-                    height: Math.round(92 * gridHost.uiScaleFactor)
-                    radius: Design.radiusModal
+                    width: Math.round(114 * gridHost.uiScaleFactor)
+                    height: Math.round(104 * gridHost.uiScaleFactor)
+                    radius: Design.radiusCard
                     color: iconMa.containsMouse
                            ? Qt.rgba(Design.accent.r, Design.accent.g, Design.accent.b, 0.18)
                            : Qt.rgba(Design.surface.r, Design.surface.g, Design.surface.b, 0.78)
@@ -212,11 +167,19 @@ Item {
                         anchors.margins: 7
                         spacing: 4
 
-                        Text {
+                        MxVectorIcon {
                             Layout.alignment: Qt.AlignHCenter
-                            text: modelData.icon || "📁"
-                            color: Design.textPrimary
-                            font.pixelSize: Math.round(26 * gridHost.uiScaleFactor)
+                            width: Math.round(42 * gridHost.uiScaleFactor)
+                            height: Math.round(42 * gridHost.uiScaleFactor)
+                            shape: modelData.icon || "folder"
+                            strokeColor: {
+                                if (iconMa.containsMouse) return Design.accent;
+                                if (itemTint === "rose") return Design.darkMode ? "#fb7185" : "#e11d48";
+                                if (itemTint === "emerald") return Design.darkMode ? "#34d399" : "#059669";
+                                if (itemTint === "amber") return Design.darkMode ? "#fbbf24" : "#d97706";
+                                if (itemTint === "sky") return Design.accent;
+                                return Design.textPrimary;
+                            }
                         }
 
                         Text {
@@ -225,7 +188,7 @@ Item {
                             text: itemTitle
                             color: Design.textPrimary
                             font.pixelSize: Math.round(11 * gridHost.uiScaleFactor)
-                            font.bold: true
+                            font.weight: Font.Medium
                             maximumLineCount: 2
                             wrapMode: Text.Wrap
                             elide: Text.ElideRight
@@ -238,9 +201,9 @@ Item {
                         anchors.top: parent.top
                         anchors.right: parent.right
                         anchors.margins: 5
-                        width: 18; height: 18; radius: 9
+                        width: 24; height: 24; radius: Math.min(12, Design.radiusControl)
                         color: Qt.rgba(0.95, 0.62, 0.12, 0.28)
-                        Text { anchors.centerIn: parent; text: "🔒"; font.pixelSize: 10 }
+                        Text { anchors.centerIn: parent; text: "🔒"; font.pixelSize: 15 }
                     }
 
                     // Kleines Badge (z.B. USB / Steckdosen-Anzahl)
@@ -251,7 +214,7 @@ Item {
                         anchors.margins: 5
                         height: 16
                         width: Math.max(18, badgeTxt.implicitWidth + 8)
-                        radius: 8
+                        radius: Math.min(8, Design.radiusChip)
                         color: Design.selectionBg
                         border.width: 1
                         border.color: Design.accent
@@ -261,7 +224,7 @@ Item {
                             text: modelData.badge || ""
                             color: Design.accent
                             font.pixelSize: 9
-                            font.bold: true
+                            font.weight: Font.Medium
                         }
                     }
 
@@ -324,7 +287,7 @@ Item {
                 y: gridHost.pad + dr * (gridHost.cellH + gridHost.cellGap) - 2
                 width: dcs * gridHost.cellW + (dcs - 1) * gridHost.cellGap + 4
                 height: drs * gridHost.cellH + (drs - 1) * gridHost.cellGap + 4
-                radius: Design.radiusModal + 2
+                radius: Design.radiusWindow
                 color: Design.withAlpha(Design.accent2, 0.14)
                 border.width: 1.5
                 border.color: Design.withAlpha(Design.accent2, 0.58)
@@ -418,7 +381,7 @@ Item {
                     anchors.bottomMargin: 8
                     height: 24
                     width: Math.min(parent.width - 12, dispTagTxt.implicitWidth + 18)
-                    radius: 12
+                    radius: Math.min(12, Design.radiusChip)
                     color: Design.withAlpha(Design.surfaceElevated, 0.90)
                     border.width: 1
                     border.color: Design.withAlpha(Design.accent2, 0.65)
@@ -429,7 +392,7 @@ Item {
                         color: Design.textPrimary
                         font.family: Design.fontSans
                         font.pixelSize: 11
-                        font.bold: true
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                 }
@@ -458,7 +421,7 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                radius: Design.radiusModal
+                radius: Design.radiusWindow
                 color: Design.withAlpha(Design.cardBg, 0.74)
                 border.width: 1.5
                 border.color: Design.withAlpha(Design.accent, 0.55)
@@ -470,7 +433,7 @@ Item {
                 anchors.topMargin: 10
                 height: 26
                 width: Math.min(parent.width - 14, landTxt.implicitWidth + 22)
-                radius: 13
+                radius: Math.min(13, Design.radiusChip)
                 color: Design.beadGlassBg
                 border.width: 1
                 border.color: Design.activeItemBorder
@@ -481,7 +444,7 @@ Item {
                     color: Design.textPrimary
                     font.family: Design.fontSans
                     font.pixelSize: 11
-                    font.bold: true
+                    font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
             }
@@ -499,7 +462,7 @@ Item {
         anchors.margins: 14
         height: 24
         width: gridBadgeTxt.implicitWidth + 16
-        radius: 12
+        radius: Math.min(12, Design.radiusChip)
         color: Design.surface
         border.width: 1
         border.color: Design.accent
@@ -509,7 +472,7 @@ Item {
             text: "⊞ " + gridHost.cols + "×" + gridHost.rows + " Blöcke"
             color: Design.accent
             font.pixelSize: 11
-            font.bold: true
+            font.weight: Font.Medium
         }
     }
 

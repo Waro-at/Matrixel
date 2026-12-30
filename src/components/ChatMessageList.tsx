@@ -120,6 +120,9 @@ interface ChatMessageListProps {
   loadingSpeechMessageId?: string | null;
   canSpeak?: boolean;
   userProfile?: LocalUserProfile;
+  chatUserName?: string;
+  chatUserAvatar?: string;
+  onUpdateChatUserIdentity?: (name: string, avatar: string) => void;
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
   onScrollToBottom?: () => void;
   onToggleSpeak: (message: ChatMessage) => void;
@@ -159,6 +162,9 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
     userAvatar: DEFAULT_USER_AVATAR,
     showChatAvatars: true,
   },
+  chatUserName,
+  chatUserAvatar,
+  onUpdateChatUserIdentity,
   scrollContainerRef,
   onScrollToBottom,
   onToggleSpeak,
@@ -374,6 +380,9 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 locale={locale}
                 t={t}
                 userProfile={userProfile}
+                chatUserName={chatUserName}
+                chatUserAvatar={chatUserAvatar}
+                onUpdateChatUserIdentity={onUpdateChatUserIdentity}
                 contextMenuMessageId={contextMenu?.messageId ?? null}
                 longPressMessageRef={longPressMessageRef}
                 longPressHandlers={longPressHandlers}

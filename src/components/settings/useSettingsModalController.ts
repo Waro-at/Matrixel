@@ -240,7 +240,7 @@ export function useSettingsModalController(props: SettingsModalProps) {
       account: `${osUser.emoji} ${osUser.name} · ${e2eeOn ? '🔑 E2EE aktiv' : 'Schlüssel offen'}`,
       appearance: `${themeLabel} · ${settings.design || 'studio'} · ${Math.round(settings.uiZoom ?? 100)} %`,
       voice: `${langObj ? `${langObj.flag} ${langObj.label}` : language} · ${settings.autoSpeak ? 'Vorlesen an' : 'Ruhig'}`,
-      users: `${osState.benutzer.length} Konten · ${osState.aktiverRaumModus === 'gemeinsam' ? '🏠 Gemeinsam' : '👤 Mein Raum'}`,
+      users: `${osState.benutzer.length} Konten · Aktiv: ${osUser.emoji} ${osUser.name}`,
       network: defaultVerbindungenNetzwerkDomain.gibKurzZusammenfassung(),
       intelligence: `${activeProfile?.name || 'KI'} (${activeProfile?.provider === 'gemini' ? 'Cloud' : 'Lokal'})`,
       storage: `${ws.homePath} · ${ws.defaultPolicy === 'zero-trust' ? '🛡️ Zero-Trust' : '🔒 Privat sicher'}`,

@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../../src/types/chat';
+import { MxMessage } from '../../src/core/chatDb/MxMessage';
 import { MxMessageBlock } from '../../src/core/chatDb/MxMessageBlock';
 import type { SqliteDatabaseLike } from './nodeSqliteTypes';
 
@@ -138,10 +139,9 @@ export class MxSqliteChatUpserter {
         ...restMeta
       } = rawConv;
 
-      const prevMeta =
-        typeof existingChat?.meta_json === 'string'
-          ? (JSON.parse(existingChat.meta_json) as Record<string, unknown>)
-          : {};
+      const prevMeta = MxMessage.safeParseJsonRecord(
+        typeof existingChat?.meta_json === 'string' ? existingChat.meta_json : null
+      );
       const mergedMeta = MxSqliteChatUpserter.mergeMetaPreservingMemory(prevMeta, restMeta);
 
       let maxMsgTs = 0;

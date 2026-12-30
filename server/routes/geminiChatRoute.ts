@@ -807,7 +807,8 @@ export function registerGeminiChatRoute(app: Express): void {
           let activeRoundModel = targetModel;
           let recoveryTriggered = false;
 
-         const maxToolRounds = projectInspectorEnabled ? 7 : 4;
+         const waCfg = defaultOsKiStimmbuchDateiDienst.gibStimmbuch().werkzeugAgent;
+         const maxToolRounds = terminalAutopilotEnabled ? waCfg.standardMaxRunden : (projectInspectorEnabled ? waCfg.ohneAutopilotMaxRunden : 10);
          for (let round = 0; round < maxToolRounds; round++) {
            if (abortController.signal.aborted || attemptController.signal.aborted) break;
 

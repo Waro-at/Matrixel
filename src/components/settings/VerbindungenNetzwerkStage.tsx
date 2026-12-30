@@ -284,7 +284,7 @@ export const VerbindungenNetzwerkStage: React.FC<VerbindungenNetzwerkStageProps>
                 <span>🍓 Matrixel Heim-Server im WLAN (ohne Fremd-Cloud!)</span>
               </h4>
               <p className="text-xs text-[#5F6368] dark:text-[#94A3B8] mt-0.5">
-                Verbindet PC, Raspberry Pi & Tablet direkt über euer eigenes Heimnetz. Gleicher Haus-Raum = gemeinsamer Live-Sync!
+                Verbindet PC, Raspberry Pi & Handy/Tablet direkt über euer eigenes Heimnetz per verschlüsseltem Benutzer-Tresor (libmx_core v3).
               </p>
             </div>
             <button
@@ -296,7 +296,6 @@ export const VerbindungenNetzwerkStage: React.FC<VerbindungenNetzwerkStageProps>
                   tailscaleUrl: 'http://100.122.208.56:3000',
                   autoRoamingTailscale: true,
                   raspberrySshZiel: 'matrixel@192.168.0.145',
-                  heimRaumName: 'matrixel-privat',
                 }))
               }
               className="rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20"
@@ -631,7 +630,7 @@ export const VerbindungenNetzwerkStage: React.FC<VerbindungenNetzwerkStageProps>
               <span>📲 Weiteres Gerät in 1 Sekunde ins Haus holen</span>
             </h4>
             <p className="text-xs text-[#5F6368] dark:text-[#94A3B8] mt-0.5">
-              Kopiert WLAN-IP, Tailscale-IP, Haus-Raum & Haus-KI als kompakten Code – auf Tablet/Handy einfügen, fertig!
+              Kopiert WLAN-IP, Tailscale-IP & Haus-KI als kompakten Code – auf Tablet/Handy einfügen, fertig!
             </p>
           </div>
           <button

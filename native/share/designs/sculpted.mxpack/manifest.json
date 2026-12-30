@@ -1,0 +1,83 @@
+{
+  "order": 3,
+  "id": "sculpted",
+  "name": "Plastisch",
+  "subtitle": "3D-Karten, Rahmen & Kontur",
+  "icon": "💎",
+  "category": "classic",
+  "defaultMood": "auto",
+  "surfaceStyle": "relief",
+  "soundProfile": "soft-wood",
+  "fontSans": "Inter",
+  "fontMono": "JetBrains Mono",
+  "radiusCard": 16,
+  "radiusBtn": 14,
+  "radiusInput": 13,
+  "radiusModal": 20,
+  "menuRadius": 16,
+  "tooltipRadius": 10,
+  "borderWidth": 1,
+  "hasBevel": true,
+  "bottomLedgeHeight": 2,
+  "glassBlurRadius": 0,
+  "hasCardGradient": true,
+  "pressOffsetY": 1,
+  "defaultPatternId": "none",
+  "defaultPatternOpacity": 0.0,
+  "wallpapers": [
+    {
+      "id": "default",
+      "name": "Soft-Relief Standard",
+      "lightStops": [
+        "#eef2f7",
+        "#f8fafc",
+        "#dde5f0"
+      ],
+      "darkStops": [
+        "#0b101b",
+        "#131c2e",
+        "#090d16"
+      ]
+    }
+  ],
+  "light": {
+    "bg": "#eef2f7",
+    "surface": "#f5f8fc",
+    "surfaceElevated": "#ffffff",
+    "cardBg": "#ffffff",
+    "cardBgBottom": "#f1f5f9",
+    "cardBorder": "#cbd5e1",
+    "text": "#0f172a",
+    "textMuted": "#475569",
+    "accent": "#2563eb",
+    "accent2": "#4f46e5",
+    "topHighlightColor": "#ffffff",
+    "bottomLedgeColor": "#cbd5e1"
+  },
+  "dark": {
+    "bg": "#0b101b",
+    "surface": "#121a2a",
+    "surfaceElevated": "#1a253b",
+    "cardBg": "#151f32",
+    "cardBgBottom": "#0f1726",
+    "cardBorder": "#2b3b59",
+    "text": "#f1f5f9",
+    "textMuted": "#94a3b8",
+    "accent": "#60a5fa",
+    "accent2": "#818cf8",
+    "topHighlightColor": "#334155",
+    "bottomLedgeColor": "#060911"
+  },
+  "cornerStyle": "soft",
+  "radiusScale": 1.0,
+  "radiusWindow": 20,
+  "radiusPanel": 16,
+  "radiusControl": 14,
+  "radiusChip": 12,
+  "radiusTable": 12,
+  "radiusTooltip": 10,
+  "radiusBead": 999,
+  "radiusTrack": 3,
+  "radiusIndicator": 999,
+  "iconSet": "studio-clean"
+}

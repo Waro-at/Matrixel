@@ -39,7 +39,7 @@ Rectangle {
                     text: "✨ Leuchttisch (" + Easel.lightTableCount + " Bilder)"
                     color: Design.accent
                     font.pixelSize: Math.round(13 * SettingsEngine.uiScale)
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
                 MxButton {
                     label: "Auswahl aufheben"
@@ -115,7 +115,7 @@ Rectangle {
                             text: modelData.title || "Atelier-Blatt"
                             color: Design.textPrimary
                             font.pixelSize: 12
-                            font.bold: true
+                            font.weight: Font.Medium
                             elide: Text.ElideRight
                         }
                     }
@@ -168,7 +168,7 @@ Rectangle {
                     text: "🎨 Bilder-Atelier & Leuchttisch"
                     color: Design.textPrimary
                     font.pixelSize: 18
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
                 Text {
                     Layout.alignment: Qt.AlignHCenter
@@ -191,7 +191,7 @@ Rectangle {
                 anchors.margins: 12
                 height: 30
                 width: zoomRow.implicitWidth + 18
-                radius: 15
+                radius: Math.min(15, Design.radiusChip)
                 color: Qt.rgba(Design.surfaceElevated.r, Design.surfaceElevated.g, Design.surfaceElevated.b, 0.92)
                 border.width: 1
                 border.color: Design.cardBorder

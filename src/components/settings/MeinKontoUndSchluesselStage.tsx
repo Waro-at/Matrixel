@@ -8,6 +8,8 @@ import {
   type LocalUserProfile,
 } from '../../constants/avatars';
 import { defaultOsBenutzerDomain } from '../../core/os/OsBenutzerDomain';
+import { defaultVerbindungenNetzwerkDomain } from '../../core/settings/VerbindungenNetzwerkDomain';
+import { defaultAndroidCoreVaultClient } from '../../services/MxAndroidCoreVaultClient';
 import type { AppSettings, SyncProvider } from '../../types/chat';
 import { SettingsE2EECard } from './SettingsE2EECard';
 
@@ -32,7 +34,7 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
   onJumpToUsers,
   renderAppLockSection,
 }) => {
-  const [osState, setOsState] = useState(() => defaultOsBenutzerDomain.gibZustand());
+  const [, setOsState] = useState(() => defaultOsBenutzerDomain.gibZustand());
   const activeOsUser = defaultOsBenutzerDomain.gibAktivenBenutzer();
 
   const [nameInput, setNameInput] = useState(userProfile.userName);
@@ -40,23 +42,15 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
   const [personalKey, setPersonalKey] = useState(() =>
     defaultOsBenutzerDomain.holePersoenlichenSchluessel()
   );
-  const [houseKey, setHouseKey] = useState(() => defaultOsBenutzerDomain.holeHausSchluessel());
   const [showPersonalKey, setShowPersonalKey] = useState(false);
-  const [showHouseKey, setShowHouseKey] = useState(false);
   const [savedToast, setSavedToast] = useState<string | null>(null);
   const [personalKeyId, setPersonalKeyId] = useState('');
-  const [houseKeyId, setHouseKeyId] = useState('');
   const [piSeals, setPiSeals] = useState<{
     ok: boolean;
     endpoint: string;
     personal: { ownerId: string; state: string; piKeyId: string; sampleCipher: string };
-    family: { ownerId: string; state: string; piKeyId: string; sampleCipher: string };
   } | null>(null);
   const [personalPiEval, setPersonalPiEval] = useState<{ tone: 'ok' | 'err' | 'warn' | 'muted'; text: string }>({
-    tone: 'muted',
-    text: '🍓 Prüfe 1-TB-Pi…',
-  });
-  const [housePiEval, setHousePiEval] = useState<{ tone: 'ok' | 'err' | 'warn' | 'muted'; text: string }>({
     tone: 'muted',
     text: '🍓 Prüfe 1-TB-Pi…',
   });
@@ -69,81 +63,103 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
         return;
       }
     } catch {
-      // ignore
+      // Auf Android / ohne lokalen Node-Server direkt am 1-TB-Pi prüfen
+    }
+
+    const netz = defaultVerbindungenNetzwerkDomain.ladeZustand();
+    const candidates = [netz.heimServerUrl, netz.tailscaleUrl]
+      .map((u) => (u || '').trim().replace(/\/+$/, ''))
+      .filter(Boolean);
+    const uid = (activeOsUser?.id || 'walter').trim().toLowerCase();
+    for (const base of candidates) {
+      try {
+        const ctrl = new AbortController();
+        const timer = window.setTimeout(() => ctrl.abort(), 2800);
+        const res = await fetch(
+          `${base}/api/home-sync/v3/seals?user_ids=${encodeURIComponent(uid)}`,
+          { signal: ctrl.signal }
+        );
+        window.clearTimeout(timer);
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          seals?: Record<
+            string,
+            { keyId?: string; keyCheckId?: string; sampleCipher?: string; canaryCipher?: string; state?: string }
+          >;
+        };
+        const entry = data?.seals?.[uid];
+        setPiSeals({
+          ok: true,
+          endpoint: base,
+          personal: {
+            ownerId: uid,
+            state: entry?.state || (entry?.sampleCipher || entry?.canaryCipher ? 'sealed' : 'empty'),
+            piKeyId: entry?.keyId || entry?.keyCheckId || '',
+            sampleCipher: entry?.sampleCipher || entry?.canaryCipher || '',
+          },
+        });
+        return;
+      } catch {
+        // Nächsten Kandidaten (z. B. Tailscale) probieren
+      }
     }
     setPiSeals(null);
   };
 
   useEffect(() => {
     if (isOpen) void loadPiSeals();
-    else {
-      setShowPersonalKey(false);
-      setShowHouseKey(false);
-    }
+    else setShowPersonalKey(false);
   }, [isOpen]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const pId = await SyncKeyRing.computeKeyCheckId(personalKey);
-      const hId = await SyncKeyRing.computeKeyCheckId(houseKey);
       if (cancelled) return;
       setPersonalKeyId(pId);
-      setHouseKeyId(hId);
 
-      const evaluateField = async (
-        pass: string,
-        localId: string,
-        seal?: { state: string; piKeyId: string; sampleCipher: string }
-      ): Promise<{ tone: 'ok' | 'err' | 'warn' | 'muted'; text: string }> => {
-        if (!piSeals || !piSeals.ok || !seal || seal.state === 'offline') {
-          return { tone: 'muted', text: '⚪ 🍓 1-TB-Pi momentan nicht erreichbar' };
-        }
-        if (seal.sampleCipher) {
-          if (!pass.trim()) {
-            return {
-              tone: 'warn',
-              text: `🔒 🍓 Pi enthält Daten ${seal.piKeyId || '(verschlüsselt)'} · Bitte Passwort eingeben`,
-            };
-          }
-          const ok = await SyncKeyRing.canDecryptSample(seal.sampleCipher, pass);
-          if (ok) {
-            return {
-              tone: 'ok',
-              text: `✅ Passt zu 🍓 1-TB-Pi (${seal.piKeyId || localId})`,
-            };
-          }
-          return {
-            tone: 'err',
-            text: `❌ Abweichung! Lokal ${localId} ≠ 🍓 1-TB-Pi ${seal.piKeyId || '(bestehende Daten)'}`,
-          };
-        }
-        if (pass.trim()) {
-          return { tone: 'ok', text: `🟢 🍓 Pi-Raum noch leer · Setzt Siegel ${localId}` };
-        }
-        return { tone: 'muted', text: '⚪ 🍓 Pi-Raum noch unversiegelt' };
-      };
-
-      const [pEv, hEv] = await Promise.all([
-        evaluateField(personalKey, pId, piSeals?.personal),
-        evaluateField(houseKey, hId, piSeals?.family),
-      ]);
-      if (!cancelled) {
-        setPersonalPiEval(pEv);
-        setHousePiEval(hEv);
+      const seal = piSeals?.personal;
+      if (!piSeals || !piSeals.ok || !seal || seal.state === 'offline') {
+        setPersonalPiEval({ tone: 'muted', text: '⚪ 🍓 1-TB-Pi momentan nicht erreichbar' });
+        return;
       }
+      if (seal.sampleCipher) {
+        if (!personalKey.trim()) {
+          setPersonalPiEval({
+            tone: 'warn',
+            text: `🔒 🍓 Pi enthält Daten ${seal.piKeyId || '(verschlüsselt)'} · Bitte Passwort eingeben`,
+          });
+          return;
+        }
+        const ok = await SyncKeyRing.canDecryptSample(seal.sampleCipher, personalKey);
+        if (cancelled) return;
+        setPersonalPiEval(
+          ok
+            ? { tone: 'ok', text: `✅ Passt zu 🍓 1-TB-Pi (${seal.piKeyId || pId})` }
+            : {
+                tone: 'err',
+                text: `❌ Abweichung! Lokal ${pId} ≠ 🍓 1-TB-Pi ${seal.piKeyId || '(bestehende Daten)'}`,
+              }
+        );
+        return;
+      }
+      setPersonalPiEval(
+        personalKey.trim()
+          ? { tone: 'ok', text: `🟢 🍓 Pi-Tresor bereit · Setzt Siegel ${pId}` }
+          : { tone: 'muted', text: '⚪ 🍓 Pi-Tresor noch unversiegelt' }
+      );
     })();
     return () => {
       cancelled = true;
     };
-  }, [personalKey, houseKey, piSeals]);
+  }, [personalKey, piSeals]);
 
   useEffect(() => {
     void defaultOsBenutzerDomain.ladeVomServer();
     return defaultOsBenutzerDomain.subscribe(() => {
       setOsState({ ...defaultOsBenutzerDomain.gibZustand() });
       setPersonalKey(defaultOsBenutzerDomain.holePersoenlichenSchluessel());
-      setHouseKey(defaultOsBenutzerDomain.holeHausSchluessel());
     });
   }, []);
 
@@ -169,23 +185,25 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
 
   const hasMismatch = personalPiEval.tone === 'err';
 
-  const handleSaveTwoKeys = async (forceOverwrite = false) => {
-    defaultOsBenutzerDomain.speichereZweiSchluessel(personalKey, personalKey);
+  const handleSavePersonalKey = async (forceOverwrite = false) => {
+    defaultOsBenutzerDomain.speicherePersoenlichenSchluessel(personalKey);
     try {
-      await fetch('/api/home-sync/v2/local-keyring', {
+      await fetch('/api/home-sync/v3/local-keyring', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           personalKey,
-          houseKey: personalKey,
           userId: activeOsUser.id,
           forceOverwriteSeals: forceOverwrite,
         }),
       });
     } catch {
-      // Browser-Fallback bleibt aktiv
+      // Browser-/APK-Fallback bleibt aktiv
     }
-    setSavedToast('2-Schlüssel-Tresor synchronisiert');
+    if (defaultAndroidCoreVaultClient.istAktiv()) {
+      void defaultAndroidCoreVaultClient.syncJetzt(true);
+    }
+    setSavedToast('E2EE-Tresor-Schlüssel gespeichert');
     void loadPiSeals();
     window.setTimeout(() => setSavedToast(null), 2400);
   };
@@ -211,8 +229,8 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
                 </span>
               </div>
               <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                Aktiver Raum: <strong>👤 Persönlicher E2EE-Tresor</strong>{' '}
-                · Sync-ID: <code className="font-mono">{defaultOsBenutzerDomain.gibEffektivenSyncRaum()}</code>
+                Tresor: <strong>👤 Persönliche SQLite-DB</strong>{' '}
+                · Benutzer-ID: <code className="font-mono">{defaultOsBenutzerDomain.gibAktiveBenutzerId()}</code>
               </div>
             </div>
           </div>
@@ -223,7 +241,7 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
             className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 dark:border-white/15 bg-black/[0.04] dark:bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-[#1F1F1F] dark:text-white hover:border-[var(--lumina-accent)]"
           >
             <UserCheck className="w-4 h-4 text-[var(--lumina-accent)]" />
-            <span>Benutzer oder Raum wechseln</span>
+            <span>Benutzerkonto wechseln</span>
           </button>
         </div>
 
@@ -272,7 +290,7 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
         </div>
       </div>
 
-      {/* Karte 2: 2-Schlüssel-E2EE (Persönlicher Schlüssel vs. Gemeinsamer Haus-Schlüssel) */}
+      {/* Karte 2: Persönlicher E2EE-Tresor-Schlüssel */}
       <div className={cardShell}>
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -281,14 +299,14 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
               <span>🔑 Persönlicher E2EE-Tresor-Schlüssel (1-TB-Pi & Mobil-Sync)</span>
             </div>
             <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
-              Dein Ende-zu-Ende-Passwort für <strong>room:matrixel-privat</strong> auf PC, 1-TB-Pi, AppImage und Android-APK. Anhand der 4-stelligen Prüf-ID (<strong>#XXXX</strong>) siehst du sofort, ob überall exakt dasselbe Passwort aktiv ist.
+              Dein Ende-zu-Ende-Passwort für deinen Benutzer-Tresor (<strong>{activeOsUser.id}</strong>) auf PC, 1-TB-Pi, AppImage und Android-APK. Anhand der 4-stelligen Prüf-ID (<strong>#XXXX</strong>) siehst du sofort, ob überall exakt dasselbe Passwort aktiv ist.
             </p>
           </div>
           <button
             type="button"
             onClick={() => void loadPiSeals()}
             className="inline-flex items-center gap-1 rounded-lg border border-black/10 dark:border-white/15 px-2.5 py-1.5 text-xs text-[#475569] dark:text-[#CBD5E1] hover:border-[var(--lumina-accent)]"
-            title="Raum-Siegel vom 1-TB-Pi neu prüfen"
+            title="Tresor-Siegel vom 1-TB-Pi neu prüfen"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>🍓 Pi-Siegel prüfen</span>
@@ -310,7 +328,7 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
                 type={showPersonalKey ? 'text' : 'password'}
                 value={personalKey}
                 onChange={(e) => setPersonalKey(e.target.value)}
-                placeholder="Nur für deinen eigenen Raum…"
+                placeholder="Dein persönlicher Tresor-Schlüssel…"
                 className="w-full rounded-xl pl-3 pr-9 py-2 text-xs font-mono bg-white/90 dark:bg-black/45 border border-black/12 dark:border-white/15 text-[#1F1F1F] dark:text-white"
               />
               <button
@@ -341,7 +359,7 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
             <ShieldCheck className="w-3.5 h-3.5 inline mr-1 text-emerald-500" />
-            AES-256-GCM Ende-zu-Ende · Prüf-ID #XXXX ist auf Web, C++20 & 1-TB-Pi identisch.
+            libmx_core AES-256-GCM · Prüf-ID #XXXX ist auf Linux, C++20, 1-TB-Pi & Android-NDK identisch.
           </span>
           <div className="flex items-center gap-2">
             {savedToast && (
@@ -352,7 +370,7 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
             {hasMismatch ? (
               <button
                 type="button"
-                onClick={() => void handleSaveTwoKeys(true)}
+                onClick={() => void handleSavePersonalKey(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 text-xs font-semibold"
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
@@ -361,7 +379,7 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
             ) : (
               <button
                 type="button"
-                onClick={() => void handleSaveTwoKeys(false)}
+                onClick={() => void handleSavePersonalKey(false)}
                 className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 text-xs font-semibold"
               >
                 E2EE-Schlüssel speichern
@@ -371,7 +389,7 @@ export const MeinKontoUndSchluesselStage: React.FC<MeinKontoUndSchluesselStagePr
         </div>
       </div>
 
-      {/* Karte 3: Aktiver E2EE-/P2P-Prüf-Fingerabdruck (bestehende Detailkarte) */}
+      {/* Karte 3: Aktiver E2EE-/P2P-Prüf-Fingerabdruck */}
       <div className={cardShell}>
         <SettingsE2EECard isOpen={isOpen} settings={settings} syncProvider={syncProvider} />
       </div>

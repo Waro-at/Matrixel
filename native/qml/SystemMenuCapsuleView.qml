@@ -204,7 +204,7 @@ Item {
                         color: Design.textPrimary
                         font.family: Design.fontSans
                         font.pixelSize: 12
-                        font.bold: true
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -272,7 +272,7 @@ Item {
                         readonly property bool activeCat: sysRoot.activeCategory === modelData.id
                         height: 26
                         width: catLbl.implicitWidth + 18
-                        radius: 13
+                        radius: Design.radiusTable
                         color: activeCat ? Design.selectionBg : Design.withAlpha(Design.cardBg, 0.55)
                         border.width: 1
                         border.color: activeCat ? Design.accent : Design.cardBorder
@@ -283,7 +283,7 @@ Item {
                             color: activeCat ? Design.textPrimary : Design.textMuted
                             font.family: Design.fontSans
                             font.pixelSize: 11
-                            font.bold: activeCat
+                            font.weight: (activeCat) ? Font.Medium : Font.Normal
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -316,7 +316,7 @@ Item {
                         color: Design.accent
                         font.family: Design.fontSans
                         font.pixelSize: 10
-                        font.bold: true
+                        font.weight: Font.Medium
                     }
                     Repeater {
                         model: sysRoot.settingsHits.slice(0, 5)
@@ -341,7 +341,7 @@ Item {
                                         color: Design.textPrimary
                                         font.family: Design.fontSans
                                         font.pixelSize: 11
-                                        font.bold: true
+                                        font.weight: Font.Medium
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
@@ -354,7 +354,7 @@ Item {
                                         Layout.fillWidth: true
                                     }
                                 }
-                                Text { text: "→"; color: Design.accent; font.pixelSize: 12; font.bold: true }
+                                Text { text: "→"; color: Design.accent; font.pixelSize: 12; font.weight: Font.Medium }
                             }
                             MouseArea {
                                 id: sHitMa
@@ -378,7 +378,7 @@ Item {
                     delegate: Rectangle {
                         readonly property bool keySel: index === sysRoot.selectedIndex && searchBox.activeFocus
                         width: ListView.view.width
-                        height: 44
+                        height: 50
                         radius: Design.radiusInput
                         color: (rowMa.containsMouse || keySel)
                                ? Design.withAlpha(Design.accent, 0.15)
@@ -395,11 +395,11 @@ Item {
                             RowLayout {
                                 spacing: 5
                                 Rectangle {
-                                    width: 6; height: 6; radius: 3
+                                    width: 6; height: 6; radius: Math.min(3, Design.radiusIndicator)
                                     visible: Boolean(model.isOpen)
                                     color: Design.accent
                                 }
-                                Text { text: model.icon || "🧩"; font.pixelSize: 15; color: Design.textPrimary }
+                                Text { text: model.icon || "🧩"; font.pixelSize: 23; color: Design.textPrimary }
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -409,7 +409,7 @@ Item {
                                     color: Design.textPrimary
                                     font.family: Design.fontSans
                                     font.pixelSize: 12
-                                    font.bold: true
+                                    font.weight: Font.Medium
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
@@ -426,7 +426,7 @@ Item {
                                 visible: Boolean(model.liveBadge && model.liveBadge.length > 0)
                                 height: 20
                                 width: badgeTxt.implicitWidth + 12
-                                radius: 10
+                                radius: Math.min(10, Design.radiusChip)
                                 color: Design.withAlpha(Design.accent, 0.16)
                                 border.width: 1
                                 border.color: Design.withAlpha(Design.accent, 0.45)
@@ -437,7 +437,7 @@ Item {
                                     color: Design.textPrimary
                                     font.family: Design.fontMono
                                     font.pixelSize: 10
-                                    font.bold: true
+                                    font.weight: Font.Medium
                                 }
                             }
                             MxButton {
@@ -468,7 +468,7 @@ Item {
                         color: Design.textMuted
                         font.family: Design.fontSans
                         font.pixelSize: 10
-                        font.bold: true
+                        font.weight: Font.Medium
                     }
                     Repeater {
                         model: sysRoot.fileHits
@@ -484,7 +484,7 @@ Item {
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 8
                                 spacing: 6
-                                Text { text: modelData.icon || "📄"; font.pixelSize: 12 }
+                                Text { text: modelData.icon || "📄"; font.pixelSize: 19 }
                                 Text {
                                     text: String(modelData.name || "").replace(/[\r\n]+/g, " · ")
                                     maximumLineCount: 1
@@ -547,7 +547,7 @@ Item {
                 color: Design.accent
                 font.family: Design.fontMono
                 font.pixelSize: 9
-                font.bold: true
+                font.weight: Font.Medium
             }
         }
     }

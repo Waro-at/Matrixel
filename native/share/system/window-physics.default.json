@@ -1,11 +1,11 @@
 {
   "version": 2,
-  "beadHeight": 24,
+  "beadHeight": 32,
   "beadGap": 5,
-  "beadMinWidth": 132,
+  "beadMinWidth": 156,
   "beadTitleMinWidth": 84,
-  "beadBtnWidth": 20,
-  "beadBtnHeight": 18,
+  "beadBtnWidth": 28,
+  "beadBtnHeight": 26,
   "calmIdleOpacity": 0.48,
   "disabledIconOpacity": 0.32,
   "contentPadding": 4,
@@ -144,5 +144,5 @@
       "edgePillsEnabled": false
     }
   },
-  "topFrameOffset": 29
+  "topFrameOffset": 37
 }

@@ -1,3 +1,4 @@
+#include "vault/MxUnifiedSqliteDriver.hpp"
 #include <QRegularExpression>
 #include "os/MxLinuxUserContext.hpp"
 #include <QSqlDatabase>
@@ -360,7 +361,7 @@ QString MxNativeAiEngine::materializeChatImageRef(const QString& imgRef) const {
             const QString connName = QStringLiteral("mx_mat_img_conn");
             QSqlDatabase db = QSqlDatabase::contains(connName)
                 ? QSqlDatabase::database(connName)
-                : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connName);
+                : MxUnifiedSqliteDriver::addDatabase(connName);
             if (!db.isOpen()) { db.setDatabaseName(dbPath); db.open(); }
             if (db.isOpen()) {
                 QSqlQuery q(db);
@@ -422,7 +423,7 @@ bool MxNativeAiEngine::isAnimatedMediaRef(const QString& imgRef) const {
         const QString connName = QStringLiteral("mx_mat_img_conn");
         QSqlDatabase db = QSqlDatabase::contains(connName)
             ? QSqlDatabase::database(connName)
-            : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connName);
+            : MxUnifiedSqliteDriver::addDatabase(connName);
         if (!db.isOpen()) { db.setDatabaseName(dbPath); db.open(); }
         if (db.isOpen()) {
             QSqlQuery q(db);
@@ -546,26 +547,26 @@ QString MxNativeAiEngine::computeSmartThinkingDepth(const QString& prompt) const
 
 
 NativeModelDescriptor MxNativeAiEngine::resolveFallbackConductor(const QString& failedFullId) const {
-    const QString condId = m_catalog.effectiveSlotModelId(QStringLiteral("os.dirigent"), QStringLiteral("chat"));
-    if (!condId.isEmpty() && condId != failedFullId) {
-        const NativeModelDescriptor c = m_catalog.findModel(condId);
-        if (!c.fullId.isEmpty()) return c;
+    const NativeModelDescriptor failedDesc = m_catalog.findModel(failedFullId);
+    const QString canonFailed = failedDesc.fullId.isEmpty() ? failedFullId : failedDesc.fullId;
+    for (const QString& slotKey : {QStringLiteral("os.dirigent"), QStringLiteral("chat.haupt")}) {
+        const QString candId = m_catalog.effectiveSlotModelId(slotKey, QStringLiteral("chat"));
+        const NativeModelDescriptor c = m_catalog.findModel(candId);
+        if (!c.fullId.isEmpty() && !c.rawModelId.isEmpty() && c.fullId != canonFailed) return c;
     }
     const QVariantList all = m_catalog.filteredModels();
-    const NativeModelDescriptor failedDesc = m_catalog.findModel(failedFullId);
-    for (const auto& v : all) {
-        const QString fid = v.toMap().value(QStringLiteral("fullId")).toString();
-        const NativeModelDescriptor d = m_catalog.findModel(fid);
-        if (!d.fullId.isEmpty() && d.fullId != failedFullId && d.provider != failedDesc.provider && d.provider != QStringLiteral("ollama")) return d;
+    for (const bool wantLocal : {false, true}) {
+        for (const auto& v : all) {
+            const QVariantMap m = v.toMap();
+            const QString fid = m.value(QStringLiteral("id"), m.value(QStringLiteral("fullId"))).toString();
+            const NativeModelDescriptor d = m_catalog.findModel(fid);
+            if (d.fullId.isEmpty() || d.rawModelId.isEmpty() || d.fullId == canonFailed) continue;
+            if (!wantLocal && d.provider != failedDesc.provider && d.provider != QStringLiteral("ollama")) return d;
+            if (wantLocal && d.provider == QStringLiteral("ollama")) return d;
+        }
     }
-    for (const auto& v : all) {
-        const QString fid = v.toMap().value(QStringLiteral("fullId")).toString();
-        const NativeModelDescriptor d = m_catalog.findModel(fid);
-        if (!d.fullId.isEmpty() && d.fullId != failedFullId && d.provider == QStringLiteral("ollama")) return d;
-    }
-    const QString firstAny = m_catalog.firstAvailableModelId(QStringLiteral("chat"));
-    if (!firstAny.isEmpty() && firstAny != failedFullId) return m_catalog.findModel(firstAny);
-    return {};
+    const NativeModelDescriptor firstD = m_catalog.findModel(m_catalog.firstAvailableModelId(QStringLiteral("chat")));
+    return (!firstD.fullId.isEmpty() && !firstD.rawModelId.isEmpty() && firstD.fullId != canonFailed) ? firstD : NativeModelDescriptor{};
 }
 void MxNativeAiEngine::acceptFallbackRecommendation() {
     if (m_fallbackRecommendId.isEmpty()) return;

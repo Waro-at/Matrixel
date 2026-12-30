@@ -6,6 +6,10 @@ import "../components"
 ColumnLayout {
     id: guardRoot
     property string draftText: ""
+    property int memWarnDismissedAtCount: 0
+    readonly property int uncompCount: AiEngine.messages ? AiEngine.messages.uncompressedCount : 0
+    readonly property int warnThreshold: Math.max(18, MemoryEngine.windowSize + MemoryEngine.chunkSize)
+    readonly property bool showMemoryOverloadBanner: uncompCount >= warnThreshold && (memWarnDismissedAtCount === 0 || uncompCount >= memWarnDismissedAtCount + 8)
     readonly property string secretWarning: AiEngine.detectSecretInDraft(guardRoot.draftText)
     signal scrubbedTextReady(string cleaned)
 
@@ -14,6 +18,50 @@ ColumnLayout {
     }
 
     spacing: 6
+
+    // 0) GEDÄCHTNIS-WARNZEILE DIREKT ÜBER DEM CHATEINGABEFENSTER (bei zu vielen unkomprimierten Nachrichten)
+    Rectangle {
+        visible: guardRoot.showMemoryOverloadBanner
+        Layout.fillWidth: true
+        implicitHeight: memWarnRow.implicitHeight + 12
+        radius: Math.min(Design.radiusSm, 12)
+        color: Qt.rgba(0.96, 0.62, 0.04, 0.06)
+        border.width: 2
+        border.color: Design.isLightMode ? "#D97706" : "#F59E0B"
+
+        RowLayout {
+            id: memWarnRow
+            anchors.fill: parent
+            anchors.leftMargin: 10; anchors.rightMargin: 8
+            spacing: 8
+            Text {
+                Layout.fillWidth: true
+                readonly property int overflowOutsideWindow: Math.max(0, guardRoot.uncompCount - MemoryEngine.windowSize)
+                text: "🗜️ Gedächtnis-Wächter: " + overflowOutsideWindow + " Nachrichten außerhalb des Live-Fensters noch unkomprimiert (Live-Fenster: " + MemoryEngine.windowSize + " · " + MemoryEngine.compressedBlockCount + " Blöcke) – jetzt verdichten oder abspalten, um Tokens & Antwortzeit zu sparen."
+                color: Design.isLightMode ? "#B45309" : "#FDE68A"
+                font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
+                wrapMode: Text.Wrap
+            }
+            MxButton {
+                compact: true; variant: "primary"; label: "🗜️ Jetzt verdichten"
+                tooltip: "Älteste 10 unkomprimierte Nachrichten sofort zu einem kompakten Gedächtnis-Block zusammenfassen"
+                onClicked: {
+                    MemoryEngine.compressNow();
+                    guardRoot.memWarnDismissedAtCount = 0;
+                }
+            }
+            MxButton {
+                compact: true; variant: "secondary"; label: "✂️ Chat abspalten"
+                tooltip: "Sauberen Folge-Chat ohne Alt-Ballast starten"
+                onClicked: AiEngine.splitConversationTail(AiEngine.activeConversationId)
+            }
+            MxButton {
+                compact: true; variant: "soft"; iconText: "✕"
+                tooltip: "Warnung für die nächsten Nachrichten ausblenden"
+                onClicked: guardRoot.memWarnDismissedAtCount = guardRoot.uncompCount
+            }
+        }
+    }
 
     // 1) GLASARTIGER TOKEN-WÄCHTER (stark leuchtender Rahmen ohne schweren Hintergrund!)
     Rectangle {
@@ -34,7 +82,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: "💡 Token-Wächter: " + AiEngine.tokenGuardHint
                 color: Design.isLightMode ? "#C2410C" : "#FFD54F"
-                font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.Bold
+                font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
                 wrapMode: Text.Wrap
             }
             MxButton {
@@ -69,7 +117,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: AiEngine.fallbackReason
                 color: Design.text
-                font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
+                font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.Medium
                 wrapMode: Text.Wrap
             }
             RowLayout {
@@ -105,7 +153,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: "🛡️ " + guardRoot.secretWarning
                 color: "#FF1744"
-                font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.Bold
+                font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
                 elide: Text.ElideRight
             }
             MxButton {
@@ -128,7 +176,7 @@ ColumnLayout {
             Text {
                 text: "Web-Suche (auch für lokale 0-€-Modelle)"
                 color: Design.textMuted
-                font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.Bold
+                font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.DemiBold
             }
             Repeater {
                 model: [
@@ -156,7 +204,7 @@ ColumnLayout {
                             Text {
                                 text: modelData.title
                                 color: sel ? Design.accent : Design.textPrimary
-                                font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Bold
+                                font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.DemiBold
                             }
                             Text {
                                 Layout.fillWidth: true; text: modelData.desc
@@ -166,7 +214,7 @@ ColumnLayout {
                         }
                         Text {
                             visible: sel; text: "✓"; color: Design.accent
-                            font.pixelSize: 14; font.weight: Font.Bold
+                            font.pixelSize: 14; font.weight: Font.DemiBold
                         }
                     }
                     MouseArea {

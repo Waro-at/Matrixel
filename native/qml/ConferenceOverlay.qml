@@ -37,7 +37,7 @@ Rectangle {
                     color: Design.textPrimary
                     font.family: Design.fontSans
                     font.pixelSize: 16
-                    font.bold: true
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
                 }
 
@@ -47,7 +47,7 @@ Rectangle {
                     color: Design.accent
                     font.family: Design.fontSans
                     font.pixelSize: 12
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
 
                 MxButton {
@@ -89,7 +89,7 @@ Rectangle {
                                 color: Design.textPrimary
                                 font.family: Design.fontSans
                                 font.pixelSize: 12
-                                font.bold: true
+                                font.weight: Font.Medium
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -171,7 +171,7 @@ Rectangle {
                                 color: Design.accent
                                 font.family: Design.fontSans
                                 font.pixelSize: 11
-                                font.bold: true
+                                font.weight: Font.Medium
                                 Layout.fillWidth: true
                             }
                             MxButton {

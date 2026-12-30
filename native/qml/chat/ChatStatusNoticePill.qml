@@ -14,7 +14,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(pillRoot.width * 0.88, row.implicitWidth + 28)
         implicitHeight: Math.max(24, row.implicitHeight + 8)
-        radius: 12
+        radius: Math.min(height * 0.5, Design.radiusChip)
         color: Design.withAlpha(Design.surfaceElevated, 0.72)
         border.width: 1
         border.color: Design.divider
@@ -40,7 +40,7 @@ Item {
                 color: Design.textMuted
                 font.family: Design.fontSans
                 font.pixelSize: 11
-                font.bold: pillRoot.noticeKind === "model_switch"
+                font.weight: (pillRoot.noticeKind === "model_switch") ? Font.Medium : Font.Normal
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignLeft
             }

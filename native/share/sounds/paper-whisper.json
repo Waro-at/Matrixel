@@ -1,0 +1,38 @@
+{
+  "name": "Sanftes Atelier-Papier",
+  "events": {
+    "click": {
+      "wave": "triangle",
+      "freqStart": 420,
+      "freqEnd": 340,
+      "durationMs": 28,
+      "decay": 14,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.1,
+      "noiseMix": 0.14,
+      "amp": 0.2
+    },
+    "send": {
+      "wave": "sine",
+      "freqStart": 440,
+      "freqEnd": 660,
+      "durationMs": 90,
+      "decay": 7,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.16,
+      "noiseMix": 0.06,
+      "amp": 0.24
+    },
+    "preview": {
+      "wave": "sine",
+      "freqStart": 440,
+      "freqEnd": 554,
+      "durationMs": 115,
+      "decay": 6.5,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.18,
+      "noiseMix": 0.07,
+      "amp": 0.28
+    }
+  }
+}

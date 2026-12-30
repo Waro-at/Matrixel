@@ -1,6 +1,10 @@
 #include "core/MxUmschichtungsController.hpp"
+#include <QDir>
+#include <QFile>
+#include <QLocalSocket>
 #include <algorithm>
 #include <cmath>
+#include <unistd.h>
 
 namespace mx {
 
@@ -18,7 +22,7 @@ MxUmschichtungsController::MxUmschichtungsController(MxSqliteVault* vault, QObje
         m_sidebarWidth = std::clamp(m_vault->getSetting(QStringLiteral("ui.sidebarWidth"), QStringLiteral("272")).toInt(), 190, 480);
         m_leftDockRatio = std::clamp(m_vault->getSetting(QStringLiteral("ui.leftDockRatio"), QStringLiteral("0.30")).toDouble(), 0.18, 0.55);
         m_rightDockRatio = std::clamp(m_vault->getSetting(QStringLiteral("ui.rightDockRatio"), QStringLiteral("0.34")).toDouble(), 0.18, 0.60);
-        m_chatSnapRatio = std::clamp(m_vault->getSetting(QStringLiteral("ui.chatSnapRatio"), QStringLiteral("0.52")).toDouble(), 0.24, 0.90);
+        m_chatSnapRatio = std::clamp(m_vault->getSetting(QStringLiteral("ui.chatSnapRatio"), QStringLiteral("0.52")).toDouble(), 0.24, 1.00);
         m_chatSheetCollapsed = (m_vault->getSetting(QStringLiteral("ui.chatSheetCollapsed"), QStringLiteral("1")) == QStringLiteral("1"));
         m_chatPillEdge = m_vault->getSetting(QStringLiteral("ui.chatPillEdge"), QStringLiteral("bottom"));
         if (m_chatPillEdge != QStringLiteral("top") && m_chatPillEdge != QStringLiteral("bottom")
@@ -32,6 +36,28 @@ MxUmschichtungsController::MxUmschichtungsController(MxSqliteVault* vault, QObje
         m_sidebarOpen = (m_vault->getSetting(QStringLiteral("ui.sidebarOpen"), QStringLiteral("1")) == QStringLiteral("1"));
         m_terminalUnlocked = false;
         m_vault->setSetting(QStringLiteral("sec.terminalUnlocked"), QStringLiteral("0"));
+    }
+
+    // Wayland-Socket Kollisions- & Stale-Schutz (verhindert SIGABRT/qAbort beim Neustart!)
+    const QString runtimeDir = qEnvironmentVariable("XDG_RUNTIME_DIR", QStringLiteral("/run/user/%1").arg(::getuid()));
+    for (int idx = 0; idx < 16; ++idx) {
+        const QString cand = QStringLiteral("wayland-matrixel-%1").arg(idx);
+        const QString sockPath = runtimeDir + QLatin1Char('/') + cand;
+        if (!QFile::exists(sockPath)) {
+            m_waylandSocketName = cand;
+            break;
+        }
+        QLocalSocket probe;
+        probe.connectToServer(sockPath);
+        if (probe.waitForConnected(80)) {
+            probe.disconnectFromServer();
+            continue; // Eine andere Instanz haelt diesen Socket wirklich offen -> naechsten freien Slot nehmen!
+        }
+        // Verwaister Socket nach Crash/Kill -> sauber wegraeumen
+        QFile::remove(sockPath);
+        QFile::remove(sockPath + QStringLiteral(".lock"));
+        m_waylandSocketName = cand;
+        break;
     }
 }
 
@@ -60,7 +86,7 @@ void MxUmschichtungsController::setRightDockRatio(double ratio) {
 }
 
 void MxUmschichtungsController::setChatSnapRatio(double ratio) {
-    const double c = std::clamp(ratio, 0.24, 0.90);
+    const double c = std::clamp(ratio, 0.24, 1.00);
     if (std::abs(m_chatSnapRatio - c) < 0.002) return;
     m_chatSnapRatio = c;
     if (m_vault) m_vault->setSetting(QStringLiteral("ui.chatSnapRatio"), QString::number(m_chatSnapRatio, 'f', 3));

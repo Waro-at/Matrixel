@@ -37,12 +37,15 @@ class MxNativeAiEngine : public QObject {
     Q_PROPERTY(QStringList pinnedFiles READ pinnedFiles NOTIFY composerStateChanged)
     Q_PROPERTY(QString activeConversationId READ activeConversationId NOTIFY activeConversationChanged)
     Q_PROPERTY(QString activeConversationTitle READ activeConversationTitle NOTIFY activeConversationChanged)
+    Q_PROPERTY(QString activeChatUserName READ activeChatUserName NOTIFY activeConversationChanged)
+    Q_PROPERTY(QString activeChatUserAvatar READ activeChatUserAvatar NOTIFY activeConversationChanged)
     Q_PROPERTY(bool welcomeDraftActive READ welcomeDraftActive NOTIFY activeConversationChanged)
     Q_PROPERTY(QString draftFolderName READ draftFolderName NOTIFY activeConversationChanged)
     Q_PROPERTY(QString previousConversationId READ previousConversationId NOTIFY activeConversationChanged)
     Q_PROPERTY(QString previousConversationTitle READ previousConversationTitle NOTIFY activeConversationChanged)
     Q_PROPERTY(QString streamingConversationId READ streamingConversationId NOTIFY generatingChanged)
     Q_PROPERTY(QString readyFinishedConvId READ readyFinishedConvId NOTIFY sidebarTreeChanged)
+    Q_PROPERTY(QString renamingChatId READ renamingChatId WRITE setRenamingChatId NOTIFY sidebarTreeChanged)
     Q_PROPERTY(QString sidebarDockSide READ sidebarDockSide WRITE setSidebarDockSide NOTIFY sidebarDockChanged)
     Q_PROPERTY(QString sidebarViewMode READ sidebarViewMode WRITE setSidebarViewMode NOTIFY sidebarDockChanged)
     Q_PROPERTY(QString sidebarSearchQuery READ sidebarSearchQuery WRITE setSidebarSearchQuery NOTIFY sidebarDockChanged)
@@ -77,7 +80,7 @@ public:
     MxMessageListModel* messages() { return &m_msgModel; }
     MxNativeModelCatalog* catalog() { return &m_catalog; }
     void setOrchester(MxOrchesterAndZoellner* orch) { m_orchester = orch; }
-    void setMemoryEngine(MxMemoryEngine* mem) { m_memory = mem; }
+    void setMemoryEngine(MxMemoryEngine* mem);
     void setPersonalOsAdapter(MxPersonalOsAdapter* p) { m_personalOs = p; }
 
     QString activeModelId() const { return m_activeModelId; }
@@ -114,6 +117,12 @@ public:
 
     QString activeConversationId() const { return m_activeConvId; }
     QString activeConversationTitle() const { return m_activeConvTitle; }
+    QString activeChatUserName() const;
+    QString activeChatUserAvatar() const;
+    Q_INVOKABLE void setActiveChatUserIdentity(const QString& userName, const QString& userAvatar);
+    Q_INVOKABLE QVariantMap chatUserIdentityMap(const QString& convId) const;
+    Q_INVOKABLE void setChatUserIdentityFor(const QString& convId, const QString& userName, const QString& userAvatar);
+    Q_INVOKABLE QString latestAssistantText() const;
     bool welcomeDraftActive() const { return m_welcomeDraftActive; }
     QString draftFolderName() const { return m_draftFolderName; }
     QString previousConversationId() const { return m_prevConvId; }
@@ -216,10 +225,17 @@ public:
     Q_INVOKABLE void copyToClipboard(const QString& text) const;
     Q_INVOKABLE bool executeSnippetInPty(const QString& bashCode, bool terminalUnlocked);
 
-    Q_INVOKABLE void sendPrompt(const QString& userText);
+    QString renamingChatId() const { return m_renamingChatId; }
+    Q_INVOKABLE void setRenamingChatId(const QString& cid) {
+        if (m_renamingChatId == cid) return;
+        m_renamingChatId = cid;
+        emit sidebarTreeChanged();
+    }
+    Q_INVOKABLE bool sendPrompt(const QString& userText);
     Q_INVOKABLE void abortGeneration();
 
 signals:
+    void designActionRequested(const QString& actionJson);
     void composerStateChanged();
     void activeModelChanged();
     void thinkingDepthChanged();
@@ -245,10 +261,12 @@ private:
         QString id;
         QString filePath;
         QString fileName;
+        QString kind = QStringLiteral("text"); // "image" | "audio" | "pdf" | "text" | "archive"
         bool isImage = false;
         bool kiLocked = false;
         QString quality = QStringLiteral("standard");
         QString mimeType;
+        QString audioFormat;
         QByteArray rawBytes;
         QByteArray base64Payload;
         QString textContent;
@@ -289,6 +307,8 @@ private:
     QString m_prevConvTitle;
     QString m_streamingConvId;
     QString m_readyFinishedConvId;
+    QString m_renamingChatId;
+    bool m_userAborted {false};
     QString m_draftFolderName;
     QString m_sidebarDockSide {QStringLiteral("left")};
     QString m_sidebarViewMode {QStringLiteral("folders")};
@@ -310,6 +330,7 @@ private:
     QString m_lastTurnVisMime;
     QByteArray m_lastTurnVisB64;
     std::vector<VisionPayloadItem> m_lastTurnVisItems;
+    QString m_lastTurnHiddenDocText;
     std::vector<PendingAttachmentItem> m_attachments;
     QString m_fallbackReason;
     QString m_fallbackRecommendId;

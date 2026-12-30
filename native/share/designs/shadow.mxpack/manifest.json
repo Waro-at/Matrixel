@@ -1,0 +1,82 @@
+{
+  "order": 4,
+  "id": "shadow",
+  "name": "Tiefenschatten",
+  "subtitle": "Starke 3D-Tiefe & Schwebe",
+  "icon": "🌓",
+  "category": "classic",
+  "defaultMood": "dark",
+  "surfaceStyle": "relief",
+  "soundProfile": "soft-wood",
+  "fontSans": "Inter",
+  "fontMono": "JetBrains Mono",
+  "radiusCard": 16,
+  "radiusBtn": 14,
+  "radiusInput": 14,
+  "radiusModal": 22,
+  "menuRadius": 20,
+  "tooltipRadius": 12,
+  "borderWidth": 1,
+  "hasBevel": true,
+  "bottomLedgeHeight": 4,
+  "glassBlurRadius": 0,
+  "hasCardGradient": true,
+  "pressOffsetY": 1,
+  "defaultPatternId": "none",
+  "defaultPatternOpacity": 0.0,
+  "wallpapers": [
+    {
+      "id": "default",
+      "name": "Tiefenschatten",
+      "lightStops": [
+        "#e2e8f0",
+        "#f1f5f9",
+        "#cbd5e1"
+      ],
+      "darkStops": [
+        "#05070d",
+        "#0b1120",
+        "#030509"
+      ]
+    }
+  ],
+  "light": {
+    "bg": "#e2e8f0",
+    "surface": "#f1f5f9",
+    "surfaceElevated": "#ffffff",
+    "cardBg": "#ffffff",
+    "cardBgBottom": "#f8fafc",
+    "cardBorder": "#94a3b8",
+    "text": "#0f172a",
+    "textMuted": "#475569",
+    "accent": "#0284c7",
+    "accent2": "#4f46e5",
+    "bottomLedgeColor": "#64748b"
+  },
+  "dark": {
+    "bg": "#05070d",
+    "surface": "#0d1322",
+    "surfaceElevated": "#162038",
+    "cardBg": "#101829",
+    "cardBgBottom": "#0a0f1c",
+    "cardBorder": "#293856",
+    "text": "#f1f5f9",
+    "textMuted": "#94a3b8",
+    "accent": "#38bdf8",
+    "accent2": "#818cf8",
+    "bottomLedgeColor": "#020307"
+  },
+  "glowStrength": 18,
+  "cornerStyle": "soft",
+  "radiusScale": 1.0,
+  "radiusWindow": 22,
+  "radiusPanel": 16,
+  "radiusControl": 14,
+  "radiusChip": 12,
+  "radiusTable": 12,
+  "radiusTooltip": 12,
+  "radiusBead": 999,
+  "radiusTrack": 3,
+  "radiusIndicator": 999,
+  "iconSet": "studio-clean"
+}

@@ -48,6 +48,7 @@ class MxMessageListModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
     Q_PROPERTY(int realCount READ realMessageCount NOTIFY countChanged)
+    Q_PROPERTY(int uncompressedCount READ uncompressedMessageCount NOTIFY countChanged)
 
 public:
     enum Roles {
@@ -63,14 +64,17 @@ public:
         TokPerSecRole,
         BashSnippetRole,
         IndexNrRole,
+        SenderAvatarRole,
         ImagePathRole,
-        ImagePathsRole
+        ImagePathsRole,
+        DocAttachmentsRole
     };
 
     explicit MxMessageListModel(QObject* parent = nullptr);
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     int realMessageCount() const;
+    int uncompressedMessageCount() const;
     QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
     QHash<int, QByteArray> roleNames() const override;
 

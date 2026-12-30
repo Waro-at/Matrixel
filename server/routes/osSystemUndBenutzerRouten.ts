@@ -118,7 +118,6 @@ export function registriereOsSystemUndBenutzerRouten(app: Express): void {
       name?: string;
       emoji?: string;
       rolle?: OsBenutzerRolle;
-      standardRaum?: 'mein-raum' | 'gemeinsam';
       neuePin?: string | null;
     };
     const erg = osBenutzerEngine.speichereBenutzer({
@@ -126,7 +125,6 @@ export function registriereOsSystemUndBenutzerRouten(app: Express): void {
       name: String(body.name || ''),
       emoji: String(body.emoji || '👤'),
       rolle: body.rolle || 'mitglied',
-      standardRaum: body.standardRaum,
       neuePin: body.neuePin,
     });
     if (!erg.ok) {

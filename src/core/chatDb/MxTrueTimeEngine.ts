@@ -25,6 +25,9 @@ export interface UncalibratedBlockRow {
  * 3. Bei Echtzeit-Kontakt: Exakte Monotonic-Rückrechnung oder proportionale Einordnung (z. B. 2097..2099 -> T_floor..T_now).
  */
 export class MxTrueTimeEngine {
+  public static readonly MIN_VALID_EPOCH_MS = 1_700_000_000_000; // Nov 2023
+  public static readonly MAX_VALID_EPOCH_MS = 4_102_444_800_000; // Jan 2100 (Guard gegen Zukunfts-Epochen)
+
   public readonly bootId: string;
   private calibratedBaseRealMs: number | null = null;
   private calibratedBaseMonoMs: number | null = null;
@@ -60,7 +63,13 @@ export class MxTrueTimeEngine {
 
   /** Eicht die Uhr mit bestätigter Server-/Internet-Echtzeit (z. B. HTTPS Date-Header + RTT/2 oder Pi-Sync). */
   public calibrateWithTrueTime(trueRealTimeMs: number, rttMs = 0): void {
-    if (!Number.isFinite(trueRealTimeMs) || trueRealTimeMs < 1_700_000_000_000) return;
+    if (
+      !Number.isFinite(trueRealTimeMs) ||
+      trueRealTimeMs < MxTrueTimeEngine.MIN_VALID_EPOCH_MS ||
+      trueRealTimeMs > MxTrueTimeEngine.MAX_VALID_EPOCH_MS
+    ) {
+      return;
+    }
     const mono = MxTrueTimeEngine.monotonicNowMs();
     this.calibratedBaseRealMs = Math.round(trueRealTimeMs + Math.max(0, rttMs) / 2);
     this.calibratedBaseMonoMs = mono;
@@ -70,7 +79,13 @@ export class MxTrueTimeEngine {
   public observeHttpDateHeader(dateHeader: string | null | undefined, rttMs = 0): boolean {
     if (!dateHeader) return false;
     const parsed = Date.parse(dateHeader);
-    if (!Number.isFinite(parsed) || parsed < 1_700_000_000_000) return false;
+    if (
+      !Number.isFinite(parsed) ||
+      parsed < MxTrueTimeEngine.MIN_VALID_EPOCH_MS ||
+      parsed > MxTrueTimeEngine.MAX_VALID_EPOCH_MS
+    ) {
+      return false;
+    }
     this.calibrateWithTrueTime(parsed, rttMs);
     return true;
   }
@@ -82,10 +97,14 @@ export class MxTrueTimeEngine {
   /** Liefert aktuellen Zeitstempel nach Walters Notfall-Hierarchie. */
   public now(lastCalibratedFloorMs: number): MxTimestampSample {
     const mono = MxTrueTimeEngine.monotonicNowMs();
+    const safeFloor =
+      Number.isFinite(lastCalibratedFloorMs) && lastCalibratedFloorMs <= MxTrueTimeEngine.MAX_VALID_EPOCH_MS
+        ? lastCalibratedFloorMs
+        : 0;
 
     if (this.calibratedBaseRealMs !== null && this.calibratedBaseMonoMs !== null) {
       const realNow = Math.max(
-        lastCalibratedFloorMs + 1,
+        safeFloor + 1,
         this.lastIssuedMs + 1,
         this.calibratedBaseRealMs + (mono - this.calibratedBaseMonoMs)
       );
@@ -93,9 +112,10 @@ export class MxTrueTimeEngine {
       return { timestampMs: realNow, monotonicMs: mono, bootId: this.bootId, timeState: 2 };
     }
 
-    // Offline ohne Echtzeit: Systemuhr NUR wenn > lastCalibratedFloorMs, sonst Floor + Fortschritt
-    const sysNow = Date.now();
-    const fallback = sysNow > lastCalibratedFloorMs ? sysNow : lastCalibratedFloorMs + 1;
+    // Offline ohne Echtzeit: Systemuhr NUR wenn > safeFloor und <= Jahr 2100, sonst Floor + Fortschritt
+    const rawSys = Date.now();
+    const sysNow = rawSys <= MxTrueTimeEngine.MAX_VALID_EPOCH_MS ? rawSys : MxTrueTimeEngine.MIN_VALID_EPOCH_MS;
+    const fallback = sysNow > safeFloor ? sysNow : safeFloor + 1;
     const provisional = Math.max(fallback, this.lastIssuedMs + 1);
     this.lastIssuedMs = provisional;
     return { timestampMs: provisional, monotonicMs: mono, bootId: this.bootId, timeState: 0 };

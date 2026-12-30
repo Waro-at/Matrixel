@@ -14,12 +14,12 @@ Flow {
 
     // Mappen-Knopf
     Rectangle {
-        height: 28; width: mapRow.implicitWidth + 16; radius: 9
+        height: 28; width: mapRow.implicitWidth + 16; radius: Math.min(14, Design.radiusControl)
         color: "#FFFFFF"; border.color: "#CBD5E1"; border.width: 1
         Row {
             id: mapRow; anchors.centerIn: parent; spacing: 5
             MxVectorIcon { shape: "folder"; width: 14; height: 14; strokeColor: "#D97706"; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: sketchArea ? (sketchArea.activeFolder + " / " + sketchArea.activePageTitle) : ""; color: "#1E293B"; font.pixelSize: 11; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: sketchArea ? (sketchArea.activeFolder + " / " + sketchArea.activePageTitle) : ""; color: "#1E293B"; font.pixelSize: 11; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
         }
         MouseArea {
             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -29,7 +29,7 @@ Flow {
 
     // + Neues Blatt
     Rectangle {
-        height: 28; width: 28; radius: 9; color: "#FFFFFF"; border.color: "#CBD5E1"; border.width: 1
+        height: 28; width: 28; radius: Math.min(14, Design.radiusControl); color: "#FFFFFF"; border.color: "#CBD5E1"; border.width: 1
         MxVectorIcon { anchors.centerIn: parent; shape: "plus"; width: 13; height: 13; strokeColor: "#334155" }
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (sketchArea) sketchArea.newBlankPage("") }
     }
@@ -46,10 +46,10 @@ Flow {
         ]
         delegate: Rectangle {
             readonly property bool act: sketchArea && sketchArea.studioMode === modelData.id
-            height: 28; width: wLbl.implicitWidth + 16; radius: 9
+            height: 28; width: wLbl.implicitWidth + 16; radius: Math.min(14, Design.radiusControl)
             color: act ? "#1E293B" : "#F8FAFC"
             border.color: act ? "#0F172A" : "#CBD5E1"; border.width: 1
-            Text { id: wLbl; anchors.centerIn: parent; text: modelData.label; color: act ? "#FFFFFF" : "#334155"; font.pixelSize: 11; font.bold: act }
+            Text { id: wLbl; anchors.centerIn: parent; text: modelData.label; color: act ? "#FFFFFF" : "#334155"; font.pixelSize: 11; font.weight: (act) ? Font.Medium : Font.Normal}
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (sketchArea) sketchArea.studioMode = modelData.id }
         }
     }
@@ -66,13 +66,13 @@ Flow {
         ]
         delegate: Rectangle {
             readonly property bool act: sketchArea && String(sketchArea.paperColor).toLowerCase() === modelData.col.toLowerCase()
-            height: 28; width: pRow.implicitWidth + 14; radius: 9
+            height: 28; width: pRow.implicitWidth + 14; radius: Math.min(14, Design.radiusControl)
             color: act ? "#FEF3C7" : "#F8FAFC"
             border.color: act ? "#D97706" : "#CBD5E1"; border.width: 1
             Row {
                 id: pRow; anchors.centerIn: parent; spacing: 5
-                Rectangle { width: 12; height: 12; radius: 6; color: modelData.col; border.color: "#94A3B8"; anchors.verticalCenter: parent.verticalCenter }
-                Text { text: modelData.label; color: "#1E293B"; font.pixelSize: 11; font.bold: act; anchors.verticalCenter: parent.verticalCenter }
+                Rectangle { width: 12; height: 12; radius: Math.min(6, Design.radiusIndicator); color: modelData.col; border.color: "#94A3B8"; anchors.verticalCenter: parent.verticalCenter }
+                Text { text: modelData.label; color: "#1E293B"; font.pixelSize: 11; font.weight: (act) ? Font.Medium : Font.Normal; anchors.verticalCenter: parent.verticalCenter }
             }
             MouseArea {
                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -83,7 +83,7 @@ Flow {
 
     // Lineatur
     Rectangle {
-        height: 28; width: linTxt.implicitWidth + 14; radius: 9
+        height: 28; width: linTxt.implicitWidth + 14; radius: Math.min(14, Design.radiusControl)
         color: "#F8FAFC"; border.color: "#CBD5E1"; border.width: 1
         Text {
             id: linTxt; anchors.centerIn: parent; color: "#334155"; font.pixelSize: 11
@@ -103,13 +103,13 @@ Flow {
     // 3-Ebenen-Schalter mit Glasscheiben-Icon
     Rectangle {
         readonly property bool openAct: studioRoot && studioRoot.layersOpen
-        height: 28; width: layRow.implicitWidth + 14; radius: 9
+        height: 28; width: layRow.implicitWidth + 14; radius: Math.min(14, Design.radiusControl)
         color: openAct ? "#E0F2FE" : "#FFFFFF"
         border.color: openAct ? "#0284C7" : "#CBD5E1"; border.width: 1
         Row {
             id: layRow; anchors.centerIn: parent; spacing: 5
             MxRasterIcon { name: "layers"; iconSize: 18; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: "Ebene " + (sketchArea ? (sketchArea.activeLayer + 1) : 1) + "/3"; color: "#0F172A"; font.pixelSize: 11; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: "Ebene " + (sketchArea ? (sketchArea.activeLayer + 1) : 1) + "/3"; color: "#0F172A"; font.pixelSize: 11; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
         }
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (studioRoot) studioRoot.layersOpen = !studioRoot.layersOpen }
     }
@@ -118,7 +118,7 @@ Flow {
     Rectangle {
         id: bgToggleRect
         readonly property bool bgVis: !sketchArea || sketchArea.layer0Visible
-        height: 28; width: bgRow.implicitWidth + 14; radius: 9
+        height: 28; width: bgRow.implicitWidth + 14; radius: Math.min(14, Design.radiusControl)
         color: bgToggleRect.bgVis ? "#FFFFFF" : "#FEE2E2"
         border.color: bgToggleRect.bgVis ? "#CBD5E1" : "#EF4444"; border.width: 1
         Row {
@@ -138,10 +138,10 @@ Flow {
     Rectangle {
         id: gdToggleRect
         readonly property bool gdAct: Boolean(studioRoot && studioRoot.gedankenOpen)
-        height: 28; width: gdTxt.implicitWidth + 14; radius: 9
+        height: 28; width: gdTxt.implicitWidth + 14; radius: Math.min(14, Design.radiusControl)
         color: gdToggleRect.gdAct ? "#FEF3C7" : "#FFFFFF"
         border.color: gdToggleRect.gdAct ? "#D97706" : "#CBD5E1"; border.width: 1
-        Text { id: gdTxt; anchors.centerIn: parent; text: "Gedanken"; color: "#1E293B"; font.pixelSize: 11; font.bold: gdToggleRect.gdAct }
+        Text { id: gdTxt; anchors.centerIn: parent; text: "Gedanken"; color: "#1E293B"; font.pixelSize: 11; font.weight: (gdToggleRect.gdAct) ? Font.Medium : Font.Normal}
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (studioRoot) studioRoot.gedankenOpen = !studioRoot.gedankenOpen }
     }
 }

@@ -9,6 +9,7 @@ Item {
     anchors.fill: parent
 
     property string contextTitle: ""
+    property Item backdropBlurSource: null
     property bool gripDragging: false
     property real liveDragRatio: StageCtrl.chatSnapRatio
     property bool collapsedProzenteOffen: false
@@ -85,7 +86,8 @@ Item {
     }
 
     function updateLivePull(globalX, globalY) {
-        const r = computeRatioFromGlobal(globalX, globalY);
+        const rawR = computeRatioFromGlobal(globalX, globalY);
+        const r = rawR >= 0.985 ? 1.0 : rawR;
         liveDragRatio = Math.max(0.04, Math.min(1.0, r));
         if (r >= 0.22) StageCtrl.chatSnapRatio = Math.min(1.0, r);
     }
@@ -140,7 +142,7 @@ Item {
                 : (rolloHost.isHorizontalEdge
                    ? (inFullStageSlim ? 4 : 28)
                    : (showPcts ? (collapsedCol.implicitHeight + 24) : (inFullStageSlim ? 92 : 68)))
-        radius: inFullStageSlim ? 2 : 14
+        radius: inFullStageSlim ? Math.min(2, Design.radiusTrack) : Math.min(Math.min(width, height) * 0.5, Design.radiusPanel)
 
         x: {
             if (collapsedDragMa.edgeMoving) return collapsedDragMa.dragX;
@@ -238,7 +240,7 @@ Item {
                 text: (rolloHost.windowDropHovered || extPillDrop.containsDrag)
                       ? "Loslassen → In Chateingabe"
                       : "Hierher ziehen → In Chateingabe"
-                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true
+                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Medium
             }
         }
 
@@ -258,13 +260,13 @@ Item {
                 model: collapsedPill.showPcts ? rolloHost.collapsedPresets : []
                 delegate: Rectangle {
                     readonly property bool act: Math.abs(StageCtrl.chatSnapRatio - modelData) < 0.04
-                    width: cpTxt.implicitWidth + 10; height: 20; radius: 10
+                    width: cpTxt.implicitWidth + 10; height: 20; radius: Math.min(10, Design.radiusChip)
                     color: act ? Design.withAlpha(Design.accent, 0.22) : (cpMa.containsMouse ? Design.withAlpha(Design.accent, 0.12) : "transparent")
                     Text {
                         id: cpTxt; anchors.centerIn: parent
                         text: Math.round(modelData * 100) + "%"
                         color: parent.act ? Design.accent : Design.textPrimary
-                        font.family: Design.fontMono; font.pixelSize: 11; font.bold: parent.act
+                        font.family: Design.fontMono; font.pixelSize: 11; font.weight: (parent.act) ? Font.Medium : Font.Normal
                     }
                     MouseArea {
                         id: cpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -291,7 +293,7 @@ Item {
             Repeater {
                 model: collapsedPill.showPcts ? rolloHost.collapsedPresets : []
                 delegate: Rectangle {
-                    width: 24; height: 18; radius: 8
+                    width: 24; height: 18; radius: Math.min(9, Design.radiusChip)
                     color: Math.abs(StageCtrl.chatSnapRatio - modelData) < 0.04 ? Design.withAlpha(Design.accent, 0.22) : "transparent"
                     Text {
                         anchors.centerIn: parent; text: Math.round(modelData * 100)
@@ -334,19 +336,31 @@ Item {
         y: rolloHost.edge === "bottom" ? Math.round(rolloHost.height - height) : 0
         width: rolloHost.isHorizontalEdge ? rolloHost.width : Math.max(36, Math.round(rolloHost.width * ratio))
         height: rolloHost.isHorizontalEdge
-                ? Math.max(34, Math.min(rolloHost.height - 12,
+                ? Math.max(34, Math.min(rolloHost.height,
                     Math.max(Math.round(rolloHost.height * ratio), minSheetH)))
                 : rolloHost.height
         clip: true
 
-        Behavior on width { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on height { enabled: !rolloHost.gripDragging; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+        Behavior on width { enabled: !rolloHost.gripDragging; NumberAnimation { duration: Math.max(60, Math.round(140 * MxHardware.motionScale)); easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: !rolloHost.gripDragging; NumberAnimation { duration: Math.max(55, Math.round(110 * MxHardware.motionScale)); easing.type: Easing.OutCubic } }
 
-        radius: ratio >= 0.99 ? 0 : Design.radiusCard
-        opacity: (rolloHost.gripDragging && ratio < 0.16) ? Math.max(0.45, ratio / 0.16) : 1.0
-        color: Design.surface
-        border.width: rolloHost.windowDropHovered ? 2 : 1
+        radius: ratio >= 0.99 ? 0 : Design.radiusPanel
+        opacity: (MxHardware.tierIndex > 0 && rolloHost.gripDragging && ratio < 0.16) ? Math.max(0.45, ratio / 0.16) : 1.0
+        color: Design.hasBevel ? Design.surface : "transparent"
+        border.width: rolloHost.windowDropHovered ? 2 : (Design.hasBevel ? 1 : 0)
         border.color: rolloHost.windowDropHovered ? Design.emerald : Design.border
+
+        MxGlassPanel {
+            visible: !Design.hasBevel
+            anchors.fill: parent
+            blurSource: rolloHost.backdropBlurSource
+            cornerRadius: rolloSheet.radius // Abgeleitet von rolloSheet (Design.radiusWindow)
+            surfaceColor: Design.surface
+            baseOpacity: Math.max(0.84, Design.glassOpacity)
+            topRimColor: rolloHost.windowDropHovered ? Design.emerald : Design.topRimColor
+            bottomRimColor: rolloHost.windowDropHovered ? Design.emerald : Design.bottomRimColor
+            rimWidth: rolloHost.windowDropHovered ? 2 : Math.max(1, Design.borderWidth)
+        }
 
         // Fängt sämtliche Klicks & Mausräder im Rollo-Körper ab -> 0% Durchgreifen auf darunterliegende Fenster!
         MouseArea {
@@ -409,7 +423,7 @@ Item {
                 anchors.centerIn: parent
                 width: rolloGripBar.horiz ? (gripMa.containsMouse || rolloHost.gripDragging ? 64 : 44) : 4
                 height: rolloGripBar.horiz ? 4 : (gripMa.containsMouse || rolloHost.gripDragging ? 64 : 44)
-                radius: 2
+                radius: Math.min(2, Design.radiusTrack)
                 color: (gripMa.containsMouse || rolloHost.gripDragging)
                        ? Design.accent
                        : Design.withAlpha(Design.textMuted, 0.42)
@@ -466,13 +480,13 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
-                width: 24; height: 16; radius: 8
+                width: 24; height: 16; radius: Math.min(8, Design.radiusControl)
                 color: foldBtnMa.containsMouse ? Design.withAlpha(Design.accent, 0.22) : "transparent"
                 Text {
                     anchors.centerIn: parent
                     text: rolloHost.edge === "bottom" ? "▾" : "▴"
                     color: foldBtnMa.containsMouse ? Design.accent : Design.textMuted
-                    font.pixelSize: 11; font.bold: true
+                    font.pixelSize: 11; font.weight: Font.Medium
                 }
                 MouseArea {
                     id: foldBtnMa

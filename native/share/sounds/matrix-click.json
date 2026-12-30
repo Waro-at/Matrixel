@@ -1,0 +1,60 @@
+{
+  "name": "Matrix Click",
+  "events": {
+    "click": {
+      "wave": "soft-square",
+      "freqStart": 1480,
+      "freqEnd": 740,
+      "durationMs": 22,
+      "decay": 16,
+      "overtoneRatio": 3.0,
+      "overtoneMix": 0.16,
+      "noiseMix": 0.05,
+      "amp": 0.2
+    },
+    "send": {
+      "wave": "triangle",
+      "freqStart": 440,
+      "freqEnd": 1760,
+      "durationMs": 62,
+      "decay": 9,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.2,
+      "noiseMix": 0.03,
+      "amp": 0.24
+    },
+    "rollo": {
+      "wave": "triangle",
+      "freqStart": 330,
+      "freqEnd": 660,
+      "durationMs": 52,
+      "decay": 10,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.15,
+      "noiseMix": 0.02,
+      "amp": 0.2
+    },
+    "snap": {
+      "wave": "soft-square",
+      "freqStart": 1760,
+      "freqEnd": 880,
+      "durationMs": 26,
+      "decay": 14,
+      "overtoneRatio": 2.5,
+      "overtoneMix": 0.18,
+      "noiseMix": 0.04,
+      "amp": 0.22
+    },
+    "preview": {
+      "wave": "soft-square",
+      "freqStart": 880,
+      "freqEnd": 1760,
+      "durationMs": 85,
+      "decay": 8,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.22,
+      "noiseMix": 0.03,
+      "amp": 0.26
+    }
+  }
+}

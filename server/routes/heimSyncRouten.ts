@@ -100,7 +100,6 @@ export function registriereHeimSyncUndSkizzenRouten(app: Express): void {
   };
 
   registerClientEndpoints('/api/home-sync/v3');
-  registerClientEndpoints('/api/home-sync/v2');
 
   localBlockSyncDaemon.startBackgroundLoop();
 

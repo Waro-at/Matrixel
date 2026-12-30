@@ -100,8 +100,21 @@ export function useComposerSubmitHandlers({
   };
 
 
+  const handleUnlockAndSend = () => {
+    if (isGenerating || isNoAiMode) return;
+    const trimmed = input.trim();
+    if (trimmed || attachments.length > 0) {
+      handleSubmit();
+      return;
+    }
+    saveDraftText(conversationId, '');
+    saveDraftText(null, '');
+    onSend('🔓', [], { forceImage: false });
+  };
+
   return {
     handleSubmit,
+    handleUnlockAndSend,
     handleVisionSubmit,
     handleWorkbenchSubmit,
     handleKeyDown,

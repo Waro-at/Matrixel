@@ -57,8 +57,8 @@ export class MxLinuxUserContext {
       xdgConfigDir,
       xdgCacheDir,
       xdgRuntimeDir,
-      personalDbPath: path.join(xdgDataDir, 'matrixel-chats.sqlite'),
-      guestDbPath: path.join(xdgRuntimeDir, 'matrixel-chats-guest.sqlite'),
+      personalDbPath: path.join(xdgDataDir, 'matrixel-chats-web.sqlite'),
+      guestDbPath: path.join(xdgRuntimeDir, 'matrixel-chats-web-guest.sqlite'),
       personalMediaDir,
     };
   }

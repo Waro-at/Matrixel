@@ -2,18 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
+import ".."
 
-ColumnLayout {
-    property int activeColorSlot: 1
-    property bool savedTriosOpen: false
-
+Item {
     id: visRoot
-    spacing: 14
-
-    readonly property bool isNarrow: width < 520
+    implicitHeight: visMainCol.implicitHeight
 
     readonly property var accentSwatches: [
-        { hex: "",        name: "Original (Design-Werksfarbe)" },
+        { hex: "",        name: "Original (Paket-Farbe)" },
         { hex: "#10b981", name: "Smaragd" },
         { hex: "#0ea5e9", name: "Himmelblau" },
         { hex: "#2563eb", name: "Kobalt" },
@@ -23,201 +19,79 @@ ColumnLayout {
         { hex: "#f43f5e", name: "Koralle" },
         { hex: "#f97316", name: "Mandarine" },
         { hex: "#eab308", name: "Sonnengelb" },
-        { hex: "#65a30d", name: "Wiesengrün" },
         { hex: "#14b8a6", name: "Türkis" },
         { hex: "#b45309", name: "Warmes Holz" }
     ]
 
-    // 1. Erscheinungsbild, Original-Stimmung, Farbkugeln & 12 Design-Welten
+    MxNativeFileDialogOverlay {
+        id: localDesignPicker
+        property string targetKind: "pack"
+        property string fontRole: "all"
+        onFileChosen: function(filePath, kiLocked) {
+            if (localDesignPicker.targetKind === "wallpaper") {
+                Design.setCustomWallpaperFile(filePath, true);
+            } else if (localDesignPicker.targetKind === "font") {
+                FontRegistry.importUserFontFile(filePath, localDesignPicker.fontRole);
+            } else {
+                Design.importPackArchiveOrFolder(filePath);
+            }
+        }
+    }
+
+    ColumnLayout {
+        id: visMainCol
+        width: parent.width
+        spacing: 14
+
+    // ─── 1. DESIGN-PAKETE (.mxpack) & LICHTSTIMMUNG ───
     MxCard {
         Layout.fillWidth: true
         ColumnLayout {
             width: parent.width
             spacing: 12
 
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    text: "🎨 Design-Pakete (.mxpack) & Lichtstimmung"
+                    color: Design.text
+                    font.family: Design.fontSans
+                    font.pixelSize: Design.fontSizeTitle
+                    font.weight: Font.Medium
+                    wrapMode: Text.WordWrap
+                }
+                MxButton {
+                    label: "☀️ Hell"
+                    compact: true
+                    activeState: !Design.darkMode
+                    onClicked: Design.setDarkMode(false)
+                }
+                MxButton {
+                    label: "🌙 Dunkel"
+                    compact: true
+                    activeState: Design.darkMode
+                    onClicked: Design.setDarkMode(true)
+                }
+            }
+
             Text {
                 Layout.fillWidth: true
-                text: "🎨 Erscheinungsbild, Lieblingsfarbe & 12 Welten"
-                color: Design.text
+                text: "Aktiv: " + Design.activeIcon + " " + Design.activeName
+                      + "  ·  Stil: " + Design.surfaceStyle
+                      + "  ·  Radius: " + Design.radiusCard + " px"
+                      + "  ·  Klang: " + Design.soundProfile
+                      + "  ·  " + Design.hardwareSummary
+                color: Design.textMuted
                 font.family: Design.fontSans
-                font.pixelSize: 14
-                font.bold: true
+                font.pixelSize: Design.fontSizeCaption
                 wrapMode: Text.WordWrap
             }
 
-            // Lichtstimmung sauber darunter (inkl. "Original", damit Matrix echt dunkel-grün bleibt!)
-                        RowLayout {
-                Layout.fillWidth: true; spacing: 6
-                Repeater {
-                    model: [
-                        { idx: 0, label: "① Fläche", col: Design.bg },
-                        { idx: 1, label: "② Haupt-Akzent", col: Design.accent },
-                        { idx: 2, label: "③ Glanz-Akzent", col: Design.accent2 }
-                    ]
-                    delegate: Rectangle {
-                        height: 28; width: slotR.implicitWidth + 14; radius: 14
-                        color: visRoot.activeColorSlot === modelData.idx ? Design.accentSoft : Design.surfaceAlt
-                        border.width: visRoot.activeColorSlot === modelData.idx ? 2 : 1
-                        border.color: visRoot.activeColorSlot === modelData.idx ? Design.accent : Design.border
-                        RowLayout {
-                            id: slotR; anchors.centerIn: parent; spacing: 6
-                            Rectangle { width: 13; height: 13; radius: 7; color: modelData.col; border.width: 1; border.color: "#66ffffff" }
-                            Text { text: modelData.label; color: Design.textPrimary; font.pixelSize: 11; font.weight: Font.DemiBold }
-                        }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: visRoot.activeColorSlot = modelData.idx }
-                    }
-                }
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: trioSavedCol.implicitHeight + 14
-                radius: Design.radiusSm
-                color: Design.surfaceAlt; border.width: 1; border.color: Design.border
-                ColumnLayout {
-                    id: trioSavedCol; anchors.fill: parent; anchors.margins: 7; spacing: 6
-                    RowLayout {
-                        Layout.fillWidth: true; spacing: 6
-                        Rectangle {
-                            Layout.fillWidth: true; height: 28; color: "transparent"
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: (visRoot.savedTriosOpen ? "▾ " : "▸ ") + "🎨 Eigene Farb-Trios (" + Design.savedColorTrios.length + ")"
-                                color: Design.textPrimary; font.pixelSize: 12; font.weight: Font.DemiBold
-                            }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: visRoot.savedTriosOpen = !visRoot.savedTriosOpen }
-                        }
-                        MxInput { id: newTrioName; Layout.preferredWidth: 145; placeholderText: "Name vergeben…" }
-                        MxButton {
-                            label: "＋ Speichern"; variant: "soft"; compact: true
-                            onClicked: { Design.saveNamedColorTrio(newTrioName.text); newTrioName.text = ""; visRoot.savedTriosOpen = true }
-                        }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true; visible: visRoot.savedTriosOpen; spacing: 4
-                        Repeater {
-                            model: Design.savedColorTrios
-                            delegate: Rectangle {
-                                Layout.fillWidth: true; height: 32; radius: Design.radiusSm
-                                color: Design.cardBg; border.width: 1; border.color: Design.border
-                                RowLayout {
-                                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 6; spacing: 8
-                                    Row {
-                                        spacing: 3
-                                        Rectangle { width: 13; height: 13; radius: 7; color: modelData.surface; border.width: 1; border.color: "#66888888" }
-                                        Rectangle { width: 13; height: 13; radius: 7; color: modelData.accent; border.width: 1; border.color: "#66888888" }
-                                        Rectangle { width: 13; height: 13; radius: 7; color: modelData.accent2; border.width: 1; border.color: "#66888888" }
-                                    }
-                                    Text { Layout.fillWidth: true; text: modelData.name; color: Design.textPrimary; font.pixelSize: 12; elide: Text.ElideRight }
-                                    MxButton { label: "Wählen"; variant: "ghost"; compact: true; onClicked: Design.applySavedColorTrio(modelData.id) }
-                                    MxButton { label: "✕"; variant: "ghost"; compact: true; onClicked: Design.deleteSavedColorTrio(modelData.id) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-                Repeater {
-                    model: [
-                        { id: "original", label: "✨ Original-Stimmung" },
-                        { id: "light",    label: "☀️ Hell" },
-                        { id: "dark",     label: "🌙 Dunkel" },
-                        { id: "system",   label: "🖥️ System" }
-                    ]
-                    delegate: MxButton {
-                        compact: true
-                        variant: SettingsEngine.lightMood === modelData.id ? "primary" : "soft"
-                        label: modelData.label
-                        onClicked: {
-                            SettingsEngine.lightMood = modelData.id;
-                            if (modelData.id === "light") Design.isDark = false;
-                            else if (modelData.id === "dark") Design.isDark = true;
-                            else if (modelData.id === "original") {
-                                var pid = Design.packId;
-                                var darkPack = (pid === "matrix" || pid === "heavy-metal" || pid === "cosmos" || pid === "steampunk");
-                                Design.isDark = darkPack;
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Akzentfarben: Erste Kugel = "Original" mit klarem Label!
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 6
-
-                Text {
-                    text: Design.chameleonActive
-                          ? "Farbton: Eigene Wunschfarbe aktiv (Klick auf 'Original' stellt Werksfarbe wieder her)"
-                          : "Farbton: ✨ Original-Designfarbe aktiv"
-                    color: Design.textMuted
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Repeater {
-                        model: visRoot.accentSwatches
-                        delegate: Rectangle {
-                            readonly property bool isOrigBtn: modelData.hex === ""
-                            readonly property bool isCur: isOrigBtn
-                                ? !Design.chameleonActive
-                                : (Design.customAccentHex().toLowerCase() === String(modelData.hex).toLowerCase())
-
-                            height: 30
-                            width: isOrigBtn ? (origLbl.implicitWidth + 20) : 30
-                            radius: 15
-                            color: isOrigBtn ? Design.surfaceElevated : modelData.hex
-                            border.width: isCur ? 2.5 : 1
-                            border.color: isCur ? Design.accent : Design.border
-
-                            Text {
-                                id: origLbl
-                                visible: parent.isOrigBtn
-                                anchors.centerIn: parent
-                                text: "✨ Original"
-                                color: parent.isCur ? Design.accent : Design.text
-                                font.pixelSize: 11
-                                font.bold: parent.isCur
-                            }
-
-                            Rectangle {
-                                visible: !parent.isOrigBtn && parent.isCur
-                                anchors.centerIn: parent
-                                width: 8; height: 8; radius: 4
-                                color: "#ffffff"
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onContainsMouseChanged: {
-                                    if (containsMouse) Design.showGlobalTooltip(parent, modelData.name);
-                                    else Design.hideGlobalTooltip(parent);
-                                }
-                                onClicked: {
-                                    Design.setCustomAccentHex(modelData.hex);
-                                    SettingsEngine.recordExternalChange("Akzentfarbe: " + modelData.name);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Design-Welten: Dynamisch 1, 2 oder 3 Spalten je nach Fensterbreite (0 "Ate... / Kla..."-Abhacken!)
             GridLayout {
                 Layout.fillWidth: true
-                columns: visRoot.width < 390 ? 1 : (visRoot.width < 600 ? 2 : 3)
+                columns: visRoot.width < 430 ? 1 : (visRoot.width < 700 ? 2 : 3)
                 columnSpacing: 8
                 rowSpacing: 8
 
@@ -226,10 +100,10 @@ ColumnLayout {
                     delegate: Rectangle {
                         readonly property bool active: Design.activeId === modelData.id
                         Layout.fillWidth: true
-                        implicitHeight: 58
-                        radius: Math.min(16, Math.max(6, Design.radiusCard))
+                        implicitHeight: 76
+                        radius: Math.min(18, Math.max(0, Number(modelData.radiusCard !== undefined ? modelData.radiusCard : Design.radiusCard)))
                         color: active ? Design.activeItemBg : Design.surfaceElevated
-                        border.width: active ? 2 : 1
+                        border.width: active ? 2 : Math.max(1, Design.borderWidth)
                         border.color: active ? Design.accent : Design.cardBorder
 
                         RowLayout {
@@ -238,8 +112,8 @@ ColumnLayout {
                             spacing: 10
 
                             Rectangle {
-                                width: 34; height: 34
-                                radius: 10
+                                width: 46; height: 46
+                                radius: Math.min(12, Math.max(0, Number(modelData.radiusCard !== undefined ? modelData.radiusCard : Design.radiusCard))) // Katalog-Vorschau zeigt individuellen Paket-Radius aus manifest.json
                                 color: modelData.previewCard || Design.cardBg
                                 border.width: 1.5
                                 border.color: modelData.accent || Design.accent
@@ -247,8 +121,7 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     text: modelData.icon || "🎨"
                                     color: modelData.accent || Design.accent
-                                    font.pixelSize: 14
-                                    font.bold: true
+                                    font.pixelSize: 24
                                 }
                             }
 
@@ -257,33 +130,93 @@ ColumnLayout {
                                 spacing: 2
                                 Text {
                                     Layout.fillWidth: true
-                                    text: (modelData.emoji ? (modelData.emoji + " ") : "") + (modelData.label || modelData.id)
+                                    text: modelData.name || modelData.id
                                     color: Design.text
-                                    font.pixelSize: 12
-                                    font.bold: true
+                                    font.family: Design.fontSans
+                                    font.pixelSize: Design.fontSizeBody
+                                    font.weight: Font.Medium
                                     elide: Text.ElideRight
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: active ? "✓ Aktiv" : "Wählen"
-                                    color: active ? Design.accent : Design.textMuted
-                                    font.pixelSize: 10
+                                    text: modelData.subtitle || (modelData.surfaceStyle + " · " + modelData.radiusCard + " px")
+                                    color: Design.textMuted
+                                    font.family: Design.fontSans
+                                    font.pixelSize: Design.fontSizeMicro
                                     elide: Text.ElideRight
                                 }
+                            }
+
+                            MxButton {
+                                visible: Boolean(modelData.isUserPack) && !active
+                                label: "✕"
+                                variant: "ghost"
+                                compact: true
+                                tooltip: "Eigenes Design-Paket löschen"
+                                onClicked: Design.deleteUserPack(modelData.id)
                             }
                         }
 
                         MouseArea {
                             anchors.fill: parent
+                            anchors.rightMargin: Boolean(modelData.isUserPack) && !parent.active ? 36 : 0
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                Design.selectPack(modelData.id);
-                                if (SettingsEngine.lightMood === "original") {
-                                    var pid = String(modelData.id);
-                                    Design.isDark = (pid === "matrix" || pid === "heavy-metal" || pid === "cosmos" || pid === "steampunk");
-                                }
-                                SettingsEngine.recordExternalChange("Design-Welt: " + modelData.name);
-                            }
+                            onClicked: Design.setActiveId(modelData.id)
+                        }
+                    }
+                }
+            }
+
+            // Ruhige optionale Akzent-Farbkugeln + Bildfarben (kein Regler-Baukasten)
+            Flow {
+                Layout.fillWidth: true
+                spacing: 7
+
+                Repeater {
+                    model: visRoot.accentSwatches
+                    delegate: Rectangle {
+                        readonly property bool isOrig: modelData.hex === ""
+                        readonly property bool isCur: isOrig ? (Design.customAccentHex === "") : (Design.customAccentHex.toLowerCase() === modelData.hex.toLowerCase())
+                        height: 26
+                        width: isOrig ? (origTxt.implicitWidth + 16) : 26
+                        radius: isOrig ? Math.min(13, Design.radiusControl) : Math.min(13, Design.radiusIndicator)
+                        color: isOrig ? (isCur ? Design.activeItemBg : Design.surfaceElevated) : modelData.hex
+                        border.width: isCur ? 2 : 1
+                        border.color: isCur ? Design.accent : Design.cardBorder
+
+                        Text {
+                            id: origTxt
+                            visible: parent.isOrig
+                            anchors.centerIn: parent
+                            text: "✨ Original"
+                            color: parent.isCur ? Design.accent : Design.text
+                            font.family: Design.fontSans
+                            font.pixelSize: Design.fontSizeCaption
+                            font.weight: (parent.isCur) ? Font.Medium : Font.Normal
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onEntered: Design.showGlobalTooltip(parent, modelData.name)
+                            onExited: Design.hideGlobalTooltip(parent)
+                            onClicked: Design.setCustomAccentHex(modelData.hex)
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: Design.wallpaperSwatches
+                    delegate: Rectangle {
+                        width: 26; height: 26; radius: Math.min(13, Design.radiusIndicator)
+                        color: modelData
+                        border.width: Design.customAccentHex.toLowerCase() === String(modelData).toLowerCase() ? 2.5 : 1
+                        border.color: "#ffffff"
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Design.setCustomAccentHex(String(modelData))
                         }
                     }
                 }
@@ -291,7 +224,7 @@ ColumnLayout {
         }
     }
 
-    // 2. Schreibtisch-Hintergrund & Ecken (Text oben, Regler sauber mit MxSlider darunter!)
+    // ─── 2. KOMPILIERFREIER .MXPACK-AUSTAUSCH (RASPBERRY PI / GITHUB / DATEI / KI) ───
     MxCard {
         Layout.fillWidth: true
         ColumnLayout {
@@ -299,195 +232,262 @@ ColumnLayout {
             spacing: 10
 
             Text {
-                text: "🖼️ Schreibtisch-Hintergrund & Ecken"
+                Layout.fillWidth: true
+                text: "📦 Design-Pakete teilen & laden (ohne Kompilieren)"
                 color: Design.text
-                font.pixelSize: 14
-                font.bold: true
-            }
-
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-                Repeater {
-                    model: Design.currentWallpapers
-                    delegate: MxButton {
-                        compact: true
-                        variant: Design.activePatternId === modelData.id ? "primary" : "soft"
-                        label: modelData.name
-                        onClicked: Design.setWallpaperPreset(modelData.id)
-                    }
-                }
-            }
-
-            Text { text: "Hintergrund-Struktur:"; color: Design.textMuted; font.pixelSize: 12; font.bold: true }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-                Repeater {
-                    model: [
-                        { id: "none",     label: "Ohne" },
-                        { id: "paper",    label: "Papier" },
-                        { id: "linen",    label: "Leinen" },
-                        { id: "stripes",  label: "Sanfte Streifen" },
-                        { id: "stardust", label: "Sterne" },
-                        { id: "circuit",  label: "Platine" }
-                    ]
-                    delegate: MxButton {
-                        compact: true
-                        variant: Design.patternId === modelData.id ? "primary" : "soft"
-                        label: modelData.label
-                        onClicked: Design.patternId = modelData.id
-                    }
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-                Text {
-                    text: "Abdunkelung: " + Math.round(Design.wallpaperDim * 100) + " %"
-                    color: Design.text; font.pixelSize: 12
-                }
-                MxSlider {
-                    Layout.fillWidth: true
-                    from: 0; to: 80; stepSize: 1
-                    value: Math.round(Design.wallpaperDim * 100)
-                    onMoved: Design.wallpaperDim = value / 100.0
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-                Text {
-                    text: "Ecken-Rundung: " + (Design.cornerRadiusOverride < 0 ? (Design.radiusCard + " px (Original)") : (Design.cornerRadiusOverride + " px"))
-                    color: Design.text; font.pixelSize: 12
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    MxSlider {
-                        Layout.fillWidth: true
-                        from: 0; to: 28; stepSize: 1
-                        value: (Design.cornerRadiusOverride === undefined || Design.cornerRadiusOverride < 0) ? Number(Design.radiusCard || 12) : Number(Design.cornerRadiusOverride)
-                        onMoved: Design.cornerRadiusOverride = Math.round(value)
-                    }
-                    MxButton {
-                        visible: Design.cornerRadiusOverride >= 0
-                        compact: true; variant: "soft"; label: "↺ Original"
-                        onClicked: Design.cornerRadiusOverride = -1
-                    }
-                }
-            }
-        }
-    }
-
-    // 3. Mitwachsende Lebenswelt: EIGENE ZEILE PRO EINTRAG (Walters Wunsch: 0 Überlappung!)
-    MxCard {
-        Layout.fillWidth: true
-        ColumnLayout {
-            width: parent.width
-            spacing: 8
-
-            Text {
-                text: "🌍 Mitwachsende Matrixel-Lebenswelt"
-                color: Design.text
-                font.pixelSize: 14
-                font.bold: true
-            }
-
-            Repeater {
-                model: [
-                    { id: "kinder",        label: "🖍️ Kinder-Welt",                sub: "Große Symbole, geschützter Raum & spielerische Werkzeuge" },
-                    { id: "wohnzimmer",    label: "🏠 Wohnzimmer",                 sub: "Ruhige, aufgeräumte Alltagsoberfläche für die ganze Familie" },
-                    { id: "cockpit",       label: "🎛️ Cockpit / Profi",            sub: "Alle Diagnose-, Terminal-, Server- & Entwickler-Werkzeuge" },
-                    { id: "barrierefrei",  label: "🐯 Barrierefrei (Tigerente)",   sub: "Magnet-Einrastung, Verweil-Klick & 1-Taster-Unterstützung" }
-                ]
-                delegate: Rectangle {
-                    readonly property bool active: SettingsEngine.lifeWorld === modelData.id
-                    Layout.fillWidth: true
-                    implicitHeight: lwCol.implicitHeight + 16
-                    radius: Math.min(12, Design.radiusBtn)
-                    color: active ? Design.activeItemBg : Design.surfaceElevated
-                    border.width: active ? 2 : 1
-                    border.color: active ? Design.accent : Design.border
-
-                    RowLayout {
-                        anchors.fill: parent; anchors.margins: 10; spacing: 10
-                        ColumnLayout {
-                            id: lwCol
-                            Layout.fillWidth: true; spacing: 2
-                            Text { Layout.fillWidth: true; text: modelData.label; color: Design.text; font.pixelSize: 12; font.bold: true; wrapMode: Text.WordWrap }
-                            Text { Layout.fillWidth: true; text: modelData.sub; color: Design.textMuted; font.pixelSize: 11; wrapMode: Text.WordWrap }
-                        }
-                        Text { visible: active; text: "✓"; color: Design.accent; font.pixelSize: 15; font.bold: true }
-                    }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SettingsEngine.lifeWorld = modelData.id }
-                }
-            }
-        }
-    }
-
-    // 4. Oberflächen-Umfang & Kosten-Warner: Eigene saubere Zeile pro Option!
-    MxCard {
-        Layout.fillWidth: true
-        ColumnLayout {
-            width: parent.width
-            spacing: 8
-
-            Text {
-                Layout.fillWidth: true
-                text: "🔍 Oberflächen-Umfang & Kosten-Warner"
-                color: Design.text
-                font.pixelSize: 14
-                font.bold: true
+                font.family: Design.fontSans
+                font.pixelSize: Design.fontSizeTitle
+                font.weight: Font.Medium
                 wrapMode: Text.WordWrap
             }
 
-            Repeater {
-                model: [
-                    { simple: false, label: "🎛️ Volle Ausstattung",    sub: "Alle Werkzeuge, Leisten und Schnellschalter sichtbar" },
-                    { simple: true,  label: "🌿 Ruhiger Einfach-Modus", sub: "Reduziert auf das Wesentliche ohne Ablenkung" }
-                ]
-                delegate: Rectangle {
-                    readonly property bool active: SettingsEngine.simpleMode === modelData.simple
-                    Layout.fillWidth: true
-                    implicitHeight: smCol.implicitHeight + 14
-                    radius: Math.min(12, Design.radiusBtn)
-                    color: active ? Design.activeItemBg : Design.surfaceElevated
-                    border.width: active ? 2 : 1
-                    border.color: active ? Design.accent : Design.border
-                    RowLayout {
-                        anchors.fill: parent; anchors.margins: 10; spacing: 10
-                        ColumnLayout {
-                            id: smCol; Layout.fillWidth: true; spacing: 2
-                            Text { Layout.fillWidth: true; text: modelData.label; color: Design.text; font.pixelSize: 12; font.bold: true }
-                            Text { Layout.fillWidth: true; text: modelData.sub; color: Design.textMuted; font.pixelSize: 11; wrapMode: Text.WordWrap }
-                        }
-                        Text { visible: active; text: "✓"; color: Design.accent; font.pixelSize: 15; font.bold: true }
+            Text {
+                Layout.fillWidth: true
+                text: "Jedes Design ist ein offenes .mxpack-Paket (Farben, Geometrie, SVG-Muster, SVG-Icons, Klänge & Schriften). Tipp: Du kannst auch einfach im Chat einen Screenshot schicken, damit Matrixel daraus live ein neues Paket baut."
+                color: Design.textMuted
+                font.family: Design.fontSans
+                font.pixelSize: Design.fontSizeCaption
+                wrapMode: Text.WordWrap
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+
+                MxButton {
+                    label: "📦 1-Klick .mxtheme exportieren (ZIP)"
+                    variant: "primary"
+                    compact: true
+                    onClicked: Design.exportActiveTheme()
+                }
+                MxButton {
+                    label: "📤 .mxpack.tar.gz"
+                    variant: "soft"
+                    compact: true
+                    onClicked: Design.exportActivePackArchive()
+                }
+                MxButton {
+                    label: "📥 Paket-Datei importieren …"
+                    variant: "soft"
+                    compact: true
+                    onClicked: {
+                        localDesignPicker.targetKind = "pack";
+                        localDesignPicker.currentDir = "/home/matrixel/Downloads";
+                        localDesignPicker.openPicker("all");
                     }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SettingsEngine.simpleMode = modelData.simple }
+                }
+                MxButton {
+                    label: "🔄 Ordner neu einlesen"
+                    variant: "soft"
+                    compact: true
+                    onClicked: Design.reloadUserDesigns()
                 }
             }
 
-            MxCheckBox {
+            RowLayout {
                 Layout.fillWidth: true
-                checked: Boolean(SettingsEngine.warnArchiveTokens)
-                text: "📚 Archiv-Token-Warnhinweis über dem Eingabefeld anzeigen"
-                onToggled: function(c) { SettingsEngine.warnArchiveTokens = c; }
+                spacing: 8
+                MxInput {
+                    id: urlPackInput
+                    Layout.fillWidth: true
+                    placeholderText: "URL vom 1-TB-Pi oder GitHub (z. B. http://192.168.0.145:3000/downloads/designs/studio.mxpack.tar.gz)"
+                }
+                MxButton {
+                    label: "⬇️ Von URL installieren"
+                    variant: "secondary"
+                    compact: true
+                    enabledState: urlPackInput.text.trim().length > 6
+                    onClicked: Design.installPackFromUrl(urlPackInput.text)
+                }
             }
-            MxCheckBox {
+
+            RowLayout {
                 Layout.fillWidth: true
-                checked: Boolean(SettingsEngine.warnWebSearch)
-                text: "🌐 Web-Suche-Kostenhinweis über dem Eingabefeld anzeigen"
-                onToggled: function(c) { SettingsEngine.warnWebSearch = c; }
+                spacing: 8
+                MxInput {
+                    id: customSaveName
+                    Layout.fillWidth: true
+                    placeholderText: "Aktuelle Einstellung als eigenes Paket speichern (z. B. Romanas Atelier) …"
+                }
+                MxButton {
+                    label: "💾 Als eigenes Paket sichern"
+                    variant: "soft"
+                    compact: true
+                    onClicked: {
+                        Design.saveAsCustomDesign(customSaveName.text, "✨");
+                        customSaveName.text = "";
+                    }
+                }
             }
-            MxCheckBox {
+
+            Text {
+                visible: Design.packStatusMessage.length > 0
                 Layout.fillWidth: true
-                checked: Boolean(SettingsEngine.warnHighThinking)
-                text: "🧠 Hinweis bei hoher Denkstufe (Maximal/Hoch) anzeigen"
-                onToggled: function(c) { SettingsEngine.warnHighThinking = c; }
+                text: Design.packStatusMessage + "  (Speicherort: " + Design.userPacksDir + ")"
+                color: Design.accent
+                font.family: Design.fontSans
+                font.pixelSize: Design.fontSizeCaption
+                wrapMode: Text.WordWrap
             }
         }
     }
+
+    // ─── 2B. SÄULE 2: HINTERGRUND-MUSTER & 5-SCHICHTEN-TIEFENGLAS-VORSCHAU ───
+    MxCard {
+        Layout.fillWidth: true
+        ColumnLayout {
+            width: parent.width
+            spacing: 10
+
+            Text {
+                Layout.fillWidth: true
+                text: "🌌 Hintergrund-Muster & Tiefenglas-Bühne (" + MxHardware.tier + ")"
+                color: Design.text
+                font.family: Design.fontSans
+                font.pixelSize: Design.fontSizeTitle
+                font.weight: Font.Medium
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: Design.availablePatterns
+                    delegate: MxButton {
+                        label: modelData.name
+                        compact: true
+                        activeState: Design.activePatternId === modelData.id
+                        onClicked: Design.setActivePatternId(modelData.id)
+                    }
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+                height: 82
+                clip: true
+
+                MxCinemaBackdrop {
+                    id: previewBackdrop
+                    anchors.fill: parent
+                }
+
+                MxGlassPanel {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 36, 420)
+                    height: 52
+                    blurSource: previewBackdrop
+                    cornerRadius: Design.radiusCard
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 14
+                        spacing: 10
+                        Text { text: Design.activeIcon; font.pixelSize: 18 }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Text {
+                                Layout.fillWidth: true
+                                text: Design.activeName + " · Muster: " + Design.activePatternId
+                                color: Design.text
+                                font.family: Design.fontSans
+                                font.pixelSize: Design.fontSizeBody
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: MxHardware.summary
+                                color: Design.textMuted
+                                font.family: Design.fontSans
+                                font.pixelSize: Design.fontSizeMicro
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ─── 2C. SÄULE 3: TYPOGRAFIE-PAKET, EIGENE SCHRIFTEN & ZOOM (85%–130%) ───
+    AussehenTypographyCard {
+        onRequestFontFilePicker: function(role) {
+            localDesignPicker.targetKind = "font";
+            localDesignPicker.fontRole = role;
+            localDesignPicker.currentDir = "/home/matrixel/Downloads";
+            localDesignPicker.openPicker("all");
+        }
+    }
+
+    // ─── 3. SÄULE 4: ICON-PAKETE, KLANG, .MXTHEME & HINTERGRUNDBILD ───
+    AussehenIconsThemeCard {
+        onRequestThemeFilePicker: {
+            localDesignPicker.targetKind = "pack";
+            localDesignPicker.currentDir = "/home/matrixel/Downloads";
+            localDesignPicker.openPicker("all");
+        }
+        onRequestWallpaperFilePicker: {
+            localDesignPicker.targetKind = "wallpaper";
+            localDesignPicker.openPicker("images");
+        }
+    }
+
+    // ─── 4. LEBENSWELT & RUHIGER UMFANG ───
+    MxCard {
+        Layout.fillWidth: true
+        ColumnLayout {
+            width: parent.width
+            spacing: 8
+
+            Text {
+                Layout.fillWidth: true
+                text: "🌱 Lebenswelt & Oberflächen-Ruhe"
+                color: Design.text
+                font.family: Design.fontSans
+                font.pixelSize: Design.fontSizeTitle
+                font.weight: Font.Medium
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                Repeater {
+                    model: [
+                        { id: "wohnzimmer",    label: "🏠 Wohnzimmer & Familie" },
+                        { id: "kinder",        label: "🧸 Kinder-Welt" },
+                        { id: "cockpit",       label: "🛠️ Profi-Werkbank" },
+                        { id: "barrierefrei",  label: "🤝 Barrierefrei" }
+                    ]
+                    delegate: MxButton {
+                        label: modelData.label
+                        compact: true
+                        activeState: SettingsEngine.lifeWorld === modelData.id
+                        onClicked: SettingsEngine.lifeWorld = modelData.id
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                MxButton {
+                    label: "🎛️ Volle Ausstattung"
+                    compact: true
+                    activeState: !SettingsEngine.simpleMode
+                    onClicked: SettingsEngine.simpleMode = false
+                }
+                MxButton {
+                    label: "🌿 Ruhiger Einfach-Modus"
+                    compact: true
+                    activeState: Boolean(SettingsEngine.simpleMode)
+                    onClicked: SettingsEngine.simpleMode = true
+                }
+                Item { Layout.fillWidth: true }
+            }
+        }
+    }
+}
 }

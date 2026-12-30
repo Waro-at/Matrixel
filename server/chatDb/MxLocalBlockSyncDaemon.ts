@@ -152,6 +152,18 @@ export class MxLocalBlockSyncDaemon {
       .replace(/[^a-z0-9_-]+/g, '');
     if (configuredUid) return configuredUid;
 
+    const osUsers = this.readJsonSafe<{ activeUserId?: string }>(
+      path.join(this.systemDir(), 'os-users.json'),
+      {}
+    );
+    const osActiveUid = String(osUsers.activeUserId || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '');
+    if (osActiveUid && osActiveUid !== 'gast' && osActiveUid !== 'guest') {
+      return osActiveUid;
+    }
+
     try {
       const router = getScopedChatRouter();
       const chatOwner = router.personalStore.db

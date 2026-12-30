@@ -1,4 +1,5 @@
 import type { Attachment, ChatMessage, Conversation } from '../types/chat';
+import { defaultAndroidCoreVaultClient } from './MxAndroidCoreVaultClient';
 function getLocalServerAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "X-Requested-With": "Matrixel" };
   try {
@@ -40,6 +41,13 @@ function computeChatSig(c: Record<string, unknown>): string {
   return [
     msgs.length,
     c.updatedAt ?? 0,
+    c.title ?? '',
+    c.pinned ? 1 : 0,
+    c.archived ? 1 : 0,
+    c.category ?? '',
+    c.chatUserName ?? '',
+    c.chatUserAvatar ?? '',
+    c.isTrashChat ? 1 : 0,
     last?.id ?? '',
     typeof last?.content === 'string' ? last.content.length : 0,
     prev?.id ?? '',
@@ -384,8 +392,34 @@ export async function loadStateFromLocalVault(): Promise<LocalVaultState | null>
     preferredActive = window.localStorage.getItem('matrixel_last_active_chat_id_v1') || '';
   } catch {}
 
-  // 1) PC Server Vault v2
-  try {
+  // 0) Android C++20 libmx_core JNI SQLite-Tresor
+  if (defaultAndroidCoreVaultClient.istAktiv()) {
+    serverVaultV2Available = false;
+    const androidCat = await defaultAndroidCoreVaultClient.leseKatalog();
+    if (androidCat && androidCat.conversations.length > 0) {
+      const targetId = preferredActive || androidCat.activeConvId || androidCat.conversations[0]?.id || null;
+      const activeFull = targetId ? await defaultAndroidCoreVaultClient.leseEinzelnenChat(targetId, 80) : null;
+      const conversations = androidCat.conversations.map((cat) => {
+        knownVaultChatIds.add(cat.id);
+        if (targetId && cat.id === targetId && activeFull) {
+          const fullConv = { ...cat, ...activeFull, _messagesLoaded: true };
+          savedChatSignatures.set(cat.id, computeChatSig(fullConv as unknown as Record<string, unknown>));
+          return fullConv;
+        }
+        const stubConv = { ...cat, messages: [], _messagesLoaded: false };
+        savedChatSignatures.set(cat.id, computeChatSig(stubConv as unknown as Record<string, unknown>));
+        return stubConv;
+      });
+      return {
+        savedAt: androidCat.savedAt,
+        activeConvId: androidCat.activeConvId ?? targetId,
+        conversations,
+      };
+    }
+  }
+
+  // 1) PC Server Vault v2 (nicht auf nativem Android aufrufen)
+  if (serverVaultV2Available !== false) try {
     const q = preferredActive ? `?activeId=${encodeURIComponent(preferredActive)}` : '';
     const res = await fetch(`/api/local-vault/v2/index${q}`, {
       method: 'GET',
@@ -495,6 +529,15 @@ export async function loadStateFromLocalVault(): Promise<LocalVaultState | null>
  */
 export async function loadSingleChatFromVault(convId: string): Promise<Conversation | null> {
   if (!convId || convId === '__new__') return null;
+  if (defaultAndroidCoreVaultClient.istAktiv()) {
+    const conv = await defaultAndroidCoreVaultClient.leseEinzelnenChat(convId, 120);
+    if (conv) {
+      const full = { ...conv, _messagesLoaded: true };
+      savedChatSignatures.set(convId, computeChatSig(full as unknown as Record<string, unknown>));
+      knownVaultChatIds.add(convId);
+      return full;
+    }
+  }
   if (serverVaultV2Available !== false) {
     try {
       const res = await fetch(`/api/local-vault/v2/chat/${encodeURIComponent(convId)}`, {
@@ -540,6 +583,10 @@ export async function loadSingleChatFromVault(convId: string): Promise<Conversat
 export async function searchVaultOfflineChats(query: string): Promise<string[]> {
   const q = query.trim().toLowerCase();
   if (q.length < 2) return [];
+  if (defaultAndroidCoreVaultClient.istAktiv()) {
+    const r = await defaultAndroidCoreVaultClient.sucheChats(q);
+    return r.matchingIds;
+  }
   if (serverVaultV2Available !== false) {
     try {
       const res = await fetch(`/api/local-vault/v2/search?q=${encodeURIComponent(q)}`, {
@@ -592,6 +639,38 @@ function enqueueVaultFlush(snap: LocalVaultState): Promise<void> {
 async function flushDiffToVault(state: LocalVaultState): Promise<void> {
   const convs = Array.isArray(state.conversations) ? (state.conversations as Conversation[]) : [];
   const currentIds = new Set(convs.map((c) => c.id));
+  if (defaultAndroidCoreVaultClient.istAktiv()) {
+    const deletedIds: string[] = [];
+    for (const oldId of Array.from(knownVaultChatIds)) {
+      if (!currentIds.has(oldId) && convs.length > 0) {
+        knownVaultChatIds.delete(oldId);
+        savedChatSignatures.delete(oldId);
+        deletedIds.push(oldId);
+      }
+    }
+    const dirtyConvs: Conversation[] = [];
+    for (const rawConv of convs) {
+      if (!rawConv?.id) continue;
+      const candidate =
+        rawConv._messagesLoaded === false
+          ? ({ ...rawConv, messages: [], _messagesLoaded: false } as Conversation)
+          : rawConv;
+      const sig = computeChatSig(candidate as unknown as Record<string, unknown>);
+      if (savedChatSignatures.get(candidate.id) !== sig) {
+        savedChatSignatures.set(candidate.id, sig);
+        knownVaultChatIds.add(candidate.id);
+        dirtyConvs.push(candidate);
+      }
+    }
+    if (deletedIds.length > 0 || dirtyConvs.length > 0) {
+      await defaultAndroidCoreVaultClient.schreibeDiff({
+        conversations: dirtyConvs,
+        deletedIds,
+        activeConvId: state.activeConvId,
+      });
+    }
+    return;
+  }
 
   // 1) Gelöschte Chats entfernen
   for (const oldId of Array.from(knownVaultChatIds)) {
@@ -908,6 +987,10 @@ export async function searchVaultOfflineDetailed(
 ): Promise<Record<string, Array<{ msgId: string; msgIndex: number; role: string; snippet: string }>>> {
   const q = query.trim().toLowerCase();
   if (q.length < 2) return {};
+  if (defaultAndroidCoreVaultClient.istAktiv()) {
+    const r = await defaultAndroidCoreVaultClient.sucheChats(q);
+    return r.hitsByChat;
+  }
   let candidateIds: string[] = [];
   if (serverVaultV2Available !== false) {
     try {

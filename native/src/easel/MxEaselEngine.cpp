@@ -1,3 +1,4 @@
+#include "MxSqlite3Api.hpp"
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QStandardPaths>
@@ -29,6 +30,21 @@ QImage MxEaselMediaImageProvider::requestImage(const QString& id, QSize* size, c
     if (qIdx >= 0) cleanId = cleanId.left(qIdx);
     if (cleanId.startsWith(QLatin1String("file://"))) cleanId = QUrl(cleanId).toLocalFile();
 
+    if (cleanId.startsWith(QLatin1String("/avatars/")) || cleanId.startsWith(QLatin1String("avatars/"))) {
+        const QString rel = cleanId.startsWith(QLatin1Char('/')) ? cleanId.mid(1) : cleanId;
+        const QStringList roots = {
+            QDir::currentPath() + QStringLiteral("/public/"),
+            QDir::homePath() + QStringLiteral("/Matrixel/public/"),
+            QDir::homePath() + QStringLiteral("/.local/share/matrixel/")
+        };
+        for (const QString& r : roots) {
+            if (QFile::exists(r + rel)) {
+                cleanId = r + rel;
+                break;
+            }
+        }
+    }
+
     const QString mediaBin = QDir::homePath() + QStringLiteral("/Matrixel-Tresor/local-vault/v2/media/") + cleanId + QStringLiteral(".bin");
     QImage img;
     if (QFile::exists(mediaBin)) {
@@ -43,23 +59,19 @@ QImage MxEaselMediaImageProvider::requestImage(const QString& id, QSize* size, c
         const QString dbFile = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
             + QStringLiteral("/matrixel/matrixel-chats.sqlite");
         if (QFile::exists(dbFile)) {
-            const QString conn = QStringLiteral("mx-img-prov");
-            {
-                QSqlDatabase db = QSqlDatabase::contains(conn) ? QSqlDatabase::database(conn) : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
-                if (!db.isOpen()) { db.setDatabaseName(dbFile); db.open(); }
-                if (db.isOpen()) {
-                    QSqlQuery mq(db);
-                    mq.prepare(QStringLiteral("SELECT data_b64, rel_path FROM media_attachments WHERE attachment_id = ? LIMIT 1;"));
-                    mq.addBindValue(cleanId);
-                    if (mq.exec() && mq.next()) {
-                        const QString rp = mq.value(1).toString().trimmed();
-                        if (!rp.isEmpty() && QFile::exists(rp)) img.load(rp);
-                        if (img.isNull()) {
-                            QString b64 = mq.value(0).toString().trimmed();
-                            const int cm = b64.indexOf(QLatin1Char(','));
-                            if (cm >= 0) b64 = b64.mid(cm + 1);
-                            img.loadFromData(QByteArray::fromBase64(b64.toUtf8()));
-                        }
+            mx::core::MxSqlDb coreDb;
+            if (coreDb.open(dbFile.toStdString())) {
+                auto st = coreDb.prepare("SELECT data_b64, rel_path FROM media_attachments WHERE attachment_id = ?1 LIMIT 1;");
+                const QByteArray cleanU8 = cleanId.toUtf8();
+                st.bindText(1, std::string_view(cleanU8.constData(), static_cast<size_t>(cleanU8.size())));
+                if (st.stepRow()) {
+                    const QString rp = QString::fromStdString(st.colText(1)).trimmed();
+                    if (!rp.isEmpty() && QFile::exists(rp)) img.load(rp);
+                    if (img.isNull()) {
+                        QString b64 = QString::fromStdString(st.colText(0)).trimmed();
+                        const int cm = b64.indexOf(QLatin1Char(','));
+                        if (cm >= 0) b64 = b64.mid(cm + 1);
+                        img.loadFromData(QByteArray::fromBase64(b64.toUtf8()));
                     }
                 }
             }

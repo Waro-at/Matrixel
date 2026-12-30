@@ -42,6 +42,8 @@ void IMxStreamProvider::postHttpsSseIpv4First(
     const QUrl& url,
     const std::vector<std::pair<QByteArray, QByteArray>>& extraHeaders,
     const QByteArray& jsonBody) {
+    m_pendingWriteBuf.clear();
+    m_pendingWriteOffset = 0;
     m_lineBuffer.clear();
     m_errorSample.clear();
     m_rawSockBuf.clear();
@@ -81,10 +83,30 @@ void IMxStreamProvider::postHttpsSseIpv4First(
         attachReplyHandlers(m_net->post(netReq, jsonBody));
     };
 
-    connect(timer, &QTimer::timeout, this, fallbackToQnam);
-    timer->start(3500);
+    connect(timer, &QTimer::timeout, this, [this, sock, fallbackToQnam]() {
+        // Nur abbrechen, wenn der TCP/TLS-Handshake haengt – NIEMALS mitten im Upload!
+        if (sock && (sock->isEncrypted() || sock->state() == QAbstractSocket::ConnectedState)) return;
+        fallbackToQnam();
+    });
+    timer->start(4500);
 
-    connect(sock, &QSslSocket::encrypted, this, [this, sock, url, extraHeaders, jsonBody]() {
+    auto pumpUploadChunks = [this, sock]() {
+        if (!sock || !sock->isEncrypted()) return;
+        constexpr qint64 kChunk = 65536;
+        while (m_pendingWriteOffset < m_pendingWriteBuf.size() && sock->bytesToWrite() < 262144) {
+            const qint64 n = std::min<qint64>(kChunk, m_pendingWriteBuf.size() - m_pendingWriteOffset);
+            const qint64 w = sock->write(m_pendingWriteBuf.constData() + m_pendingWriteOffset, n);
+            if (w <= 0) break;
+            m_pendingWriteOffset += w;
+        }
+        if (m_pendingWriteOffset >= m_pendingWriteBuf.size() && !m_pendingWriteBuf.isEmpty()) {
+            m_pendingWriteBuf.clear();
+            m_pendingWriteOffset = 0;
+        }
+    };
+    connect(sock, &QIODevice::bytesWritten, this, [pumpUploadChunks](qint64) { pumpUploadChunks(); });
+
+    connect(sock, &QSslSocket::encrypted, this, [this, sock, url, extraHeaders, jsonBody, pumpUploadChunks]() {
         if (m_ipv4Timer) { m_ipv4Timer->stop(); m_ipv4Timer->deleteLater(); m_ipv4Timer = nullptr; }
         QByteArray path = url.path(QUrl::FullyEncoded).toUtf8();
         if (path.isEmpty()) path = "/";
@@ -100,9 +122,11 @@ void IMxStreamProvider::postHttpsSseIpv4First(
             reqBytes += kv.first + ": " + kv.second + "\r\n";
         }
         reqBytes += "\r\n";
-        sock->write(reqBytes);
-        sock->write(jsonBody);
-        sock->flush();
+        m_pendingWriteBuf.reserve(reqBytes.size() + jsonBody.size());
+        m_pendingWriteBuf = reqBytes;
+        m_pendingWriteBuf.append(jsonBody);
+        m_pendingWriteOffset = 0;
+        pumpUploadChunks();
     });
 
     auto drainPayloadLines = [this](bool flushRemainder) {
@@ -317,21 +341,25 @@ void MxOllamaStreamProvider::startStream(const StreamTurnRequest& req) {
     msgs.append(sysObj);
 
     const int n = static_cast<int>(req.history.size());
-    for (int i = std::max(0, n - 18); i < n; ++i) {
+    for (int i = 0; i < n; ++i) {
         const auto& hRow = req.history[static_cast<std::size_t>(i)];
         if (hRow.role != QLatin1String("user") && hRow.role != QLatin1String("assistant")) continue;
         if (hRow.content.trimmed().isEmpty() && i < n - 1) continue;
         QJsonObject o;
         o.insert(QStringLiteral("role"), hRow.role);
         o.insert(QStringLiteral("content"), hRow.content);
-        if (i == n - 1 && (!req.visionItems.empty() || (!req.visionItems.empty() || !req.visionBase64.isEmpty()))) {
+        if (i == n - 1 && (!req.visionItems.empty() || !req.visionBase64.isEmpty())) {
             QJsonArray imgs;
             if (!req.visionItems.empty()) {
-                for (const auto& vi : req.visionItems) if (!vi.base64Data.isEmpty()) imgs.append(QString::fromLatin1(vi.base64Data));
-            } else {
+                for (const auto& vi : req.visionItems) {
+                    if (!vi.base64Data.isEmpty() && (vi.mimeType.isEmpty() || vi.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive))) {
+                        imgs.append(QString::fromLatin1(vi.base64Data));
+                    }
+                }
+            } else if (req.visionMimeType.isEmpty() || req.visionMimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)) {
                 imgs.append(QString::fromLatin1(req.visionBase64));
             }
-            o.insert(QStringLiteral("images"), imgs);
+            if (!imgs.isEmpty()) o.insert(QStringLiteral("images"), imgs);
         }
         msgs.append(o);
     }
@@ -339,6 +367,7 @@ void MxOllamaStreamProvider::startStream(const StreamTurnRequest& req) {
     QJsonObject payload;
     payload.insert(QStringLiteral("model"), req.model.rawModelId);
     payload.insert(QStringLiteral("stream"), true);
+    if (req.model.supportsThinking) payload.insert(QStringLiteral("think"), req.thinkingDepth != QLatin1String("off"));
     payload.insert(QStringLiteral("messages"), msgs);
 
     QNetworkRequest netReq(QUrl(QStringLiteral("http://127.0.0.1:11434/api/chat")));
@@ -378,7 +407,7 @@ QString sanitizeHistoryTextForProvider(const QString& raw, bool isAssistant) {
     if (!isAssistant) return raw.trimmed();
     QString s = raw;
     static const QRegularExpression reStrip(
-        QStringLiteral("<(?:think|thinking_ampel|board_receipt|board_action|memory_db_action|os_action|personal_os_action|recall_archive)>[\\s\\S]*?</(?:think|thinking_ampel|board_receipt|board_action|memory_db_action|os_action|personal_os_action|recall_archive)>"));
+        QStringLiteral("<(?:think|thinking_ampel|board_receipt|board_action|memory_db_action|os_action|personal_os_action|design_action|recall_archive)>[\\s\\S]*?</(?:think|thinking_ampel|board_receipt|board_action|memory_db_action|os_action|personal_os_action|design_action|recall_archive)>"));
     s.remove(reStrip);
     return s.trimmed();
 }
@@ -400,7 +429,7 @@ void MxGeminiStreamProvider::startStream(const StreamTurnRequest& req) {
     };
 
     const int n = static_cast<int>(req.history.size());
-    for (int i = std::max(0, n - 22); i < n; ++i) {
+    for (int i = 0; i < n; ++i) {
         const auto& row = req.history[static_cast<std::size_t>(i)];
         if (row.role != QLatin1String("user") && row.role != QLatin1String("assistant")) continue;
         const bool hasVis = (i == n - 1 && row.role == QStringLiteral("user") && (!req.visionItems.empty() || !req.visionBase64.isEmpty()));
@@ -465,7 +494,29 @@ void MxGeminiStreamProvider::startStream(const StreamTurnRequest& req) {
 
     if (req.model.supportsThinking || req.model.rawModelId.contains(QLatin1String("gemini"), Qt::CaseInsensitive)) {
         QJsonObject thinkCfg;
-        thinkCfg.insert(QStringLiteral("includeThoughts"), true);
+        const QString td = req.thinkingDepth.trimmed().toLower();
+        const bool isGem3 = req.model.rawModelId.contains(QLatin1String("gemini-3"), Qt::CaseInsensitive);
+        if (td == QLatin1String("off")) {
+            thinkCfg.insert(QStringLiteral("includeThoughts"), false);
+            if (!isGem3) thinkCfg.insert(QStringLiteral("thinkingBudget"), 0);
+        } else {
+            thinkCfg.insert(QStringLiteral("includeThoughts"), true);
+            if (isGem3) {
+                const QString gLevel = (td == QLatin1String("minimal")) ? QStringLiteral("MINIMAL")
+                                     : (td == QLatin1String("low"))     ? QStringLiteral("LOW")
+                                     : (td == QLatin1String("medium"))  ? QStringLiteral("MEDIUM")
+                                                                        : QStringLiteral("HIGH");
+                thinkCfg.insert(QStringLiteral("thinkingLevel"), gLevel);
+            } else {
+                const int budget = (td == QLatin1String("minimal")) ? 1024
+                                 : (td == QLatin1String("low"))     ? 4096
+                                 : (td == QLatin1String("medium"))  ? 8192
+                                 : (td == QLatin1String("high"))    ? 16384
+                                 : (td == QLatin1String("max"))     ? 24576
+                                                                    : 8192;
+                thinkCfg.insert(QStringLiteral("thinkingBudget"), budget);
+            }
+        }
         QJsonObject genCfg;
         genCfg.insert(QStringLiteral("thinkingConfig"), thinkCfg);
         payload.insert(QStringLiteral("generationConfig"), genCfg);
@@ -491,7 +542,8 @@ void MxGeminiStreamProvider::parseLine(const QByteArray& line) {
     if (!uMeta.isEmpty()) {
         emit usageReceived(uMeta.value(QStringLiteral("promptTokenCount")).toInt(),
                            uMeta.value(QStringLiteral("candidatesTokenCount")).toInt()
-                           + uMeta.value(QStringLiteral("thoughtsTokenCount")).toInt());
+                           + uMeta.value(QStringLiteral("thoughtsTokenCount")).toInt(),
+                           uMeta.value(QStringLiteral("cachedContentTokenCount")).toInt());
     }
     const QJsonArray cands = root.value(QStringLiteral("candidates")).toArray();
     if (cands.isEmpty()) return;

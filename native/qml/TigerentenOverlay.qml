@@ -45,10 +45,11 @@ Item {
     }
 
     // GPU-Verweil-Klick-Zielring
-    Rectangle {
+    MxSurface {
+        allowCustomRadius: true; customRadius: 24
         visible: VoiceTig.dwellClickEnabled && tigRoot.dwellProgress > 0.12 && tigRoot.dwellProgress < 1.0
         x: tigRoot.dwellX - 24; y: tigRoot.dwellY - 24
-        width: 48; height: 48; radius: 24
+        width: 48; height: 48
         color: "transparent"
         border.width: 4
         border.color: Design.warningFg
@@ -72,7 +73,7 @@ Item {
                 Layout.fillWidth: true; spacing: 8
                 Text {
                     text: "🐯🦆❤️ Tigerenten-Hilfe & Meine Stimme (Freie Lebenshilfe-Edition)"
-                    color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true
+                    color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true
                 }
                 Repeater {
                     model: [

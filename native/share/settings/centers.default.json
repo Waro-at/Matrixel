@@ -136,7 +136,7 @@
       "hex": "0x01",
       "icon": "👤",
       "title": "Mein Konto, E2EE & PIN",
-      "sub": "Identität, 2-Schlüssel-Tresor & Auto-Sperre",
+      "sub": "Identität, Persönlicher E2EE-Tresor & Auto-Sperre",
       "keywords": "konto profil avatar pin passwort e2ee schluessel sperre"
     },
     {
@@ -145,7 +145,7 @@
       "group": "HAUS & LINUX-OS",
       "hex": "0x04",
       "icon": "👥",
-      "title": "Benutzer & Linux-Räume",
+      "title": "Benutzer & Konten",
       "sub": "Admin, Mitglied, Kind, Gast & chmod 0700",
       "keywords": "benutzer familie gast kind chmod 0700 gemeinsam privat"
     },

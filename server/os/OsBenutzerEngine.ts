@@ -12,7 +12,6 @@ export interface OsBenutzerProfil {
   emoji: string;
   rolle: OsBenutzerRolle;
   pinHash?: string;
-  standardRaum: 'mein-raum' | 'gemeinsam';
   erstelltAm: number;
 }
 
@@ -54,7 +53,6 @@ export class OsBenutzerEngine {
           name: 'Walter',
           emoji: '🦊',
           rolle: 'admin',
-          standardRaum: 'mein-raum',
           erstelltAm: jetzt,
         },
         {
@@ -62,7 +60,6 @@ export class OsBenutzerEngine {
           name: 'Romana',
           emoji: '🌸',
           rolle: 'admin',
-          standardRaum: 'mein-raum',
           erstelltAm: jetzt,
         },
         {
@@ -70,7 +67,6 @@ export class OsBenutzerEngine {
           name: 'Kind / Junior',
           emoji: '🌱',
           rolle: 'kind',
-          standardRaum: 'mein-raum',
           erstelltAm: jetzt,
         },
         {
@@ -78,7 +74,6 @@ export class OsBenutzerEngine {
           name: 'Gast',
           emoji: '👋',
           rolle: 'gast',
-          standardRaum: 'gemeinsam',
           erstelltAm: jetzt,
         },
       ],
@@ -251,7 +246,6 @@ export class OsBenutzerEngine {
         name: b.name,
         emoji: b.emoji,
         rolle: b.rolle,
-        standardRaum: b.standardRaum,
         pinGesetzt: Boolean(b.pinHash),
         linuxPfad: this.sichereLinuxOrdnerFuerBenutzer(b.id),
         linuxModus: '0700 (Privat isoliert)',
@@ -279,7 +273,6 @@ export class OsBenutzerEngine {
     name: string;
     emoji: string;
     rolle: OsBenutzerRolle;
-    standardRaum?: 'mein-raum' | 'gemeinsam';
     neuePin?: string | null;
   }): { ok: boolean; fehler?: string; benutzerId?: string } {
     const sp = this.ladeSpeicher();
@@ -314,7 +307,6 @@ export class OsBenutzerEngine {
       name: sauberName,
       emoji: (eingabe.emoji || '👤').trim().slice(0, 4),
       rolle: eingabe.rolle,
-      standardRaum: eingabe.standardRaum || 'mein-raum',
       pinHash,
       erstelltAm: idx >= 0 ? sp.benutzer[idx].erstelltAm : Date.now(),
     };

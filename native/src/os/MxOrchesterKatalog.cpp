@@ -209,6 +209,20 @@ QString MxOrchesterKatalog::resolveEffectiveModel(const PultSpec& spec) const {
     return m_ai ? m_ai->activeModelId() : QString();
 }
 
+QString MxOrchesterKatalog::effectiveModelForPult(const QString& pultId) const {
+    for (const PultSpec& s : m_specs) {
+        if (s.id == pultId) return resolveEffectiveModel(s);
+    }
+    for (const PultSpec& s : m_specs) {
+        if (s.id == QLatin1String("hb.gedaechtnis")) return resolveEffectiveModel(s);
+    }
+    return m_ai ? m_ai->activeModelId() : QString();
+}
+
+QString MxOrchesterKatalog::effectiveLabelForPult(const QString& pultId) const {
+    return formatModelLabel(effectiveModelForPult(pultId));
+}
+
 QString MxOrchesterKatalog::formatModelLabel(const QString& fullId) const {
     if (fullId.isEmpty()) return QStringLiteral("Standard-KI");
     if (m_ai && m_ai->catalog()) {

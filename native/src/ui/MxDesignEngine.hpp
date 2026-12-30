@@ -1,14 +1,23 @@
 #pragma once
 
 #include "ui/MxDesignTokens.hpp"
+#include "ui/MxHardwareProfile.hpp"
+
 #include <QColor>
 #include <QFileSystemWatcher>
 #include <QHash>
+#include <QSet>
+#include <QTimer>
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
 
 namespace mx {
+
+class MxSqliteVault;
+class MxSoundEngine;
+class MxFontRegistry;
+class MxIconRegistry;
 
 struct PerThemeBackdropState {
     QString presetId;
@@ -19,30 +28,87 @@ struct PerThemeBackdropState {
     int customRadius {-1};
     QString patternId;
     qreal patternOpacity {-1.0};
+    QString iconSetOverride;
+    QString soundPackOverride;
 };
 
 class MxDesignEngine : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString activeId READ activeId WRITE setActiveId NOTIFY themeChanged)
+    Q_PROPERTY(QString packId READ activeId WRITE setActiveId NOTIFY themeChanged)
     Q_PROPERTY(QString activeName READ activeName NOTIFY themeChanged)
+    Q_PROPERTY(QString activeSubtitle READ activeSubtitle NOTIFY themeChanged)
     Q_PROPERTY(QString activeIcon READ activeIcon NOTIFY themeChanged)
+    Q_PROPERTY(QString defaultMood READ defaultMood NOTIFY themeChanged)
+    Q_PROPERTY(QString surfaceStyle READ surfaceStyle NOTIFY themeChanged)
+    Q_PROPERTY(QString iconSetId READ iconSetId WRITE setActiveIconSetId NOTIFY themeChanged)
+    Q_PROPERTY(QString soundProfile READ soundProfile NOTIFY themeChanged)
+    Q_PROPERTY(QString soundPack READ soundPack WRITE setActiveSoundPack NOTIFY themeChanged)
     Q_PROPERTY(bool darkMode READ darkMode WRITE setDarkMode NOTIFY themeChanged)
+    Q_PROPERTY(bool isDark READ darkMode WRITE setDarkMode NOTIFY themeChanged)
     Q_PROPERTY(QString modeLabel READ modeLabel NOTIFY themeChanged)
+    Q_PROPERTY(qreal fontScale READ fontScale WRITE setFontScale NOTIFY themeChanged)
 
     // Geometrie, Schriften & 3D-Charakteristik
     Q_PROPERTY(QString fontSans READ fontSans NOTIFY themeChanged)
+    Q_PROPERTY(QString fontHeading READ fontHeading NOTIFY themeChanged)
+    Q_PROPERTY(QString fontReading READ fontReading NOTIFY themeChanged)
     Q_PROPERTY(QString fontMono READ fontMono NOTIFY themeChanged)
+    Q_PROPERTY(qreal letterSpacing READ letterSpacing NOTIFY themeChanged)
+    Q_PROPERTY(qreal lineHeight READ lineHeight NOTIFY themeChanged)
+    Q_PROPERTY(int fontSizeTitle READ fontSizeTitle NOTIFY themeChanged)
+    Q_PROPERTY(int fontSizeBody READ fontSizeBody NOTIFY themeChanged)
+    Q_PROPERTY(int fontSizeCaption READ fontSizeCaption NOTIFY themeChanged)
+    Q_PROPERTY(int fontSizeMicro READ fontSizeMicro NOTIFY themeChanged)
+    Q_PROPERTY(QString cornerStyle READ cornerStyle NOTIFY themeChanged)
+    Q_PROPERTY(qreal radiusScale READ radiusScale NOTIFY themeChanged)
+    Q_PROPERTY(int radiusWindow READ radiusWindow NOTIFY themeChanged)
+    Q_PROPERTY(int radiusPanel READ radiusPanel NOTIFY themeChanged)
     Q_PROPERTY(int radiusCard READ radiusCard NOTIFY themeChanged)
-    Q_PROPERTY(int radiusBtn READ radiusBtn NOTIFY themeChanged)
+    Q_PROPERTY(int radiusControl READ radiusControl NOTIFY themeChanged)
     Q_PROPERTY(int radiusInput READ radiusInput NOTIFY themeChanged)
+    Q_PROPERTY(int radiusChip READ radiusChip NOTIFY themeChanged)
+    Q_PROPERTY(int radiusTable READ radiusTable NOTIFY themeChanged)
+    Q_PROPERTY(int radiusTooltip READ radiusTooltip NOTIFY themeChanged)
+    Q_PROPERTY(int radiusTrack READ radiusTrack NOTIFY themeChanged)
+    Q_PROPERTY(int radiusIndicator READ radiusIndicator NOTIFY themeChanged)
+    Q_PROPERTY(int radiusBtn READ radiusBtn NOTIFY themeChanged)
     Q_PROPERTY(int radiusModal READ radiusModal NOTIFY themeChanged)
+    Q_PROPERTY(int radiusBead READ radiusBead NOTIFY themeChanged)
     Q_PROPERTY(int menuRadius READ menuRadius NOTIFY themeChanged)
     Q_PROPERTY(int tooltipRadius READ tooltipRadius NOTIFY themeChanged)
     Q_PROPERTY(int radiusSm READ radiusSm NOTIFY themeChanged)
-    Q_PROPERTY(int radiusButton READ radiusBtn NOTIFY themeChanged)
-    Q_PROPERTY(int radiusControl READ radiusInput NOTIFY themeChanged)
+    Q_PROPERTY(int radiusButton READ radiusControl NOTIFY themeChanged)
+    Q_PROPERTY(int cornerRadiusOverride READ cornerRadiusOverride WRITE setCustomCornerRadius NOTIFY themeChanged)
+    Q_PROPERTY(int borderWidth READ borderWidth NOTIFY themeChanged)
+    Q_PROPERTY(qreal iconStrokeWidth READ iconStrokeWidth NOTIFY themeChanged)
+    Q_PROPERTY(bool hasBevel READ hasBevel NOTIFY themeChanged)
+    Q_PROPERTY(int bottomLedgeHeight READ bottomLedgeHeight NOTIFY themeChanged)
+    Q_PROPERTY(int glassBlurRadius READ glassBlurRadius NOTIFY themeChanged)
+    Q_PROPERTY(int glowStrength READ glowStrength NOTIFY themeChanged)
+    Q_PROPERTY(bool hasCardGradient READ hasCardGradient NOTIFY themeChanged)
+    Q_PROPERTY(int pressOffsetY READ pressOffsetY NOTIFY themeChanged)
+    Q_PROPERTY(QString hardwareSummary READ hardwareSummary NOTIFY themeChanged)
+    Q_PROPERTY(bool hardwareLowPower READ hardwareLowPower NOTIFY themeChanged)
+    Q_PROPERTY(int hardwareTierIndex READ hardwareTierIndex NOTIFY themeChanged)
+    Q_PROPERTY(QString hardwareTier READ hardwareTier NOTIFY themeChanged)
+    Q_PROPERTY(bool hwEnableGlowShaders READ hwEnableGlowShaders NOTIFY themeChanged)
+    Q_PROPERTY(bool hwEnableLiveBlur READ hwEnableLiveBlur NOTIFY themeChanged)
+    Q_PROPERTY(bool hwEnableHiDpiPatterns READ hwEnableHiDpiPatterns NOTIFY themeChanged)
+    Q_PROPERTY(QString hwTextRenderType READ hwTextRenderType NOTIFY themeChanged)
+    Q_PROPERTY(qreal hwMotionScale READ hwMotionScale NOTIFY themeChanged)
+    Q_PROPERTY(qreal glassOpacity READ glassOpacity NOTIFY themeChanged)
+    Q_PROPERTY(QColor glassSolidColor READ glassSolidColor NOTIFY themeChanged)
+    Q_PROPERTY(QColor topRimColor READ topRimColor NOTIFY themeChanged)
+    Q_PROPERTY(QColor bottomRimColor READ bottomRimColor NOTIFY themeChanged)
+    Q_PROPERTY(QColor glowColor READ glowColor NOTIFY themeChanged)
+    Q_PROPERTY(qreal glowRadius READ glowRadius NOTIFY themeChanged)
+    Q_PROPERTY(bool hasLightSpheres READ hasLightSpheres NOTIFY themeChanged)
+
+    // Kern-Farbtokens & abgeleitete Glas-/Hover-Rollen
     Q_PROPERTY(QColor sidebarBg READ sidebarBg NOTIFY themeChanged)
     Q_PROPERTY(QColor surfaceAlt READ surfaceElevated NOTIFY themeChanged)
+    Q_PROPERTY(QColor surfaceHover READ surfaceHover NOTIFY themeChanged)
     Q_PROPERTY(QColor appBg READ bg NOTIFY themeChanged)
     Q_PROPERTY(QColor glassBg READ glassBg NOTIFY themeChanged)
     Q_PROPERTY(QColor windowGlassBg READ windowGlassBg NOTIFY themeChanged)
@@ -50,14 +116,6 @@ class MxDesignEngine : public QObject {
     Q_PROPERTY(QColor accentSoft READ accentSoft NOTIFY themeChanged)
     Q_PROPERTY(QColor emerald READ successFg NOTIFY themeChanged)
     Q_PROPERTY(QColor danger READ dangerFg NOTIFY themeChanged)
-    Q_PROPERTY(int borderWidth READ borderWidth NOTIFY themeChanged)
-    Q_PROPERTY(bool hasBevel READ hasBevel NOTIFY themeChanged)
-    Q_PROPERTY(int bottomLedgeHeight READ bottomLedgeHeight NOTIFY themeChanged)
-    Q_PROPERTY(int glassBlurRadius READ glassBlurRadius NOTIFY themeChanged)
-    Q_PROPERTY(bool hasCardGradient READ hasCardGradient NOTIFY themeChanged)
-    Q_PROPERTY(int pressOffsetY READ pressOffsetY NOTIFY themeChanged)
-
-    // Kern-Farbtokens
     Q_PROPERTY(QColor bg READ bg NOTIFY themeChanged)
     Q_PROPERTY(QColor surface READ surface NOTIFY themeChanged)
     Q_PROPERTY(QColor surfaceBg READ surface NOTIFY themeChanged)
@@ -74,6 +132,7 @@ class MxDesignEngine : public QObject {
     Q_PROPERTY(QColor textSecondary READ textMuted NOTIFY themeChanged)
     Q_PROPERTY(QColor accent READ accent NOTIFY themeChanged)
     Q_PROPERTY(QColor accent2 READ accent2 NOTIFY themeChanged)
+    Q_PROPERTY(QString customAccentHex READ customAccentHex WRITE setCustomAccentHex NOTIFY themeChanged)
     Q_PROPERTY(QVariantList savedColorTrios READ savedColorTrios NOTIFY savedColorTriosChanged)
 
     // Buttons & Statusfarben
@@ -91,8 +150,6 @@ class MxDesignEngine : public QObject {
     Q_PROPERTY(QColor successFg READ successFg NOTIFY themeChanged)
     Q_PROPERTY(QColor warningBg READ warningBg NOTIFY themeChanged)
     Q_PROPERTY(QColor warningFg READ warningFg NOTIFY themeChanged)
-
-    // Eingabefelder, Menüs, Tooltips, Overlay & Code
     Q_PROPERTY(QColor inputBg READ inputBg NOTIFY themeChanged)
     Q_PROPERTY(QColor inputFg READ inputFg NOTIFY themeChanged)
     Q_PROPERTY(QColor inputBorder READ inputBorder NOTIFY themeChanged)
@@ -111,7 +168,6 @@ class MxDesignEngine : public QObject {
     Q_PROPERTY(QColor codeHeaderBg READ codeHeaderBg NOTIFY themeChanged)
     Q_PROPERTY(QColor codeBorder READ codeBorder NOTIFY themeChanged)
 
-    // 3D-Kanten & Studio-Insel
     Q_PROPERTY(QColor bevelTopLeftColor READ bevelTopLeftColor NOTIFY themeChanged)
     Q_PROPERTY(QColor bevelBottomRightColor READ bevelBottomRightColor NOTIFY themeChanged)
     Q_PROPERTY(QColor inputBevelTopLeftColor READ inputBevelTopLeftColor NOTIFY themeChanged)
@@ -137,13 +193,15 @@ class MxDesignEngine : public QObject {
     Q_PROPERTY(qreal tooltipY READ tooltipY NOTIFY tooltipChanged)
     Q_PROPERTY(bool tooltipVisible READ tooltipVisible NOTIFY tooltipChanged)
 
-    // Designs, Symbole & Schreibtisch-Atmosphären (v2.38.0)
+    // Pakete, Muster, Hintergrund & Status
     Q_PROPERTY(QVariantList availableThemes READ availableThemes NOTIFY catalogChanged)
+    Q_PROPERTY(QVariantList availablePatterns READ availablePatterns NOTIFY catalogChanged)
     Q_PROPERTY(QString activePatternId READ activePatternId WRITE setActivePatternId NOTIFY themeChanged)
     Q_PROPERTY(qreal activePatternOpacity READ activePatternOpacity WRITE setActivePatternOpacity NOTIFY themeChanged)
     Q_PROPERTY(QString activePatternUrl READ activePatternUrl NOTIFY themeChanged)
     Q_PROPERTY(qreal cardGrainOpacity READ cardGrainOpacity NOTIFY themeChanged)
     Q_PROPERTY(QVariantList currentWallpapers READ currentWallpapers NOTIFY themeChanged)
+    Q_PROPERTY(QStringList wallpaperSwatches READ wallpaperSwatches NOTIFY themeChanged)
     Q_PROPERTY(QString activeWallpaperPreset READ activeWallpaperPreset WRITE setActiveWallpaperPreset NOTIFY themeChanged)
     Q_PROPERTY(QString customWallpaperUrl READ customWallpaperUrl NOTIFY themeChanged)
     Q_PROPERTY(QString customWallpaperPath READ customWallpaperPath NOTIFY themeChanged)
@@ -152,51 +210,109 @@ class MxDesignEngine : public QObject {
     Q_PROPERTY(int wallpaperBlur READ wallpaperBlur WRITE setWallpaperBlur NOTIFY themeChanged)
     Q_PROPERTY(bool chameleonActive READ chameleonActive NOTIFY themeChanged)
     Q_PROPERTY(int iconRevision READ iconRevision NOTIFY themeChanged)
+    Q_PROPERTY(QString userPacksDir READ userPacksDir CONSTANT)
+    Q_PROPERTY(QString packStatusMessage READ packStatusMessage NOTIFY packStatusChanged)
 
 public:
     explicit MxDesignEngine(QObject* parent = nullptr);
 
+    void attachRuntimeServices(MxSqliteVault* vault, MxSoundEngine* soundEngine);
+    void attachHardwareProfile(MxHardwareProfile* externalProfile);
+    void attachFontRegistry(MxFontRegistry* fontRegistry);
+    void attachIconRegistry(MxIconRegistry* iconRegistry);
+
     QString activeId() const { return committedPack().id; }
     QString activeName() const { return currentPack().name; }
+    QString activeSubtitle() const { return currentPack().subtitle; }
     QString activeIcon() const { return currentPack().icon; }
+    QString defaultMood() const { return currentPack().defaultMood; }
+    QString surfaceStyle() const { return currentPack().surfaceStyle; }
+    QString iconSetId() const;
+    QString soundProfile() const { return soundPack(); }
+    QString soundPack() const;
     bool isLightMode() const { return !darkMode(); }
-    bool darkMode() const { return m_darkMode; }
-    QString modeLabel() const { return m_darkMode ? QStringLiteral("Dunkel") : QStringLiteral("Hell"); }
+    bool darkMode() const;
+    QString modeLabel() const { return darkMode() ? QStringLiteral("Dunkel") : QStringLiteral("Hell"); }
+    qreal fontScale() const { return m_fontScale; }
 
-    QString fontSans() const { return currentPack().fontSans; }
-    QString fontMono() const { return currentPack().fontMono; }
+    QString fontSans() const;
+    QString fontHeading() const;
+    QString fontReading() const;
+    QString fontMono() const;
+    qreal letterSpacing() const;
+    qreal lineHeight() const;
+    int fontSizeTitle() const;
+    int fontSizeBody() const;
+    int fontSizeCaption() const;
+    int fontSizeMicro() const;
+    QString cornerStyle() const;
+    qreal radiusScale() const;
+    int radiusWindow() const;
+    int radiusPanel() const;
     int radiusCard() const;
-    int radiusBtn() const;
-    int radiusInput() const { return currentPack().radiusInput; }
-    int radiusModal() const { return currentPack().radiusModal; }
-    int menuRadius() const { return currentPack().menuRadius; }
-    int tooltipRadius() const { return currentPack().tooltipRadius; }
-    int radiusSm() const { return std::max(4, radiusBtn() - 2); }
-    QColor sidebarBg() const { return withAlpha(pal().surface, m_darkMode ? 0.88 : 0.94); }
-    QColor glassBg() const { return withAlpha(pal().surfaceElevated, m_darkMode ? 0.88 : 0.93); }
-    QColor windowGlassBg() const { return withAlpha(pal().surface, m_darkMode ? 0.97 : 0.98); }
-    QColor beadGlassBg() const { return withAlpha(pal().surfaceElevated, m_darkMode ? 0.97 : 0.99); }
-    QColor accentSoft() const { return withAlpha(pal().accent, m_darkMode ? 0.18 : 0.14); }
+    int radiusControl() const;
+    int radiusInput() const;
+    int radiusChip() const;
+    int radiusTable() const;
+    int radiusTooltip() const;
+    int radiusTrack() const;
+    int radiusIndicator() const;
+    int radiusBtn() const { return radiusControl(); }
+    int radiusModal() const { return radiusWindow(); }
+    int radiusBead() const;
+    int menuRadius() const;
+    int tooltipRadius() const { return radiusTooltip(); }
+    int radiusSm() const;
+    int cornerRadiusOverride() const { return currentBackdropState().customRadius; }
     int borderWidth() const { return currentPack().borderWidth; }
+    qreal iconStrokeWidth() const { return currentPack().iconStrokeWidth; }
 
     bool hasBevel() const { return currentPack().hasBevel; }
     int bottomLedgeHeight() const { return currentPack().bottomLedgeHeight; }
-    int glassBlurRadius() const { return currentPack().glassBlurRadius; }
+    int glassBlurRadius() const { return hardwareProfile().clampBlur(currentPack().glassBlurRadius); }
+    int glowStrength() const { return !hardwareProfile().enableGlowShaders() ? 0 : currentPack().glowStrength; }
     bool hasCardGradient() const { return currentPack().hasCardGradient; }
     int pressOffsetY() const { return currentPack().pressOffsetY; }
+    const MxHardwareProfile& hardwareProfile() const { return m_extHwProfile ? *m_extHwProfile : m_hwProfile; }
+    QString hardwareSummary() const { return hardwareProfile().summary(); }
+    bool hardwareLowPower() const { return hardwareProfile().isPiOrLowPower(); }
+    int hardwareTierIndex() const { return hardwareProfile().tierIndex(); }
+    QString hardwareTier() const { return hardwareProfile().tier(); }
+    bool hwEnableGlowShaders() const { return hardwareProfile().enableGlowShaders(); }
+    bool hwEnableLiveBlur() const { return hardwareProfile().enableLiveBlur(); }
+    bool hwEnableHiDpiPatterns() const { return hardwareProfile().enableHiDpiPatterns(); }
+    QString hwTextRenderType() const { return hardwareProfile().textRenderType(); }
+    qreal hwMotionScale() const { return hardwareProfile().motionScale(); }
+    qreal glassOpacity() const;
+    QColor glassSolidColor() const;
+    QColor topRimColor() const;
+    QColor bottomRimColor() const;
+    QColor glowColor() const { return accent(); }
+    qreal glowRadius() const;
+    bool hasLightSpheres() const;
+    Q_INVOKABLE QString patternUrlForDpr(qreal dpr) const;
+    Q_INVOKABLE QString sphereUrl(int slotIndex, qreal dpr = 1.0) const;
+
+    QColor sidebarBg() const { return withAlpha(surface(), darkMode() ? 0.90 : 0.95); }
+    QColor surfaceHover() const { return withAlpha(accent(), darkMode() ? 0.14 : 0.10); }
+    QColor glassBg() const { return withAlpha(surfaceElevated(), darkMode() ? 0.90 : 0.94); }
+    QColor windowGlassBg() const { return withAlpha(surface(), darkMode() ? 0.97 : 0.98); }
+    QColor beadGlassBg() const { return withAlpha(surfaceElevated(), darkMode() ? 0.97 : 0.99); }
+    QColor accentSoft() const { return withAlpha(accent(), darkMode() ? 0.18 : 0.14); }
 
     QColor bg() const { return m_customSurface.isValid() ? m_customSurface : pal().bg; }
-    QColor surface() const { return m_customSurface.isValid() ? m_customSurface.lighter(m_darkMode ? 114 : 97) : pal().surface; }
-    QColor surfaceElevated() const { return pal().surfaceElevated; }
-    QColor cardBg() const { return m_customSurface.isValid() ? m_customSurface.lighter(m_darkMode ? 122 : 102) : pal().cardBg; }
+    QColor surface() const { return m_customSurface.isValid() ? m_customSurface.lighter(darkMode() ? 114 : 97) : pal().surface; }
+    QColor surfaceElevated() const { return m_customSurface.isValid() ? m_customSurface.lighter(darkMode() ? 126 : 94) : pal().surfaceElevated; }
+    QColor cardBg() const { return m_customSurface.isValid() ? m_customSurface.lighter(darkMode() ? 118 : 99) : pal().cardBg; }
     QColor cardBgBottom() const { return pal().cardBgBottom; }
     QColor border() const { return pal().cardBorder; }
     QColor text() const { return pal().text; }
     QColor textMuted() const { return pal().textMuted; }
     QColor accent() const { return m_customAccentOverride.isValid() ? m_customAccentOverride : pal().accent; }
     QColor accent2() const { return m_customAccent2.isValid() ? m_customAccent2 : pal().accent2; }
+    QVariantList savedColorTrios() const { return m_savedColorTrios; }
 
-    QColor btnPrimaryBg() const { return m_customAccentOverride.isValid() ? m_customAccentOverride : pal().btnPrimaryBg; }
+    QColor btnPrimaryBg() const { return pal().btnPrimaryBg; }
     QColor btnPrimaryBgBottom() const { return pal().btnPrimaryBgBottom; }
     QColor btnPrimaryFg() const { return pal().btnPrimaryFg; }
     QColor btnPrimaryBorder() const { return pal().btnPrimaryBorder; }
@@ -255,7 +371,9 @@ public:
     bool tooltipVisible() const { return m_tooltipVisible; }
 
     QVariantList availableThemes() const;
+    QVariantList availablePatterns() const;
     QVariantList currentWallpapers() const;
+    QStringList wallpaperSwatches() const { return m_wallpaperSwatches; }
     QString activeWallpaperPreset() const;
     QString customWallpaperUrl() const;
     QString customWallpaperPath() const;
@@ -263,22 +381,28 @@ public:
     qreal wallpaperDimming() const;
     int wallpaperBlur() const;
     bool chameleonActive() const;
+    QString customAccentHex() const;
     QString activePatternId() const;
     qreal activePatternOpacity() const;
     QString activePatternUrl() const;
     qreal cardGrainOpacity() const { return currentPack().cardGrainOpacity; }
     int iconRevision() const { return m_iconRev; }
+    QString userPacksDir() const;
+    QString packStatusMessage() const { return m_packStatusMsg; }
 
     Q_INVOKABLE QString icon(const QString& key, const QString& fallback = QString()) const;
     Q_INVOKABLE QString rasterIconUrl(const QString& pack, const QString& name) const;
+    Q_INVOKABLE bool hasCustomSvgIcon(const QString& shapeName) const;
+    Q_INVOKABLE QString customSvgIconUrl(const QString& shapeName, const QColor& tintColor) const;
 
     Q_INVOKABLE void setActiveId(const QString& id);
     Q_INVOKABLE void setDarkMode(bool dark);
     Q_INVOKABLE void toggleDarkMode();
+    Q_INVOKABLE void setFontScale(qreal scale);
     Q_INVOKABLE void nextTheme();
     Q_INVOKABLE void reloadUserDesigns();
 
-    // Echtzeit-Schwebevorschau & Pro-Design-Atmosphäre
+    // Schwebevorschau & Hintergrund
     Q_INVOKABLE void previewTheme(const QString& id);
     Q_INVOKABLE void clearThemePreview();
     Q_INVOKABLE void previewWallpaperPreset(const QString& presetId);
@@ -290,78 +414,117 @@ public:
     Q_INVOKABLE bool applyLatestAtelierWallpaper(bool autoChameleon = true);
     Q_INVOKABLE void clearCustomWallpaper();
     Q_INVOKABLE bool applyChameleonFromCurrentWallpaper();
-    Q_INVOKABLE void setCustomAccentColor(const QString& hexColor);
-    Q_INVOKABLE void setCustomCornerRadius(int radiusPx);
-    Q_INVOKABLE void resetDesignCustomizations();
     Q_INVOKABLE void setCustomAccentHex(const QString& hexColor);
-    Q_INVOKABLE QString customAccentHex() const;
-    Q_INVOKABLE void setCustomTrioColor(int slotIndex, const QString& hexColor);
-    Q_INVOKABLE void resetCustomTrio();
-    Q_INVOKABLE QVariantList savedColorTrios() const { return m_savedColorTrios; }
-    Q_INVOKABLE void saveNamedColorTrio(const QString& name);
-    Q_INVOKABLE void applySavedColorTrio(const QString& id);
-    Q_INVOKABLE void deleteSavedColorTrio(const QString& id);
+    Q_INVOKABLE void setCustomAccentColor(const QString& hexColor) { setCustomAccentHex(hexColor); }
+    Q_INVOKABLE void setCustomCornerRadius(int radiusPx);
     Q_INVOKABLE void setActivePatternId(const QString& patternId);
     Q_INVOKABLE void setActivePatternOpacity(qreal opacity);
-    void applyTransientPack(const DesignPackSpec& pack);
-    Q_INVOKABLE QString saveAsCustomDesign(const QString& customName, const QString& customIcon = QString());
+    Q_INVOKABLE void setActiveIconSetId(const QString& setId);
+    Q_INVOKABLE void setActiveSoundPack(const QString& soundPackId);
+    Q_INVOKABLE void resetDesignCustomizations();
+    Q_INVOKABLE QString saveAsCustomDesign(const QString& customName, const QString& customIcon = QStringLiteral("🎨"));
 
+    // Kompilierfreier .mxpack Austausch (Export / Datei-Import / URL von Pi & GitHub / KI-Live-Körper)
+    Q_INVOKABLE QString exportActiveTheme(const QString& targetFilePath = QString());
+    Q_INVOKABLE bool importThemeArchive(const QString& localPath);
+    Q_INVOKABLE QString exportActivePackArchive();
+    Q_INVOKABLE bool importPackArchiveOrFolder(const QString& localPath);
+    Q_INVOKABLE void installPackFromUrl(const QString& urlText);
+    Q_INVOKABLE bool applyAiDesignActionJson(const QString& jsonPayload);
+    Q_INVOKABLE bool deleteUserPack(const QString& packId);
+
+    // Kompatibilitäts-Methoden (Karten-Tints, Tooltip, Farb-Trios)
     Q_INVOKABLE QColor resolveCardTintBg(const QString& tintRole, bool bottomStop = false) const;
     Q_INVOKABLE QColor resolveCardTintBorder(const QString& tintRole) const;
     Q_INVOKABLE QColor resolveCardTintFg(const QString& tintRole) const;
     Q_INVOKABLE QColor withAlpha(const QColor& c, qreal alpha) const;
-
     Q_INVOKABLE void showGlobalTooltip(const QString& text, qreal globalX, qreal globalY);
     Q_INVOKABLE void showGlobalTooltip(QObject* anchorItem, const QString& text);
-    Q_INVOKABLE void hideGlobalTooltip();
     Q_INVOKABLE void hideGlobalTooltip(QObject* anchorItem);
+    Q_INVOKABLE void hideGlobalTooltip();
+    Q_INVOKABLE void setCustomTrioColor(int slotIndex, const QString& hexColor);
+    Q_INVOKABLE void resetCustomTrio();
+    Q_INVOKABLE void saveNamedColorTrio(const QString& name);
+    Q_INVOKABLE void applySavedColorTrio(const QString& id);
+    Q_INVOKABLE void deleteSavedColorTrio(const QString& id);
+
+    void applyTransientPack(const DesignPackSpec& pack);
 
 signals:
     void themeChanged();
-    void savedColorTriosChanged();
     void catalogChanged();
     void tooltipChanged();
+    void savedColorTriosChanged();
+    void packStatusChanged();
 
 private:
     QStringList designDirectories() const;
+    QStringList fontSearchDirectories() const;
     QStringList iconFiles() const;
     QString backdropStatePath() const;
     void loadBackdropStates();
     void saveBackdropStates() const;
+    void loadSavedColorTrios();
+    void persistSavedColorTrios() const;
     void rebuildActiveAdjustedPalette();
+    void syncSoundAndPersistSelection();
+    void syncFontRegistryCurrentPack();
+    void syncIconRegistryCurrentPack();
+    void setupHotReloadWatcher();
+    void scheduleHotReload(const QString& changedPath);
+    void refreshHotReloadWatchPaths(const QStringList& extraFiles);
+    void performDebouncedHotReload();
+    void reloadUserDesignsPreservingBroken(const QSet<QString>& brokenPackIds);
+    DesignPackSpec buildEffectiveExportSpec() const;
+    void updateWallpaperSwatches(const QString& filePath);
+    void setPackStatus(const QString& msg);
     QColor extractVibrantColorFromImage(const QString& filePath) const;
 
     const DesignPackSpec& committedPack() const;
     const DesignPackSpec& currentPack() const;
-    const DesignPaletteVariant& pal() const;
     PerThemeBackdropState currentBackdropState() const;
+    const DesignPaletteVariant& pal() const;
+
+    MxHardwareProfile m_hwProfile {false};
+    MxHardwareProfile* m_extHwProfile {nullptr};
+    MxFontRegistry* m_fontRegistry {nullptr};
+    MxIconRegistry* m_iconRegistry {nullptr};
+    MxSqliteVault* m_vault {nullptr};
+    MxSoundEngine* m_soundEngine {nullptr};
 
     QFileSystemWatcher m_watcher;
-    std::vector<DesignPackSpec> m_packs;
+    QTimer m_hotReloadTimer;
+    QSet<QString> m_pendingHotReloadPaths;
+    QStringList m_lastWatchedFiles;
+    QHash<QString, DesignPackSpec> m_lastValidPacksById;
     DesignPackSpec m_fallbackPack;
-    DesignPaletteVariant m_effectiveLight;
-    DesignPaletteVariant m_effectiveDark;
+    std::vector<DesignPackSpec> m_packs;
     QHash<QString, QString> m_icons;
     QHash<QString, PerThemeBackdropState> m_backdropByTheme;
 
+    DesignPaletteVariant m_effectiveLight;
+    DesignPaletteVariant m_effectiveDark;
+
     std::size_t m_activeIndex {0};
     int m_previewIndex {-1};
-    bool m_hasTransientPack {false};
-    DesignPackSpec m_transientPack;
     QString m_previewPresetId;
-    bool m_darkMode {true};
+    DesignPackSpec m_transientPack;
+    bool m_hasTransientPack {false};
+    bool m_darkMode {false};
+    qreal m_fontScale {1.0};
     int m_iconRev {1};
+
+    QStringList m_wallpaperSwatches;
+    QColor m_customSurface;
+    QColor m_customAccentOverride;
+    QColor m_customAccent2;
+    QVariantList m_savedColorTrios;
 
     QString m_tooltipText;
     qreal m_tooltipX {0.0};
     qreal m_tooltipY {0.0};
     bool m_tooltipVisible {false};
-    QColor m_customSurface;
-    QColor m_customAccentOverride;
-    QColor m_customAccent2;
-    QVariantList m_savedColorTrios;
-    void loadSavedColorTrios();
-    void persistSavedColorTrios() const;
+    QString m_packStatusMsg;
 };
 
 } // namespace mx

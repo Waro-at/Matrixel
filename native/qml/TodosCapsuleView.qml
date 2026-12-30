@@ -186,7 +186,7 @@ Rectangle {
                                 color: modelData.done ? Design.textMuted : Design.text
                                 font.family: Design.fontSans
                                 font.pixelSize: 13
-                                font.bold: true
+                                font.weight: Font.Medium
                                 font.strikeout: Boolean(modelData.done)
                                 wrapMode: Text.WordWrap
                             }
@@ -300,7 +300,7 @@ Rectangle {
                             model: cardRect.attList
                             delegate: Rectangle {
                                 width: 96; height: 72
-                                radius: 8
+                                radius: Design.radiusInput
                                 clip: true
                                 color: Design.surfaceElevated
                                 border.width: 1; border.color: Design.border
@@ -315,9 +315,9 @@ Rectangle {
 
                                 Rectangle {
                                     anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 3
-                                    width: 18; height: 18; radius: 9
+                                    width: 18; height: 18; radius: Math.min(9, Design.radiusControl)
                                     color: Qt.rgba(0, 0, 0, 0.68)
-                                    Text { anchors.centerIn: parent; text: "✕"; color: "#ffffff"; font.pixelSize: 10; font.bold: true }
+                                    Text { anchors.centerIn: parent; text: "✕"; color: "#ffffff"; font.pixelSize: 10; font.weight: Font.Medium }
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor

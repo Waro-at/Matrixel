@@ -28,7 +28,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             height: 36
-            radius: Design.radiusButton
+            radius: Design.radiusControl
             gradient: Gradient {
                 GradientStop { position: 0.0; color: newBtnMa.containsMouse ? Qt.lighter(Design.btnPrimaryBg, 1.08) : Design.btnPrimaryBg }
                 GradientStop { position: 1.0; color: Design.btnPrimaryBgBottom }
@@ -39,8 +39,8 @@ Item {
             RowLayout {
                 anchors.centerIn: parent
                 spacing: 7
-                Text { text: Design.icon("chat.newChat"); color: Design.btnPrimaryFg; font.pixelSize: 15; font.bold: true }
-                Text { text: I18n.t("sidebar.newChat"); color: Design.btnPrimaryFg; font.family: Design.fontSans; font.pixelSize: 13; font.bold: true }
+                Text { text: Design.icon("chat.newChat"); color: Design.btnPrimaryFg; font.pixelSize: 15; font.weight: Font.Medium }
+                Text { text: I18n.t("sidebar.newChat"); color: Design.btnPrimaryFg; font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Medium }
             }
 
             MouseArea {
@@ -99,7 +99,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             height: 28
-            radius: Design.radiusSm
+            radius: Design.radiusTable
             color: Design.btnSoftBg
             border.width: 1
             border.color: Design.cardBorder
@@ -120,7 +120,7 @@ Item {
                         readonly property bool activeSeg: sidebarWin.viewMode === modelData.id
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        radius: Math.max(4, Design.radiusSm - 2)
+                        radius: Design.radiusTable
                         color: activeSeg ? Design.activeItemBg : (segMa.containsMouse ? Design.accentSoft : "transparent")
                         border.width: activeSeg ? 1 : 0
                         border.color: Design.activeItemBorder
@@ -131,7 +131,7 @@ Item {
                             color: activeSeg ? Design.activeItemFg : Design.textSecondary
                             font.family: Design.fontSans
                             font.pixelSize: 10
-                            font.bold: activeSeg
+                            font.weight: (activeSeg) ? Font.Medium : Font.Normal
                             elide: Text.ElideRight
                         }
                         MouseArea {
@@ -155,7 +155,7 @@ Item {
             clip: true
             spacing: 2
             model: AiEngine.conversations
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: MxScrollBar { policy: ScrollBar.AsNeeded }
 
             delegate: ColumnLayout {
                 width: timelineList.width
@@ -170,7 +170,7 @@ Item {
                     color: Design.textMuted
                     font.family: Design.fontSans
                     font.pixelSize: 9
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
 
                 ChatRowCard {
@@ -226,7 +226,7 @@ Item {
             clip: true
             spacing: 2
             model: AiEngine.archivedChats
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: MxScrollBar { policy: ScrollBar.AsNeeded }
 
             Text {
                 visible: archiveList.count === 0
@@ -262,7 +262,7 @@ Item {
         id: chatMenuPopover
         property var rowForInlineRename: null
         onRequestInlineRename: function(cid) {
-            if (rowForInlineRename && rowForInlineRename.convId === cid) rowForInlineRename.startInlineRename();
+            AiEngine.setRenamingChatId(cid);
         }
     }
 
@@ -278,28 +278,28 @@ Item {
             width: folderPopover.availableWidth
             spacing: 4
             MxButton {
-                Layout.fillWidth: true; variant: "soft"
+                Layout.fillWidth: true; leftAlign: true; variant: "soft"
                 text: Design.icon("chat.newChat") + "  " + I18n.t("sidebar.folderNewChat")
                 onClicked: { var f = folderPopover.targetFolder; folderPopover.close(); AiEngine.startWelcomeDraft(f); sidebarWin.chatSelected(); }
             }
             MxButton {
-                Layout.fillWidth: true; variant: "soft"
+                Layout.fillWidth: true; leftAlign: true; variant: "soft"
                 text: Design.icon("chat.aiPin") + "  " + I18n.t("sidebar.folderUseActiveAi")
                 onClicked: { AiEngine.setFolderPreferredModel(folderPopover.targetFolder, AiEngine.activeModelId); folderPopover.close(); }
             }
             MxButton {
                 visible: folderPopover.hasDefaultAi
-                Layout.fillWidth: true; variant: "ghost"
+                Layout.fillWidth: true; leftAlign: true; variant: "ghost"
                 text: Design.icon("window.close") + "  " + I18n.t("sidebar.folderClearAi")
                 onClicked: { AiEngine.setFolderPreferredModel(folderPopover.targetFolder, ""); folderPopover.close(); }
             }
             MxButton {
-                Layout.fillWidth: true; variant: "ghost"
+                Layout.fillWidth: true; leftAlign: true; variant: "ghost"
                 text: Design.icon("chat.rename") + "  " + I18n.t("sidebar.folderRename")
                 onClicked: { foldersPanel.renamingFolderOld = folderPopover.targetFolder; folderPopover.close(); }
             }
             MxButton {
-                Layout.fillWidth: true; variant: "danger"
+                Layout.fillWidth: true; leftAlign: true; variant: "danger"
                 text: Design.icon("chat.delete") + "  " + I18n.t("sidebar.folderDissolve")
                 onClicked: { AiEngine.dissolveChatFolder(folderPopover.targetFolder); folderPopover.close(); }
             }

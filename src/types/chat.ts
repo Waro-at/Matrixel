@@ -164,6 +164,8 @@ export interface ConversationMemory {
 export interface ConversationWorkbenchSettings {
   useActiveChatModel?: boolean;
   modelOverride?: string;
+  chatUserName?: string;
+  chatUserAvatar?: string;
   lastCustomModel?: string;
   useActiveForMaintenance?: boolean;
   maintenanceModel?: string;
@@ -183,6 +185,8 @@ export interface Conversation {
   messages: ChatMessage[];
   profileId?: string;
   modelOverride?: string;
+  chatUserName?: string;
+  chatUserAvatar?: string;
   temperatureOverride?: number;
   numCtxOverride?: number;
   workbenchLinked?: boolean;

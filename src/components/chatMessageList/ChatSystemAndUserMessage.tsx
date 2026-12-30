@@ -11,6 +11,7 @@ import { DEFAULT_USER_AVATAR, DEFAULT_USER_NAME } from '../../constants/avatars'
 import { formatMessageTimestamp } from './ChatMessageExportHelper';
 import { ChatAttachmentItem } from './ChatAttachmentItem';
 import type { LightboxImageState } from './ChatMediaModals';
+import { ChatUserIdentityPopover } from './ChatUserIdentityPopover';
 
 interface LongPressHandlersLike {
   onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
@@ -30,6 +31,9 @@ interface ChatSystemAndUserMessageProps {
   locale: string;
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string;
   userProfile: { userName: string; userAvatar?: string };
+  chatUserName?: string;
+  chatUserAvatar?: string;
+  onUpdateChatUserIdentity?: (name: string, avatar: string) => void;
   contextMenuMessageId: string | null;
   longPressMessageRef: React.MutableRefObject<ChatMessage | null>;
   longPressHandlers: LongPressHandlersLike;
@@ -73,6 +77,9 @@ export const ChatSystemAndUserMessage: React.FC<ChatSystemAndUserMessageProps> =
   locale,
   t,
   userProfile,
+  chatUserName,
+  chatUserAvatar,
+  onUpdateChatUserIdentity,
   contextMenuMessageId,
   longPressMessageRef,
   longPressHandlers,
@@ -92,6 +99,8 @@ export const ChatSystemAndUserMessage: React.FC<ChatSystemAndUserMessageProps> =
   missingAttUnavailable,
   setMissingAttUnavailable,
 }) => {
+          const [identityAnchor, setIdentityAnchor] = React.useState<DOMRect | null>(null);
+
           if (msg.type === 'system_notice') {
             const isP2PNotice =
               (msg.id ?? '').startsWith('n-p2p-') ||
@@ -185,11 +194,12 @@ export const ChatSystemAndUserMessage: React.FC<ChatSystemAndUserMessageProps> =
 
           if (msg.role === 'user') {
             const rawUserName =
-              msg.senderName?.trim() || userProfile.userName || DEFAULT_USER_NAME;
+              chatUserName?.trim() || msg.senderName?.trim() || userProfile.userName || DEFAULT_USER_NAME;
             const displayUserName =
               rawUserName === DEFAULT_USER_NAME ? t('profile.userFallback') : rawUserName;
             const displayUserAvatar =
-              msg.senderAvatar?.trim() || userProfile.userAvatar || DEFAULT_USER_AVATAR;
+              chatUserAvatar?.trim() || msg.senderAvatar?.trim() || userProfile.userAvatar || DEFAULT_USER_AVATAR;
+            const hasChatIdentityOverride = Boolean(chatUserName?.trim() || chatUserAvatar?.trim());
 
             return (
               <div
@@ -282,13 +292,44 @@ export const ChatSystemAndUserMessage: React.FC<ChatSystemAndUserMessageProps> =
                 </div>
 
                 {showAvatars && (
-                  <img
-                    src={displayUserAvatar}
-                    alt={displayUserName}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = DEFAULT_USER_AVATAR;
+                  <button
+                    type="button"
+                    title="Anzeigename & Avatar für dieses Gespräch wählen"
+                    onClick={(e) => {
+                      if (!onUpdateChatUserIdentity) return;
+                      e.stopPropagation();
+                      setIdentityAnchor(e.currentTarget.getBoundingClientRect());
                     }}
-                    className="mt-0.5 w-10 h-10 rounded-full object-cover border-2 border-amber-400/60 shadow-md shrink-0 bg-[#0f172a]"
+                    onContextMenu={(e) => {
+                      if (!onUpdateChatUserIdentity) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setIdentityAnchor(e.currentTarget.getBoundingClientRect());
+                    }}
+                    className="mt-0.5 rounded-full shrink-0 focus:outline-none hover:ring-2 hover:ring-[var(--lumina-accent)] transition-all cursor-pointer"
+                  >
+                    <img
+                      src={displayUserAvatar}
+                      alt={displayUserName}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = DEFAULT_USER_AVATAR;
+                      }}
+                      className="w-10 h-10 rounded-full object-cover border-2 border-amber-400/60 shadow-md bg-[#0f172a]"
+                    />
+                  </button>
+                )}
+                {identityAnchor && onUpdateChatUserIdentity && (
+                  <ChatUserIdentityPopover
+                    anchorRect={identityAnchor}
+                    initialName={displayUserName}
+                    initialAvatar={displayUserAvatar}
+                    defaultName={userProfile.userName || DEFAULT_USER_NAME}
+                    defaultAvatar={userProfile.userAvatar || DEFAULT_USER_AVATAR}
+                    hasOverride={hasChatIdentityOverride}
+                    t={(k) => t(k)}
+                    onApply={(n, a) => onUpdateChatUserIdentity(n, a)}
+                    onResetToDefault={() => onUpdateChatUserIdentity('', '')}
+                    onClose={() => setIdentityAnchor(null)}
                   />
                 )}
               </div>

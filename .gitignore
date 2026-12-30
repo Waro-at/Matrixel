@@ -45,3 +45,6 @@ android/app/src/main/assets/public/
 native/bin/
 *.deb
 native/build/
+
+# Vendored SQLite Amalgamation (auto-fetched)
+native/core/third_party/sqlite3/

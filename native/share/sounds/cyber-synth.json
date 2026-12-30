@@ -1,0 +1,38 @@
+{
+  "name": "Matrix-Impuls",
+  "events": {
+    "click": {
+      "wave": "soft-square",
+      "freqStart": 1240,
+      "freqEnd": 620,
+      "durationMs": 26,
+      "decay": 14,
+      "overtoneRatio": 3.0,
+      "overtoneMix": 0.24,
+      "noiseMix": 0.03,
+      "amp": 0.25
+    },
+    "send": {
+      "wave": "soft-square",
+      "freqStart": 640,
+      "freqEnd": 1280,
+      "durationMs": 80,
+      "decay": 8,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.26,
+      "noiseMix": 0.02,
+      "amp": 0.28
+    },
+    "preview": {
+      "wave": "soft-square",
+      "freqStart": 720,
+      "freqEnd": 1440,
+      "durationMs": 105,
+      "decay": 7.5,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.28,
+      "noiseMix": 0.02,
+      "amp": 0.3
+    }
+  }
+}

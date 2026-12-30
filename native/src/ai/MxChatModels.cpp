@@ -119,6 +119,14 @@ QString MxMessageListModel::extractFirstBashBlock(const QString& markdown) {
     return m.hasMatch() ? m.captured(1).trimmed() : QString();
 }
 
+int MxMessageListModel::uncompressedMessageCount() const {
+    int n = 0;
+    for (const auto& m : m_msgs) {
+        if ((m.role == QLatin1String("user") || m.role == QLatin1String("assistant")) && m.kompBlockId.isEmpty()) ++n;
+    }
+    return n;
+}
+
 int MxMessageListModel::realMessageCount() const {
     int c = 0;
     for (const auto& m : m_msgs) {
@@ -173,10 +181,14 @@ QVariant MxMessageListModel::data(const QModelIndex& index, int role) const {
             return m.role == QStringLiteral("assistant") ? extractFirstBashBlock(m.content) : QString();
         case IndexNrRole:
             return m.indexNr;
+        case SenderAvatarRole:
+            return m.senderAvatar;
         case ImagePathRole:
             return m.imagePath;
         case ImagePathsRole:
             return m.imagePaths;
+        case DocAttachmentsRole:
+            return m.docAttachments;
         default: return {};
     }
 }
@@ -195,18 +207,19 @@ QHash<int, QByteArray> MxMessageListModel::roleNames() const {
         {TokPerSecRole, "tokPerSec"},
         {BashSnippetRole, "bashSnippet"},
         {IndexNrRole, "indexNr"},
+        {SenderAvatarRole, "senderAvatar"},
         {ImagePathRole, "imagePath"},
-        {ImagePathsRole, "imagePaths"}
+        {ImagePathsRole, "imagePaths"},
+        {DocAttachmentsRole, "docAttachments"}
     };
 }
 
 static bool sameMsgRow(const VaultMessageRow& a, const VaultMessageRow& b) {
-    const bool sameLabel = (a.role == QLatin1String("user") && b.role == QLatin1String("user"))
-        || (a.modelLabel == b.modelLabel);
     return a.id == b.id && a.role == b.role && a.content == b.content
-        && a.reasoning == b.reasoning && sameLabel
+        && a.reasoning == b.reasoning && a.modelLabel == b.modelLabel
+        && a.senderAvatar == b.senderAvatar && a.kompBlockId == b.kompBlockId
         && a.indexNr == b.indexNr && a.imagePath == b.imagePath
-        && a.imagePaths == b.imagePaths;
+        && a.imagePaths == b.imagePaths && a.docAttachments == b.docAttachments;
 }
 
 void MxMessageListModel::setMessages(std::vector<VaultMessageRow> msgs) {
@@ -241,7 +254,7 @@ void MxMessageListModel::setMessages(std::vector<VaultMessageRow> msgs) {
             }
             endInsertRows();
         }
-        if (oldN != newN) emit countChanged();
+        if (oldN != newN || firstDiff >= 0) emit countChanged();
         return;
     }
 

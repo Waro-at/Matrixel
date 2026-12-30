@@ -17,7 +17,7 @@ ColumnLayout {
                 readonly property bool active: modelData.id === NotesSync.activeCategoryId
                 height: 30
                 width: catRow.implicitWidth + 18
-                radius: Math.min(15, Design.radiusBtn)
+                radius: Math.min(height * 0.5, Design.radiusChip)
                 color: active ? Design.btnPrimaryBg : Design.surfaceElevated
                 border.width: 1
                 border.color: active ? Design.btnPrimaryBorder : Design.border
@@ -31,13 +31,13 @@ ColumnLayout {
                         color: active ? Design.btnPrimaryFg : Design.text
                         font.family: Design.fontSans
                         font.pixelSize: 12
-                        font.bold: active
+                        font.weight: (active) ? Font.Medium : Font.Normal
                     }
                     Rectangle {
                         visible: (barRoot.sisterMode === "notes" ? (modelData.openCount || 0) : (modelData.notesCount || 0)) > 0
                         height: 17
                         width: Math.max(17, cntLbl.implicitWidth + 8)
-                        radius: 8.5
+                        radius: Math.min(8.5, Design.radiusChip)
                         color: active ? Qt.rgba(1, 1, 1, 0.22) : Design.badgeBg
                         Text {
                             id: cntLbl
@@ -45,7 +45,7 @@ ColumnLayout {
                             text: String(barRoot.sisterMode === "notes" ? (modelData.openCount || 0) : (modelData.notesCount || 0))
                             color: active ? Design.btnPrimaryFg : Design.badgeFg
                             font.pixelSize: 10
-                            font.bold: true
+                            font.weight: Font.Medium
                         }
                     }
                 }

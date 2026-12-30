@@ -1,6 +1,7 @@
 import { getSupabaseConfigInfo } from '../../supabase';
 import type { ChatMessage } from '../../types/chat';
 import type { CloudConversationMeta, ConversationMessagesDelta } from '../chatSync';
+import { defaultAndroidCoreVaultClient } from '../MxAndroidCoreVaultClient';
 import type {
   FetchVaultAttachmentParams,
   IChatSyncProvider,
@@ -11,17 +12,35 @@ import type {
 /**
  * Schlanke Brücke für den lokalen/Heim-Modus:
  * Der gesamte E2EE-Sync läuft ausschließlich über das C++20-Modul libmx_core
- * (MxLocalBlockSyncDaemon <-> /api/home-sync/v3/* auf dem 1-TB-Pi) direkt gegen
- * die lokale matrixel-chats.sqlite. Der Browser führt keinen parallelen Sync mehr aus.
+ * (auf Linux via MxLocalBlockSyncDaemon, auf Android via JNI libmx_core_jni)
+ * gegen /api/home-sync/v3/* auf dem 1-TB-Pi.
  */
 export class MxCoreDaemonSyncBridgeProvider implements IChatSyncProvider {
   public readonly kind = 'block-sync-v2' as const;
 
   private triggerDaemonNudge(): void {
+    if (defaultAndroidCoreVaultClient.istAktiv()) {
+      void defaultAndroidCoreVaultClient.syncJetzt();
+      return;
+    }
     fetch('/api/home-sync/v3/client-sync-now', { method: 'POST' }).catch(() => {});
   }
 
   public async testConnection(): Promise<SyncConnectionTestResult> {
+    if (defaultAndroidCoreVaultClient.istAktiv()) {
+      const res = await defaultAndroidCoreVaultClient.syncJetzt(true);
+      if (res.ok) {
+        return {
+          ok: true,
+          tablesReady: true,
+          message: `libmx_core JNI SQLite-Sync aktiv (${res.chatCount ?? 0} Chats · ${res.todoCount ?? 0} Aufgaben)`,
+        };
+      }
+      if (res.error === 'missing_e2ee_passphrase') {
+        return { ok: false, message: 'Bitte zuerst persönlichen E2EE-Schlüssel eintragen.' };
+      }
+    }
+
     const base = (getSupabaseConfigInfo().url ?? '').trim().replace(/\/+$/, '');
     if (!base) {
       return { ok: false, message: 'Keine Heim-Server-URL eingetragen.' };

@@ -24,6 +24,7 @@ g++ -std=c++20 -O2 -fPIC -shared \
   "${ROOT_DIR}/native/core/MxCoreMigrationV3.cpp" \
   "${ROOT_DIR}/native/core/MxCoreCalendarMemorySchema.cpp" \
   "${ROOT_DIR}/native/core/MxCoreCalendarMemoryMigration.cpp" \
+  "${ROOT_DIR}/native/core/napi/MxCoreNapiSqlBridge.cpp" \
   "${ROOT_DIR}/native/core/napi/MxCoreNapiAddon.cpp" \
   -ldl -lpthread \
   -o "${OUT_DIR}/mx_core.node.tmp"

@@ -1,0 +1,22 @@
+{
+  "id": "retro-pixel",
+  "name": "Retro Pixel",
+  "description": "Knackige 16-Bit-Pixelkanten ohne Weichzeichner",
+  "version": "2.0",
+  "tintable": true,
+  "pixelPerfect": true,
+  "fallbackSet": "studio-clean",
+  "untintedIcons": [
+    "brand-badge"
+  ],
+  "aliases": {
+    "gear": "settings",
+    "cog": "settings",
+    "find": "search",
+    "audio": "sound",
+    "gallery": "image",
+    "photo": "image",
+    "add": "plus",
+    "x": "close"
+  }
+}

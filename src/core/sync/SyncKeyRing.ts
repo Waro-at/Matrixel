@@ -1,4 +1,4 @@
-import type { SyncRoomScope } from './SyncTypes';
+export type SyncKeyScope = 'shared' | `personal:${string}` | 'local-only';
 
 export const SYNC_E2EE_PREFIX = 'e2ee:v1:';
 export const SYNC_LOCKED_TEXT =
@@ -79,7 +79,7 @@ export class SyncKeyRing {
     return this.enabled;
   }
 
-  public getEncryptionPassphrase(scope: SyncRoomScope): string {
+  public getEncryptionPassphrase(scope: SyncKeyScope): string {
     if (!this.enabled || scope === 'local-only') return '';
     if (scope === 'shared') {
       return this.housePassphrase || this.legacyFallbackPassphrase;
@@ -92,7 +92,7 @@ export class SyncKeyRing {
     );
   }
 
-  public getDecryptionCandidates(scope: SyncRoomScope): string[] {
+  public getDecryptionCandidates(scope: SyncKeyScope): string[] {
     const ordered: string[] = [];
     const pushUnique = (p?: string) => {
       const clean = (p || '').trim();
@@ -155,7 +155,7 @@ export class SyncKeyRing {
     return promise;
   }
 
-  public async encryptTextForScope(plainText: string, scope: SyncRoomScope): Promise<string> {
+  public async encryptTextForScope(plainText: string, scope: SyncKeyScope): Promise<string> {
     if (!plainText || plainText.startsWith(SYNC_E2EE_PREFIX)) return plainText;
     if (plainText.trimStart().startsWith('🔒 [E2EE') || plainText.trimStart().startsWith('🔒 [')) {
       return plainText;
@@ -196,7 +196,7 @@ export class SyncKeyRing {
 
   public async decryptTextForScope(
     raw: unknown,
-    scope: SyncRoomScope
+    scope: SyncKeyScope
   ): Promise<{ text: string; locked: boolean; rawEncrypted?: string }> {
     if (typeof raw !== 'string' || !raw) return { text: '', locked: false };
     if (!raw.startsWith(SYNC_E2EE_PREFIX)) return { text: raw, locked: false };
@@ -213,7 +213,7 @@ export class SyncKeyRing {
     return { text: SYNC_LOCKED_TEXT, locked: true, rawEncrypted: raw };
   }
 
-  public async encryptJsonForScope<T>(value: T, scope: SyncRoomScope): Promise<T | E2EEJsonBox> {
+  public async encryptJsonForScope<T>(value: T, scope: SyncKeyScope): Promise<T | E2EEJsonBox> {
     if (value === undefined || value === null) return value;
     if (isE2EEJsonBox(value)) return value;
     const pass = this.getEncryptionPassphrase(scope);
@@ -224,7 +224,7 @@ export class SyncKeyRing {
 
   public async decryptJsonForScope<T>(
     raw: unknown,
-    scope: SyncRoomScope,
+    scope: SyncKeyScope,
     fallback: T
   ): Promise<{ value: T; locked: boolean; rawEncrypted?: unknown }> {
     if (raw === undefined || raw === null) return { value: fallback, locked: false };

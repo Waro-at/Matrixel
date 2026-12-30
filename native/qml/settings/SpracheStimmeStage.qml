@@ -15,8 +15,8 @@ ColumnLayout {
             spacing: 10
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "🌍 Oberflächen-Sprache (13 Sprachen · Live-Umschaltung)"; color: Design.text; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true }
-                Text { text: I18n.loadedKeyCount + " Sprachschlüssel aktiv"; color: Design.accent; font.pixelSize: 11; font.bold: true }
+                Text { text: "🌍 Oberflächen-Sprache (13 Sprachen · Live-Umschaltung)"; color: Design.text; font.pixelSize: 15; font.weight: Font.Medium; Layout.fillWidth: true }
+                Text { text: I18n.loadedKeyCount + " Sprachschlüssel aktiv"; color: Design.accent; font.pixelSize: 11; font.weight: Font.Medium }
             }
             Flow {
                 Layout.fillWidth: true
@@ -43,7 +43,7 @@ ColumnLayout {
         ColumnLayout {
             width: parent.width
             spacing: 10
-            Text { text: "🎙️🔊 Lokale Sprach-Autarkie (0 € Offline · Piper TTS & Whisper STT)"; color: Design.text; font.pixelSize: 14; font.bold: true }
+            Text { text: "🎙️🔊 Lokale Sprach-Autarkie (0 € Offline · Piper TTS & Whisper STT)"; color: Design.text; font.pixelSize: 14; font.weight: Font.Medium }
 
             RowLayout {
                 Layout.fillWidth: true
@@ -63,10 +63,18 @@ ColumnLayout {
                     label: VoiceTig.speaking ? "⏹️ Stopp" : "🔊 Stimmprobe abspielen"
                     onClicked: {
                         if (VoiceTig.speaking) VoiceTig.stopSpeaking();
-                        else VoiceTig.speakText("Hallo " + SettingsEngine.activeUserName + ", deine lokale Matrixel Stimme ist einsatzbereit.");
+                        else VoiceTig.previewVoice(VoiceTig.activeVoiceId);
                     }
                 }
+                MxButton {
+                    id: settingsVoiceStudioBtn
+                    variant: "soft"
+                    label: "🎙️ OS-Stimmen & Stimmprobe (" + VoiceTig.activeVoiceLabel + ")"
+                    onClicked: settingsVoiceStudioPop.toggleAbove(settingsVoiceStudioBtn)
+                }
             }
+
+            MxVoiceStudioPopover { id: settingsVoiceStudioPop }
 
             RowLayout {
                 Layout.fillWidth: true
@@ -101,7 +109,7 @@ ColumnLayout {
             spacing: 10
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "🧠 Standard-Denktiefe & Persönlicher KI-Charakter"; color: Design.text; font.pixelSize: 14; font.bold: true; Layout.fillWidth: true }
+                Text { text: "🧠 Standard-Denktiefe & Persönlicher KI-Charakter"; color: Design.text; font.pixelSize: 14; font.weight: Font.Medium; Layout.fillWidth: true }
                 Repeater {
                     model: [
                         { id: "low",    label: "🟢 Schnell (Grün)" },

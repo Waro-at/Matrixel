@@ -13,7 +13,7 @@ ColumnLayout {
             width: parent.width; spacing: 8
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "🐯🦆 Tigerenten-Edition · Barrierefreies Mitwachs-OS"; color: Design.text; font.pixelSize: 16; font.bold: true; Layout.fillWidth: true }
+                Text { text: "🐯🦆 Tigerenten-Edition · Barrierefreies Mitwachs-OS"; color: Design.text; font.pixelSize: 16; font.weight: Font.Medium; Layout.fillWidth: true }
                 MxBadge { text: "⚠️ Experimentell · Freie Lebenshilfe-Schenkung" }
             }
             Text {
@@ -44,7 +44,7 @@ ColumnLayout {
         Layout.fillWidth: true
         ColumnLayout {
             width: parent.width; spacing: 10
-            Text { text: "✨ 1-Klick Start-Rezepte"; color: Design.text; font.pixelSize: 14; font.bold: true }
+            Text { text: "✨ 1-Klick Start-Rezepte"; color: Design.text; font.pixelSize: 14; font.weight: Font.Medium }
             Flow {
                 Layout.fillWidth: true; spacing: 8
                 Repeater {
@@ -63,7 +63,7 @@ ColumnLayout {
         Layout.fillWidth: true
         ColumnLayout {
             width: parent.width; spacing: 10
-            Text { text: "🎯 Feinjustierung: Magnet-Einrasten, Verweil-Ring (Dwell) & 1-Taster-Scanning"; color: Design.text; font.pixelSize: 14; font.bold: true }
+            Text { text: "🎯 Feinjustierung: Magnet-Einrasten, Verweil-Ring (Dwell) & 1-Taster-Scanning"; color: Design.text; font.pixelSize: 14; font.weight: Font.Medium }
             GridLayout {
                 Layout.fillWidth: true; columns: 2; columnSpacing: 12; rowSpacing: 8
                 Text { text: "Magnet-Radius (" + SettingsEngine.tigSnapRadiusPx + " px):"; color: Design.textMuted; font.pixelSize: 12 }

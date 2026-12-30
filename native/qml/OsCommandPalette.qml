@@ -131,7 +131,7 @@ Rectangle {
                     RowLayout {
                         anchors.fill: parent; spacing: 10
                         Text { text: modelData.icon; font.pixelSize: 15 }
-                        Text { text: modelData.title; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
+                        Text { text: modelData.title; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
                     }
                 }
             }

@@ -439,8 +439,9 @@ void MxNativeModelCatalog::setActiveModelForSort(const QString& fullId) {
 
 NativeModelDescriptor MxNativeModelCatalog::findModel(const QString& fullId) const {
     const QString trimmedId = fullId.trimmed();
+    if (trimmedId.isEmpty() || trimmedId == QLatin1String("__none__")) return {};
     for (const auto& m : m_allModels) {
-        if (m.fullId == trimmedId) return m;
+        if (m.fullId == trimmedId || m.rawModelId == trimmedId) return m;
     }
 
     QString prov;
@@ -463,9 +464,17 @@ NativeModelDescriptor MxNativeModelCatalog::findModel(const QString& fullId) con
     }
     while (raw.startsWith(QLatin1Char(':'))) raw.remove(0, 1);
     if (prov.isEmpty()) {
-        prov = QStringLiteral("ollama");
+        const QString tl = trimmedId.toLower();
+        if (tl.startsWith(QLatin1String("gemini-")) || tl.startsWith(QLatin1String("models/gemini"))) {
+            prov = QStringLiteral("gemini");
+        } else if (tl.contains(QLatin1Char('/'))) {
+            prov = QStringLiteral("openrouter");
+        } else {
+            prov = QStringLiteral("ollama");
+        }
         raw = trimmedId;
     }
+    if (raw.trimmed().isEmpty()) return {};
 
     // Tote Google-Direct Stealth-Slugs automatisch auf aktive OpenRouter-Slugs umleiten
     const QString rawLower = raw.toLower();

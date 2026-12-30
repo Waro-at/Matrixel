@@ -25,7 +25,8 @@ QColor withAlphaVal(const QColor& c, qreal a) {
 }
 
 double linChannel(double v) {
-    return (v <= 0.03928) ? (v / 12.92) : std::pow((v + 0.055) / 1.055, 2.4);
+    const double cv = std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : 0.0;
+    return (cv <= 0.04045) ? (cv / 12.92) : std::pow((cv + 0.055) / 1.055, 2.4);
 }
 } // namespace
 
@@ -37,9 +38,9 @@ double MxPaletteSynthesizer::relativeLuminance(const QColor& c) {
 double MxPaletteSynthesizer::contrastRatio(const QColor& a, const QColor& b) {
     const double l1 = relativeLuminance(a);
     const double l2 = relativeLuminance(b);
-    const double hi = std::max(l1, l2);
-    const double lo = std::min(l1, l2);
-    return (hi + 0.05) / (lo + 0.05);
+    const double denom = std::max(0.05, std::min(l1, l2) + 0.05);
+    const double ratio = (std::max(l1, l2) + 0.05) / denom;
+    return std::isfinite(ratio) ? ratio : 1.0;
 }
 
 QColor MxPaletteSynthesizer::ensureContrast(const QColor& fg, const QColor& bg, double minRatio, bool darkBg) {
@@ -105,6 +106,21 @@ void MxPaletteSynthesizer::sanitizePalette(DesignPaletteVariant& pal, bool dark)
     if (pal.btnPrimaryBg.isValid()) {
         const bool darkBtn = relativeLuminance(pal.btnPrimaryBg) < 0.44;
         pal.btnPrimaryFg = ensureContrast(pal.btnPrimaryFg, pal.btnPrimaryBg, 4.6, darkBtn);
+    }
+
+    // Verhindert invalide QColor() -> #000000 (pechschwarze 2px-Kastenrahmen in Bevel/Relief-Designs!)
+    const QColor safeEdge = pal.cardBorder.isValid() ? pal.cardBorder : withAlphaVal(pal.text, 0.16);
+    if (!pal.bevelTopLeft.isValid()) {
+        pal.bevelTopLeft = dark ? QColor(255, 255, 255, 34) : QColor(255, 255, 255, 210);
+    }
+    if (!pal.bevelBottomRight.isValid()) {
+        pal.bevelBottomRight = dark ? QColor(0, 0, 0, 105) : withAlphaVal(mix(safeEdge, pal.text, 0.22), 0.16);
+    }
+    if (!pal.inputBevelTopLeft.isValid()) {
+        pal.inputBevelTopLeft = dark ? QColor(0, 0, 0, 95) : withAlphaVal(mix(safeEdge, pal.text, 0.18), 0.13);
+    }
+    if (!pal.inputBevelBottomRight.isValid()) {
+        pal.inputBevelBottomRight = dark ? QColor(255, 255, 255, 26) : QColor(255, 255, 255, 195);
     }
 }
 

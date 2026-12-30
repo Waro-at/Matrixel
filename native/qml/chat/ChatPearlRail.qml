@@ -13,9 +13,9 @@ Rectangle {
 
     readonly property int msgCount: messagesModel ? (messagesModel.realCount !== undefined ? messagesModel.realCount : messagesModel.count) : 0
 
-    width: 28
+    width: 34
     Layout.fillHeight: true
-    radius: 14
+    radius: Design.radiusPanel
     color: Design.withAlpha(Design.surfaceElevated, 0.72)
     border.width: 1
     border.color: Design.border
@@ -40,22 +40,25 @@ Rectangle {
         if (!tl || tl.count <= 0) return;
         var preEndY = tl.originY + Math.max(0, tl.contentHeight - tl.height);
         var distToBottom = preEndY - tl.contentY;
-        var needPositionJump = (tl.contentHeight <= 0)
-                               || (allowFarPositionJump && Math.abs(distToBottom) > Math.max(360, tl.height * 1.2));
-        if (!needPositionJump && Math.abs(distToBottom) <= 0.5) {
+        if (!allowFarPositionJump && tl.contentHeight > 0 && Math.abs(distToBottom) <= 1.0) {
             railRoot.lastKnownRelY = railRoot.currentRelY();
             return;
         }
         railRoot.programmaticScroll = true;
-        if (needPositionJump) {
-            tl.positionViewAtEnd();
-        }
-        var trueEndY = tl.originY + Math.max(0, tl.contentHeight - tl.height);
-        if (Math.abs(tl.contentY - trueEndY) > 0.5) {
-            tl.contentY = trueEndY;
-        }
+        tl.positionViewAtEnd();
         railRoot.lastKnownRelY = railRoot.currentRelY();
         railRoot.programmaticScroll = false;
+    }
+
+    Timer {
+        id: deferredFollowTimer
+        interval: 0
+        repeat: false
+        onTriggered: {
+            if (!railRoot.stickToBottom || railRoot.programmaticScroll) return;
+            if (!railRoot.targetList || railRoot.targetList.moving || railRoot.targetList.dragging) return;
+            railRoot.scrollToBottomOnce(false);
+        }
     }
 
     Timer {
@@ -102,6 +105,18 @@ Rectangle {
         railRoot.programmaticScroll = false;
     }
 
+    WheelHandler {
+        target: railRoot.targetList
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        blocking: false
+        onWheel: function(event) {
+            if (event.angleDelta.y > 0) {
+                railRoot.disengageAutoFollow();
+            }
+            event.accepted = false;
+        }
+    }
+
     Connections {
         target: railRoot.targetList
         function onMovingChanged() {
@@ -109,16 +124,20 @@ Rectangle {
                 settleBottomTimer.stop();
             }
         }
+        function onDraggingChanged() {
+            if (railRoot.targetList && railRoot.targetList.dragging) {
+                railRoot.disengageAutoFollow();
+            }
+        }
         function onContentYChanged() {
             var tl = railRoot.targetList;
             if (!tl || railRoot.programmaticScroll) return;
             var relY = railRoot.currentRelY();
             var endRelY = Math.max(0, tl.contentHeight - tl.height);
-            // Nur abschalten, wenn wir wirklich vom unteren Ende weg nach oben gescrollt sind
-            // (verhindert Fehl-Abschaltung, wenn Flickable contentY bei schrumpfendem Denkblock selbst ans neue Ende klemmt!)
-            if (relY < railRoot.lastKnownRelY - 2.0 && relY < endRelY - 4.0) {
+            // Sobald der Nutzer > 28px ueber dem unteren Rand liest (auch ganz oben bei atYBeginning!), sofort Auto-Follow auskoppeln!
+            if (endRelY > 36.0 && relY < endRelY - 28.0 && (relY < railRoot.lastKnownRelY - 0.5 || tl.moving || tl.dragging)) {
                 railRoot.disengageAutoFollow();
-            } else if (relY >= endRelY - 3.0) {
+            } else if (!railRoot.stickToBottom && relY >= endRelY - 6.0 && !tl.dragging) {
                 railRoot.stickToBottom = true;
             }
             railRoot.lastKnownRelY = relY;
@@ -126,27 +145,26 @@ Rectangle {
         function onContentHeightChanged() {
             if (!railRoot.stickToBottom || railRoot.programmaticScroll) return;
             if (railRoot.targetList && (railRoot.targetList.moving || railRoot.targetList.dragging)) return;
-            railRoot.scrollToBottomOnce(false);
+            if (!deferredFollowTimer.running) deferredFollowTimer.start();
         }
         function onHeightChanged() {
             if (!railRoot.stickToBottom || railRoot.programmaticScroll) return;
             if (railRoot.targetList && (railRoot.targetList.moving || railRoot.targetList.dragging)) return;
-            railRoot.scrollToBottomOnce(false);
+            if (!deferredFollowTimer.running) deferredFollowTimer.start();
         }
     }
 
     Connections {
         target: AiEngine
         function onGeneratingChanged() {
-            if (AiEngine.generating) {
-                Qt.callLater(railRoot.jumpToAbsoluteEnd);
-            } else if (railRoot.stickToBottom) {
+            // Nur mitgehen, wenn der Nutzer bereits unten mitliest (kein Zwangs-Runterziehen bei Tool-Runden!)
+            if (railRoot.stickToBottom) {
                 Qt.callLater(function() { railRoot.scrollToBottomOnce(false); });
             }
         }
         function onStreamChunkArrived() {
             if (railRoot.stickToBottom && railRoot.targetList && !railRoot.targetList.moving && !railRoot.targetList.dragging) {
-                railRoot.scrollToBottomOnce(false);
+                if (!deferredFollowTimer.running) deferredFollowTimer.start();
             }
         }
         function onActiveConversationChanged() {
@@ -179,8 +197,11 @@ Rectangle {
     MxPopover {
         id: navPop
         preferredWidth: 360
+        desiredContentHeight: 376
+        alignRight: true
         property string searchQ: ""
         property int refreshTick: 0
+        onOpened: Qt.callLater(function() { pearlSearchField.forceInputFocus(); })
 
         Connections {
             target: railRoot.messagesModel
@@ -194,14 +215,14 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 6
-                MxVectorIcon { width: 14; height: 14; shape: "list"; strokeColor: Design.accent }
+                MxVectorIcon { width: 21; height: 21; shape: "list"; strokeColor: Design.accent }
                 Text {
                     Layout.fillWidth: true
                     text: "Chat-Kompass (" + railRoot.msgCount + " Beiträge)"
                     color: Design.textPrimary
                     font.family: Design.fontSans
                     font.pixelSize: 12
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
             }
 
@@ -211,9 +232,17 @@ Rectangle {
                 placeholderText: "Volltext suchen oder #Nr eingeben…"
                 text: navPop.searchQ
                 onTextEdited: navPop.searchQ = text
+                onAccepted: {
+                    var rows = compassOverviewList.model;
+                    if (rows && rows.length > 0 && rows[0].index !== undefined) {
+                        railRoot.scrollToIndex(rows[0].index);
+                        navPop.close();
+                    }
+                }
             }
 
             ListView {
+                id: compassOverviewList
                 Layout.fillWidth: true
                 Layout.preferredHeight: 290
                 clip: true
@@ -227,7 +256,7 @@ Rectangle {
                 delegate: Rectangle {
                     width: ListView.view.width
                     height: 46
-                    radius: Math.min(8, Design.radiusSm)
+                    radius: Design.radiusTable
                     color: itemMa.containsMouse ? Design.btnSoftBg : "transparent"
 
                     RowLayout {
@@ -238,7 +267,7 @@ Rectangle {
                         Rectangle {
                             height: 20
                             width: Math.max(30, nrLbl.implicitWidth + 10)
-                            radius: 10
+                            radius: Math.min(height * 0.5, Design.radiusChip)
                             color: modelData.isUser ? Design.badgeBg : Design.selectionBg
                             Text {
                                 id: nrLbl
@@ -247,7 +276,7 @@ Rectangle {
                                 color: Design.accent
                                 font.family: Design.fontMono
                                 font.pixelSize: 10
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                         }
 
@@ -287,9 +316,9 @@ Rectangle {
         // 1. Ganz an den Anfang (⇈)
         Rectangle {
             Layout.alignment: Qt.AlignHCenter
-            width: 22; height: 20; radius: 10
+            width: 28; height: 26; radius: Math.min(13, Design.radiusControl)
             color: topMa.containsMouse ? Design.btnSoftBg : "transparent"
-            Text { anchors.centerIn: parent; text: "⇈"; color: Design.textMuted; font.pixelSize: 11; font.bold: true }
+            Text { anchors.centerIn: parent; text: "⇈"; color: Design.textMuted; font.pixelSize: 17; font.weight: Font.Medium }
             MouseArea {
                 id: topMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onContainsMouseChanged: if (containsMouse) Design.showGlobalTooltip(parent, "Ganz an den Gesprächsanfang (#1)"); else Design.hideGlobalTooltip(parent)
@@ -301,13 +330,13 @@ Rectangle {
         Rectangle {
             id: compassBtn
             Layout.alignment: Qt.AlignHCenter
-            width: 22; height: 22; radius: 7
+            width: 28; height: 28; radius: Math.min(14, Design.radiusControl)
             color: navPop.opened ? Design.activeItemBg : (cmpMa.containsMouse ? Design.btnSoftBg : "transparent")
             border.width: navPop.opened ? 1 : 0
             border.color: Design.accent
             MxVectorIcon {
                 anchors.centerIn: parent
-                width: 13; height: 13
+                width: 20; height: 20
                 shape: "list"
                 strokeColor: navPop.opened ? Design.accent : Design.textSecondary
             }
@@ -316,7 +345,7 @@ Rectangle {
                 onContainsMouseChanged: if (containsMouse) Design.showGlobalTooltip(parent, "Chat-Kompass: Im Verlauf suchen & zu #Nr springen"); else Design.hideGlobalTooltip(parent)
                 onClicked: {
                     navPop.refreshTick++;
-                    navPop.toggle(compassBtn);
+                    navPop.toggleBelow(compassBtn);
                 }
             }
         }
@@ -344,7 +373,7 @@ Rectangle {
                     anchors.centerIn: parent
                     width: pMa.containsMouse ? 11 : (parent.isUserMsg ? 8 : 6)
                     height: width
-                    radius: Math.round(width * 0.5)
+                    radius: Math.min(width * 0.5, Design.radiusIndicator)
                     color: parent.isUserMsg ? Design.accent : Design.textMuted
                     opacity: pMa.containsMouse ? 1.0 : (parent.isUserMsg ? 0.92 : 0.60)
                     Behavior on width { NumberAnimation { duration: 90 } }
@@ -375,9 +404,9 @@ Rectangle {
         // 4. Vorherige Nachricht Oberkante (↑)
         Rectangle {
             Layout.alignment: Qt.AlignHCenter
-            width: 22; height: 22; radius: 11
+            width: 28; height: 28; radius: Math.min(14, Design.radiusControl)
             color: prevMa.containsMouse ? Design.btnSoftBg : "transparent"
-            Text { anchors.centerIn: parent; text: "↑"; color: Design.textPrimary; font.pixelSize: 12; font.bold: true }
+            Text { anchors.centerIn: parent; text: "↑"; color: Design.textPrimary; font.pixelSize: 18; font.weight: Font.Medium }
             MouseArea {
                 id: prevMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onContainsMouseChanged: if (containsMouse) Design.showGlobalTooltip(parent, "Zur Oberkante der vorherigen Nachricht springen"); else Design.hideGlobalTooltip(parent)
@@ -388,9 +417,9 @@ Rectangle {
         // 4b. Nächste Nachricht Oberkante (↓)
         Rectangle {
             Layout.alignment: Qt.AlignHCenter
-            width: 22; height: 22; radius: 11
+            width: 28; height: 28; radius: Math.min(14, Design.radiusControl)
             color: nextMa.containsMouse ? Design.btnSoftBg : "transparent"
-            Text { anchors.centerIn: parent; text: "↓"; color: Design.textPrimary; font.pixelSize: 12; font.bold: true }
+            Text { anchors.centerIn: parent; text: "↓"; color: Design.textPrimary; font.pixelSize: 18; font.weight: Font.Medium }
             MouseArea {
                 id: nextMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onContainsMouseChanged: if (containsMouse) Design.showGlobalTooltip(parent, "Zur Oberkante der nächsten Nachricht springen"); else Design.hideGlobalTooltip(parent)
@@ -402,14 +431,14 @@ Rectangle {
         Rectangle {
             Layout.alignment: Qt.AlignHCenter
             readonly property bool awayFromEnd: railRoot.targetList ? !railRoot.targetList.atYEnd : false
-            width: 22; height: 22; radius: 11
+            width: 28; height: 28; radius: Math.min(14, Design.radiusControl)
             color: awayFromEnd ? Design.accent : (botMa.containsMouse ? Design.btnSoftBg : "transparent")
             Text {
                 anchors.centerIn: parent
                 text: "⇊"
                 color: parent.awayFromEnd ? "#ffffff" : Design.textMuted
-                font.pixelSize: 11
-                font.bold: true
+                font.pixelSize: 17
+                font.weight: Font.Medium
             }
             MouseArea {
                 id: botMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor

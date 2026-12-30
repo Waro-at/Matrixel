@@ -588,10 +588,47 @@ export function useAppPersistenceAndAuth({
     };
   }, []);
 
-
-  // Vault v2: Aktiven Chat IMMER zuerst lokal aus v2/chats/ nachladen (100% Lokal-Vorrang bei F5 & Raumwechsel) + LRU max 3 warm
   const warmChatOrderRef = useRef<string[]>([]);
   const probedVaultEmptyIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onAndroidPulled = () => {
+      probedVaultEmptyIdsRef.current.clear();
+      void loadStateFromLocalVault().then((vault) => {
+        const vaultConvs = Array.isArray(vault?.conversations)
+          ? (vault.conversations as Conversation[])
+          : [];
+        if (vaultConvs.length === 0) return;
+        const activeNow = activeConversationIdRef.current;
+        void (activeNow ? loadSingleChatFromVault(activeNow) : Promise.resolve(null)).then(
+          (fullActive) => {
+            setConversations((prev) => {
+              const prevById = new Map(prev.map((c) => [c.id, c]));
+              return vaultConvs.map((vc) => {
+                if (activeNow && vc.id === activeNow && fullActive?.messages?.length) {
+                  const clean = ensureMessageIndices(fullActive.messages as ChatMessage[], {
+                    preserveBaseOffset: (fullActive.messageCount ?? 0) > fullActive.messages.length,
+                  });
+                  return { ...vc, ...fullActive, messages: clean, _messagesLoaded: true };
+                }
+                const old = prevById.get(vc.id);
+                if (old && old._messagesLoaded && old.messages.length > 0 && (old.updatedAt ?? 0) >= (vc.updatedAt ?? 0)) {
+                  return { ...vc, messages: old.messages, _messagesLoaded: true };
+                }
+                return vc;
+              });
+            });
+          }
+        );
+      });
+    };
+    window.addEventListener('matrixel:android-vault-pulled', onAndroidPulled);
+    return () => window.removeEventListener('matrixel:android-vault-pulled', onAndroidPulled);
+  }, []);
+
+
+  // Vault v2: Aktiven Chat IMMER zuerst lokal aus v2/chats/ nachladen (100% Lokal-Vorrang bei F5 & Raumwechsel) + LRU max 3 warm
   const activeVaultTarget = conversations.find((c) => c.id === activeConversationId);
   useEffect(() => {
     if (!activeConversationId) return;

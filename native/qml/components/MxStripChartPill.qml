@@ -36,7 +36,7 @@ MxStripChartBase {
         anchors.fill: parent
         implicitWidth: pillRow.implicitWidth + 16
         implicitHeight: 24
-        radius: 12
+        radius: Math.min(height * 0.5, Design.radiusChip)
         color: pillMouse.containsMouse ? Design.activeItemBg : Design.btnSoftBg
         border.width: Math.max(1, Design.borderWidth)
         border.color: detailPop.visible ? Design.accent : Design.btnSoftBorder
@@ -47,8 +47,8 @@ MxStripChartBase {
             spacing: 6
 
             MxVectorIcon {
-                width: 13
-                height: 13
+                width: 20
+                height: 20
                 shape: chartRoot.iconShape
                 strokeColor: chartRoot.severityLevel === "crit"
                              ? Design.dangerFg
@@ -77,7 +77,7 @@ MxStripChartBase {
                         delegate: Rectangle {
                             width: 3
                             height: modelData.heightPx
-                            radius: 1
+                            radius: Math.min(1, Design.radiusTrack)
                             anchors.bottom: parent.bottom
                             color: chartRoot.resolveRoleColor(modelData.role, modelData.isLatest)
 
@@ -93,7 +93,7 @@ MxStripChartBase {
                 text: chartRoot.percentBadge + "%"
                 font.family: Design.fontMono
                 font.pixelSize: 10
-                font.bold: true
+                font.weight: Font.Medium
                 color: chartRoot.severityLevel === "crit"
                        ? Design.dangerFg
                        : (chartRoot.severityLevel === "warn" ? Design.warningFg : Design.textPrimary)
@@ -137,12 +137,12 @@ MxStripChartBase {
 
             RowLayout {
                 Layout.fillWidth: true
-                MxVectorIcon { width: 14; height: 14; shape: chartRoot.iconShape; strokeColor: Design.accent }
+                MxVectorIcon { width: 21; height: 21; shape: chartRoot.iconShape; strokeColor: Design.accent }
                 Text {
                     text: chartRoot.titleText
                     font.family: Design.fontSans
                     font.pixelSize: 12
-                    font.bold: true
+                    font.weight: Font.Medium
                     color: Design.textPrimary
                     Layout.fillWidth: true
                     elide: Text.ElideRight
@@ -158,7 +158,7 @@ MxStripChartBase {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: chartRoot.detailTrackHeightPx + 44
-                radius: Math.max(6, Design.radiusInput)
+                radius: Design.radiusPanel
                 color: Design.withAlpha(Design.surface, 0.65)
                 border.width: 1
                 border.color: Design.divider
@@ -208,7 +208,7 @@ MxStripChartBase {
                                     readonly property int barCnt: Math.max(1, chartRoot.detailTrackBars.length)
                                     width: Math.max(4, Math.min(10, Math.floor((276 - barCnt * 3) / barCnt)))
                                     height: modelData.heightPx
-                                    radius: 2
+                                    radius: Math.min(2, Design.radiusTrack)
                                     anchors.bottom: parent.bottom
                                     color: chartRoot.resolveRoleColor(modelData.role, modelData.isLatest)
                                 }
@@ -230,7 +230,7 @@ MxStripChartBase {
                             text: chartRoot.tr("stripChart.occupied").replace("{pct}", chartRoot.percentBadge)
                             font.family: Design.fontMono
                             font.pixelSize: 10
-                            font.bold: true
+                            font.weight: Font.Medium
                             color: Design.accent
                         }
                     }
@@ -259,7 +259,7 @@ MxStripChartBase {
                             text: modelData.value || ""
                             font.family: Design.fontMono
                             font.pixelSize: 11
-                            font.bold: Boolean(modelData.bold)
+                            font.weight: (Boolean(modelData.bold)) ? Font.Medium : Font.Normal
                             color: modelData.accent ? Design.accent : Design.textPrimary
                             elide: Text.ElideMiddle
                             Layout.maximumWidth: 165

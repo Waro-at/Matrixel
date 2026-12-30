@@ -81,7 +81,7 @@ MxCard {
                             color: Design.textPrimary
                             font.family: Design.fontSans
                             font.pixelSize: 12
-                            font.bold: model.isDir
+                            font.weight: (model.isDir) ? Font.Medium : Font.Normal
                             elide: Text.ElideMiddle
                         }
                         Text {

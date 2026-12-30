@@ -88,7 +88,7 @@ ColumnLayout {
                         Text {
                             Layout.fillWidth: true; elide: Text.ElideMiddle
                             text: modelData.name || ""
-                            color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true
+                            color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Medium
                         }
                         Text {
                             Layout.fillWidth: true; elide: Text.ElideMiddle
@@ -133,7 +133,7 @@ ColumnLayout {
 
                     Text {
                         text: "💾 " + TrashBackup.ssdFreeLabel
-                        color: Design.accent; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true
+                        color: Design.accent; font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Medium
                     }
                     Text {
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
@@ -177,7 +177,7 @@ ColumnLayout {
                         spacing: 8
                         Text {
                             text: modelData.badge || "🛡️"
-                            color: Design.accent; font.family: Design.fontSans; font.pixelSize: 11; font.bold: true
+                            color: Design.accent; font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.Medium
                         }
                         Text {
                             Layout.fillWidth: true; elide: Text.ElideMiddle

@@ -486,6 +486,7 @@ double MxNativeModelCatalog::slotTemperature(const QString& slotId) const {
 
 void MxNativeModelCatalog::setSlotThinkingDepth(const QString& slotId, const QString& depth) {
     ModelSlotMemory& sm = m_slots[slotId];
+    if (sm.thinkingDepth == depth) return;
     sm.thinkingDepth = depth;
     saveSlotsToVault();
     ++m_slotRev;

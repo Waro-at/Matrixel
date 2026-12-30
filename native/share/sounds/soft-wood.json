@@ -1,0 +1,60 @@
+{
+  "name": "Warmes Holz",
+  "events": {
+    "click": {
+      "wave": "sine",
+      "freqStart": 310,
+      "freqEnd": 210,
+      "durationMs": 34,
+      "decay": 12,
+      "overtoneRatio": 2.1,
+      "overtoneMix": 0.18,
+      "noiseMix": 0.04,
+      "amp": 0.26
+    },
+    "send": {
+      "wave": "sine",
+      "freqStart": 392,
+      "freqEnd": 587,
+      "durationMs": 85,
+      "decay": 7,
+      "overtoneRatio": 1.5,
+      "overtoneMix": 0.22,
+      "noiseMix": 0.01,
+      "amp": 0.3
+    },
+    "rollo": {
+      "wave": "triangle",
+      "freqStart": 220,
+      "freqEnd": 330,
+      "durationMs": 70,
+      "decay": 8,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.12,
+      "noiseMix": 0.02,
+      "amp": 0.24
+    },
+    "snap": {
+      "wave": "sine",
+      "freqStart": 480,
+      "freqEnd": 320,
+      "durationMs": 42,
+      "decay": 11,
+      "overtoneRatio": 2.4,
+      "overtoneMix": 0.2,
+      "noiseMix": 0.03,
+      "amp": 0.28
+    },
+    "preview": {
+      "wave": "sine",
+      "freqStart": 330,
+      "freqEnd": 495,
+      "durationMs": 120,
+      "decay": 6,
+      "overtoneRatio": 1.5,
+      "overtoneMix": 0.25,
+      "noiseMix": 0.01,
+      "amp": 0.34
+    }
+  }
+}

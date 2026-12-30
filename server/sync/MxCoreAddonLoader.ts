@@ -63,6 +63,11 @@ export interface MxCoreAddonApi {
   syncIsForeignLeaderActive?(dbPath: string): string;
   syncTryAcquireRunLock?(dbPath: string, ownerTag?: string): string;
   syncReleaseRunLock?(dbPath: string): string;
+  sqlExec?(dbPath: string, sql: string): void;
+  sqlRun?(dbPath: string, sql: string, params?: unknown[]): { changes: number; lastInsertRowid: number };
+  sqlGet?(dbPath: string, sql: string, params?: unknown[]): Record<string, unknown> | undefined;
+  sqlAll?(dbPath: string, sql: string, params?: unknown[]): Array<Record<string, unknown>>;
+  sqlClose?(dbPath: string): void;
 }
 
 let cachedAddon: MxCoreAddonApi | null | undefined;

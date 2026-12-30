@@ -225,10 +225,10 @@ export const CORE_SETTINGS_BRANCHES: readonly SettingsBranchNode[] = [
     id: 'users',
     group: 'machine',
     adminOnly: true,
-    livingTitle: 'Benutzer & Linux-Räume',
+    livingTitle: 'Benutzer & Konten',
     hackerCode: '0x04 // USERS',
     hackerTitle: 'LINUX CHMOD 700 & ROLES',
-    subtitle: 'Walter, Romana, Kind & Gast · 👤 Mein Raum / 🏠 Gemeinsam',
+    subtitle: 'Walter, Romana, Kind & Gast · chmod 700 & eigener SQLite-Tresor',
   },
   {
     id: 'network',

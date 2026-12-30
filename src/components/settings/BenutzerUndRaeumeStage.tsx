@@ -1,10 +1,9 @@
 import { MxSelect } from '../../core/ui/MxSelect';
 import React, { useEffect, useState } from 'react';
-import { FolderLock, Home, Plus, Shield, Trash2, UserCheck, Users } from 'lucide-react';
+import { FolderLock, Plus, Shield, Trash2, UserCheck, Users } from 'lucide-react';
 import {
   defaultOsBenutzerDomain,
   type OsBenutzerRolle,
-  type OsRaumModus,
 } from '../../core/os/OsBenutzerDomain';
 import type { LocalUserProfile } from '../../constants/avatars';
 
@@ -18,22 +17,22 @@ export interface BenutzerUndRaeumeStageProps {
 const ROLLEN_BESCHREIBUNG: Record<OsBenutzerRolle, { titel: string; hinweis: string; badge: string }> = {
   admin: {
     titel: '👑 Admin',
-    hinweis: 'Voller Zugriff auf eigenes Konto, 🏠 Gemeinsam, Netzwerk & Maschine',
+    hinweis: 'Voller Zugriff auf eigenes Konto, SQLite-Tresor, Netzwerk & Maschine',
     badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35',
   },
   mitglied: {
     titel: '🏠 Mitglied',
-    hinweis: 'Eigener chmod-700-Raum + 🏠 Gemeinsam (keine System-Abschaltung)',
+    hinweis: 'Eigener chmod-700-Ordner & eigener SQLite-Tresor (keine System-Abschaltung)',
     badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35',
   },
   kind: {
     titel: '🌱 Kind / Junior',
-    hinweis: 'Geschützter Raum: Kinder-Atelier & Vorlese-KI, kein Terminal/System',
+    hinweis: 'Geschütztes Konto: Kinder-Atelier & Vorlese-KI, kein Terminal/System',
     badge: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/35',
   },
   gast: {
     titel: '👋 Gast',
-    hinweis: 'Besucher-Modus ohne Zugriff auf private Räume oder Schlüssel',
+    hinweis: 'Besucher-Modus ohne Zugriff auf private Konten oder Schlüssel',
     badge: 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/35',
   },
 };
@@ -61,18 +60,6 @@ export const BenutzerUndRaeumeStage: React.FC<BenutzerUndRaeumeStageProps> = ({
   const cardShell = isLivingRoom
     ? 'rounded-[28px] bg-white/65 dark:bg-white/[0.045] backdrop-blur-xl border border-white/70 dark:border-white/10 shadow-[0_12px_36px_rgba(15,23,42,0.06)] p-6 space-y-4'
     : 'rounded-2xl bg-white/75 dark:bg-black/35 backdrop-blur-xl border border-[var(--lumina-accent)]/30 shadow-xs p-5 space-y-4';
-
-  const handleRaumWechsel = (modus: OsRaumModus) => {
-    defaultOsBenutzerDomain.setzeRaumModus(modus);
-    setMeldung({
-      ok: true,
-      text:
-        modus === 'gemeinsam'
-          ? '🏠 Gemeinsamer Haus-Raum aktiv (geteilt im Haushalt).'
-          : '👤 Persönlicher Raum aktiv – nur deine eigenen Chats & Dateien.',
-    });
-    onManualSync?.();
-  };
 
   const handleWechsleBenutzer = async (id: string, pinGesetzt: boolean) => {
     let pin: string | undefined;
@@ -111,30 +98,19 @@ export const BenutzerUndRaeumeStage: React.FC<BenutzerUndRaeumeStageProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Karte 1: Raum-Umschalter (Nur das Meine vs. Gemeinsam) */}
+      {/* Karte 1: OS-Benutzerkonten & physische Linux-Ordner */}
       <div className={cardShell}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-base font-bold text-[#1F1F1F] dark:text-white flex items-center gap-2">
-              <Home className="w-4 h-4 text-[var(--lumina-accent)]" />
-              <span>Aktiver Arbeits- & Sync-Raum</span>
+              <Users className="w-4 h-4 text-[var(--lumina-accent)]" />
+              <span>Matrixel-OS Benutzerkonten & Linux-Trennung</span>
             </div>
             <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-              Privatsphäre voreinander (nicht nur vor der KI): Bestimme, ob du gerade in deinem
-              persönlichen Raum oder im gemeinsamen Familien-/Wohnzimmer-Raum arbeitest.
+              {zustand.serverVerbunden
+                ? `Live verbunden mit Linux-SSD (${zustand.basisHeimatPfad}/users/<id> · chmod 700 · je 1 eigener SQLite-Tresor)`
+                : 'Jedes Konto besitzt seinen eigenen isolierten SQLite-Tresor (matrixel-chats.sqlite) und eigenen Schlüssel.'}
             </p>
-          </div>
-          <span className="rounded-lg bg-black/[0.05] dark:bg-white/[0.07] px-2.5 py-1 font-mono text-[11px] text-[#1F1F1F] dark:text-white">
-            Sync-Raum: {defaultOsBenutzerDomain.gibEffektivenSyncRaum()}
-          </span>
-        </div>
-
-        <div className="rounded-2xl border border-emerald-500 bg-emerald-500/12 p-4 text-left shadow-sm">
-          <div className="text-sm font-bold text-[#1F1F1F] dark:text-white">
-            👤 Persönlicher Tresor ({defaultOsBenutzerDomain.gibAktivenBenutzer().name})
-          </div>
-          <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
-            Eigene E2EE-verschlüsselte Chats (room:matrixel-privat), eigenes KI-Gedächtnis & eigener Linux-Ordner (chmod 700).
           </div>
         </div>
 
@@ -149,23 +125,6 @@ export const BenutzerUndRaeumeStage: React.FC<BenutzerUndRaeumeStageProps> = ({
             {meldung.text}
           </div>
         )}
-      </div>
-
-      {/* Karte 2: OS-Benutzerkonten & physische Linux-Ordner */}
-      <div className={cardShell}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-base font-bold text-[#1F1F1F] dark:text-white flex items-center gap-2">
-              <Users className="w-4 h-4 text-[var(--lumina-accent)]" />
-              <span>Matrixel-OS Benutzer & Linux-Trennung</span>
-            </div>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-              {zustand.serverVerbunden
-                ? `Live verbunden mit Linux-SSD (${zustand.basisHeimatPfad}/users/<id> · chmod 700)`
-                : 'Autarker App-/Demo-Modus aktiv (verbindet sich am PC/Raspberry automatisch mit chmod-700-Ordnern)'}
-            </p>
-          </div>
-        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {zustand.benutzer.map((b) => {
@@ -182,7 +141,7 @@ export const BenutzerUndRaeumeStage: React.FC<BenutzerUndRaeumeStageProps> = ({
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-sm font-bold text-[#1F1F1F] dark:text-white flex items-center gap-2">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#1F1F1F] dark:text-white">
                       <span className="text-lg">{b.emoji}</span>
                       <span>{b.name}</span>
                       {b.pinGesetzt && <Shield className="w-3.5 h-3.5 text-amber-500" />}
@@ -230,11 +189,11 @@ export const BenutzerUndRaeumeStage: React.FC<BenutzerUndRaeumeStageProps> = ({
         </div>
       </div>
 
-      {/* Karte 3: Neuen Haus-Benutzer anlegen */}
+      {/* Karte 2: Neuen Benutzer anlegen */}
       <form onSubmit={handleNeuenBenutzerAnlegen} className={cardShell}>
         <div className="text-sm font-bold text-[#1F1F1F] dark:text-white flex items-center gap-2">
           <Plus className="w-4 h-4 text-[var(--lumina-accent)]" />
-          <span>Neuen Benutzer & isolierten Linux-Raum anlegen</span>
+          <span>Neues Benutzerkonto (chmod 700) anlegen</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
           <input
@@ -274,9 +233,10 @@ export const BenutzerUndRaeumeStage: React.FC<BenutzerUndRaeumeStageProps> = ({
         </div>
         <button
           type="submit"
-          style={{ borderRadius: "var(--mx-radius-btn, 12px)" }} className="mx-btn-primary bg-[var(--lumina-accent)] text-[var(--mx-btn-primary-fg,var(--lumina-accent-fg,#ffffff))] px-4 py-2 text-xs font-semibold cursor-pointer"
+          style={{ borderRadius: 'var(--mx-radius-btn, 12px)' }}
+          className="mx-btn-primary bg-[var(--lumina-accent)] text-[var(--mx-btn-primary-fg,var(--lumina-accent-fg,#ffffff))] px-4 py-2 text-xs font-semibold cursor-pointer"
         >
-          Benutzer + chmod-700-Raum erstellen
+          Benutzerkonto erstellen
         </button>
       </form>
     </div>

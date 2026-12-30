@@ -2,6 +2,7 @@
 #include "vault/MxSqliteVault.hpp"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -166,9 +167,10 @@ void MxSpellChecker::addUserWord(const QString& word) {
     const QString w = word.trimmed();
     if (w.size() < 2) return;
     m_userDict.insert(w);
+    m_suggestCache.clear();
     if (m_hunHandle && m_fnAdd) {
-        const QByteArray u8 = w.toUtf8();
-        m_fnAdd(m_hunHandle, u8.constData());
+        const QByteArray enc = encodeForHunspell(w);
+        m_fnAdd(m_hunHandle, enc.constData());
     }
     saveUserDictionary();
     emit userWordsChanged();
@@ -193,6 +195,8 @@ void MxSpellChecker::clearAutoFixNotice() {
 void MxSpellChecker::reloadDictionary() {
     unloadHunspell();
     m_fallbackDict.clear();
+    m_suggestCache.clear();
+    m_hunIso88591 = false;
 
     const QString baseDir = QStringLiteral("/usr/share/hunspell/");
     QString aff = baseDir + m_language + QStringLiteral(".aff");
@@ -222,6 +226,19 @@ void MxSpellChecker::reloadDictionary() {
         }
     }
 
+    if (QFileInfo::exists(aff)) {
+        QFile af(aff);
+        if (af.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            for (int li = 0; li < 40 && !af.atEnd(); ++li) {
+                const QByteArray ln = af.readLine().trimmed().toUpper();
+                if (ln.startsWith("SET ") && (ln.contains("ISO8859-1") || ln.contains("ISO-8859-1") || ln.contains("LATIN1"))) {
+                    m_hunIso88591 = true;
+                    break;
+                }
+            }
+        }
+    }
+
     if (m_fnCreate && m_fnSpell && QFileInfo::exists(aff) && QFileInfo::exists(dic)) {
         const QByteArray affB = aff.toUtf8();
         const QByteArray dicB = dic.toUtf8();
@@ -229,7 +246,7 @@ void MxSpellChecker::reloadDictionary() {
         if (m_hunHandle) {
             if (m_fnAdd) {
                 for (const QString& uw : m_userDict) {
-                    const QByteArray b = uw.toUtf8();
+                    const QByteArray b = encodeForHunspell(uw);
                     m_fnAdd(m_hunHandle, b.constData());
                 }
             }
@@ -274,19 +291,27 @@ bool MxSpellChecker::shouldSkipToken(const QString& token) const {
     return false;
 }
 
+QByteArray MxSpellChecker::encodeForHunspell(const QString& word) const {
+    return m_hunIso88591 ? word.toLatin1() : word.toUtf8();
+}
+
+QString MxSpellChecker::decodeFromHunspell(const char* raw) const {
+    if (!raw) return {};
+    return m_hunIso88591 ? QString::fromLatin1(raw) : QString::fromUtf8(raw);
+}
+
 bool MxSpellChecker::checkWord(const QString& word) const {
     if (m_mode == QLatin1String("off")) return true;
     if (shouldSkipToken(word)) return true;
     if (m_commonTypos.contains(word.toLower())) return false;
 
     if (m_hunHandle && m_fnSpell) {
-        const QByteArray u8 = word.toUtf8();
-        if (m_fnSpell(m_hunHandle, u8.constData()) != 0) return true;
-        // Im Chat tippt man im Deutschen oft Substantive klein ("fenster", "dateimanager") -> groß gegenprüfen!
+        const QByteArray enc = encodeForHunspell(word);
+        if (m_fnSpell(m_hunHandle, enc.constData()) != 0) return true;
         if (word.at(0).isLower()) {
             const QString cap = word.at(0).toUpper() + word.mid(1);
-            const QByteArray capU8 = cap.toUtf8();
-            if (m_fnSpell(m_hunHandle, capU8.constData()) != 0) return true;
+            const QByteArray capEnc = encodeForHunspell(cap);
+            if (m_fnSpell(m_hunHandle, capEnc.constData()) != 0) return true;
         }
         return false;
     }
@@ -298,24 +323,31 @@ bool MxSpellChecker::checkWord(const QString& word) const {
 }
 
 QStringList MxSpellChecker::suggestions(const QString& word, int maxCount) const {
+    const auto cached = m_suggestCache.constFind(word);
+    if (cached != m_suggestCache.cend()) {
+        return cached.value().mid(0, maxCount);
+    }
     QStringList out;
     const QString low = word.toLower();
     if (m_commonTypos.contains(low)) {
         out.append(m_commonTypos.value(low));
     }
-    if (m_hunHandle && m_fnSuggest && m_fnFreeList) {
+    // Sehr lange deutsche Komposita (> 18 Zeichen) in Hunspell_suggest vermeiden -> verhindert 50ms+ Main-Thread-Hänger!
+    if (m_hunHandle && m_fnSuggest && m_fnFreeList && word.size() <= 18) {
         char** slst = nullptr;
-        const QByteArray u8 = word.toUtf8();
-        const int n = m_fnSuggest(m_hunHandle, &slst, u8.constData());
+        const QByteArray enc = encodeForHunspell(word);
+        const int n = m_fnSuggest(m_hunHandle, &slst, enc.constData());
         if (n > 0 && slst) {
-            for (int i = 0; i < n && out.size() < maxCount; ++i) {
-                const QString s = QString::fromUtf8(slst[i]);
+            for (int i = 0; i < n && out.size() < 6; ++i) {
+                const QString s = decodeFromHunspell(slst[i]);
                 if (!out.contains(s, Qt::CaseSensitive)) out.append(s);
             }
             m_fnFreeList(m_hunHandle, &slst, n);
         }
     }
-    return out;
+    if (m_suggestCache.size() > 512) m_suggestCache.clear();
+    m_suggestCache.insert(word, out);
+    return out.mid(0, maxCount);
 }
 
 QVariantList MxSpellChecker::inspectDraft(const QString& text, int maxIssues) const {
@@ -335,9 +367,11 @@ QVariantList MxSpellChecker::inspectDraft(const QString& text, int maxIssues) co
     // Aktuell getipptes letztes Wort am Ende noch nicht anmeckern, solange kein Leerzeichen dahinter steht
     const bool endsWithLetter = !masked.isEmpty() && masked.at(masked.size() - 1).isLetter();
     static const QRegularExpression wordRx(QStringLiteral("[A-Za-zÄÖÜäöüß]{3,}"));
+    QElapsedTimer budget;
+    budget.start();
     auto it = wordRx.globalMatch(masked);
     QSet<QString> seen;
-    while (it.hasNext() && issues.size() < maxIssues) {
+    while (it.hasNext() && issues.size() < maxIssues && budget.elapsed() < 14) {
         const auto m = it.next();
         if (endsWithLetter && (m.capturedEnd() == masked.size())) continue;
         const QString w = m.captured(0);

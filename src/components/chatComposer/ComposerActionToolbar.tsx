@@ -75,6 +75,8 @@ export interface ComposerActionToolbarProps {
   }>;
   onChangeThinkingMode?: (mode: ThinkingMode) => void;
   onChangeThinkingSelection?: (val: ComposerThinkingSelection) => void;
+  isGenerating?: boolean;
+  onUnlockAndSend?: () => void;
   getUnifiedSwitchClass: (isActive: boolean) => string;
   t: ComposerTranslateFn;
 }
@@ -117,6 +119,8 @@ export const ComposerActionToolbar: React.FC<ComposerActionToolbarProps> = ({
   thinkingModeOptions,
   onChangeThinkingMode,
   onChangeThinkingSelection,
+  isGenerating,
+  onUnlockAndSend,
   getUnifiedSwitchClass,
   t,
 }) => {
@@ -467,6 +471,8 @@ export const ComposerActionToolbar: React.FC<ComposerActionToolbarProps> = ({
                 <ComposerChatTerminalLockToggle
                   conversationId={conversationId}
                   getSwitchClass={getUnifiedSwitchClass}
+                  isGenerating={isGenerating}
+                  onUnlockAndSend={onUnlockAndSend}
                 />
               </>
             )}

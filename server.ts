@@ -173,8 +173,22 @@ async function createServer() {
   httpServer.keepAliveTimeout = 65_000;
   httpServer.headersTimeout = 70_000;
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Matrixel server running on http://0.0.0.0:${PORT}`);
+  const resolveListenHost = (): string => {
+    try {
+
+      const cfgFile = path.join(os.homedir(), '.local', 'share', 'matrixel', 'system', 'os-settings.json');
+      if (fs.existsSync(cfgFile)) {
+        const raw = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+        if (raw?.['network.listenMode'] === 'dual' || raw?.network?.listenMode === 'dual') {
+          return '::';
+        }
+      }
+    } catch { /* fallback IPv4 */ }
+    return process.env.MATRIXEL_LISTEN_HOST || '0.0.0.0';
+  };
+  const listenHost = resolveListenHost();
+  httpServer.listen(PORT, listenHost, () => {
+    console.log(`Matrixel server running on http://${listenHost}:${PORT}`);
   });
 }
 

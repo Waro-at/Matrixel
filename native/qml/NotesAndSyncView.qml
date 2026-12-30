@@ -137,7 +137,7 @@ ColumnLayout {
                         id: nCol; width: parent.width; spacing: 4
                         RowLayout {
                             Layout.fillWidth: true
-                            Text { text: "📌 " + modelData.title; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
+                            Text { text: "📌 " + modelData.title; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true }
                             MxButton { compact: true; variant: "danger"; text: "🗑️"; onClicked: NotesSync.deleteNote(modelData.id) }
                         }
                         Text { text: modelData.content; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }

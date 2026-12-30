@@ -19,7 +19,7 @@ ColumnLayout {
                 text: "✍️ Rechtschreibprüfung & Intelligente Tipp-Hilfe"
                 color: Design.textPrimary
                 font.pixelSize: 14
-                font.bold: true
+                font.weight: Font.Medium
             }
             Text {
                 Layout.fillWidth: true
@@ -33,7 +33,7 @@ ColumnLayout {
                 text: "Prüf-Modus (je eine klare Auswahlzeile):"
                 color: Design.textSecondary
                 font.pixelSize: 11
-                font.bold: true
+                font.weight: Font.Medium
             }
 
             Repeater {
@@ -59,7 +59,7 @@ ColumnLayout {
                                 text: modelData.title
                                 color: Design.textPrimary
                                 font.pixelSize: 12
-                                font.bold: true
+                                font.weight: Font.Medium
                                 wrapMode: Text.WordWrap
                             }
                             Text {
@@ -67,7 +67,7 @@ ColumnLayout {
                                 text: "✓ Aktiv"
                                 color: Design.accent
                                 font.pixelSize: 11
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                         }
                         Text {
@@ -94,7 +94,7 @@ ColumnLayout {
                 text: "🌍 Wörterbuch-Sprache & Schutzregeln"
                 color: Design.textPrimary
                 font.pixelSize: 13
-                font.bold: true
+                font.weight: Font.Medium
             }
 
             MxSelect {
@@ -128,7 +128,7 @@ ColumnLayout {
                 text: "📖 Mein persönliches Wörterbuch (" + SpellChecker.userWords.length + " Wörter)"
                 color: Design.textPrimary
                 font.pixelSize: 13
-                font.bold: true
+                font.weight: Font.Medium
             }
 
             RowLayout {
@@ -161,7 +161,7 @@ ColumnLayout {
                     delegate: Rectangle {
                         height: 24
                         width: wRow.implicitWidth + 14
-                        radius: 12
+                        radius: Math.min(height * 0.5, Design.radiusChip)
                         color: Design.withAlpha(Design.surface, 0.85)
                         border.width: 1
                         border.color: Design.border
@@ -175,7 +175,7 @@ ColumnLayout {
                                 text: "✕"
                                 color: Design.dangerFg
                                 font.pixelSize: 11
-                                font.bold: true
+                                font.weight: Font.Medium
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor

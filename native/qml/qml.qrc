@@ -30,6 +30,8 @@
         <file>OsQuickControlPopover.qml</file>
         <file>NativeChatWorkspace.qml</file>
         <file>ChatComposerPanel.qml</file>
+        <file>chat/ChatComposerToolStrip.qml</file>
+        <file>chat/ChatComposerSendCluster.qml</file>
         <file>NativeVaultSidebar.qml</file>
         <file>ChatMenuCapsuleView.qml</file>
         <file>chat/ChatRowCard.qml</file>
@@ -52,6 +54,9 @@
         <file>TigerentenOverlay.qml</file>
         <file>OsCommandPalette.qml</file>
         <file>components/MxCard.qml</file>
+        <file>components/MxCinemaBackdrop.qml</file>
+        <file>components/MxGlassPanel.qml</file>
+        <file>components/MxSurface.qml</file>
         <file>components/MxBadge.qml</file>
         <file>components/MxButton.qml</file>
         <file>components/MxIconButton.qml</file>
@@ -92,6 +97,7 @@
         <file>memory/MemoryGlobalTab.qml</file>
         <file>memory/MemoryKnowledgeDbTab.qml</file>
         <file>components/MxPopover.qml</file>
+        <file>components/MxNewFolderPopover.qml</file>
         <file>components/MxVectorIcon.qml</file>
         <file>components/MxModelSelector.qml</file>
         <file>components/MxModelSelectorRow.qml</file>
@@ -108,6 +114,11 @@
         <file>SystemMenuCompassPane.qml</file>
         <file>components/MxCheckBox.qml</file>
         <file>components/MxSlider.qml</file>
+        <file>components/MxScrollBar.qml</file>
+        <file>components/MxText.qml</file>
+        <file>components/MxIcon.qml</file>
+        <file>settings/AussehenIconsThemeCard.qml</file>
+        <file>settings/AussehenTypographyCard.qml</file>
         <file>notes/NotesBoardCategoryBar.qml</file>
         <file>TodosCapsuleView.qml</file>
         <file>PinwandCapsuleView.qml</file>
@@ -117,6 +128,7 @@
         <file>chat/ChatMessageFooterAndMedia.qml</file>
         <file>chat/ChatComposerGuardBanners.qml</file>
         <file>ManualCapsuleView.qml</file>
+        <file>HeimatCompanionCapsuleView.qml</file>
         <file>settings/RechtschreibungStage.qml</file>
         <file>chat/ChatSpellStrip.qml</file>
         <file>chat/ChatStaffeleiOverlay.qml</file>
@@ -142,5 +154,8 @@
         <file>sketch/SketchSettingsBar.qml</file>
         <file>chat/ChatMarkdownSplitter.js</file>
         <file>components/MxUiInspectorOverlay.qml</file>
+        <file>components/MxAvatarBadge.qml</file>
+        <file>components/MxUserIdentityPopover.qml</file>
+        <file>components/MxVoiceStudioPopover.qml</file>
     </qresource>
 </RCC>

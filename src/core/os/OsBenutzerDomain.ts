@@ -7,19 +7,15 @@ import {
 } from '../../services/cryptoService';
 import { defaultSyncKeyRing } from '../sync/SyncKeyRing';
 import { setSupabaseRoomId } from '../../supabase';
-import { defaultSyncRaumWaechter } from '../../services/heimSync/SyncRaumWaechter';
-import { defaultVerbindungenNetzwerkDomain } from '../settings/VerbindungenNetzwerkDomain';
 import { defaultOsZustandsClient } from './storage/OsZustandsClient';
 
 export type OsBenutzerRolle = 'admin' | 'mitglied' | 'kind' | 'gast';
-export type OsRaumModus = 'mein-raum' | 'gemeinsam';
 
 export interface OsClientBenutzer {
   id: string;
   name: string;
   emoji: string;
   rolle: OsBenutzerRolle;
-  standardRaum: OsRaumModus;
   pinGesetzt: boolean;
   linuxPfad?: string;
   linuxModus?: string;
@@ -27,16 +23,14 @@ export interface OsClientBenutzer {
 
 export interface OsBenutzerZustand {
   aktiverBenutzerId: string;
-  aktiverRaumModus: OsRaumModus;
   basisHeimatPfad: string;
   gemeinsamPfad: string;
   benutzer: OsClientBenutzer[];
   serverVerbunden: boolean;
 }
 
-const LOCAL_STATE_KEY = 'mx.os.users.v1';
+const LOCAL_STATE_KEY = 'mx.os.usersState.v1';
 const KEY_PERSONAL_PREFIX = 'mx.os.e2ee.personal.';
-const KEY_HOUSE_SHARED = 'mx.os.e2ee.house';
 
 const DEMO_FALLBACK_USERS: OsClientBenutzer[] = [
   {
@@ -44,7 +38,6 @@ const DEMO_FALLBACK_USERS: OsClientBenutzer[] = [
     name: 'Walter',
     emoji: '🦊',
     rolle: 'admin',
-    standardRaum: 'mein-raum',
     pinGesetzt: false,
     linuxPfad: '~/Matrixel-Heimat/users/walter',
     linuxModus: '0700 (Privat isoliert)',
@@ -54,54 +47,50 @@ const DEMO_FALLBACK_USERS: OsClientBenutzer[] = [
     name: 'Romana',
     emoji: '🌸',
     rolle: 'admin',
-    standardRaum: 'mein-raum',
     pinGesetzt: false,
     linuxPfad: '~/Matrixel-Heimat/users/romana',
     linuxModus: '0700 (Privat isoliert)',
   },
   {
-    id: 'junior',
+    id: 'kind',
     name: 'Kind / Junior',
     emoji: '🌱',
     rolle: 'kind',
-    standardRaum: 'mein-raum',
     pinGesetzt: false,
-    linuxPfad: '~/Matrixel-Heimat/users/junior',
-    linuxModus: '0700 (Kinder-Schutz)',
+    linuxPfad: '~/Matrixel-Heimat/users/kind',
+    linuxModus: '0700 (Geschütztes Konto)',
   },
   {
     id: 'gast',
     name: 'Gast',
     emoji: '👋',
     rolle: 'gast',
-    standardRaum: 'gemeinsam',
     pinGesetzt: false,
     linuxPfad: '~/Matrixel-Heimat/users/gast',
-    linuxModus: '0700 (Flüchtig)',
+    linuxModus: '0700 (Gast-Konto)',
   },
 ];
 
 export class OsBenutzerDomain {
-  private readonly listeners = new Set<() => void>();
   private zustand: OsBenutzerZustand;
+  private listeners = new Set<() => void>();
 
-  public constructor() {
-    defaultSyncRaumWaechter.stelleGemeinsamEinmaligSicher();
-    this.zustand = this.ladeLokalenZustand();
-    this.aktivierePassendenRaumUndSchluessel();
-    void defaultOsZustandsClient.setzeAktiveSitzung(this.zustand.aktiverBenutzerId);
+  constructor() {
+    this.zustand = this.ladeInitialLokal();
+    this.aktiviereBenutzerSchluessel();
   }
 
-  private ladeLokalenZustand(): OsBenutzerZustand {
+  private ladeInitialLokal(): OsBenutzerZustand {
     const standard: OsBenutzerZustand = {
       aktiverBenutzerId: 'walter',
-      aktiverRaumModus: 'mein-raum',
       basisHeimatPfad: '~/Matrixel-Heimat',
       gemeinsamPfad: '~/Matrixel-Heimat/Gemeinsam',
       benutzer: DEMO_FALLBACK_USERS,
       serverVerbunden: false,
     };
+
     if (typeof window === 'undefined') return standard;
+
     try {
       const raw = window.localStorage.getItem(LOCAL_STATE_KEY);
       if (!raw) return standard;
@@ -116,7 +105,6 @@ export class OsBenutzerDomain {
           : benutzer[0].id;
       return {
         aktiverBenutzerId,
-        aktiverRaumModus: 'mein-raum',
         basisHeimatPfad: parsed.basisHeimatPfad || standard.basisHeimatPfad,
         gemeinsamPfad: parsed.gemeinsamPfad || standard.gemeinsamPfad,
         benutzer,
@@ -156,6 +144,15 @@ export class OsBenutzerDomain {
     return headers;
   }
 
+  public subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private benachrichtige(): void {
+    this.listeners.forEach((fn) => fn());
+  }
+
   public gibZustand(): OsBenutzerZustand {
     return this.zustand;
   }
@@ -168,80 +165,54 @@ export class OsBenutzerDomain {
     );
   }
 
-  public gibEffektivenSyncRaum(): string {
-    return defaultSyncRaumWaechter.berechneEffektivenHeimRaum(
-      undefined,
-      this.zustand.aktiverRaumModus,
-      this.zustand.aktiverBenutzerId
-    );
+  public gibAktiveBenutzerId(): string {
+    return (this.zustand.aktiverBenutzerId || 'walter').trim().toLowerCase();
   }
 
-  /**
-   * 2-Schlüssel-E2EE: Trennt persönlichen Benutzerschlüssel und gemeinsamen Haus-Schlüssel.
-   */
   public holePersoenlichenSchluessel(userId?: string): string {
     if (typeof window === 'undefined') return '';
     const id = userId || this.zustand.aktiverBenutzerId;
     const direct = window.localStorage.getItem(`${KEY_PERSONAL_PREFIX}${id}`);
     if (direct && direct.trim()) return direct;
-    const legacyHouse = window.localStorage.getItem(KEY_HOUSE_SHARED);
-    if (legacyHouse && legacyHouse.trim()) return legacyHouse;
     return getE2EEEnabled() ? getE2EEPassphrase() : '';
   }
 
-  public holeHausSchluessel(): string {
-    if (typeof window === 'undefined') return '';
-    const gespeichert = window.localStorage.getItem(KEY_HOUSE_SHARED);
-    if (gespeichert !== null) return gespeichert;
-    return getE2EEEnabled() ? getE2EEPassphrase() : '';
-  }
-
-  public speichereZweiSchluessel(persoenlich: string, haus: string): void {
+  public speicherePersoenlichenSchluessel(persoenlich: string): void {
     if (typeof window === 'undefined') return;
     const id = this.zustand.aktiverBenutzerId;
     window.localStorage.setItem(`${KEY_PERSONAL_PREFIX}${id}`, persoenlich.trim());
-    window.localStorage.setItem(KEY_HOUSE_SHARED, haus.trim());
-    this.aktivierePassendenRaumUndSchluessel();
+    this.aktiviereBenutzerSchluessel();
     this.benachrichtige();
   }
 
-  private aktivierePassendenRaumUndSchluessel(): void {
-    const zielRaum = this.gibEffektivenSyncRaum();
-    setSupabaseRoomId(zielRaum);
+  private aktiviereBenutzerSchluessel(): void {
+    const uid = this.gibAktiveBenutzerId();
+    setSupabaseRoomId(uid);
 
-    const hausKey = this.holeHausSchluessel().trim();
     const persKey = this.holePersoenlichenSchluessel().trim();
-    const passenderKey =
-      this.zustand.aktiverRaumModus === 'gemeinsam'
-        ? hausKey || persKey
-        : persKey || hausKey;
-
-    setSecondaryE2EEPassphrases([hausKey, persKey].filter(Boolean));
+    setSecondaryE2EEPassphrases(persKey ? [persKey] : []);
     defaultSyncKeyRing.configure({
-      enabled: Boolean(passenderKey),
-      housePassphrase: hausKey,
+      enabled: Boolean(persKey),
+      housePassphrase: '',
       personalByUser: { [this.zustand.aktiverBenutzerId]: persKey },
-      legacyFallbackPassphrase: passenderKey,
+      legacyFallbackPassphrase: persKey,
     });
 
-    if (passenderKey.length > 0) {
-      setE2EEPassphrase(passenderKey);
+    if (persKey.length > 0) {
+      setE2EEPassphrase(persKey);
       setE2EEEnabled(true);
     }
-    if (typeof window !== "undefined" && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost") && (persKey.length > 0 || hausKey.length > 0)) {
-      void fetch("/api/home-sync/v2/local-keyring", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ personalKey: persKey, houseKey: hausKey, userId: this.zustand.aktiverBenutzerId }),
+    if (
+      typeof window !== 'undefined' &&
+      (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') &&
+      persKey.length > 0
+    ) {
+      void fetch('/api/home-sync/v3/local-keyring', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ personalKey: persKey, userId: this.zustand.aktiverBenutzerId }),
       }).catch(() => {});
     }
-  }
-
-  public setzeRaumModus(_modus: OsRaumModus): void {
-    this.zustand.aktiverRaumModus = 'mein-raum';
-    this.speichereLokal();
-    this.aktivierePassendenRaumUndSchluessel();
-    this.benachrichtige();
   }
 
   public async ladeVomServer(): Promise<OsBenutzerZustand> {
@@ -250,34 +221,64 @@ export class OsBenutzerDomain {
         cache: 'no-store',
         headers: this.baueOsAuthHeaders(),
       });
-      if (!res.ok) throw new Error('Kein lokaler OS-Session-Endpunkt');
-      const raw = (await res.json()) as {
-        ok?: boolean;
-        sessionToken?: string | null;
-        uebersicht?: {
-          aktiverBenutzerId?: string;
-          basisHeimatPfad?: string;
-          gemeinsamPfad?: string;
-          benutzer?: OsClientBenutzer[];
+      if (res.ok) {
+        const meData = (await res.json()) as {
+          ok?: boolean;
+          session?: { userId?: string; sessionToken?: string };
+          uebersicht?: {
+            basisHeimatPfad: string;
+            gemeinsamPfad: string;
+            aktiverBenutzerId: string;
+            benutzer: OsClientBenutzer[];
+          };
         };
+        if (meData.uebersicht && Array.isArray(meData.uebersicht.benutzer)) {
+          const srvUserId =
+            meData.session?.userId || meData.uebersicht.aktiverBenutzerId || this.zustand.aktiverBenutzerId;
+          this.zustand = {
+            ...this.zustand,
+            basisHeimatPfad: meData.uebersicht.basisHeimatPfad,
+            gemeinsamPfad: meData.uebersicht.gemeinsamPfad,
+            aktiverBenutzerId: srvUserId,
+            benutzer: meData.uebersicht.benutzer,
+            serverVerbunden: true,
+          };
+          if (meData.session?.sessionToken) {
+            await defaultOsZustandsClient.setzeAktiveSitzung(srvUserId, meData.session.sessionToken);
+          }
+          this.speichereLokal();
+          this.aktiviereBenutzerSchluessel();
+          this.benachrichtige();
+          return this.zustand;
+        }
+      }
+
+      const fallbackRes = await fetch('/api/os/users', {
+        cache: 'no-store',
+        headers: this.baueOsAuthHeaders(),
+      });
+      if (!fallbackRes.ok) throw new Error('Kein lokaler OS-Endpunkt');
+      const data = (await fallbackRes.json()) as {
+        basisHeimatPfad: string;
+        gemeinsamPfad: string;
+        aktiverBenutzerId: string;
+        benutzer: OsClientBenutzer[];
       };
-      const data = raw.uebersicht;
-      if (raw.ok && data && Array.isArray(data.benutzer) && data.benutzer.length > 0) {
-        const naechsterId = data.aktiverBenutzerId || this.zustand.aktiverBenutzerId;
+      if (Array.isArray(data.benutzer) && data.benutzer.length > 0) {
         this.zustand = {
           ...this.zustand,
-          aktiverBenutzerId: naechsterId,
-          basisHeimatPfad: data.basisHeimatPfad || this.zustand.basisHeimatPfad,
-          gemeinsamPfad: data.gemeinsamPfad || this.zustand.gemeinsamPfad,
+          basisHeimatPfad: data.basisHeimatPfad,
+          gemeinsamPfad: data.gemeinsamPfad,
+          aktiverBenutzerId: data.aktiverBenutzerId || this.zustand.aktiverBenutzerId,
           benutzer: data.benutzer,
           serverVerbunden: true,
         };
-        await defaultOsZustandsClient.setzeAktiveSitzung(naechsterId, raw.sessionToken);
         this.speichereLokal();
+        this.aktiviereBenutzerSchluessel();
         this.benachrichtige();
       }
     } catch {
-      // Offline / Android-APK: Lokale OS-Benutzer laufen autark ueber IndexedDB weiter
+      this.zustand = { ...this.zustand, serverVerbunden: false };
     }
     return this.zustand;
   }
@@ -285,9 +286,9 @@ export class OsBenutzerDomain {
   public async wechsleBenutzer(
     userId: string,
     pin?: string,
-    onProfileSync?: (name: string) => void
+    onProfileSync?: (neuerName: string) => void
   ): Promise<{ ok: boolean; fehler?: string }> {
-    let empfangenesToken: string | null | undefined = undefined;
+    let empfangenesToken: string | undefined;
     try {
       const res = await fetch('/api/os/users/switch', {
         method: 'POST',
@@ -296,15 +297,15 @@ export class OsBenutzerDomain {
       });
       if (res.ok) {
         const data = (await res.json()) as {
-          sessionToken?: string | null;
-          uebersicht?: Partial<OsBenutzerZustand>;
+          sessionToken?: string;
+          uebersicht?: { benutzer: OsClientBenutzer[] };
         };
-        empfangenesToken = data.sessionToken ?? null;
-        if (data.uebersicht?.benutzer) {
+        empfangenesToken = data.sessionToken;
+        if (data.uebersicht) {
           this.zustand = {
             ...this.zustand,
             aktiverBenutzerId: userId,
-            benutzer: data.uebersicht.benutzer as OsClientBenutzer[],
+            benutzer: data.uebersicht.benutzer,
             serverVerbunden: true,
           };
         }
@@ -321,11 +322,8 @@ export class OsBenutzerDomain {
     await defaultOsZustandsClient.setzeAktiveSitzung(this.zustand.aktiverBenutzerId, empfangenesToken);
 
     const aktiv = this.gibAktivenBenutzer();
-    if (aktiv.rolle === 'gast') {
-      this.zustand.aktiverRaumModus = 'gemeinsam';
-    }
     this.speichereLokal();
-    this.aktivierePassendenRaumUndSchluessel();
+    this.aktiviereBenutzerSchluessel();
     onProfileSync?.(aktiv.name);
     this.benachrichtige();
     return { ok: true };
@@ -336,7 +334,6 @@ export class OsBenutzerDomain {
     name: string;
     emoji: string;
     rolle: OsBenutzerRolle;
-    standardRaum?: OsRaumModus;
     neuePin?: string | null;
   }): Promise<{ ok: boolean; fehler?: string }> {
     try {
@@ -352,7 +349,6 @@ export class OsBenutzerDomain {
       const err = (await res.json()) as { fehler?: string };
       return { ok: false, fehler: err.fehler || 'Speichern fehlgeschlagen.' };
     } catch {
-      // Offline / APK-Demo Fallback
       const id =
         (eingabe.id || eingabe.name)
           .toLowerCase()
@@ -363,7 +359,6 @@ export class OsBenutzerDomain {
         name: eingabe.name.trim(),
         emoji: eingabe.emoji || '👤',
         rolle: eingabe.rolle,
-        standardRaum: eingabe.standardRaum || 'mein-raum',
         pinGesetzt: Boolean(eingabe.neuePin),
         linuxPfad: `~/Matrixel-Heimat/users/${id}`,
         linuxModus: '0700 (Privat isoliert)',
@@ -389,30 +384,16 @@ export class OsBenutzerDomain {
       const err = (await res.json()) as { fehler?: string };
       return { ok: false, fehler: err.fehler || 'Löschen fehlgeschlagen.' };
     } catch {
-      const rest = this.zustand.benutzer.filter((b) => b.id !== userId);
-      if (rest.length === 0) return { ok: false, fehler: 'Mindestens 1 Benutzer nötig.' };
+      if (userId === 'walter') return { ok: false, fehler: 'Hauptkonto kann nicht gelöscht werden.' };
       this.zustand = {
         ...this.zustand,
-        benutzer: rest,
+        benutzer: this.zustand.benutzer.filter((b) => b.id !== userId),
         aktiverBenutzerId:
-          this.zustand.aktiverBenutzerId === userId ? rest[0].id : this.zustand.aktiverBenutzerId,
+          this.zustand.aktiverBenutzerId === userId ? 'walter' : this.zustand.aktiverBenutzerId,
       };
       this.speichereLokal();
       this.benachrichtige();
       return { ok: true };
-    }
-  }
-
-  public subscribe(fn: () => void): () => void {
-    this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
-  }
-
-  private benachrichtige(): void {
-    for (const fn of this.listeners) {
-      try {
-        fn();
-      } catch {}
     }
   }
 }

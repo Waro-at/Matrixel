@@ -33,7 +33,7 @@ export function getScopedChatRouter(): MxScopedChatDbRouter {
     const ctx = MxLinuxUserContext.resolve();
     try {
       const w = fs.watch(ctx.xdgDataDir, (_evt, fileName) => {
-        if (fileName && fileName.startsWith('matrixel-chats.sqlite')) {
+        if (fileName && fileName.startsWith('matrixel-chats-web.sqlite')) {
           setTimeout(broadcastIfChanged, 40);
         }
       });

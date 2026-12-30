@@ -27,7 +27,7 @@ ColumnLayout {
                 text: "🔑 Die 5 Cloud-Provider (0-Geister-Modelle-Gesetz · Speicherung 0600)"
                 color: Design.text
                 font.pixelSize: 15
-                font.bold: true
+                font.weight: Font.Medium
             }
             Text {
                 text: "Im Auswahlmenü erscheinen ausschließlich Modelle von Anbietern, für die wirklich ein gültiger Schlüssel hinterlegt ist (oder die lokal auf Ollama laufen)."
@@ -55,7 +55,7 @@ ColumnLayout {
                         ColumnLayout {
                             Layout.preferredWidth: 210
                             spacing: 1
-                            Text { text: modelData.title; color: Design.text; font.pixelSize: 12; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                            Text { text: modelData.title; color: Design.text; font.pixelSize: 12; font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
                             Text {
                                 text: modelData.hasKey ? ("Aktiv: " + modelData.masked) : "Kein Schlüssel gesetzt"
                                 color: modelData.hasKey ? Design.successFg : Design.textMuted
@@ -102,14 +102,14 @@ ColumnLayout {
                     text: "🖥️ Lokale GPU-Engine-Profile (Ollama · LM Studio · llama.cpp · Dual-URL)"
                     color: Design.text
                     font.pixelSize: 14
-                    font.bold: true
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
                 }
                 Text {
                     text: SettingsEngine.localOllamaCount + " lokale Modelle live"
                     color: Design.accent
                     font.pixelSize: 12
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
             }
 
@@ -146,7 +146,7 @@ ColumnLayout {
                             text: "⚡ " + (modelData.name || modelData.id) + " [" + (modelData.kind || "ollama") + "]"
                             color: Design.text
                             font.pixelSize: 12
-                            font.bold: true
+                            font.weight: Font.Medium
                         }
                         Text {
                             text: (modelData.lanUrl || "") + ((modelData.tailscaleUrl || "").length > 0 ? (" · Fallback: " + modelData.tailscaleUrl) : "")
@@ -211,7 +211,7 @@ ColumnLayout {
                 text: "🎨 Lokaler Bild-Atelier-Server (ComfyUI :8188 / Forge :7860 auf Heim-GPU)"
                 color: Design.text
                 font.pixelSize: 14
-                font.bold: true
+                font.weight: Font.Medium
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -260,7 +260,7 @@ ColumnLayout {
         ColumnLayout {
             width: parent.width
             spacing: 8
-            Text { text: "➕ Eigene Cloud-/OpenRouter-Modell-ID registrieren"; color: Design.text; font.pixelSize: 14; font.bold: true }
+            Text { text: "➕ Eigene Cloud-/OpenRouter-Modell-ID registrieren"; color: Design.text; font.pixelSize: 14; font.weight: Font.Medium }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8

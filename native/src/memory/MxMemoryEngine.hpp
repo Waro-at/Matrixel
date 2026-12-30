@@ -13,6 +13,8 @@ namespace mx {
 
 class MxNativeAiEngine;
 class MxOrchesterKatalog;
+class MxOrchesterAndZoellner;
+class MxMemoryLlmCurator;
 
 class MxMemoryEngine : public QObject {
     Q_OBJECT
@@ -38,6 +40,9 @@ class MxMemoryEngine : public QObject {
     Q_PROPERTY(int totalMessages READ totalMessages NOTIFY memoryChanged)
     Q_PROPERTY(double approxPages READ approxPages NOTIFY memoryChanged)
     Q_PROPERTY(int compressedBlockCount READ compressedBlockCount NOTIFY memoryChanged)
+    Q_PROPERTY(int singleBlockCount READ singleBlockCount NOTIFY memoryChanged)
+    Q_PROPERTY(int epochBlockCount READ epochBlockCount NOTIFY memoryChanged)
+    Q_PROPERTY(QString ebene3ModelLabel READ ebene3ModelLabel NOTIFY settingsChanged)
     Q_PROPERTY(int liveWindowCount READ liveWindowCount NOTIFY memoryChanged)
     Q_PROPERTY(int pendingBufferCount READ pendingBufferCount NOTIFY memoryChanged)
     Q_PROPERTY(int rawTokensApprox READ rawTokensApprox NOTIFY memoryChanged)
@@ -73,6 +78,7 @@ public:
     explicit MxMemoryEngine(MxSqliteVault* vault,
                             MxNativeAiEngine* aiEngine,
                             MxOrchesterKatalog* orchesterKatalog,
+                            MxOrchesterAndZoellner* zoellner = nullptr,
                             QObject* parent = nullptr);
 
     QString activeConvId() const { return m_activeConvId; }
@@ -101,6 +107,7 @@ public:
     void setShowStartupManual(bool on);
     QVariantList manualCards() const { return m_manualCards; }
     Q_INVOKABLE void superCompressBlocksNow();
+    Q_INVOKABLE void rebuildChapterIndexWithAi();
 
     int cacheSecondsLeft() const { return m_cacheSecondsLeft; }
     QString cacheTimerLabel() const;
@@ -109,6 +116,9 @@ public:
     int totalMessages() const { return m_totalMessages; }
     double approxPages() const { return m_approxPages; }
     int compressedBlockCount() const { return static_cast<int>(m_summaryBlocks.size()); }
+    int singleBlockCount() const;
+    int epochBlockCount() const;
+    QString ebene3ModelLabel() const;
     int liveWindowCount() const { return m_liveWindowCount; }
     int pendingBufferCount() const { return m_pendingBufferCount; }
     int rawTokensApprox() const { return m_rawTokensApprox; }
@@ -149,11 +159,12 @@ public:
     std::vector<VaultMessageRow> sliceShortTermHistory(const std::vector<VaultMessageRow>& allWithoutPendingAssistant) const;
     QString buildArchiveRecallContext(const std::vector<VaultMessageRow>& allWithoutPendingAssistant, const QString& userPrompt) const;
     QString queryArchiveSlice(const std::vector<VaultMessageRow>& allWithoutPendingAssistant, int fromIdx1, int toIdx1, const QString& query, int maxHits = 6) const;
-    void markPromptCacheWarm();
+    void markPromptCacheWarm(const QString& modelKey = QString(), int inputTokens = 0, int cachedInputTokens = 0);
 
     Q_INVOKABLE void reloadForActiveConversation();
     Q_INVOKABLE QVariantMap previewCompression() const;
     Q_INVOKABLE void compressNow();
+    void maybeAutoCompressAfterTurn();
     Q_INVOKABLE void updateSummaryBlock(int index, const QString& newSummary);
     Q_INVOKABLE void removeSummaryBlock(int index);
     Q_INVOKABLE void clearConversationMemory();
@@ -169,11 +180,21 @@ public:
                                 const QString& kategorie,
                                 const QString& kurzEssenz,
                                 const QString& inhalt,
-                                bool immerImPrompt,
-                                bool gesperrt);
+                                bool immerImPrompt = true,
+                                bool gesperrt = false);
+    Q_INVOKABLE bool addKnowledgeCard(const QString& id,
+                                      const QString& titel,
+                                      const QString& kategorie,
+                                      const QString& kurzEssenz,
+                                      const QString& inhalt,
+                                      bool immerImPrompt = true,
+                                      bool gesperrt = false) {
+        return upsertCard(id, titel, kategorie, kurzEssenz, inhalt, immerImPrompt, gesperrt);
+    }
     Q_INVOKABLE bool toggleCardLock(const QString& id);
     Q_INVOKABLE bool toggleCardPrompt(const QString& id);
     Q_INVOKABLE bool deleteCard(const QString& id);
+    Q_INVOKABLE bool deleteKnowledgeCard(const QString& id) { return deleteCard(id); }
     Q_INVOKABLE void rebuildRepoXrayCard();
     Q_INVOKABLE void syncWithPiServer();
 
@@ -184,6 +205,7 @@ signals:
     void globalChanged();
     void cardsChanged();
     void statusChanged();
+    void compressionCompleted();
 
 private:
     void loadMemorySettings();
@@ -197,6 +219,7 @@ private:
     MxSqliteVault* m_vault {nullptr};
     MxNativeAiEngine* m_ai {nullptr};
     MxOrchesterKatalog* m_orchKat {nullptr};
+    MxMemoryLlmCurator* m_curator {nullptr};
     QNetworkAccessManager m_net;
     QTimer m_cacheTimer;
 
@@ -213,6 +236,11 @@ private:
     int m_docRetentionTurns {3};
     qint64 m_cacheExpiresAtMs {0};
     int m_cacheSecondsLeft {0};
+    QString m_cacheWarmConvId;
+    QString m_cacheWarmModelKey;
+    int m_lastInputTokens {0};
+    int m_lastCachedInputTokens {0};
+    QTimer m_thermalCooldownTimer;
 
     int m_totalMessages {0};
     double m_approxPages {0.0};
@@ -243,7 +271,7 @@ private:
 
     bool m_autoSuperCompress {false};
     bool m_archiveRecallEnabled {false};
-    int m_maxSummaryBlocks {14};
+    int m_maxSummaryBlocks {4};
     int m_superCompressBatch {4};
     bool m_showStartupManual {false};
     QVariantList m_manualCards;

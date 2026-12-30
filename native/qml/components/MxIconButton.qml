@@ -14,8 +14,8 @@ Item {
     readonly property string resolvedShape: vectorShape.length > 0 ? vectorShape : VecPaths.mapTokenToShape(iconText)
     readonly property bool isHovered: ma.containsMouse && iconBtn.enabled
 
-    implicitWidth: compact ? 28 : 32
-    implicitHeight: compact ? 28 : 32
+    implicitWidth: compact ? 36 : 40
+    implicitHeight: compact ? 36 : 40
 
     onIsHoveredChanged: {
         var t = tooltip.trim();
@@ -29,7 +29,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Math.min(height * 0.5, Design.radiusBtn)
+        radius: Math.min(height * 0.5, Design.radiusControl)
         color: iconBtn.active ? Design.accentSoft : (iconBtn.isHovered ? Design.btnSoftBg : "transparent")
         border.width: (iconBtn.active || iconBtn.isHovered) ? 1 : 0
         border.color: iconBtn.active ? Design.accent : Design.btnSoftBorder
@@ -38,7 +38,7 @@ Item {
             anchors.centerIn: parent
             visible: iconBtn.resolvedShape.length > 0
             shape: iconBtn.resolvedShape
-            implicitWidth: 15; implicitHeight: 15
+            width: 23; height: 23; implicitWidth: 23; implicitHeight: 23
             strokeColor: iconBtn.active ? Design.accent : Design.textPrimary
             fillColor: strokeColor
             lineWidth: 1.5
@@ -48,7 +48,7 @@ Item {
             visible: iconBtn.resolvedShape.length === 0
             text: iconBtn.iconText
             color: iconBtn.active ? Design.accent : Design.textPrimary
-            font.pixelSize: 13
+            font.pixelSize: 20
         }
     }
 

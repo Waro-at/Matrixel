@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -12,10 +13,12 @@
 #include <QMouseEvent>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QProcessEnvironment>
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUrl>
+#include <algorithm>
 
 namespace mx {
 
@@ -26,7 +29,12 @@ MxVoiceAndTigerente::MxVoiceAndTigerente(MxSqliteVault* vault, QObject* parent)
         m_dwellClickEnabled = m_vault->getSetting(QStringLiteral("tigerente.dwell"), QStringLiteral("true")) != QStringLiteral("false");
         m_dwellMs = qBound(700, m_vault->getSetting(QStringLiteral("tigerente.dwellMs"), QStringLiteral("1300")).toInt(), 3000);
         m_speechLang = m_vault->getSetting(QStringLiteral("tigerente.lang"), QStringLiteral("de"));
+        m_activeVoiceId = m_vault->getSetting(QStringLiteral("tts.activeVoiceId"), QStringLiteral("de_DE-thorsten-high"));
+        bool okRate = false;
+        const double savedRate = m_vault->getSetting(QStringLiteral("tts.speechRate"), QStringLiteral("1.0")).toDouble(&okRate);
+        if (okRate) m_speechRate = std::clamp(savedRate, 0.70, 1.45);
     }
+    reloadVoiceCatalog();
     rebuildQuickVoices();
     updateClock();
     connect(&m_clockTimer, &QTimer::timeout, this, &MxVoiceAndTigerente::updateClock);
@@ -35,9 +43,11 @@ MxVoiceAndTigerente::MxVoiceAndTigerente(MxSqliteVault* vault, QObject* parent)
 
 MxVoiceAndTigerente::~MxVoiceAndTigerente() {
     stopSpeaking();
-    if (m_recProc) {
-        m_recProc->terminate();
-        m_recProc->waitForFinished(300);
+    for (QProcess* p : {m_recProc, m_clipProc}) {
+        if (p) {
+            p->terminate();
+            p->waitForFinished(300);
+        }
     }
 }
 
@@ -81,10 +91,9 @@ void MxVoiceAndTigerente::setSpeechLang(const QString& lang) {
 }
 
 void MxVoiceAndTigerente::rebuildQuickVoices() {
-    // 6-Sprachen "Meine Stimme" (0 € offline via Speech-Dispatcher, inkl. Betreuer-Deutsch!)
     struct Phrase { const char* icon; const char* de; const char* en; const char* it; const char* tr; };
     const Phrase items[] = {
-        {"😊", "Mir geht es gut!", "I am feeling good!", "Sto bene!", "İyiyim!"},
+        {"😊", "Mir geht es gut!", "I am feeling good!", "Sto bene!", "İyiym!"},
         {"🙋", "Ich brauche bitte kurz Hilfe.", "I need a little help please.", "Ho bisogno di aiuto per favore.", "Biraz yardıma ihtiyacım var."},
         {"🥤", "Ich habe Durst, bitte etwas zu trinken.", "I am thirsty, water please.", "Ho sete, acqua per favore.", "Susadım, lütfen su."},
         {"📖", "Bitte lies mir eine Geschichte vor!", "Please read me a story!", "Leggimi una storia per favore!", "Lütfen bana bir hikaye oku!"},
@@ -111,40 +120,48 @@ void MxVoiceAndTigerente::rebuildQuickVoices() {
 void MxVoiceAndTigerente::speakText(const QString& text, const QString& langOverride) {
     stopSpeaking();
     QString clean = text;
+    clean.remove(QRegularExpression(QStringLiteral("<[^>]+>[\\s\\S]*?</[^>]+>")));
     clean.remove(QRegularExpression(QStringLiteral("[`#*_~>\\[\\]]")));
-    clean = clean.trimmed().left(1800);
+    clean = clean.simplified().left(3200);
     if (clean.isEmpty()) return;
 
-    const QString lang = langOverride.isEmpty() ? m_speechLang : langOverride;
-    m_ttsProc = new QProcess(this);
-    connect(m_ttsProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, [this](int, QProcess::ExitStatus) {
-        m_speaking = false;
-        m_voiceStatus.clear();
-        if (m_ttsProc) {
-            m_ttsProc->deleteLater();
-            m_ttsProc = nullptr;
+    const QString lang = (langOverride.isEmpty() ? m_speechLang : langOverride).trimmed().toLower();
+    QVariantMap entry = findVoiceEntry(m_activeVoiceId);
+    if (!langOverride.isEmpty() && entry.value(QStringLiteral("lang")).toString() != lang) {
+        for (const QVariant& v : m_availableVoices) {
+            const QVariantMap cand = v.toMap();
+            if (cand.value(QStringLiteral("lang")).toString() == lang
+                && cand.value(QStringLiteral("installed")).toBool()) {
+                entry = cand;
+                break;
+            }
         }
-        emit voiceStateChanged();
-    });
+    }
 
-    m_speaking = true;
-    m_voiceStatus = QStringLiteral("🔊 Liest lokal vor (") + lang.toUpper() + QStringLiteral(") …");
-    emit voiceStateChanged();
-    QProcess* watchedProc = m_ttsProc;
-    QTimer::singleShot(1800, watchedProc, [this, watchedProc]() {
-        if (m_ttsProc == watchedProc && watchedProc->state() != QProcess::NotRunning) {
-            watchedProc->kill();
-        }
-    });
-    m_ttsProc->start(QStringLiteral("spd-say"), {QStringLiteral("-l"), lang, clean});
+    if (entry.value(QStringLiteral("engine")).toString() == QLatin1String("piper")
+        && entry.value(QStringLiteral("installed")).toBool()
+        && QFileInfo::exists(piperBinaryPath())) {
+        speakViaPiper(clean, entry);
+        return;
+    }
+    speakViaFallback(clean, lang.isEmpty() ? QStringLiteral("de") : lang);
 }
 
 void MxVoiceAndTigerente::stopSpeaking() {
+    const bool wasActive = (m_ttsProc != nullptr) || m_speaking;
     if (m_ttsProc) {
-        m_ttsProc->kill();
-        m_ttsProc->waitForFinished(80);
-        m_ttsProc->deleteLater();
+        QProcess* old = m_ttsProc;
         m_ttsProc = nullptr;
+        old->kill();
+        old->waitForFinished(60);
+        old->deleteLater();
+    }
+    if (wasActive) {
+        QProcess::startDetached(QStringLiteral("spd-say"), {
+            QStringLiteral("-C"),
+            QStringLiteral("-N"), QStringLiteral("matrixel"),
+            QStringLiteral("-n"), QStringLiteral("tts")
+        });
     }
     if (m_speaking) {
         m_speaking = false;
@@ -169,9 +186,14 @@ void MxVoiceAndTigerente::toggleRecording() {
 
     QFile::remove(wavPath);
     m_recProc = new QProcess(this);
-    m_recProc->start(QStringLiteral("arecord"),
-                     {QStringLiteral("-q"), QStringLiteral("-f"), QStringLiteral("S16_LE"),
-                      QStringLiteral("-r"), QStringLiteral("16000"), QStringLiteral("-c"), QStringLiteral("1"), wavPath});
+    const QString pwRec = QStandardPaths::findExecutable(QStringLiteral("pw-record"));
+    if (!pwRec.isEmpty()) {
+        m_recProc->start(pwRec, {QStringLiteral("--rate=16000"), QStringLiteral("--channels=1"), QStringLiteral("--format=s16"), wavPath});
+    } else {
+        m_recProc->start(QStringLiteral("arecord"),
+                         {QStringLiteral("-q"), QStringLiteral("-f"), QStringLiteral("S16_LE"),
+                          QStringLiteral("-r"), QStringLiteral("16000"), QStringLiteral("-c"), QStringLiteral("1"), wavPath});
+    }
     if (!m_recProc->waitForStarted(600)) {
         m_voiceStatus = QStringLiteral("⚠️ Kein Mikrofon via PipeWire/ALSA gefunden.");
         m_recProc->deleteLater();
@@ -187,16 +209,18 @@ void MxVoiceAndTigerente::toggleRecording() {
 QString MxVoiceAndTigerente::loadGeminiKeyFromEnv() const {
     const QString envKey = qEnvironmentVariable("GEMINI_API_KEY");
     if (!envKey.isEmpty()) return envKey;
+    QFile sysF(QDir::homePath() + QStringLiteral("/.local/share/matrixel/system/api-keys.json"));
+    if (sysF.open(QIODevice::ReadOnly)) {
+        const QString k = QJsonDocument::fromJson(sysF.readAll()).object().value(QStringLiteral("GEMINI_API_KEY")).toString().trimmed();
+        if (!k.isEmpty()) return k;
+    }
     QFile f(QDir::homePath() + QStringLiteral("/Matrixel/.env"));
     if (f.open(QIODevice::ReadOnly)) {
-        const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
-        for (const QString& l : lines) {
+        for (const QString& l : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
             const QString t = l.trimmed();
             if (t.startsWith(QStringLiteral("GEMINI_API_KEY="))) {
                 QString v = t.mid(15).trimmed();
-                if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith('\'') && v.endsWith('\''))) {
-                    v = v.mid(1, v.size() - 2);
-                }
+                if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith('\'') && v.endsWith('\''))) v = v.mid(1, v.size() - 2);
                 return v;
             }
         }
@@ -211,11 +235,43 @@ void MxVoiceAndTigerente::transcribeWavFile(const QString& wavPath) {
         emit voiceStateChanged();
         return;
     }
+
+    // 1) 100 % lokales Offline-STT (faster-whisper small, 0 € & offline-fest)
+    const QString localPy = QDir::homePath() + QStringLiteral("/.local/share/matrixel/stt/venv/bin/python3");
+    QString localScript = QDir::homePath() + QStringLiteral("/.local/share/matrixel/system/mx-local-stt.py");
+    if (!QFileInfo::exists(localScript)) {
+        localScript = QCoreApplication::applicationDirPath() + QStringLiteral("/../share/system/mx-local-stt.py");
+    }
+    if (!QFileInfo::exists(localScript)) {
+        localScript = QDir::homePath() + QStringLiteral("/Matrixel/native/share/system/mx-local-stt.py");
+    }
+    if (QFileInfo::exists(localPy) && QFileInfo::exists(localScript)) {
+        f.close();
+        auto* sttProc = new QProcess(this);
+        connect(sttProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                this, [this, sttProc](int exitCode, QProcess::ExitStatus) {
+            const QString txt = (exitCode == 0)
+                ? QString::fromUtf8(sttProc->readAllStandardOutput()).simplified()
+                : QString();
+            sttProc->deleteLater();
+            if (!txt.isEmpty()) {
+                m_voiceStatus = QStringLiteral("🎙️ Lokal erkannt (0 € offline)!");
+                emit transcriptReady(txt);
+            } else {
+                m_voiceStatus = QStringLiteral("🎙️ Keine Sprache erkannt.");
+            }
+            emit voiceStateChanged();
+        });
+        sttProc->start(localPy, {localScript, wavPath, m_speechLang.isEmpty() ? QStringLiteral("de") : m_speechLang});
+        return;
+    }
+
     const QByteArray b64 = f.readAll().toBase64();
     const QString apiKey = loadGeminiKeyFromEnv();
     if (apiKey.isEmpty()) {
-        m_voiceStatus = QStringLiteral("⚠️ Kein Audio-Transkriptions-Schlüssel in .env gefunden.");
+        m_voiceStatus = QStringLiteral("📎 Kein Transkriptions-Key – Audio direkt als Anhang in den Chat gelegt!");
         emit voiceStateChanged();
+        emit audioClipCaptured(wavPath, QStringLiteral("Sprachnotiz"));
         return;
     }
 
@@ -234,7 +290,7 @@ void MxVoiceAndTigerente::transcribeWavFile(const QString& wavPath) {
     req.setTransferTimeout(25000);
 
     QNetworkReply* rep = m_net.post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
-    connect(rep, &QNetworkReply::finished, this, [this, rep]() {
+    connect(rep, &QNetworkReply::finished, this, [this, rep, wavPath]() {
         if (rep->error() == QNetworkReply::NoError) {
             const QJsonObject root = QJsonDocument::fromJson(rep->readAll()).object();
             const QJsonArray cands = root.value(QStringLiteral("candidates")).toArray();
@@ -250,7 +306,8 @@ void MxVoiceAndTigerente::transcribeWavFile(const QString& wavPath) {
                 m_voiceStatus = QStringLiteral("🎙️ Keine Sprache erkannt.");
             }
         } else {
-            m_voiceStatus = QStringLiteral("⚠️ Transkription fehlgeschlagen.");
+            m_voiceStatus = QStringLiteral("📎 Transkription offline – Audio als Anhang bereitgestellt.");
+            emit audioClipCaptured(wavPath, QStringLiteral("Sprachprobe"));
         }
         rep->deleteLater();
         emit voiceStateChanged();
@@ -279,16 +336,9 @@ bool MxVoiceAndTigerente::installDesktopLauncher() {
         : (QDir::homePath() + QStringLiteral("/Matrixel/public/pwa-512x512.png"));
 
     const QString desktopEntry = QStringLiteral(
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Version=1.0\n"
-        "Name=Matrixel Native OS (C++20)\n"
+        "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Matrixel Native OS (C++20)\n"
         "Comment=100% Browserfreies KI-Betriebssystem (C++20 · Qt6 · Vulkan · Wayland)\n"
-        "Exec=%1\n"
-        "Icon=%2\n"
-        "Terminal=false\n"
-        "Categories=System;Utility;Development;\n"
-        "StartupWMClass=matrixel-native\n").arg(binPath, iconPath);
+        "Exec=%1\nIcon=%2\nTerminal=false\nCategories=System;Utility;Development;\nStartupWMClass=matrixel-native\n").arg(binPath, iconPath);
 
     QFile f1(appDir + QStringLiteral("/matrixel-native.desktop"));
     if (f1.open(QIODevice::WriteOnly | QIODevice::Truncate)) {

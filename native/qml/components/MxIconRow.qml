@@ -50,7 +50,7 @@ MxIconRowBase {
                            ? Math.max(iconRowRoot.effectiveBtnWidth, lblTxt.implicitWidth + 10)
                            : iconRowRoot.effectiveBtnWidth
                     height: iconRowRoot.effectiveBtnHeight
-                    radius: height * 0.5
+                    radius: Math.min(height * 0.5, Design.radiusControl)
                     opacity: itemWrap.isEn ? 1.0 : WinCfg.disabledIconOpacity
                     color: (btnMa.containsMouse && itemWrap.isEn)
                            ? (modelData.danger ? Design.dangerBg : Design.activeItemBg)
@@ -61,8 +61,8 @@ MxIconRowBase {
                     MxVectorIcon {
                         visible: itemWrap.hasVector
                         anchors.centerIn: parent
-                        width: Math.round(parent.height * 0.62)
-                        height: Math.round(parent.height * 0.62)
+                        width: Math.round(parent.height * 0.68)
+                        height: Math.round(parent.height * 0.68)
                         shape: String(modelData.vectorShape || "spark")
                         strokeColor: (btnMa.containsMouse && itemWrap.isEn && modelData.danger)
                                      ? Design.dangerFg
@@ -79,8 +79,8 @@ MxIconRowBase {
                                ? Design.dangerFg
                                : (modelData.active ? Design.accent : Design.textPrimary)
                         font.family: Design.fontSans
-                        font.pixelSize: Math.max(10, Math.round(parent.height * 0.48))
-                        font.weight: modelData.active ? Font.Bold : Font.Medium
+                        font.pixelSize: Math.max(14, Math.round(parent.height * 0.60))
+                        font.weight: modelData.active ? Font.DemiBold : Font.Medium
                     }
 
                     // Sanfter Verweil-Klick-Fortschrittsbalken unten in der Pille (Augen-/Kopfmaus-Steuerung)
@@ -90,7 +90,7 @@ MxIconRowBase {
                         anchors.left: parent.left
                         height: 2.5
                         width: parent.width * iconRowRoot.dwellProgress
-                        radius: 1.5
+                        radius: Math.min(1.5, Design.radiusTrack)
                         color: Design.emerald
                     }
 
@@ -125,13 +125,13 @@ MxIconRowBase {
             visible: iconRowRoot.overflowItems.length > 0
             width: iconRowRoot.effectiveBtnWidth
             height: iconRowRoot.effectiveBtnHeight
-            radius: height * 0.5
+            radius: Math.min(height * 0.5, Design.radiusControl)
             color: (moreMa.containsMouse || overflowMenu.visible) ? Design.activeItemBg : "transparent"
 
             MxVectorIcon {
                 anchors.centerIn: parent
-                width: Math.round(parent.height * 0.62)
-                height: Math.round(parent.height * 0.62)
+                width: Math.round(parent.height * 0.68)
+                height: Math.round(parent.height * 0.68)
                 shape: "winMore"
                 strokeColor: Design.textPrimary
             }
@@ -167,7 +167,7 @@ MxIconRowBase {
                     readonly property bool hasVec: !!(modelData.vectorShape && String(modelData.vectorShape).length > 0)
                     Layout.fillWidth: true
                     height: Math.max(30, iconRowRoot.effectiveBtnHeight + 8)
-                    radius: Design.radiusSm
+                    radius: Design.radiusTable
                     opacity: isEn ? 1.0 : WinCfg.disabledIconOpacity
                     color: (ovMa.containsMouse && isEn)
                            ? (modelData.danger ? Design.dangerBg : Design.accentSoft)
@@ -180,7 +180,7 @@ MxIconRowBase {
 
                         MxVectorIcon {
                             visible: ovRow.hasVec
-                            width: 14; height: 14
+                            width: 21; height: 21
                             shape: String(ovRow.modelData.vectorShape || "spark")
                             strokeColor: ovRow.modelData.danger ? Design.dangerFg : (ovRow.modelData.active ? Design.accent : Design.textPrimary)
                         }
@@ -191,7 +191,7 @@ MxIconRowBase {
                                   ? String(ovRow.modelData.label)
                                   : Design.icon(ovRow.modelData.iconKey || "")
                             color: ovRow.modelData.danger ? Design.dangerFg : (ovRow.modelData.active ? Design.accent : Design.textPrimary)
-                            font.pixelSize: 12
+                            font.pixelSize: 18
                         }
 
                         Text {

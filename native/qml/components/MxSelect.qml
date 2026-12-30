@@ -58,12 +58,12 @@ Item {
     }
 
     implicitWidth: Math.max(compact ? 112 : 136, trigRow.implicitWidth + 22)
-    implicitHeight: compact ? 28 : 34
+    implicitHeight: Math.max(compact ? 28 : 34, (compact ? Design.fontSizeCaption : Design.fontSizeBody) + (compact ? 14 : 18))
 
     Rectangle {
         id: triggerRect
         anchors.fill: parent
-        radius: Design.radiusButton
+        radius: Design.radiusInput
         opacity: sel.selectEnabled ? 1.0 : WinCfg.disabledIconOpacity
         color: dropPopup.visible
                ? Design.selectionBg
@@ -88,12 +88,12 @@ Item {
                 text: sel.currentOption().name || ""
                 color: Design.textPrimary
                 font.family: Design.fontSans
-                font.pixelSize: sel.compact ? 11 : 12
-                font.bold: dropPopup.visible
+                font.pixelSize: sel.compact ? Design.fontSizeCaption : Design.fontSizeBody
+                font.weight: (dropPopup.visible) ? Font.Medium : Font.Normal
                 elide: Text.ElideRight
             }
             MxVectorIcon {
-                width: 12; height: 12
+                width: 18; height: 18
                 kind: dropPopup.visible ? "chevronUp" : "chevronDown"
                 strokeColor: dropPopup.visible ? Design.accent : Design.textMuted
                 strokeWidth: 1.8
@@ -132,7 +132,7 @@ Item {
                             : (index === sel.currentIndex)
                         width: listCol.width
                         height: 30
-                        radius: Math.max(0, Design.menuRadius - 4)
+                        radius: Design.radiusTable
                         opacity: optEn ? 1.0 : WinCfg.disabledIconOpacity
                         color: isCur ? Design.selectionBg : (optEn && optMouse.containsMouse ? Design.surfaceElevated : "transparent")
 
@@ -152,7 +152,7 @@ Item {
                                 color: !optEn ? Design.textMuted : (isCur ? Design.accent : Design.textPrimary)
                                 font.family: Design.fontSans
                                 font.pixelSize: 12
-                                font.bold: isCur
+                                font.weight: (isCur) ? Font.Medium : Font.Normal
                                 elide: Text.ElideRight
                             }
                         }

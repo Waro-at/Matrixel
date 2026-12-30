@@ -49,7 +49,7 @@ Item {
                     Text {
                         text: "Foto-Galerie (" + galRoot.items.length + ")"
                         color: Design.textPrimary
-                        font.pixelSize: 14; font.bold: true
+                        font.pixelSize: 14; font.weight: Font.Medium
                     }
                 }
 
@@ -160,7 +160,7 @@ Item {
                         id: photoFrame
                         anchors.fill: parent
                         anchors.margins: galRoot.viewMode === "polaroid" ? 11 : 6
-                        radius: galRoot.viewMode === "polaroid" ? 10 : Design.radiusCard
+                        radius: galRoot.viewMode === "polaroid" ? Math.min(10, Design.radiusCard) : Design.radiusCard
                         color: galRoot.viewMode === "polaroid" ? (Design.darkMode ? "#1E2532" : "#FFFFFF") : Design.cardBg
                         border.width: itemHover.containsMouse ? 2 : 1
                         border.color: itemHover.containsMouse ? Design.accent : Design.borderSubtle
@@ -176,7 +176,7 @@ Item {
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                radius: 6
+                                radius: Design.radiusCard
                                 color: Design.surface
                                 clip: true
 
@@ -203,13 +203,13 @@ Item {
                                 Rectangle {
                                     anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 5
                                     visible: Boolean(modelData.isGif)
-                                    width: 34; height: 18; radius: 9
+                                    width: 34; height: 18; radius: Math.min(9, Design.radiusChip)
                                     color: Design.accent
                                     Text {
                                         anchors.centerIn: parent
                                         text: "GIF"
                                         color: Design.btnPrimaryFg
-                                        font.pixelSize: 10; font.bold: true
+                                        font.pixelSize: 10; font.weight: Font.Medium
                                     }
                                 }
                             }
@@ -218,7 +218,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: modelData.name
                                 color: galRoot.viewMode === "polaroid" && !Design.darkMode ? "#0F172A" : Design.textPrimary
-                                font.pixelSize: 11; font.bold: true
+                                font.pixelSize: 11; font.weight: Font.Medium
                                 elide: Text.ElideMiddle
                             }
                         }

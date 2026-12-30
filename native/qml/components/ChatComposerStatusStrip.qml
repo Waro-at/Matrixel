@@ -71,7 +71,7 @@ RowLayout {
         id: pearlsPill
         Layout.preferredHeight: 24
         implicitWidth: pearlsInner.implicitWidth + 16
-        radius: 12
+        radius: Math.min(height * 0.5, Design.radiusChip)
         color: pearlsArea.containsMouse ? Design.activeItemBg : Design.btnSoftBg
         border.width: Math.max(1, Design.borderWidth)
         border.color: cachePop.visible ? Design.accent : Design.btnSoftBorder
@@ -101,7 +101,7 @@ RowLayout {
                     delegate: Rectangle {
                         width: 6
                         height: 6
-                        radius: 3
+                        radius: Math.min(3, Design.radiusIndicator)
                         color: index < pearlsPill.litCount
                                ? Design.accent
                                : Design.withAlpha(Design.textMuted, 0.30)
@@ -114,7 +114,7 @@ RowLayout {
                 text: stripRoot.tr("composer.cachePillWarm").replace("{time}", pearlsPill.shortClock)
                 font.family: Design.fontMono
                 font.pixelSize: 10
-                font.bold: true
+                font.weight: Font.Medium
                 color: Design.accent
             }
 
@@ -122,7 +122,7 @@ RowLayout {
                 text: "· " + MemoryEngine.windowSize + " ▾"
                 font.family: Design.fontSans
                 font.pixelSize: 10
-                font.bold: true
+                font.weight: Font.Medium
                 color: Design.textPrimary
             }
         }
@@ -154,7 +154,7 @@ RowLayout {
                 text: stripRoot.tr("composer.cachePopoverTitle")
                 font.family: Design.fontSans
                 font.pixelSize: 12
-                font.bold: true
+                font.weight: Font.Medium
                 color: Design.textPrimary
             }
 
@@ -169,7 +169,7 @@ RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
                 Repeater {
-                    model: [6, 12, 20, 40]
+                    model: [6, 10, 12, 20, 40]
                     delegate: MxButton {
                         compact: true
                         Layout.fillWidth: true

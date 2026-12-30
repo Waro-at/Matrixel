@@ -1,4 +1,8 @@
 #include "MxCoreCrypto.hpp"
+#if defined(MX_PORTABLE_CRYPTO) || defined(__ANDROID__)
+#include "MxCorePortableCrypto.hpp"
+#include "MxCorePortableX25519.hpp"
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -21,6 +25,7 @@ constexpr int kEvpCtrlGcmSetTag = 0x11;
 constexpr int kEvpPkeyX25519 = 1034; // NID_X25519 in OpenSSL 3
 constexpr const char* kDomainSalt = "matrixel-e2ee-v1-salt";
 
+#if !defined(MX_PORTABLE_CRYPTO) && !defined(__ANDROID__)
 struct CryptoDynApi {
     void* handle = nullptr;
     const void* (*EVP_sha256)() = nullptr;
@@ -102,6 +107,8 @@ const CryptoDynApi& cryptoApi() {
     return api;
 }
 
+#endif
+
 std::vector<uint8_t> deriveKey256(std::string_view passphrase) {
     const std::string clean = MxCoreCrypto::trim(passphrase);
     if (clean.empty()) return {};
@@ -114,16 +121,22 @@ std::vector<uint8_t> deriveKey256(std::string_view passphrase) {
         if (it != cache.end()) return it->second;
     }
 
+    std::vector<uint8_t> out(kKeyBytes, 0);
+#if defined(MX_PORTABLE_CRYPTO) || defined(__ANDROID__)
+    portable::pbkdf2HmacSha256(
+        reinterpret_cast<const uint8_t*>(clean.data()), clean.size(),
+        reinterpret_cast<const uint8_t*>(kDomainSalt), std::strlen(kDomainSalt),
+        static_cast<uint32_t>(kPbkdf2Iterations), out.data(), kKeyBytes);
+#else
     const auto& api = cryptoApi();
     if (!api.ready) return {};
-
-    std::vector<uint8_t> out(kKeyBytes, 0);
     const int rc = api.PKCS5_PBKDF2_HMAC(
         clean.data(), static_cast<int>(clean.size()),
         reinterpret_cast<const unsigned char*>(kDomainSalt),
         static_cast<int>(std::strlen(kDomainSalt)),
         kPbkdf2Iterations, api.EVP_sha256(), kKeyBytes, out.data());
     if (rc != 1) return {};
+#endif
 
     std::lock_guard<std::mutex> lk(cacheMtx);
     if (cache.size() >= 16) cache.clear();
@@ -191,13 +204,17 @@ std::vector<uint8_t> MxCoreCrypto::base64Decode(std::string_view b64) {
 }
 
 std::string MxCoreCrypto::sha256Hex(std::string_view data, bool upperCase) {
+    unsigned char md[32]{};
+#if defined(MX_PORTABLE_CRYPTO) || defined(__ANDROID__)
+    portable::sha256(reinterpret_cast<const uint8_t*>(data.data()), data.size(), md);
+#else
     const auto& api = cryptoApi();
     if (!api.ready) return {};
-    unsigned char md[32]{};
     unsigned int mdLen = 0;
     if (api.EVP_Digest(data.data(), data.size(), md, &mdLen, api.EVP_sha256(), nullptr) != 1 || mdLen != 32) {
         return {};
     }
+#endif
     const char* fmt = upperCase ? "%02X" : "%02x";
     std::string hex;
     hex.reserve(64);
@@ -211,11 +228,18 @@ std::string MxCoreCrypto::sha256Hex(std::string_view data, bool upperCase) {
 
 std::string MxCoreCrypto::randomUuidV4() {
     uint8_t b[16]{};
+#if defined(MX_PORTABLE_CRYPTO) || defined(__ANDROID__)
+    if (!portable::randomBytes(b, 16)) {
+        const uint64_t t = static_cast<uint64_t>(nowMs());
+        std::memcpy(b, &t, 8);
+    }
+#else
     const auto& api = cryptoApi();
     if (!api.ready || api.RAND_bytes(b, 16) != 1) {
         const uint64_t t = static_cast<uint64_t>(nowMs());
         std::memcpy(b, &t, 8);
     }
+#endif
     b[6] = static_cast<uint8_t>((b[6] & 0x0F) | 0x40);
     b[8] = static_cast<uint8_t>((b[8] & 0x3F) | 0x80);
     char out[40];
@@ -233,16 +257,22 @@ bool MxCoreCrypto::isEncryptedText(std::string_view raw) {
 std::string MxCoreCrypto::encryptText(std::string_view plainText, std::string_view passphrase) {
     if (plainText.empty() || isEncryptedText(plainText)) return std::string(plainText);
     const std::vector<uint8_t> key = deriveKey256(passphrase);
-    const auto& api = cryptoApi();
-    if (key.size() != kKeyBytes || !api.ready) return {};
-
+    if (key.size() != kKeyBytes) return {};
     uint8_t iv[kIvBytes]{};
-    if (api.RAND_bytes(iv, kIvBytes) != 1) return {};
-
     std::vector<uint8_t> cipherAndTag(plainText.size() + kTagBytes, 0);
+#if defined(MX_PORTABLE_CRYPTO) || defined(__ANDROID__)
+    if (!portable::randomBytes(iv, kIvBytes)) return {};
+    if (!portable::aes256GcmEncrypt(
+            key.data(), iv,
+            reinterpret_cast<const uint8_t*>(plainText.data()), plainText.size(),
+            cipherAndTag.data(), cipherAndTag.data() + plainText.size())) {
+        return {};
+    }
+#else
+    const auto& api = cryptoApi();
+    if (!api.ready || api.RAND_bytes(iv, kIvBytes) != 1) return {};
     void* ctx = api.EVP_CIPHER_CTX_new();
     if (!ctx) return {};
-
     int out1 = 0, out2 = 0;
     const bool ok =
         api.EVP_EncryptInit_ex(ctx, api.EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
@@ -255,8 +285,8 @@ std::string MxCoreCrypto::encryptText(std::string_view plainText, std::string_vi
         api.EVP_CIPHER_CTX_ctrl(ctx, kEvpCtrlGcmGetTag, kTagBytes, cipherAndTag.data() + out1 + out2) == 1;
     api.EVP_CIPHER_CTX_free(ctx);
     if (!ok) return {};
-
     cipherAndTag.resize(static_cast<size_t>(out1 + out2 + kTagBytes));
+#endif
     return std::string(kE2eePrefix) + base64Encode(iv, kIvBytes) + ":" +
            base64Encode(cipherAndTag.data(), cipherAndTag.size());
 }
@@ -268,8 +298,11 @@ std::string MxCoreCrypto::decryptText(std::string_view cipherText, std::string_v
         return std::string(cipherText);
     }
     const std::vector<uint8_t> key = deriveKey256(passphrase);
+    if (key.size() != kKeyBytes) return {};
+#if !defined(MX_PORTABLE_CRYPTO) && !defined(__ANDROID__)
     const auto& api = cryptoApi();
-    if (key.size() != kKeyBytes || !api.ready) return {};
+    if (!api.ready) return {};
+#endif
 
     std::string current(cipherText);
     for (int stage = 0; stage < 3; ++stage) {
@@ -286,6 +319,13 @@ std::string MxCoreCrypto::decryptText(std::string_view cipherText, std::string_v
         std::vector<uint8_t> tag(combined.end() - kTagBytes, combined.end());
         std::vector<uint8_t> plainBuf(cipherLen + 1, 0);
 
+#if defined(MX_PORTABLE_CRYPTO) || defined(__ANDROID__)
+        if (!portable::aes256GcmDecrypt(
+                key.data(), iv.data(), combined.data(), cipherLen, tag.data(), plainBuf.data())) {
+            return {};
+        }
+        current.assign(reinterpret_cast<const char*>(plainBuf.data()), cipherLen);
+#else
         void* ctx = api.EVP_CIPHER_CTX_new();
         if (!ctx) return {};
 
@@ -302,6 +342,7 @@ std::string MxCoreCrypto::decryptText(std::string_view cipherText, std::string_v
         if (!stepOk) return {};
 
         current.assign(reinterpret_cast<const char*>(plainBuf.data()), static_cast<size_t>(out1 + out2));
+#endif
     }
     if (okOut) *okOut = true;
     return current;
@@ -352,6 +393,14 @@ bool MxCoreCrypto::verifySealCanary(std::string_view canaryCipher, std::string_v
 
 X25519KeyPair MxCoreCrypto::generateX25519KeyPair() {
     X25519KeyPair out;
+#if defined(MX_PORTABLE_CRYPTO) || defined(__ANDROID__)
+    uint8_t priv[32]{}, pub[32]{};
+    if (!portable::randomBytes(priv, 32)) return out;
+    portable::x25519PublicFromPrivate(priv, pub);
+    out.publicKeyB64 = base64Encode(pub, 32);
+    out.privateKeyB64 = base64Encode(priv, 32);
+    return out;
+#else
     const auto& api = cryptoApi();
     if (!api.EVP_PKEY_CTX_new_id || !api.EVP_PKEY_keygen_init || !api.EVP_PKEY_keygen ||
         !api.EVP_PKEY_get_raw_public_key || !api.EVP_PKEY_get_raw_private_key) {
@@ -373,13 +422,26 @@ X25519KeyPair MxCoreCrypto::generateX25519KeyPair() {
     }
     api.EVP_PKEY_CTX_free(pctx);
     return out;
+#endif
 }
 
 std::string MxCoreCrypto::wrapSecretForRecipient(std::string_view secretPlain, std::string_view recipientPubKeyB64) {
     if (secretPlain.empty()) return {};
-    const auto& api = cryptoApi();
     const std::vector<uint8_t> peerPubBytes = base64Decode(recipientPubKeyB64);
-    if (peerPubBytes.size() != 32 || !api.EVP_PKEY_new_raw_public_key || !api.EVP_PKEY_derive) return {};
+    if (peerPubBytes.size() != 32) return {};
+#if defined(MX_PORTABLE_CRYPTO) || defined(__ANDROID__)
+    const X25519KeyPair eph = generateX25519KeyPair();
+    const std::vector<uint8_t> ephPrivBytes = base64Decode(eph.privateKeyB64);
+    if (ephPrivBytes.size() != 32) return {};
+    uint8_t shared[32]{};
+    portable::x25519ScalarMult(ephPrivBytes.data(), peerPubBytes.data(), shared);
+    const std::string derivedPass = sha256Hex(std::string_view(reinterpret_cast<const char*>(shared), 32), false);
+    const std::string innerCipher = encryptText(secretPlain, derivedPass);
+    if (innerCipher.empty()) return {};
+    return std::string(kWrapPrefix) + eph.publicKeyB64 + ":" + innerCipher;
+#else
+    const auto& api = cryptoApi();
+    if (!api.EVP_PKEY_new_raw_public_key || !api.EVP_PKEY_derive) return {};
 
     const X25519KeyPair eph = generateX25519KeyPair();
     const std::vector<uint8_t> ephPrivBytes = base64Decode(eph.privateKeyB64);
@@ -410,6 +472,7 @@ std::string MxCoreCrypto::wrapSecretForRecipient(std::string_view secretPlain, s
     const std::string innerCipher = encryptText(secretPlain, derivedPass);
     if (innerCipher.empty()) return {};
     return std::string(kWrapPrefix) + eph.publicKeyB64 + ":" + innerCipher;
+#endif
 }
 
 std::string MxCoreCrypto::unwrapSecretWithPrivateKey(std::string_view wrappedToken,
@@ -424,8 +487,15 @@ std::string MxCoreCrypto::unwrapSecretWithPrivateKey(std::string_view wrappedTok
     const std::vector<uint8_t> ephPubBytes = base64Decode(rest.substr(0, sep));
     const std::vector<uint8_t> myPrivBytes = base64Decode(recipientPrivKeyB64);
     const std::string_view innerCipher = rest.substr(sep + 1);
+    if (ephPubBytes.size() != 32 || myPrivBytes.size() != 32) return {};
+#if defined(MX_PORTABLE_CRYPTO) || defined(__ANDROID__)
+    uint8_t shared[32]{};
+    portable::x25519ScalarMult(myPrivBytes.data(), ephPubBytes.data(), shared);
+    const std::string derivedPass = sha256Hex(std::string_view(reinterpret_cast<const char*>(shared), 32), false);
+    return decryptText(innerCipher, derivedPass, okOut);
+#else
     const auto& api = cryptoApi();
-    if (ephPubBytes.size() != 32 || myPrivBytes.size() != 32 || !api.EVP_PKEY_new_raw_private_key) return {};
+    if (!api.EVP_PKEY_new_raw_private_key) return {};
 
     void* myKey = api.EVP_PKEY_new_raw_private_key(kEvpPkeyX25519, nullptr, myPrivBytes.data(), 32);
     void* peerKey = api.EVP_PKEY_new_raw_public_key(kEvpPkeyX25519, nullptr, ephPubBytes.data(), 32);
@@ -450,6 +520,7 @@ std::string MxCoreCrypto::unwrapSecretWithPrivateKey(std::string_view wrappedTok
 
     const std::string derivedPass = sha256Hex(std::string_view(reinterpret_cast<const char*>(shared), 32), false);
     return decryptText(innerCipher, derivedPass, okOut);
+#endif
 }
 
 } // namespace mx::core

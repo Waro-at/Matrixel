@@ -4,7 +4,7 @@ import type { SqliteDatabaseLike } from './nodeSqliteTypes';
 
 export function resolveCanonicalChatDbPath(): string {
   const xdgData = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
-  return path.join(xdgData, 'matrixel', 'matrixel-chats.sqlite');
+  return path.join(xdgData, 'matrixel', 'matrixel-chats-web.sqlite');
 }
 
 export const MX_CHAT_SQLITE_DDL = `

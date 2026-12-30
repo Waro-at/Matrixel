@@ -130,7 +130,7 @@ Item {
                             spacing: 2
                             Text {
                                 text: "Meine Gedanken & Aufgaben"
-                                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 15; font.bold: true
+                                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 15; font.weight: Font.Medium
                             }
                             Text {
                                 readonly property int tot: NotesSync.activeOpenCount + NotesSync.activeDoneCount
@@ -149,12 +149,12 @@ Item {
 
                     // Fortschrittsbalken
                     Rectangle {
-                        Layout.fillWidth: true; height: 6; radius: 3
+                        Layout.fillWidth: true; height: 6; radius: Math.min(3, Design.radiusTrack)
                         color: Qt.rgba(1, 1, 1, 0.08)
                         Rectangle {
                             readonly property int tot: NotesSync.activeOpenCount + NotesSync.activeDoneCount
                             width: tot > 0 ? parent.width * (NotesSync.activeDoneCount / tot) : 0
-                            height: parent.height; radius: 3
+                            height: parent.height; radius: Math.min(3, Design.radiusTrack)
                             color: Design.accent
                             Behavior on width { NumberAnimation { duration: 180 } }
                         }
@@ -256,7 +256,7 @@ Item {
                                         color: Design.textPrimary
                                         font.family: Design.fontSans
                                         font.pixelSize: 12
-                                        font.bold: modelData.important
+                                        font.weight: (modelData.important) ? Font.Medium : Font.Normal
                                     }
                                     Text {
                                         visible: (modelData.description || "").length > 0
@@ -304,7 +304,7 @@ Item {
                             Layout.fillWidth: true; spacing: 2
                             Text {
                                 text: "Notiz-Kärtchen & Pinwand"
-                                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 15; font.bold: true
+                                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 15; font.weight: Font.Medium
                             }
                             Text {
                                 text: "Mit ⭐ Wichtiges nach oben heben · " + NotesSync.activeNotes.length + " Kärtchen"
@@ -336,7 +336,7 @@ Item {
                         Repeater {
                             model: ["amber", "emerald", "sky", "violet", "rose"]
                             delegate: Rectangle {
-                                width: 18; height: 18; radius: 9
+                                width: 18; height: 18; radius: Math.min(9, Design.radiusControl)
                                 color: boardRoot.noteBorderColor(modelData)
                                 border.width: NotesSync.noteColorFilter === modelData ? 2 : 0
                                 border.color: "#ffffff"
@@ -368,7 +368,7 @@ Item {
                                 Repeater {
                                     model: ["amber", "emerald", "sky", "violet", "rose"]
                                     delegate: Rectangle {
-                                        width: 18; height: 18; radius: 9
+                                        width: 18; height: 18; radius: Math.min(9, Design.radiusControl)
                                         color: boardRoot.noteBorderColor(modelData)
                                         border.width: boardRoot.newNoteColor === modelData ? 2 : 0
                                         border.color: "#ffffff"
@@ -382,7 +382,7 @@ Item {
                                 wrapMode: TextEdit.Wrap
                                 placeholderText: "Notiztext für die Pinwand…"
                                 color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12
-                                background: Rectangle { radius: 10; color: Design.inputBg; border.color: Design.inputBorder }
+                                background: Rectangle { radius: Design.radiusInput; color: Design.inputBg; border.color: Design.inputBorder }
                             }
                             MxButton {
                                 Layout.fillWidth: true; compact: true; variant: "primary"
@@ -425,7 +425,7 @@ Item {
                                         text: modelData.title
                                         wrapMode: Text.WordWrap
                                         color: Design.textPrimary
-                                        font.family: Design.fontSans; font.pixelSize: 14; font.bold: true
+                                        font.family: Design.fontSans; font.pixelSize: 14; font.weight: Font.Medium
                                     }
                                     MxButton {
                                         compact: true; variant: "ghost"

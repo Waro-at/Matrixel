@@ -13,7 +13,7 @@ Item {
         height: tipTxt.implicitHeight + 12
         x: Math.max(8, Math.min(tipOverlay.width - width - 8, Design.tooltipX - width * 0.5))
         y: Math.max(8, Math.min(tipOverlay.height - height - 8, Design.tooltipY))
-        radius: Math.min(Design.tooltipRadius, height / 2)
+        radius: Math.min(Design.radiusTooltip, height * 0.5)
         color: Design.tooltipBg
         border.width: Math.max(1, Design.borderWidth)
         border.color: Design.tooltipBorder
@@ -28,7 +28,7 @@ Item {
             color: Design.tooltipFg
             font.family: Design.fontSans
             font.pixelSize: 11
-            font.bold: true
+            font.weight: Font.Medium
         }
     }
 }

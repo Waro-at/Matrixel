@@ -6,7 +6,7 @@ Item {
     id: root
     property string pack: "sketch-atelier"
     property string name: ""
-    property int iconSize: 22
+    property int iconSize: 33
 
     implicitWidth: iconSize
     implicitHeight: iconSize

@@ -34,7 +34,7 @@ Rectangle {
                     text: "🧠 Matrixel Zwei-Ebenen- & Über-Gedächtnis-Inspektor"
                     color: Design.textPrimary
                     font.pixelSize: 16
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
                 Item { Layout.fillWidth: true }
                 MxBadge { text: Vault.conversationCount + " Chats · " + Vault.knowledgeCount + " Ü-DB Karten" }
@@ -66,7 +66,7 @@ Rectangle {
                         spacing: 4
                         RowLayout {
                             Layout.fillWidth: true
-                            Text { text: (modelData.locked ? "🔒 " : "🧠 ") + (modelData.title || ""); color: Design.accent; font.bold: true; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
+                            Text { text: (modelData.locked ? "🔒 " : "🧠 ") + (modelData.title || ""); color: Design.accent; font.weight: Font.Medium; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
                             MxBadge { text: modelData.category || "wissen" }
                         }
                         Text {

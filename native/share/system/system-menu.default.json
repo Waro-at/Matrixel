@@ -44,6 +44,15 @@
   ],
   "programs": [
     {
+      "appType": "heimat",
+      "category": "ai",
+      "iconKey": "model.local",
+      "fallbackIcon": "🏠",
+      "title": "Heimat-Gefährte (Augen & Stimme)",
+      "sub": "Freies Plaudern ohne Assistenten-Drill, Live-Bildschirm-Blick & eigene Lebens-Spuren",
+      "keywords": "heimat gefaehrte begleiter plaudern reden augen spiel star citizen stimme haus ki"
+    },
+    {
       "appType": "manual",
       "category": "ai",
       "iconKey": "os.manual",

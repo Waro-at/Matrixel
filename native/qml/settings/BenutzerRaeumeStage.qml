@@ -16,8 +16,8 @@ ColumnLayout {
             width: parent.width; spacing: 10
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "👥 OS-Benutzerkonten (os-users.json · 0600)"; color: Design.text; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true }
-                Text { text: "Aktiv: " + SettingsEngine.activeUserLabel; color: Design.accent; font.pixelSize: 12; font.bold: true }
+                Text { text: "👥 OS-Benutzerkonten (os-users.json · 0600)"; color: Design.text; font.pixelSize: 15; font.weight: Font.Medium; Layout.fillWidth: true }
+                Text { text: "Aktiv: " + SettingsEngine.activeUserLabel; color: Design.accent; font.pixelSize: 12; font.weight: Font.Medium }
             }
             Text {
                 text: "Rollen: 👑 Admin · 👤 Mitglied · 🐣 Kind (startet automatisch im geschützten Kinder-Design) · 🧳 Gast (automatischer Daten-Wipe beim Abmelden)."
@@ -37,7 +37,7 @@ ColumnLayout {
                         Text { text: modelData.emoji || "👤"; font.pixelSize: 20 }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
-                            Text { text: (modelData.name || modelData.id) + "  [" + (modelData.role || "member") + "]"; color: Design.text; font.pixelSize: 13; font.bold: true }
+                            Text { text: (modelData.name || modelData.id) + "  [" + (modelData.role || "member") + "]"; color: Design.text; font.pixelSize: 13; font.weight: Font.Medium }
                             Text { text: "Heimat: " + (modelData.homePath || ""); color: Design.textMuted; font.pixelSize: 11; elide: Text.ElideMiddle; Layout.fillWidth: true }
                         }
                         MxButton {
@@ -84,13 +84,13 @@ ColumnLayout {
             width: parent.width; spacing: 10
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "🏠 Die 3 physischen Linux-Räume auf der SSD (chmod 0700 / 0770)"; color: Design.text; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true }
+                Text { text: "🏠 Die 3 physischen Linux-Räume auf der SSD (chmod 0700 / 0770)"; color: Design.text; font.pixelSize: 15; font.weight: Font.Medium; Layout.fillWidth: true }
                 MxButton { label: "🛡️ Rechte prüfen & reparieren"; variant: "primary"; onClicked: SettingsEngine.repairChmodPermissions() }
             }
             Text {
                 visible: SettingsEngine.chmodStatusText.length > 0
                 text: SettingsEngine.chmodStatusText
-                color: Design.successFg; font.pixelSize: 12; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                color: Design.successFg; font.pixelSize: 12; font.weight: Font.Medium; wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
             Repeater {
                 model: SettingsEngine.linuxRooms
@@ -103,13 +103,13 @@ ColumnLayout {
                         Text { text: modelData.icon || "📁"; font.pixelSize: 20 }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
-                            Text { text: (modelData.title || "") + "  ·  Soll " + (modelData.expectedMode || "0700") + " / Ist " + (modelData.actualMode || ""); color: Design.text; font.pixelSize: 13; font.bold: true }
+                            Text { text: (modelData.title || "") + "  ·  Soll " + (modelData.expectedMode || "0700") + " / Ist " + (modelData.actualMode || ""); color: Design.text; font.pixelSize: 13; font.weight: Font.Medium }
                             Text { text: (modelData.path || "") + " — " + (modelData.desc || ""); color: Design.textMuted; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                         }
                         Text {
                             text: modelData.ok ? "✅ Sicher" : "⚠️ Prüfen"
                             color: modelData.ok ? Design.successFg : Design.warningFg
-                            font.pixelSize: 12; font.bold: true
+                            font.pixelSize: 12; font.weight: Font.Medium
                         }
                     }
                 }

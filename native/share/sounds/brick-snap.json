@@ -1,0 +1,38 @@
+{
+  "name": "Klemmbaustein-Klick",
+  "events": {
+    "click": {
+      "wave": "soft-square",
+      "freqStart": 680,
+      "freqEnd": 360,
+      "durationMs": 32,
+      "decay": 13,
+      "overtoneRatio": 2.6,
+      "overtoneMix": 0.28,
+      "noiseMix": 0.08,
+      "amp": 0.3
+    },
+    "send": {
+      "wave": "triangle",
+      "freqStart": 520,
+      "freqEnd": 780,
+      "durationMs": 75,
+      "decay": 8,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.25,
+      "noiseMix": 0.04,
+      "amp": 0.32
+    },
+    "preview": {
+      "wave": "soft-square",
+      "freqStart": 520,
+      "freqEnd": 780,
+      "durationMs": 95,
+      "decay": 8,
+      "overtoneRatio": 2.2,
+      "overtoneMix": 0.28,
+      "noiseMix": 0.05,
+      "amp": 0.34
+    }
+  }
+}

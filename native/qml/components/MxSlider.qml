@@ -6,7 +6,7 @@ Item {
     property real to: 100
     property real value: 0
     property real stepSize: 1
-    signal moved()
+    signal moved(real val)
 
     implicitWidth: 160
     implicitHeight: 26
@@ -20,26 +20,29 @@ Item {
         if (stepSize > 0) raw = Math.round(raw / stepSize) * stepSize;
         raw = Math.max(from, Math.min(to, raw));
         if (Math.abs(raw - value) > 0.0001) {
-            value = raw;
-            slRoot.moved();
+            var prev = value;
+            slRoot.moved(raw);
+            if (Math.abs(value - prev) < 0.00001) {
+                value = raw;
+            }
         }
     }
 
     Rectangle {
         anchors.verticalCenter: parent.verticalCenter
-        x: 0; width: parent.width; height: 6; radius: 3
+        x: 0; width: parent.width; height: 6; radius: Math.min(3, Design.radiusTrack)
         color: Design.btnSoftBg
         border.width: 1; border.color: Design.border
 
         Rectangle {
             width: Math.max(6, parent.width * slRoot.ratio)
-            height: parent.height; radius: 3
+            height: parent.height; radius: Math.min(3, Design.radiusTrack)
             color: Design.accent
         }
     }
 
     Rectangle {
-        width: 18; height: 18; radius: 9
+        width: 18; height: 18; radius: Math.min(9, Design.radiusControl)
         anchors.verticalCenter: parent.verticalCenter
         x: Math.round((slRoot.width - width) * slRoot.ratio)
         color: Design.cardBg

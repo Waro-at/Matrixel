@@ -2366,5 +2366,12 @@
   "thinking.auto.label": "Auto (AI)",
   "thinking.auto.tip": "AI automatically selects the optimal thinking depth for your task",
   "settings.field.max_tool_rounds": "Tool Rounds per Turn",
-  "settings.field.max_tool_rounds_desc": "Maximum automatic tool and terminal calls per AI response (always finishes with a clear summary)."
+  "settings.field.max_tool_rounds_desc": "Maximum automatic tool and terminal calls per AI response (always finishes with a clear summary).",
+  "prof.chatScopeTitle": "Identity for this conversation",
+  "prof.defaultScopeTitle": "Default display name & avatar",
+  "prof.chatScopeSub": "Applies only in this chat (synced across Browser & Tablet)",
+  "prof.defaultScopeSub": "Default for all new & non-overridden conversations",
+  "prof.resetToDefault": "↺ Use default",
+  "prof.applyBtn": "Apply",
+  "prof.editIdentityTip": "Choose display name & avatar"
 }

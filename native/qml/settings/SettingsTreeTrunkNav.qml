@@ -28,7 +28,7 @@ Rectangle {
 
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 44
+            implicitHeight: 50
             radius: Design.radiusInput
             color: Design.cardBg
             border.width: 1
@@ -37,7 +37,7 @@ Rectangle {
                 anchors.fill: parent
                 anchors.margins: 8
                 spacing: 8
-                Text { text: SettingsEngine.activeUserIcon; font.pixelSize: 18 }
+                Text { text: SettingsEngine.activeUserIcon; font.pixelSize: 27 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 1
@@ -45,7 +45,7 @@ Rectangle {
                         text: SettingsEngine.greetingLine
                         color: Design.textPrimary
                         font.pixelSize: 12
-                        font.bold: true
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -85,7 +85,7 @@ Rectangle {
                             text: String(modelData.group || "")
                             color: Design.textMuted
                             font.pixelSize: 10
-                            font.bold: true
+                            font.weight: Font.Medium
                             topPadding: index === 0 ? 2 : 6
                             leftPadding: 4
                         }
@@ -93,7 +93,7 @@ Rectangle {
                         Rectangle {
                             id: branchBtn
                             Layout.fillWidth: true
-                            implicitHeight: 48
+                            implicitHeight: 54
                             radius: Design.radiusBtn
                             readonly property bool selected: navRoot.activeBranch === modelData.id
                             color: selected ? Design.selectionBg : (rowHover.containsMouse ? Design.cardBg : "transparent")
@@ -106,7 +106,7 @@ Rectangle {
                                 anchors.rightMargin: 9
                                 spacing: 8
 
-                                Text { text: modelData.icon; font.pixelSize: 16 }
+                                Text { text: modelData.icon; font.pixelSize: 24 }
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
@@ -118,7 +118,7 @@ Rectangle {
                                             text: modelData.title
                                             color: Design.textPrimary
                                             font.pixelSize: 12
-                                            font.bold: branchBtn.selected
+                                            font.weight: (branchBtn.selected) ? Font.Medium : Font.Normal
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
                                         }
@@ -128,7 +128,7 @@ Rectangle {
                                             color: Design.accent
                                             font.family: Design.fontMono
                                             font.pixelSize: 9
-                                            font.bold: true
+                                            font.weight: Font.Medium
                                         }
                                     }
                                     Text {

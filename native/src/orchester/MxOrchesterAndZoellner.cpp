@@ -105,8 +105,8 @@ QString MxOrchesterAndZoellner::scrubPromptForCloud(const QString& input) {
         ++hits;
     }
 
-    // 3. Echte Kreditkartennummern (13–19 Ziffern mit Luhn-Prüfsumme)
-    static const QRegularExpression ccRe(QStringLiteral("\\b(?:\\d[ -]*?){13,19}\\b"));
+    // 3. Echte Kreditkartennummern (13–19 Ziffern mit Luhn-Prüfsumme, linear ohne Backtracking!)
+    static const QRegularExpression ccRe(QStringLiteral("\\b\\d(?:[ -]?\\d){12,18}\\b"));
     QRegularExpressionMatchIterator itCc = ccRe.globalMatch(out);
     QStringList foundCards;
     while (itCc.hasNext()) {

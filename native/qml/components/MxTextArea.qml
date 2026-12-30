@@ -72,7 +72,7 @@ Rectangle {
             else Qt.callLater(areaRoot.ensureCursorVisible);
         }
 
-        ScrollBar.vertical: ScrollBar {
+        ScrollBar.vertical: MxScrollBar {
             policy: areaRoot.needsScroll ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
         }
 

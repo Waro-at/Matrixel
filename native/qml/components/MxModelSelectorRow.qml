@@ -44,14 +44,14 @@ ColumnLayout {
             color: Design.accent
             font.family: Design.fontSans
             font.pixelSize: 10
-            font.bold: true
+            font.weight: Font.Medium
         }
     }
 
     Rectangle {
         Layout.fillWidth: true
         height: Number(rowRoot.metrics.rowHeight || 40)
-        radius: Math.max(0, Design.menuRadius - 4)
+        radius: Design.radiusTable
         color: rowRoot.isSelected
                ? Design.selectionBg
                : (rowMouse.containsMouse || rowRoot.isKeyFocus ? Design.surfaceElevated : "transparent")
@@ -75,15 +75,15 @@ ColumnLayout {
 
             // Sauberes Vektor-Symbol: Haus (Lokal / Warm-VRAM) vs. Wolke (Cloud) vs. Diamant (Bild)
             Rectangle {
-                width: 26; height: 26
-                radius: 8
+                width: 34; height: 34
+                radius: Math.min(height * 0.5, Design.radiusChip)
                 color: rowRoot.isSelected ? Design.accentSoft : Design.btnSoftBg
                 border.width: 1
                 border.color: rowRoot.isSelected ? Design.activeItemBorder : "transparent"
 
                 MxVectorIcon {
                     anchors.centerIn: parent
-                    width: 16; height: 16
+                    width: 24; height: 24
                     strokeWidth: rowRoot.strokeW
                     kind: rowRoot.rowData.isWarmVram
                           ? "homeWarm"
@@ -107,7 +107,7 @@ ColumnLayout {
                         color: rowRoot.isSelected ? Design.accent : Design.textPrimary
                         font.family: Design.fontSans
                         font.pixelSize: 12
-                        font.bold: rowRoot.isSelected || Boolean(rowRoot.rowData.isStandard)
+                        font.weight: (rowRoot.isSelected || Boolean(rowRoot.rowData.isStandard)) ? Font.Medium : Font.Normal
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -125,7 +125,7 @@ ColumnLayout {
                             color: Design.accent
                             font.family: Design.fontSans
                             font.pixelSize: 9
-                            font.bold: true
+                            font.weight: Font.Medium
                         }
                     }
                 }
@@ -159,7 +159,7 @@ ColumnLayout {
                     anchors.centerIn: parent
                     text: rowRoot.rowData.inPreselection ? rowRoot.ic("model.check") : rowRoot.ic("ui.plus")
                     color: rowRoot.rowData.inPreselection ? Design.successFg : Design.textMuted
-                    font.pixelSize: 12; font.bold: true
+                    font.pixelSize: 12; font.weight: Font.Medium
                 }
             }
 
@@ -175,7 +175,7 @@ ColumnLayout {
                     color: (rowRoot.pinEnabled && pinArea.containsMouse) ? Design.surface : "transparent"
                     MxVectorIcon {
                         anchors.centerIn: parent
-                        width: 14; height: 14
+                        width: 21; height: 21
                         kind: "pin"
                         strokeWidth: rowRoot.strokeW
                         strokeColor: rowRoot.rowData.isStandard ? Design.accent : Design.textMuted
@@ -199,7 +199,7 @@ ColumnLayout {
                     color: (rowRoot.favoriteEnabled && favArea.containsMouse) ? Design.surface : "transparent"
                     MxVectorIcon {
                         anchors.centerIn: parent
-                        width: 15; height: 15
+                        width: 22; height: 22
                         kind: rowRoot.rowData.isFavorite ? "starFilled" : "star"
                         strokeWidth: rowRoot.strokeW
                         strokeColor: rowRoot.rowData.isFavorite ? Design.starColor : Design.textMuted

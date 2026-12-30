@@ -1,0 +1,66 @@
+{
+  "defaultVoiceId": "de_DE-thorsten-high",
+  "defaultSpeed": 1.0,
+  "voices": [
+    {
+      "id": "de_DE-thorsten-high",
+      "engine": "piper",
+      "lang": "de",
+      "name": "Thorsten (Studio-Qualität · Klar & Warm)",
+      "subtitle": "100 % lokal offline · Neuronales High-Modell",
+      "icon": "🎙️",
+      "modelFile": "de_DE-thorsten-high.onnx",
+      "downloadUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE/thorsten/high/de_DE-thorsten-high.onnx"
+    },
+    {
+      "id": "de_DE-ramona-low",
+      "engine": "piper",
+      "lang": "de",
+      "name": "Ramona (Weiblich · Ruhig & Natürlich)",
+      "subtitle": "100 % lokal offline · Schnellstart-Modell",
+      "icon": "🌸",
+      "modelFile": "de_DE-ramona-low.onnx",
+      "downloadUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE/ramona/low/de_DE-ramona-low.onnx"
+    },
+    {
+      "id": "de_DE-kerstin-low",
+      "engine": "piper",
+      "lang": "de",
+      "name": "Kerstin (Weiblich · Hell & Freundlich)",
+      "subtitle": "100 % lokal offline · Schnellstart-Modell",
+      "icon": "✨",
+      "modelFile": "de_DE-kerstin-low.onnx",
+      "downloadUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE/kerstin/low/de_DE-kerstin-low.onnx"
+    },
+    {
+      "id": "de_DE-thorsten_emotional-medium",
+      "engine": "piper",
+      "lang": "de",
+      "name": "Thorsten Emotional (Erzähler-Stimme)",
+      "subtitle": "100 % lokal offline · Auf Knopfdruck nachladbar",
+      "icon": "📖",
+      "modelFile": "de_DE-thorsten_emotional-medium.onnx",
+      "downloadUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE/thorsten_emotional/medium/de_DE-thorsten_emotional-medium.onnx"
+    },
+    {
+      "id": "en_US-lessac-medium",
+      "engine": "piper",
+      "lang": "en",
+      "name": "Lessac (English US · Studio)",
+      "subtitle": "100 % lokal offline · Auf Knopfdruck nachladbar",
+      "icon": "🌍",
+      "modelFile": "en_US-lessac-medium.onnx",
+      "downloadUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+    },
+    {
+      "id": "espeak-de",
+      "engine": "espeak",
+      "lang": "de",
+      "name": "Linux System-Synthesizer (eSpeak-NG Deutsch)",
+      "subtitle": "Minimaler Notfall-Fallback ohne neuronales Netz",
+      "icon": "🐧",
+      "modelFile": "",
+      "downloadUrl": ""
+    }
+  ]
+}

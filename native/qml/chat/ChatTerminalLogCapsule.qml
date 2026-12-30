@@ -64,7 +64,7 @@ Rectangle {
             visible: termCap.expanded
             Layout.fillWidth: true
             implicitHeight: Math.min(260, logEdit.contentHeight + 14)
-            radius: Math.max(6, Design.radiusSm)
+            radius: Design.radiusInput
             color: Design.withAlpha(Design.bg, 0.75)
             border.width: 1
             border.color: Design.divider

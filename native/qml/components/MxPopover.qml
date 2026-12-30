@@ -40,8 +40,25 @@ Popup {
         return Math.min(pop.maxHeight, contentH + pop.topPadding + pop.bottomPadding);
     }
 
+    function syncHeightWhileOpen() {
+        if (!pop.visible) return;
+        var host = pop.parent;
+        var h = Math.max(44, effectiveTargetHeight());
+        if (host && host.height > 40) {
+            pop.height = Math.min(h, host.height - 16);
+            if (pop.y + pop.height > host.height - 8) {
+                pop.y = Math.max(8, host.height - pop.height - 8);
+            }
+        } else {
+            pop.height = h;
+        }
+    }
+
+    onDesiredContentHeightChanged: Qt.callLater(syncHeightWhileOpen)
+
     onAboutToShow: {
         if (pop.contentItem) pop.contentItem.clip = true;
+        Qt.callLater(syncHeightWhileOpen);
     }
 
     function openBelow(targetItem) {
@@ -72,6 +89,10 @@ Popup {
     function toggleBelow(targetItem) {
         if (pop.visible) pop.close();
         else pop.openBelow(targetItem);
+    }
+
+    function toggle(targetItem) {
+        pop.toggleBelow(targetItem);
     }
 
     function openAbove(targetItem) {
@@ -137,13 +158,26 @@ Popup {
     }
 
     enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 105; easing.type: Easing.OutCubic }
+        NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: Math.max(45, Math.round(105 * MxHardware.motionScale)); easing.type: Easing.OutCubic }
     }
     exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 80; easing.type: Easing.InCubic }
+        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: Math.max(35, Math.round(80 * MxHardware.motionScale)); easing.type: Easing.InCubic }
     }
 
-    background: Rectangle {
+    background: Item {
+        MxGlassPanel {
+            visible: !Design.hasBevel
+            anchors.fill: parent
+            cornerRadius: Design.menuRadius
+            surfaceColor: Design.menuBg
+            baseOpacity: Math.max(0.88, Design.glassOpacity)
+            topRimColor: Design.topRimColor
+            bottomRimColor: Design.bottomRimColor
+            rimWidth: Math.max(1, Design.borderWidth)
+        }
+        Rectangle {
+            visible: Design.hasBevel
+            anchors.fill: parent
         radius: Design.menuRadius
         color: Design.menuBg
         border.width: Math.max(1, Design.borderWidth)
@@ -151,13 +185,14 @@ Popup {
         clip: true
 
         Rectangle {
-            visible: !Design.hasBevel && Design.menuRadius > 0
+            visible: !Design.hasBevel && Design.menuRadius > 0 && width > 4
             anchors.top: parent.top
+            anchors.topMargin: Math.max(1, parent.border.width)
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.margins: 1
+            anchors.leftMargin: Math.max(2, Design.menuRadius + 1)
+            anchors.rightMargin: Math.max(2, Design.menuRadius + 1)
             height: 1
-            radius: Design.menuRadius
             color: Design.topHighlightColor
         }
         Rectangle {
@@ -170,14 +205,23 @@ Popup {
             color: Design.bottomLedgeColor
         }
         Rectangle {
-            visible: Design.hasBevel
-            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 2
+            visible: Design.hasBevel && width > 4
+            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+            anchors.topMargin: Design.menuRadius > 4 ? Math.max(1, parent.border.width) : 0
+            anchors.leftMargin: Design.menuRadius > 4 ? (Design.menuRadius + 1) : 0
+            anchors.rightMargin: Design.menuRadius > 4 ? (Design.menuRadius + 1) : 0
+            height: Design.menuRadius > 4 ? 1 : 2
             color: Design.bevelTopLeftColor
         }
         Rectangle {
-            visible: Design.hasBevel
-            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 2
+            visible: Design.hasBevel && width > 4
+            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+            anchors.bottomMargin: Design.menuRadius > 4 ? Math.max(1, parent.border.width) : 0
+            anchors.leftMargin: Design.menuRadius > 4 ? (Design.menuRadius + 1) : 0
+            anchors.rightMargin: Design.menuRadius > 4 ? (Design.menuRadius + 1) : 0
+            height: Design.menuRadius > 4 ? 1 : 2
             color: Design.bevelBottomRightColor
         }
+    }
     }
 }

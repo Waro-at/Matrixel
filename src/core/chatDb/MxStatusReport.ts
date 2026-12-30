@@ -119,7 +119,7 @@ export class MxStatusReport extends MxMessage {
   }
 
   public toChatMessage(): ChatMessage {
-    const extra = this.metaJson ? (JSON.parse(this.metaJson) as Record<string, unknown>) : {};
+    const extra = MxMessage.safeParseJsonRecord(this.metaJson);
     return {
       ...extra,
       id: this.id,

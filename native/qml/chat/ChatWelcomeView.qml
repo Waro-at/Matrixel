@@ -36,7 +36,7 @@ Flickable {
                 Layout.alignment: Qt.AlignHCenter
                 width: 66
                 height: 66
-                radius: 22
+                radius: Design.radiusPanel
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: Design.btnPrimaryBg }
                     GradientStop { position: 1.0; color: Design.btnPrimaryBgBottom }
@@ -54,7 +54,7 @@ Flickable {
             Rectangle {
                 visible: AiEngine.draftFolderName.length > 0
                 Layout.alignment: Qt.AlignHCenter
-                radius: 11
+                radius: Math.min(height * 0.5, Design.radiusChip)
                 height: 22
                 width: draftFldTxt.implicitWidth + 18
                 color: Design.activeItemBg
@@ -67,7 +67,7 @@ Flickable {
                     color: Design.activeItemFg
                     font.family: Design.fontSans
                     font.pixelSize: 11
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
             }
 
@@ -78,7 +78,7 @@ Flickable {
                 color: Design.textPrimary
                 font.family: Design.fontSans
                 font.pixelSize: 21
-                font.bold: true
+                font.weight: Font.Medium
                 wrapMode: Text.WordWrap
             }
 
@@ -97,7 +97,7 @@ Flickable {
                 visible: AiEngine.previousConversationId.length > 0
                 Layout.alignment: Qt.AlignHCenter
                 height: 26
-                radius: 13
+                radius: Math.min(height * 0.5, Design.radiusChip)
                 width: Math.min(welcomeRoot.width - 40, resumeRow.implicitWidth + 20)
                 color: resumeMa.containsMouse ? Design.activeItemBg : Design.btnSoftBg
                 border.width: 1
@@ -119,7 +119,7 @@ Flickable {
                         color: Design.accent
                         font.family: Design.fontSans
                         font.pixelSize: 11
-                        font.bold: true
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                 }
@@ -160,7 +160,7 @@ Flickable {
                     RowLayout {
                         spacing: 6
                         Rectangle {
-                            radius: 5
+                            radius: Math.min(height * 0.5, Design.radiusChip)
                             color: Qt.rgba(0, 0, 0, 0.14)
                             implicitWidth: fBadge.implicitWidth + 10
                             implicitHeight: 16
@@ -171,7 +171,7 @@ Flickable {
                                 color: Design.warmHighlightFg
                                 font.family: Design.fontSans
                                 font.pixelSize: 9
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                         }
                         Text {
@@ -180,7 +180,7 @@ Flickable {
                             color: Design.warmHighlightFg
                             font.family: Design.fontSans
                             font.pixelSize: 13
-                            font.bold: true
+                            font.weight: Font.Medium
                             elide: Text.ElideRight
                         }
                     }
@@ -241,7 +241,7 @@ Flickable {
                                 color: Design.textPrimary
                                 font.family: Design.fontSans
                                 font.pixelSize: 12
-                                font.bold: true
+                                font.weight: Font.Medium
                                 elide: Text.ElideRight
                             }
                         }

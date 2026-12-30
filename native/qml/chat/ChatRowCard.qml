@@ -22,7 +22,17 @@ Rectangle {
     property bool isSelected: Boolean(chatData.active) || (!AiEngine.welcomeDraftActive && convId.length > 0 && convId === AiEngine.activeConversationId)
     property bool isStreaming: convId.length > 0 && convId === AiEngine.streamingConversationId
     property bool isReadyDone: convId.length > 0 && convId === AiEngine.readyFinishedConvId
-    property bool isRenaming: convId.length > 0 && AiEngine.renamingChatId === convId
+    readonly property bool isRenaming: convId.length > 0 && AiEngine.renamingChatId === convId
+
+    onIsRenamingChanged: {
+        if (isRenaming) {
+            renameField.text = rowCard.titleText;
+            Qt.callLater(function() {
+                renameField.forceActiveFocus();
+                renameField.selectAll();
+            });
+        }
+    }
 
     signal activated(string cid, int jumpIdx)
     signal pinToggled(string cid)
@@ -31,17 +41,13 @@ Rectangle {
     signal openMenuRequested(Item anchorItem, real localX, real localY)
 
     function startInlineRename() {
-        rowCard.isRenaming = true;
-        Qt.callLater(function() {
-            renameField.forceActiveFocus();
-            renameField.selectAll();
-        });
+        AiEngine.setRenamingChatId(rowCard.convId);
     }
 
     width: parent ? parent.width : 280
     implicitHeight: mainCol.implicitHeight + (compact ? 14 : 16)
     height: implicitHeight
-    radius: Math.min(10, Design.radiusSm)
+    radius: Design.radiusCard
     color: isSelected ? Design.activeItemBg : (rowHov.hovered ? Design.btnSoftBg : "transparent")
     border.width: isSelected ? 1.5 : 0
     border.color: isSelected ? Design.activeItemBorder : "transparent"
@@ -90,7 +96,7 @@ Rectangle {
 
             Rectangle {
                 visible: rowCard.isStreaming || rowCard.isReadyDone
-                width: 7; height: 7; radius: 4
+                width: 7; height: 7; radius: Math.min(3.5, Design.radiusIndicator)
                 color: rowCard.isStreaming ? Design.accent : Design.emerald
             }
 
@@ -99,9 +105,14 @@ Rectangle {
                 visible: rowCard.isRenaming
                 Layout.fillWidth: true
                 text: rowCard.titleText
+                Keys.onEscapePressed: AiEngine.setRenamingChatId("")
                 onAccepted: {
-                    AiEngine.renameConversation(rowCard.convId, text)
-                    rowCard.renamedInline(rowCard.convId, text)
+                    var clean = text.trim();
+                    AiEngine.setRenamingChatId("");
+                    if (clean.length > 0 && clean !== rowCard.titleText) {
+                        AiEngine.renameConversation(rowCard.convId, clean);
+                        rowCard.renamedInline(rowCard.convId, clean);
+                    }
                 }
             }
 
@@ -111,7 +122,7 @@ Rectangle {
                 text: rowCard.titleText.length > 0 ? rowCard.titleText : "Neues Gespräch"
                 color: rowCard.isSelected ? Design.activeItemFg : Design.textPrimary
                 font.pixelSize: 13
-                font.weight: rowCard.isSelected ? Font.DemiBold : Font.Medium
+                font.weight: rowCard.isSelected ? Font.Medium : Font.Medium
                 elide: Text.ElideRight
             }
 
@@ -122,11 +133,28 @@ Rectangle {
                 Behavior on opacity { NumberAnimation { duration: 110 } }
 
                 Rectangle {
-                    width: 22; height: 22; radius: 6
+                    width: 22; height: 22; radius: Math.min(11, Design.radiusControl)
+                    color: editMa.containsMouse ? Design.accentSoft : "transparent"
+                    MxVectorIcon {
+                        anchors.centerIn: parent
+                        width: 20; height: 20
+                        shape: "edit"
+                        strokeColor: rowCard.isRenaming ? Design.accent : Design.textMuted
+                    }
+                    MouseArea {
+                        id: editMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (rowCard.isRenaming) AiEngine.setRenamingChatId("");
+                            else AiEngine.setRenamingChatId(rowCard.convId);
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 22; height: 22; radius: Math.min(11, Design.radiusControl)
                     color: pinMa.containsMouse ? Design.accentSoft : "transparent"
                     MxVectorIcon {
                         anchors.centerIn: parent
-                        width: 13; height: 13
+                        width: 20; height: 20
                         shape: "pin"
                         strokeColor: rowCard.pinned ? Design.starColor : Design.textMuted
                     }
@@ -137,11 +165,11 @@ Rectangle {
                 }
                 Rectangle {
                     id: moreBtn
-                    width: 22; height: 22; radius: 6
+                    width: 22; height: 22; radius: Math.min(11, Design.radiusControl)
                     color: moreMa.containsMouse ? Design.accentSoft : "transparent"
                     MxVectorIcon {
                         anchors.centerIn: parent
-                        width: 13; height: 13
+                        width: 20; height: 20
                         shape: "dots"
                         strokeColor: Design.textMuted
                     }

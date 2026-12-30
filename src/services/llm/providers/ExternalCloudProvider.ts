@@ -365,7 +365,7 @@ export class ExternalCloudProvider implements ILlmStreamProvider {
         inspectorAvailable && !effectiveExtSystemPrompt.includes('search_project_code')
           ? `${effectiveExtSystemPrompt}\n\n${PROJECT_INSPECTOR_SYSTEM_HINT}`
           : effectiveExtSystemPrompt;
-      const maxToolRounds = 18;
+      const maxToolRounds = getConfiguredMaxToolRounds(isTerminalAutopilotUnlocked(ctx.conversationId));
       let forceFinalAnswerOnly = false;
 
       for (let round = 0; round < maxToolRounds; round++) {

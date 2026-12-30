@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "memory/MxMemoryEngine.hpp"
+#include "memory/MxMemoryLlmCurator.hpp"
 #include "ai/MxNativeAiEngine.hpp"
 #include "os/MxOrchesterKatalog.hpp"
 
@@ -20,11 +21,13 @@ namespace mx {
 MxMemoryEngine::MxMemoryEngine(MxSqliteVault* vault,
                                MxNativeAiEngine* aiEngine,
                                MxOrchesterKatalog* orchesterKatalog,
+                               MxOrchesterAndZoellner* zoellner,
                                QObject* parent)
     : QObject(parent)
     , m_vault(vault)
     , m_ai(aiEngine)
-    , m_orchKat(orchesterKatalog) {
+    , m_orchKat(orchesterKatalog)
+    , m_curator(new MxMemoryLlmCurator(vault, aiEngine, orchesterKatalog, zoellner, this)) {
     const QString home = QDir::homePath();
     m_chatsDir = home + QStringLiteral("/Matrixel-Tresor/local-vault/v2/chats");
     m_vaultIndexPath = home + QStringLiteral("/Matrixel-Tresor/local-vault/v2/index.json");
@@ -47,6 +50,11 @@ MxMemoryEngine::MxMemoryEngine(MxSqliteVault* vault,
     });
     m_cacheTimer.start();
 
+    m_thermalCooldownTimer.setSingleShot(true);
+    connect(&m_thermalCooldownTimer, &QTimer::timeout, this, [this]() {
+        maybeAutoCompressAfterTurn();
+    });
+
     if (m_ai) {
         connect(m_ai, &MxNativeAiEngine::activeConversationChanged,
                 this, &MxMemoryEngine::reloadForActiveConversation);
@@ -57,8 +65,8 @@ MxMemoryEngine::MxMemoryEngine(MxSqliteVault* vault,
                 // 63 Matrixel-Handbuch-Karten automatisch in der Wissens-DB verankern (statt ?-Prompt-Ballast im Chat!)
     if (m_vault && m_vault->getSetting(QStringLiteral("memory.manualSeededV1"), QStringLiteral("0")) != QStringLiteral("1")) {
         const QStringList candidates = {
-            QCoreApplication::applicationDirPath() + QStringLiteral("/../share/system/manual-knowledge.default.json"),
-            QStringLiteral("/home/matrixel/Matrixel/native/share/system/manual-knowledge.default.json")
+            QCoreApplication::applicationDirPath() + QStringLiteral("/../share/manual/handbuch.default.json"),
+            QStringLiteral("/home/matrixel/Matrixel/native/share/manual/handbuch.default.json")
         };
         for (const QString& p : candidates) {
             QFile mf(p);
@@ -88,7 +96,6 @@ MxMemoryEngine::MxMemoryEngine(MxSqliteVault* vault,
                 this, &MxMemoryEngine::settingsChanged);
     }
     reloadForActiveConversation();
-    markPromptCacheWarm();
 }
 
 void MxMemoryEngine::loadMemorySettings() {
@@ -99,6 +106,10 @@ void MxMemoryEngine::loadMemorySettings() {
     m_imageRetentionTurns = std::clamp(m_vault->getSetting(QStringLiteral("mem.imageTurns"), QStringLiteral("2")).toInt(), 0, 999);
     m_docRetentionTurns = std::clamp(m_vault->getSetting(QStringLiteral("mem.docTurns"), QStringLiteral("3")).toInt(), 0, 999);
     m_archiveRecallEnabled = (m_vault->getSetting(QStringLiteral("mem.archiveRecall"), QStringLiteral("0")) == QLatin1String("1"));
+    m_autoSuperCompress = (m_vault->getSetting(QStringLiteral("mem.autoSuperCompress"), QStringLiteral("1")) == QLatin1String("1"));
+    m_maxSummaryBlocks = std::clamp(m_vault->getSetting(QStringLiteral("mem.maxSummaryBlocks"), QStringLiteral("6")).toInt(), 2, 40);
+    m_superCompressBatch = std::clamp(m_vault->getSetting(QStringLiteral("mem.superCompressBatch"), QStringLiteral("4")).toInt(), 2, 10);
+    m_showStartupManual = (m_vault->getSetting(QStringLiteral("os.showStartupManual"), QStringLiteral("0")) == QLatin1String("1"));
 }
 
 void MxMemoryEngine::setWindowSize(int v) {
@@ -154,7 +165,15 @@ QString MxMemoryEngine::cacheTimerLabel() const {
     return QStringLiteral("🔥 %1:%2").arg(mins, 2, 10, QLatin1Char('0')).arg(secs, 2, 10, QLatin1Char('0'));
 }
 
-void MxMemoryEngine::markPromptCacheWarm() {
+void MxMemoryEngine::markPromptCacheWarm(const QString& modelKey, int inputTokens, int cachedInputTokens) {
+    if (!m_activeConvId.isEmpty()) m_cacheWarmConvId = m_activeConvId;
+    if (!modelKey.isEmpty()) m_cacheWarmModelKey = modelKey;
+    if (inputTokens > 0) {
+        m_lastInputTokens = inputTokens;
+        m_lastCachedInputTokens = std::max(0, cachedInputTokens);
+    } else if (cachedInputTokens > 0) {
+        m_lastCachedInputTokens = cachedInputTokens;
+    }
     if (m_cacheRetentionMinutes <= 0) {
         m_cacheExpiresAtMs = 0;
         m_cacheSecondsLeft = 0;
@@ -165,30 +184,34 @@ void MxMemoryEngine::markPromptCacheWarm() {
     emit cacheTickChanged();
 }
 
-QString MxMemoryEngine::resolveCaretakerModelId() const {
-    if (m_orchKat) {
-        for (const QVariant& v : m_orchKat->hauptberufe()) {
-            const QVariantMap m = v.toMap();
-            if (m.value(QStringLiteral("id")).toString() == QLatin1String("hb.gedaechtnis")) {
-                const QString mid = m.value(QStringLiteral("modelId")).toString();
-                if (!mid.isEmpty()) return mid;
-            }
-        }
+int MxMemoryEngine::singleBlockCount() const {
+    int c = 0;
+    for (const QVariant& v : m_summaryBlocks) {
+        if (v.toMap().value(QStringLiteral("level"), 1).toInt() <= 1) ++c;
     }
-    return QString();
+    return c;
+}
+
+int MxMemoryEngine::epochBlockCount() const {
+    int c = 0;
+    for (const QVariant& v : m_summaryBlocks) {
+        if (v.toMap().value(QStringLiteral("level"), 1).toInt() > 1) ++c;
+    }
+    return c;
+}
+
+QString MxMemoryEngine::resolveCaretakerModelId() const {
+    return m_curator ? m_curator->effectiveModelId(QStringLiteral("st.mem.ebene2")) : QString();
 }
 
 QString MxMemoryEngine::caretakerModelLabel() const {
-    if (m_orchKat) {
-        for (const QVariant& v : m_orchKat->hauptberufe()) {
-            const QVariantMap m = v.toMap();
-            if (m.value(QStringLiteral("id")).toString() == QLatin1String("hb.gedaechtnis")) {
-                const QString lbl = m.value(QStringLiteral("modelLabel")).toString();
-                if (!lbl.isEmpty()) return lbl;
-            }
-        }
-    }
-    return QStringLiteral("🧠 Gedächtnis-Pfleger (KI-Orchester)");
+    return m_curator ? m_curator->effectiveModelLabel(QStringLiteral("st.mem.ebene2"))
+                     : QStringLiteral("🗜️ Ebene-2 Block-Verdichter");
+}
+
+QString MxMemoryEngine::ebene3ModelLabel() const {
+    return m_curator ? m_curator->effectiveModelLabel(QStringLiteral("st.mem.ebene3"))
+                     : QStringLiteral("🏛️ Ebene-3 Über-Gedächtnis");
 }
 
 void MxMemoryEngine::reloadForActiveConversation() {
@@ -382,15 +405,13 @@ QString MxMemoryEngine::assembleLayeredSystemPrompt() const {
             const int totalB = static_cast<int>(m_summaryBlocks.size());
             const int startB = std::max(0, totalB - 12);
             if (startB > 0 && !m_archiveRecallEnabled) {
-                out << QStringLiteral("_(Ältere Blöcke 1–%1 im Tresor archiviert · 📖 Einschalten schaltet das gesamte Inhaltsverzeichnis + Original-Abruf frei)_").arg(startB);
+                out << QStringLiteral("_(Ältere Kapitel 1–%1 im Tresor archiviert · 📖 Einschalten schaltet das gesamte Kapitel-Inhaltsverzeichnis + KI-Original-Abruf frei)_").arg(startB);
             } else if (startB > 0 && m_archiveRecallEnabled) {
-                out << QStringLiteral("[Kompaktes Kapitel-Inhaltsverzeichnis älterer Blöcke 1–%1 (Originalverlauf via <recall_archive> abrufbar)]").arg(startB);
+                out << QStringLiteral("[Semantisches Kapitel-Inhaltsverzeichnis älterer Abschnitte 1–%1]").arg(startB);
                 for (int i = 0; i < startB; ++i) {
                     const QVariantMap bm = m_summaryBlocks.at(i).toMap();
-                    QString shortSum = bm.value(QStringLiteral("summary")).toString().simplified();
-                    if (shortSum.size() > 190) shortSum = shortSum.left(190) + QStringLiteral("…");
                     out << QStringLiteral("• ") + bm.value(QStringLiteral("rangeLabel")).toString()
-                           + QStringLiteral(": ") + shortSum;
+                           + QStringLiteral(": ") + bm.value(QStringLiteral("summary")).toString();
                 }
             }
             for (int i = startB; i < totalB; ++i) {
@@ -398,11 +419,16 @@ QString MxMemoryEngine::assembleLayeredSystemPrompt() const {
                 out << QStringLiteral("• ") + bm.value(QStringLiteral("rangeLabel")).toString()
                        + QStringLiteral(": ") + bm.value(QStringLiteral("summary")).toString();
             }
-            out << (m_archiveRecallEnabled
-                ? QStringLiteral("\nArchiv-Status: FREIGEGEBEN (📖 Tiefe Erinnerung EIN). Lade KEINE alten Nachrichten auf Verdacht! Nur wenn dir für die aktuelle Frage ein konkretes Original-Detail aus einem obigen Block (Msg X–Y) fehlt, gib als einzige Zeile <recall_archive>{\"from\":X,\"to\":Y,\"query\":\"optionales Stichwort\"}</recall_archive> aus – Matrixel lädt dann exakt nur diesen Ausschnitt nach.")
-                : QStringLiteral("\nArchiv-Status: GESPERRT (📖 Tiefe Erinnerung AUS). Verlasse dich auf das komprimierte Inhaltsverzeichnis und die letzten Nachrichten."));
         }
     }
+    out << (m_archiveRecallEnabled
+        ? QStringLiteral("\nArchiv-Status: FREIGEGEBEN (📖 Tiefe Erinnerung EIN – KI-Interpretations-Suche).\n"
+                         "Wenn der Nutzer sich inhaltlich oder sinngemäß auf frühere Stellen, Entscheidungen, Konzepte, Fehler oder Anhänge bezieht, die nicht mehr im Kurzzeit-Fenster liegen:\n"
+                         "1. Interpretiere das obige Kapitel-Inhaltsverzeichnis semantisch (KEINE bloße Wortsuche, sondern Sinn-Zuordnung!).\n"
+                         "2. Wähle die passende Nachrichten-Spanne (from..to) aus dem Kapitel-Verzeichnis und gib ZUERST als einzige Ausgabezeile aus:\n"
+                         "<recall_archive>{\"from\":X,\"to\":Y,\"reason\":\"kurze inhaltliche Begründung\"}</recall_archive>\n"
+                         "Matrixel lädt dir daraufhin sofort die ungefilterten Original-Nachrichten #X–#Y aus SQLite nach, damit du präzise aus dem Original antworten kannst.")
+        : QStringLiteral("\nArchiv-Status: GESPERRT (📕 Tiefe Erinnerung AUS). Verlasse dich auf das Kapitel-Inhaltsverzeichnis und die letzten Nachrichten im Kurzzeit-Fenster."));
     return out.join(QLatin1Char('\n'));
 }
 
@@ -448,124 +474,14 @@ void MxMemoryEngine::saveConversationMemoryToDisk() const {
     m_vault->saveChatRelationshipProfile(m_activeConvId, m_relationshipProfile);
 }
 
-QVariantMap MxMemoryEngine::previewCompression() const {
-    QVariantMap out;
-    if (!m_vault || m_activeConvId.isEmpty()) {
-        out.insert(QStringLiteral("canCompress"), false);
-        out.insert(QStringLiteral("reason"), QStringLiteral("Kein aktives Gespräch ausgewählt."));
-        return out;
-    }
-    const auto allRows = m_vault->loadMessages(m_activeConvId);
-    std::vector<VaultMessageRow> msgs;
-    for (const auto& r : allRows) {
-        if (r.role != QLatin1String("notice")) msgs.push_back(r);
-    }
-    const int total = static_cast<int>(msgs.size());
-    if (total <= m_windowSize) {
-        out.insert(QStringLiteral("canCompress"), false);
-        out.insert(QStringLiteral("reason"),
-                   QStringLiteral("Alle %1 Nachrichten passen noch ins aktive Kurzzeit-Fenster (%2).").arg(total).arg(m_windowSize));
-        return out;
-    }
-    const int olderEnd = total - m_windowSize;
-    int firstUncomp = -1;
-    int taken = 0;
-    int lastUncomp = -1;
-    for (int i = 0; i < olderEnd; ++i) {
-        if (msgs[static_cast<size_t>(i)].kompBlockId.isEmpty()) {
-            if (firstUncomp < 0) firstUncomp = i;
-            lastUncomp = i;
-            ++taken;
-            if (taken >= m_chunkSize) break;
-        } else if (firstUncomp >= 0) {
-            break;
-        }
-    }
-    if (firstUncomp < 0 || taken <= 0) {
-        out.insert(QStringLiteral("canCompress"), false);
-        out.insert(QStringLiteral("reason"),
-                   QStringLiteral("Das Langzeit-Logbuch (SQLite komp_blocks) ist bereits aktuell (%1 Blöcke).").arg(m_summaryBlocks.size()));
-        return out;
-    }
-    out.insert(QStringLiteral("canCompress"), true);
-    out.insert(QStringLiteral("fromIndex"), firstUncomp + 1);
-    out.insert(QStringLiteral("toIndex"), lastUncomp + 1);
-    out.insert(QStringLiteral("count"), taken);
-    out.insert(QStringLiteral("nextBlockNr"), static_cast<int>(m_summaryBlocks.size()) + 1);
-    out.insert(QStringLiteral("cacheWarm"), cacheWarm());
-    out.insert(QStringLiteral("cacheTimer"), cacheTimerLabel());
-    out.insert(QStringLiteral("caretaker"), caretakerModelLabel());
-    return out;
-}
-
-void MxMemoryEngine::compressNow() {
-    if (!m_vault || m_activeConvId.isEmpty()) return;
-    const auto allRows = m_vault->loadMessages(m_activeConvId);
-    std::vector<VaultMessageRow> msgs;
-    for (const auto& r : allRows) {
-        if (r.role != QLatin1String("notice")) msgs.push_back(r);
-    }
-    const int total = static_cast<int>(msgs.size());
-    if (total <= m_windowSize) {
-        m_statusBanner = QStringLiteral("ℹ️ Alle %1 Nachrichten passen noch ins aktive Kurzzeit-Fenster (%2).").arg(total).arg(m_windowSize);
-        emit statusChanged();
-        return;
-    }
-    const int olderEnd = total - m_windowSize;
-    int firstUncomp = -1;
-    int lastUncomp = -1;
-    int taken = 0;
-    QStringList blockIds;
-    QStringList digestParts;
-    qint64 fbStart = 0;
-    qint64 fbEnd = 0;
-
-    for (int i = 0; i < olderEnd; ++i) {
-        const auto& r = msgs[static_cast<size_t>(i)];
-        if (r.kompBlockId.isEmpty()) {
-            if (firstUncomp < 0) firstUncomp = i;
-            lastUncomp = i;
-            ++taken;
-            if (!r.blockId.isEmpty() && !blockIds.contains(r.blockId)) blockIds.push_back(r.blockId);
-            if (fbStart == 0 || r.createdAt < fbStart) fbStart = r.createdAt;
-            if (r.createdAt > fbEnd) fbEnd = r.createdAt;
-            const QString clean = r.content.simplified().left(160);
-            if (!clean.isEmpty()) {
-                digestParts << (r.role == QLatin1String("user") ? QStringLiteral("Nutzer: ") : QStringLiteral("KI: ")) + clean;
-            }
-            if (taken >= m_chunkSize) break;
-        } else if (firstUncomp >= 0) {
-            break;
-        }
-    }
-    if (firstUncomp < 0 || taken <= 0) {
-        m_statusBanner = QStringLiteral("✅ Langzeit-Logbuch ist bereits auf dem neuesten Stand (%1 komp_blocks).").arg(m_summaryBlocks.size());
-        emit statusChanged();
-        return;
-    }
-
-    const QString summaryText = digestParts.mid(0, 6).join(QStringLiteral(" · ")).left(620);
-    const int fromOne = firstUncomp + 1;
-    const int toOne = lastUncomp + 1;
-    m_vault->createKompBlockFromBlocks(m_activeConvId, summaryText, blockIds, fbStart, fbEnd);
-
-    if (m_autoSuperCompress && static_cast<int>(m_summaryBlocks.size()) + 1 > m_maxSummaryBlocks) {
-        m_summaryBlocks = m_vault->loadKompBlocksForUi(m_activeConvId);
-        superCompressBlocksNow();
-        return;
-    }
-
-    reloadForActiveConversation();
-    m_statusBanner = QStringLiteral("🗜️ Komprimiert: Msg %1–%2 als komp_block #%3 verknüpft (%4).")
-        .arg(fromOne).arg(toOne).arg(m_summaryBlocks.size()).arg(caretakerModelLabel());
-    emit statusChanged();
-}
-
 void MxMemoryEngine::updateSummaryBlock(int index, const QString& newSummary) {
     if (!m_vault || index < 0 || index >= m_summaryBlocks.size()) return;
     const QString kbId = m_summaryBlocks.at(index).toMap().value(QStringLiteral("id")).toString();
     m_vault->updateKompBlockSummary(m_activeConvId, kbId, newSummary);
     reloadForActiveConversation();
+    m_statusBanner = QStringLiteral("💾 Gedächtnis-Block #%1 aktualisiert.").arg(index + 1);
+    emit statusChanged();
+    emit compressionCompleted();
 }
 
 void MxMemoryEngine::removeSummaryBlock(int index) {
@@ -573,6 +489,9 @@ void MxMemoryEngine::removeSummaryBlock(int index) {
     const QString kbId = m_summaryBlocks.at(index).toMap().value(QStringLiteral("id")).toString();
     m_vault->deleteKompBlock(m_activeConvId, kbId);
     reloadForActiveConversation();
+    m_statusBanner = QStringLiteral("🗑️ Gedächtnis-Block #%1 entfernt (Original-Nachrichten wieder unkomprimiert).").arg(index + 1);
+    emit statusChanged();
+    emit compressionCompleted();
 }
 
 void MxMemoryEngine::clearConversationMemory() {
@@ -581,6 +500,7 @@ void MxMemoryEngine::clearConversationMemory() {
     reloadForActiveConversation();
     m_statusBanner = QStringLiteral("🧹 Gesprächs-Logbuch (komp_blocks) geleert – Nachrichten bleiben zu 100 % erhalten.");
     emit statusChanged();
+    emit compressionCompleted();
 }
 
 } // namespace mx

@@ -147,7 +147,7 @@ Rectangle {
                                 color: Design.textMuted
                                 font.family: Design.fontSans
                                 font.pixelSize: 10
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
 
                             Repeater {

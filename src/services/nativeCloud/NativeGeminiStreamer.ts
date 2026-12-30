@@ -209,7 +209,7 @@ export async function streamNativeGeminiChat(params: {
   const lastUserPromptText = lastUserMessage?.content ?? '';
 
   const termAutopilotActive = isTerminalAutopilotUnlocked(params.conversationId);
-  const maxToolRounds = 25;
+  const maxToolRounds = getConfiguredMaxToolRounds(termAutopilotActive);
   try {
     for (let round = 0; round < maxToolRounds; round++) {
       if (signal.aborted) break;

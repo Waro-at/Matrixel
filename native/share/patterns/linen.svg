@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <g fill="none" stroke="{{primary}}" stroke-width="1">
+    <path d="M0 8h48M0 24h48M0 40h48" stroke-opacity="0.24" stroke-dasharray="5 3"/>
+    <path d="M8 0v48M24 0v48M40 0v48" stroke-opacity="0.20" stroke-dasharray="4 4"/>
+  </g>
+  <g fill="none" stroke="{{secondary}}" stroke-width="0.8" stroke-opacity="0.16">
+    <path d="M0 16h48M0 32h48M16 0v48M32 0v48"/>
+  </g>
+</svg>

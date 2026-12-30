@@ -32,7 +32,7 @@ export class MxChatTimeHealer {
 
   public getLastCalibratedFloorMs(): number {
     const row = this.store.db
-      .prepare('SELECT COALESCE(MAX(block_timestamp_ms), 0) AS m FROM message_blocks WHERE time_state >= 1 AND deleted_at_ms IS NULL')
+      .prepare('SELECT COALESCE(MAX(block_timestamp_ms), 0) AS m FROM message_blocks WHERE time_state >= 1 AND deleted_at_ms IS NULL AND block_timestamp_ms <= 4102444800000')
       .get();
     return Number(row?.m || 0);
   }
@@ -53,7 +53,7 @@ export class MxChatTimeHealer {
       .prepare(
         `SELECT rowid, block_id, chat_id, block_timestamp_ms, mono_ms, boot_id, block_seq
            FROM message_blocks
-          WHERE time_state = 0 AND deleted_at_ms IS NULL
+          WHERE (time_state = 0 OR block_timestamp_ms > 4102444800000) AND deleted_at_ms IS NULL
           ORDER BY chat_id ASC, block_seq ASC, rowid ASC`
       )
       .all();
@@ -82,14 +82,23 @@ export class MxChatTimeHealer {
     const healedAll: Array<{ blockId: string; healedTimestampMs: number; newState: 0 | 1 | 2 }> = [];
     for (const [chatId, chatRows] of byChat.entries()) {
       const firstSeq = Number(chatRows[0].block_seq || 0);
+      const lastSeq = Number(chatRows[chatRows.length - 1].block_seq || firstSeq);
       const floorRow = this.store.db
         .prepare(
           `SELECT COALESCE(MAX(block_timestamp_ms), 1700000000000) AS m
              FROM message_blocks
-            WHERE chat_id = ? AND time_state >= 1 AND deleted_at_ms IS NULL AND block_seq < ?`
+            WHERE chat_id = ? AND time_state >= 1 AND deleted_at_ms IS NULL AND block_timestamp_ms <= 4102444800000 AND block_seq < ?`
         )
         .get(chatId, firstSeq);
+      const ceilRow = this.store.db
+        .prepare(
+          `SELECT MIN(block_timestamp_ms) AS m
+             FROM message_blocks
+            WHERE chat_id = ? AND deleted_at_ms IS NULL AND block_timestamp_ms <= 4102444800000 AND block_seq > ?`
+        )
+        .get(chatId, lastSeq);
       const floorMs = Number(floorRow?.m || MIN_PLAUSIBLE_MS);
+      const ceilMs = ceilRow?.m ? Math.max(floorMs + 2, Number(ceilRow.m)) : trueNowMs;
       const input: UncalibratedBlockRow[] = chatRows.map((r) => ({
         blockId: String(r.block_id),
         rawTimestampMs: Number(r.block_timestamp_ms),
@@ -97,7 +106,7 @@ export class MxChatTimeHealer {
         bootId: typeof r.boot_id === 'string' ? r.boot_id : null,
         blockSeq: Number(r.block_seq),
       }));
-      healedAll.push(...this.clock.computeRebasedTimestamps(input, floorMs, trueNowMs));
+      healedAll.push(...this.clock.computeRebasedTimestamps(input, floorMs, ceilMs));
     }
 
     this.store.db.exec('BEGIN IMMEDIATE');

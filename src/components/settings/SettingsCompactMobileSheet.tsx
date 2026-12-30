@@ -97,7 +97,7 @@ export const SettingsCompactMobileSheet: React.FC<SettingsCompactMobileSheetProp
             </span>
           </div>
           <div className="text-[10px] font-mono text-[#5F6368] dark:text-[#9AA0A6]">
-            {APP_FULL_VERSION} · {defaultOsBenutzerDomain.gibEffektivenSyncRaum()}
+            {APP_FULL_VERSION} · {defaultOsBenutzerDomain.gibAktiveBenutzerId()}
           </div>
         </div>
         <MxIconButton

@@ -35,7 +35,7 @@ ColumnLayout {
                     text: "👑 Der Ober-Dirigent & KI-Schaltzentrale"
                     color: Design.text
                     font.pixelSize: 15
-                    font.bold: true
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                 }
@@ -70,7 +70,7 @@ ColumnLayout {
                     text: "Ober-Dirigent (Haus-Chef):"
                     color: Design.text
                     font.pixelSize: 13
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
                 MxModelSelector {
                     slotId: "os.dirigent"
@@ -96,7 +96,7 @@ ColumnLayout {
                     text: "🎻 KI-Hardware-Begleiter & 0-€-Orchester"
                     color: Design.text
                     font.pixelSize: 15
-                    font.bold: true
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
                 }
                 MxButton {
@@ -153,7 +153,7 @@ ColumnLayout {
                 text: "🎩 Die 8 KI-Hauptberufe (Wohnzimmer & Cockpit)"
                 color: Design.text
                 font.pixelSize: 14
-                font.bold: true
+                font.weight: Font.Medium
             }
 
             Repeater {
@@ -181,13 +181,13 @@ ColumnLayout {
                                 spacing: 1
                                 RowLayout {
                                     spacing: 6
-                                    Text { text: modelData.title; color: Design.text; font.pixelSize: 13; font.bold: true }
+                                    Text { text: modelData.title; color: Design.text; font.pixelSize: 13; font.weight: Font.Medium }
                                     Text {
                                         visible: modelData.forceLocalOnly
                                         text: "🛡️ Zwingend 100 % lokal (0 Cloud!)"
                                         color: Design.successFg
                                         font.pixelSize: 10
-                                        font.bold: true
+                                        font.weight: Font.Medium
                                     }
                                 }
                                 Text { text: modelData.desc; color: Design.textMuted; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -241,7 +241,7 @@ ColumnLayout {
                     text: "🎛️ Die 28 Einzel-Stationen (Cockpit-Feinabstimmung mit Vererbung)"
                     color: Design.text
                     font.pixelSize: 14
-                    font.bold: true
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
                 }
                 MxInput {
@@ -278,7 +278,7 @@ ColumnLayout {
                                     text: modelData.title + " (" + modelData.id + ")"
                                     color: Design.text
                                     font.pixelSize: 12
-                                    font.bold: true
+                                    font.weight: Font.Medium
                                 }
                                 Text {
                                     text: modelData.desc
@@ -343,7 +343,7 @@ ColumnLayout {
                     text: "🎼 Linux KI-Stimmbuch (Prompts, Temperaturen & Hot-Reload)"
                     color: Design.text
                     font.pixelSize: 14
-                    font.bold: true
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
                 }
                 MxButton {
@@ -393,7 +393,7 @@ ColumnLayout {
                             spacing: 8
                             ColumnLayout {
                                 Layout.preferredWidth: 160
-                                Text { text: modelData.label || modelData.key; color: Design.text; font.pixelSize: 12; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                                Text { text: modelData.label || modelData.key; color: Design.text; font.pixelSize: 12; font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
                                 Text { text: "Temp: " + Number(modelData.temperature || 0.3).toFixed(2); color: Design.accent; font.pixelSize: 10 }
                             }
                             MxInput {

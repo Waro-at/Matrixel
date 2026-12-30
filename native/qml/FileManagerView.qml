@@ -117,7 +117,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Text {
                     text: "👁️ QuickLook · " + FileMgr.quickLookTitle
-                    color: Design.accent; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true
+                    color: Design.accent; font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Medium
                     Layout.fillWidth: true; elide: Text.ElideMiddle
                 }
                 MxButton { compact: true; variant: "danger"; text: "✕"; onClicked: FileMgr.closeQuickLook() }

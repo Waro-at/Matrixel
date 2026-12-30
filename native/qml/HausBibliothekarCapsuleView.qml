@@ -101,7 +101,7 @@ Item {
                             color: Design.textPrimary
                             font.family: Design.fontSans
                             font.pixelSize: 12
-                            font.bold: true
+                            font.weight: Font.Medium
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -110,7 +110,7 @@ Item {
                             color: Design.accent
                             font.family: Design.fontMono
                             font.pixelSize: 10
-                            font.bold: true
+                            font.weight: Font.Medium
                         }
                         MxButton {
                             visible: modelData.scope === "chats"

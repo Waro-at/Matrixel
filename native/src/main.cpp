@@ -24,6 +24,7 @@
 #include "ai/MxHausBibliothekarEngine.hpp"
 #include "ai/MxDocumentExporter.hpp"
 #include "ai/MxConferenceEngine.hpp"
+#include "ai/MxHeimatCompanionEngine.hpp"
 #include "cockpit/MxSystemCockpit.hpp"
 #include "compositor/MxWaylandAppLauncher.hpp"
 #include "core/MxUmschichtungsController.hpp"
@@ -47,8 +48,13 @@
 #include "sync/MxNotesAndSyncEngine.hpp"
 #include "terminal/MxPtyTerminal.hpp"
 #include "ui/MxDesignEngine.hpp"
+#include "ui/MxFontRegistry.hpp"
 #include "ui/MxSpellChecker.hpp"
 #include "ui/MxPatternImageProvider.hpp"
+#include "ui/MxIconImageProvider.hpp"
+#include "ui/MxIconRegistry.hpp"
+#include "ui/MxSoundEngine.hpp"
+#include "vault/MxUnifiedSqliteDriver.hpp"
 #include "vault/MxSqliteVault.hpp"
 
 namespace {
@@ -89,12 +95,13 @@ int main(int argc, char* argv[]) {
     }
 
     QGuiApplication app(argc, argv);
+    mx::MxUnifiedSqliteDriver::registerDriver();
     app.setApplicationName(QStringLiteral("Matrixel Native OS"));
     app.setOrganizationName(QStringLiteral("Matrixel"));
     #ifdef MATRIXEL_NATIVE_VERSION
     app.setApplicationVersion(QStringLiteral(MATRIXEL_NATIVE_VERSION));
 #else
-    app.setApplicationVersion(QStringLiteral("2.42.0"));
+    app.setApplicationVersion(QStringLiteral("2.42.1"));
 #endif
 
     if (!qEnvironmentVariableIsEmpty("DISPLAY")) {
@@ -102,7 +109,16 @@ int main(int argc, char* argv[]) {
     }
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
-    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
+    mx::MxHardwareProfile bootHwProfile;
+    const auto resolveQtTextRender = [](const QString& mode) {
+        if (mode == QLatin1String("qt")) return QQuickWindow::QtTextRendering;
+        if (mode == QLatin1String("curve")) return QQuickWindow::CurveTextRendering;
+        return QQuickWindow::NativeTextRendering;
+    };
+    QQuickWindow::setTextRenderType(resolveQtTextRender(bootHwProfile.textRenderType()));
+    QObject::connect(&bootHwProfile, &mx::MxHardwareProfile::hardwareTierChanged, &app, [&bootHwProfile, resolveQtTextRender]() {
+        QQuickWindow::setTextRenderType(resolveQtTextRender(bootHwProfile.textRenderType()));
+    });
     qmlRegisterType<mx::MxSketchCanvasItem>("Matrixel.Native", 1, 0, "MxSketchCanvas");
     qmlRegisterType<mx::MxWindowBase>("Matrixel.Native", 1, 0, "MxWindowBase");
     qmlRegisterType<mx::MxAppCapsuleWindow>("Matrixel.Native", 1, 0, "MxAppCapsuleWindow");
@@ -117,15 +133,14 @@ int main(int argc, char* argv[]) {
 
     mx::MxSqliteVault sqliteVault;
 
+    mx::MxSoundEngine soundEngine(&sqliteVault);
+    mx::MxFontRegistry fontRegistry(&sqliteVault);
+    mx::MxIconRegistry iconRegistry;
     mx::MxDesignEngine designEngine;
-    const QString savedTheme = sqliteVault.getSetting(QStringLiteral("design.activeId"), QStringLiteral("cosmos"));
-    const bool savedDark = sqliteVault.getSetting(QStringLiteral("design.darkMode"), QStringLiteral("1")) != QLatin1String("0");
-    designEngine.setDarkMode(savedDark);
-    designEngine.setActiveId(savedTheme);
-    QObject::connect(&designEngine, &mx::MxDesignEngine::themeChanged, &sqliteVault, [&]() {
-        sqliteVault.setSetting(QStringLiteral("design.activeId"), designEngine.activeId());
-        sqliteVault.setSetting(QStringLiteral("design.darkMode"), designEngine.darkMode() ? QStringLiteral("1") : QStringLiteral("0"));
-    });
+    designEngine.attachHardwareProfile(&bootHwProfile);
+    designEngine.attachFontRegistry(&fontRegistry);
+    designEngine.attachIconRegistry(&iconRegistry);
+    designEngine.attachRuntimeServices(&sqliteVault, &soundEngine);
 
     mx::MxUmschichtungsController stageController(&sqliteVault);
     mx::MxWaylandAppLauncher appLauncher(stageController.waylandSocketName());
@@ -151,6 +166,12 @@ int main(int argc, char* argv[]) {
     mx::MxOrchesterAndZoellner orchester(&sqliteVault);
     mx::MxVoiceAndTigerente voiceTig(&sqliteVault);
     aiEngine.setOrchester(&orchester);
+    QObject::connect(&voiceTig, &mx::MxVoiceAndTigerente::audioClipCaptured,
+                     &aiEngine, [&aiEngine, &stageController](const QString& wavPath, const QString& label) {
+        if (wavPath.isEmpty()) return;
+        aiEngine.attachFileForContext(wavPath, false);
+        stageController.showOsToast(QStringLiteral("📎 Audio im Anhang: ") + label);
+    });
     mx::MxNotesAndSyncEngine notesAndSync(&sqliteVault);
     mx::MxEaselEngine easelEngine(&aiEngine);
     mx::MxDisplayAndPolkit displayPolkit;
@@ -173,14 +194,28 @@ int main(int argc, char* argv[]) {
     mx::MxHausBibliothekarEngine bibliothekar(&sqliteVault, &fileManager);
     mx::MxDocumentExporter docExporter;
     mx::MxConferenceEngine conferenceEngine(aiEngine.catalog());
+    mx::MxHeimatCompanionEngine heimatCompanion(&sqliteVault, &voiceTig);
     mx::MxTrashAndBackupEngine trashBackup(&sqliteVault);
     mx::MxSprachDienst sprachDienst(&sqliteVault);
     mx::MxOsToolsEngine osTools(&sqliteVault);
     settingsEngine.attachSubsystems(&designEngine, &systemCockpit, &voiceTig, &osTools, &conferenceEngine);
+    if (settingsEngine.autoReadAloud() != aiEngine.autoReadAloud()) {
+        settingsEngine.setAutoReadAloud(aiEngine.autoReadAloud());
+    }
+    QObject::connect(&aiEngine, &mx::MxNativeAiEngine::composerStateChanged, &settingsEngine, [&]() {
+        if (settingsEngine.autoReadAloud() != aiEngine.autoReadAloud()) {
+            settingsEngine.setAutoReadAloud(aiEngine.autoReadAloud());
+        }
+    });
+    QObject::connect(&settingsEngine, &mx::MxSettingsEngine::settingsChanged, &aiEngine, [&]() {
+        if (aiEngine.autoReadAloud() != settingsEngine.autoReadAloud()) {
+            aiEngine.setAutoReadAloud(settingsEngine.autoReadAloud());
+        }
+    });
     mx::MxRootBroker rootBroker;
     mx::MxConfigEngine configEngine(&settingsEngine, &rootBroker);
     mx::MxSpellChecker spellChecker(&sqliteVault);
-    mx::MxMemoryEngine memoryEngine(&sqliteVault, &aiEngine, &orchesterKatalog);
+    mx::MxMemoryEngine memoryEngine(&sqliteVault, &aiEngine, &orchesterKatalog, &orchester);
     aiEngine.setMemoryEngine(&memoryEngine);
     mx::MxSuperDeckDeps superDeckDeps{
         &sqliteVault, &desktopGrid, &miniSdkBridge, &fileManager,
@@ -196,17 +231,37 @@ int main(int argc, char* argv[]) {
     QObject::connect(&notesAndSync, &mx::MxNotesAndSyncEngine::conversationImportedToVault,
                      &aiEngine, &mx::MxNativeAiEngine::reloadConversationsFromVault);
 
+    QObject::connect(&aiEngine, &mx::MxNativeAiEngine::designActionRequested,
+                     &designEngine, &mx::MxDesignEngine::applyAiDesignActionJson);
+
     mx::MxUiInspector uiInspector(&stageController, &aiEngine);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("mxmedia"), new mx::MxEaselMediaImageProvider());
-    engine.addImageProvider(QStringLiteral("mxpattern"), new mx::MxPatternImageProvider());
+    auto* patternProvider = new mx::MxPatternImageProvider(&bootHwProfile);
+    QObject::connect(&bootHwProfile, &mx::MxHardwareProfile::hardwareTierChanged, &app, [patternProvider]() {
+        patternProvider->clearCache();
+    });
+    engine.addImageProvider(QStringLiteral("mxpattern"), patternProvider);
+    auto* iconProvider = new mx::MxIconImageProvider(&iconRegistry, &bootHwProfile);
+    QObject::connect(&bootHwProfile, &mx::MxHardwareProfile::hardwareTierChanged, &app, [iconProvider, &iconRegistry]() {
+        iconProvider->clearCache();
+        iconRegistry.bumpVersion();
+    });
+    engine.addImageProvider(QStringLiteral("mxicon"), iconProvider);
+    engine.rootContext()->setContextProperty(QStringLiteral("SoundEngine"), &soundEngine);
     engine.addImageProvider(QStringLiteral("easelmedia"), new mx::MxEaselMediaImageProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("SystemKeymapLayout"), sysKeyLayout);
     engine.rootContext()->setContextProperty(QStringLiteral("Vault"), &sqliteVault);
     engine.rootContext()->setContextProperty(QStringLiteral("SpellChecker"), &spellChecker);
     engine.rootContext()->setContextProperty(QStringLiteral("MemoryEngine"), &memoryEngine);
     engine.rootContext()->setContextProperty(QStringLiteral("Design"), &designEngine);
+    engine.rootContext()->setContextProperty(QStringLiteral("FontRegistry"), &fontRegistry);
+    engine.rootContext()->setContextProperty(QStringLiteral("MxFonts"), &fontRegistry);
+    engine.rootContext()->setContextProperty(QStringLiteral("IconRegistry"), &iconRegistry);
+    engine.rootContext()->setContextProperty(QStringLiteral("MxIcons"), &iconRegistry);
+    engine.rootContext()->setContextProperty(QStringLiteral("HardwareProfile"), &bootHwProfile);
+    engine.rootContext()->setContextProperty(QStringLiteral("MxHardware"), &bootHwProfile);
     engine.rootContext()->setContextProperty(QStringLiteral("StageCtrl"), &stageController);
     engine.rootContext()->setContextProperty(QStringLiteral("AppLauncher"), &appLauncher);
     engine.rootContext()->setContextProperty(QStringLiteral("PtyTerm"), &ptyTerminal);
@@ -233,6 +288,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("Bibliothekar"), &bibliothekar);
     engine.rootContext()->setContextProperty(QStringLiteral("DocExporter"), &docExporter);
     engine.rootContext()->setContextProperty(QStringLiteral("Conference"), &conferenceEngine);
+    engine.rootContext()->setContextProperty(QStringLiteral("HeimatCompanion"), &heimatCompanion);
     engine.rootContext()->setContextProperty(QStringLiteral("TrashBackup"), &trashBackup);
     engine.rootContext()->setContextProperty(QStringLiteral("I18n"), &sprachDienst);
     engine.rootContext()->setContextProperty(QStringLiteral("OsTools"), &osTools);

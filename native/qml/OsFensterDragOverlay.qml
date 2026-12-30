@@ -49,7 +49,7 @@ Item {
         y: dragOverlay.edgeTargetRect.y
         width: dragOverlay.edgeTargetRect.width
         height: dragOverlay.edgeTargetRect.height
-        radius: dragOverlay.isFoldPreview ? 9 : Design.radiusModal
+        radius: dragOverlay.isFoldPreview ? Math.min(9, Design.radiusPanel) : Design.radiusWindow
         color: dragOverlay.zoneFill
         border.width: 2
         border.color: Design.withAlpha(dragOverlay.zoneColor, 0.80)
@@ -66,7 +66,7 @@ Item {
         y: 10
         height: 32
         width: hintTxt.implicitWidth + 28
-        radius: 16
+        radius: Math.min(16, Design.radiusChip)
         color: Design.beadGlassBg
         border.width: 1.5
         border.color: Design.activeItemBorder
@@ -78,7 +78,7 @@ Item {
             color: Design.textPrimary
             font.family: Design.fontSans
             font.pixelSize: 12
-            font.bold: true
+            font.weight: Font.Medium
         }
     }
 }

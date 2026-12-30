@@ -279,6 +279,8 @@ void MxNativeToolAgent::abortActive() {
         m_proc = nullptr;
     }
     m_queue.clear();
+    m_onProgress = nullptr;
+    m_onAllDone = nullptr;
 }
 
 void MxNativeToolAgent::executeToolCallsAsync(const std::vector<NativeToolCall>& calls,
@@ -297,8 +299,10 @@ void MxNativeToolAgent::executeToolCallsAsync(const std::vector<NativeToolCall>&
 
 void MxNativeToolAgent::runNext(std::size_t idx) {
     if (idx >= m_queue.size()) {
-        auto cb = m_onAllDone;
+        m_queue.clear();
+        auto cb = std::move(m_onAllDone);
         m_onAllDone = nullptr;
+        m_onProgress = nullptr;
         if (cb) cb(m_results);
         return;
     }
@@ -317,7 +321,7 @@ void MxNativeToolAgent::runNext(std::size_t idx) {
 
     const QString pkPrefix = QStringLiteral("pk") + QStringLiteral("ill");
     const QRegularExpression kDangerRe(
-        QStringLiteral("(") + pkPrefix + QStringLiteral("\\s+-f|rm\\s+-[a-zA-Z]*r[a-zA-Z]*f?[a-zA-Z]*\\s+(/|~|\\$HOME)(\\s|$)|mkfs\\.|dd\\s+if=.*of=/dev/|systemctl\\s+(stop|restart)\\s+matrixel\\b|\\b(cp|mv|rm|shred|truncate)\\b[^\\n]*matrixel-chats\\.sqlite|>\\s*[^\\n]*matrixel-chats\\.sqlite|(\\.ssh/|\\.gnupg/|native-settings\\.json|/etc/shadow)|\\bcurl\\b[^\\n]*(\\s-d\\b|--data\\b|\\s-F\\b|--form\\b|--upload-file\\b)|\\bwget\\b[^\\n]*--post|\\b(nc|ncat)\\s+)")
+        QStringLiteral("(") + pkPrefix + QStringLiteral("\\s+-f|rm\\s+-[a-zA-Z]*r[a-zA-Z]*f?[a-zA-Z]*\\s+(/|~|\\$HOME)(\\s|$)|mkfs\\.|dd\\s+if=.*of=/dev/|systemctl\\s+(stop|restart)\\s+matrixel\\b|\\b(cp|mv|rm|shred|truncate)\\b[^\\n]*matrixel-chats[-a-z0-9_]*\\.sqlite|>\\s*[^\\n]*matrixel-chats[-a-z0-9_]*\\.sqlite|(\\.ssh/|\\.gnupg/|native-settings\\.json|/etc/shadow)|\\bcurl\\b[^\\n]*(\\s-d\\b|--data\\b|\\s-F\\b|--form\\b|--upload-file\\b)|\\bwget\\b[^\\n]*--post|\\b(nc|ncat)\\s+)")
         , QRegularExpression::CaseInsensitiveOption);
     if (kDangerRe.match(cmd).hasMatch()) {
         m_results.push_back(QStringLiteral("[BLOCKIERT durch Sicherheits- & Datenschutz-Zöllner: Kritischer System-, SQLite-WAL-, Schlüssel- oder Upload-Befehl abgewiesen]"));

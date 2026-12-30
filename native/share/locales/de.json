@@ -2366,5 +2366,12 @@
   "thinking.auto.label": "Auto (KI)",
   "thinking.auto.tip": "KI wählt die optimale Denktiefe automatisch passend zur Aufgabe",
   "settings.field.max_tool_rounds": "Werkzeug-Runden pro Antwort",
-  "settings.field.max_tool_rounds_desc": "Maximale Anzahl automatischer Werkzeug- und Terminal-Aufrufe pro KI-Antwort (inkl. automatischer Abschluss-Zusammenfassung)."
+  "settings.field.max_tool_rounds_desc": "Maximale Anzahl automatischer Werkzeug- und Terminal-Aufrufe pro KI-Antwort (inkl. automatischer Abschluss-Zusammenfassung).",
+  "prof.chatScopeTitle": "Identität für dieses Gespräch",
+  "prof.defaultScopeTitle": "Standard-Anzeigename & Bild",
+  "prof.chatScopeSub": "Gilt nur in diesem Chat (synchronisiert mit Browser & Tablet)",
+  "prof.defaultScopeSub": "Standard für alle neuen & nicht überschriebenen Gespräche",
+  "prof.resetToDefault": "↺ Standard verwenden",
+  "prof.applyBtn": "Übernehmen",
+  "prof.editIdentityTip": "Anzeigename & Avatar wählen"
 }

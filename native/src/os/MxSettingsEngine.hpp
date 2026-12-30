@@ -35,6 +35,8 @@ class MxSettingsEngine : public QObject {
     Q_PROPERTY(QString activeUserName READ activeUserName WRITE setActiveUserName NOTIFY settingsChanged)
     Q_PROPERTY(QString activeUserLabel READ activeUserName NOTIFY settingsChanged)
     Q_PROPERTY(QString activeUserIcon READ activeUserIcon WRITE setActiveUserIcon NOTIFY settingsChanged)
+    Q_PROPERTY(QString activeUserAvatar READ activeUserAvatar WRITE setActiveUserAvatar NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList availableAvatars READ availableAvatars CONSTANT)
     Q_PROPERTY(QString activeUserRole READ activeUserRole NOTIFY settingsChanged)
     Q_PROPERTY(QString greetingLine READ greetingLine NOTIFY settingsChanged)
     Q_PROPERTY(QString personalE2eeKeyId READ personalE2eeKeyId NOTIFY keysChanged)
@@ -150,6 +152,9 @@ public:
     void setActiveUserName(const QString& name);
     QString activeUserIcon() const;
     void setActiveUserIcon(const QString& icon);
+    QString activeUserAvatar() const;
+    void setActiveUserAvatar(const QString& avatarPath);
+    QVariantList availableAvatars() const;
     QString activeUserRole() const;
     QString greetingLine() const;
     QString personalE2eeKeyId() const { return m_personalKeyId; }

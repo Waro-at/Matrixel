@@ -145,13 +145,13 @@ ColumnLayout {
                                 color: Design.accent
                                 font.family: Design.fontMono
                                 font.pixelSize: 10
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                             Text {
                                 text: modelData.value || ""
                                 color: Design.textPrimary
                                 font.pixelSize: 11
-                                font.bold: true
+                                font.weight: Font.Medium
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }

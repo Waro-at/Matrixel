@@ -43,7 +43,7 @@ Item {
         height: chromeRoot.effBeadH
         width: Math.round(Math.min(chromeRoot.maxBeadW,
                         Math.max(WinCfg.beadMinWidth, chromeRoot.titleNaturalW + winBeadActions.implicitWidth + 28)))
-        radius: height * 0.5
+        radius: Math.min(height * 0.5, Design.radiusBead)
         color: Design.beadGlassBg
         border.width: beadMagnet.magnetActive ? 2.5 : 1
         border.color: (beadDragHandler.active || bodyDragHandler.active || (winRoot && (winRoot.draggingActive || winRoot.highlightDropBorder)))
@@ -51,13 +51,13 @@ Item {
                       : (chromeRoot.frameHovered ? Design.activeItemBorder : Design.withAlpha(Design.cardBorder, 0.82))
 
         Rectangle {
-            visible: !Design.hasBevel
+            visible: !Design.hasBevel && width > 4
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
-            anchors.topMargin: 1
+            anchors.leftMargin: Math.max(10, Math.ceil(parent.radius) + 1)
+            anchors.rightMargin: Math.max(10, Math.ceil(parent.radius) + 1)
+            anchors.topMargin: Math.max(1, Math.ceil(parent.border.width))
             height: 1
             color: Design.topHighlightColor
         }
@@ -98,7 +98,7 @@ Item {
                     Text {
                         text: chromeRoot.resolvedIcon
                         color: Design.textPrimary
-                        font.pixelSize: Math.max(11, Math.round(chromeRoot.effBeadH * 0.44))
+                        font.pixelSize: Math.max(17, Math.round(chromeRoot.effBeadH * 0.58))
                     }
                     Text {
                         Layout.fillWidth: true
@@ -106,14 +106,14 @@ Item {
                         color: Design.textPrimary
                         font.family: Design.fontSans
                         font.pixelSize: Math.max(11, Math.round(chromeRoot.effBeadH * 0.44))
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                     Text {
                         visible: !!(winRoot && winRoot.kiLocked)
                         text: Design.icon("windowBead.lock")
                         color: Design.warningFg
-                        font.pixelSize: 10
+                        font.pixelSize: 15
                     }
                 }
 
@@ -178,11 +178,11 @@ Item {
         id: frameBody
         anchors.fill: parent
         anchors.topMargin: chromeRoot.effTopOff
-        radius: chromeRoot.isFullStage ? 0 : Design.radiusModal
+        radius: chromeRoot.isFullStage ? 0 : Design.radiusWindow
         color: chromeRoot.isFullStage ? Design.surface : ((winRoot && winRoot.surfaceRole === "sidebar") ? Design.sidebarBg : Design.surface)
         border.width: chromeRoot.isFullStage ? 0
                       : (((winRoot && (winRoot.draggingActive || winRoot.highlightDropBorder)) || bodyDragHandler.active)
-                         ? 2 : 1)
+                         ? Math.max(2, Design.borderWidth + 1) : Math.max(1, Design.borderWidth))
         border.color: (winRoot && winRoot.highlightDropBorder)
                       ? Design.emerald
                       : (((winRoot && winRoot.draggingActive) || bodyDragHandler.active)

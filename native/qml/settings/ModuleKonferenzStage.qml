@@ -16,7 +16,7 @@ ColumnLayout {
             width: parent.width; spacing: 10
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "🧩 OS-Bühnen & Steckdosen-Apps (~/Matrixel/apps/*.mxapp)"; color: Design.text; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true }
+                Text { text: "🧩 OS-Bühnen & Steckdosen-Apps (~/Matrixel/apps/*.mxapp)"; color: Design.text; font.pixelSize: 15; font.weight: Font.Medium; Layout.fillWidth: true }
                 MxButton { label: "🔄 Apps neu einlesen"; variant: "secondary"; onClicked: SettingsEngine.scanMxAppCapsules() }
             }
             Flow {
@@ -48,7 +48,7 @@ ColumnLayout {
                         Text { text: modelData.icon || "🔌"; font.pixelSize: 20 }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
-                            Text { text: (modelData.title || modelData.id) + "  ·  v" + (modelData.version || "1.0.0"); color: Design.text; font.pixelSize: 13; font.bold: true }
+                            Text { text: (modelData.title || modelData.id) + "  ·  v" + (modelData.version || "1.0.0"); color: Design.text; font.pixelSize: 13; font.weight: Font.Medium }
                             Text { text: modelData.description || modelData.path || ""; color: Design.textMuted; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                         }
                         CheckBox {
@@ -70,7 +70,7 @@ ColumnLayout {
             width: parent.width; spacing: 10
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "🏛️ Multi-KI- & P2P-Konferenzraum (" + SettingsEngine.conferenceRoomCode + ")"; color: Design.text; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true }
+                Text { text: "🏛️ Multi-KI- & P2P-Konferenzraum (" + SettingsEngine.conferenceRoomCode + ")"; color: Design.text; font.pixelSize: 15; font.weight: Font.Medium; Layout.fillWidth: true }
                 MxButton { label: "🎲 Neuer Raumcode"; variant: "secondary"; onClicked: SettingsEngine.setConferenceRoomCode("MX-" + Math.floor(1000 + Math.random() * 9000)) }
             }
             GridLayout {
@@ -92,7 +92,7 @@ ColumnLayout {
                             checked: true
                             enabled: false
                         }
-                        Text { text: (modelData.emoji || "🤖") + " " + (modelData.name || ("Stuhl " + (index + 1))); color: Design.text; font.pixelSize: 13; font.bold: true; Layout.preferredWidth: 150 }
+                        Text { text: (modelData.emoji || "🤖") + " " + (modelData.name || ("Stuhl " + (index + 1))); color: Design.text; font.pixelSize: 13; font.weight: Font.Medium; Layout.preferredWidth: 150 }
                         MxButton {
                             Layout.fillWidth: true
                             label: "🧠 " + (modelData.modelId && modelData.modelId.length > 0 ? modelData.modelId : "Modell wählen…")

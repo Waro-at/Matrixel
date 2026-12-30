@@ -27,7 +27,7 @@ Rectangle {
                 Layout.fillWidth: true
                 text: "🖼️ Staffelei: " + overlayRoot.imagePath.split("/").pop()
                 color: "#FFFFFF"
-                font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Bold
+                font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold
                 elide: Text.ElideMiddle
             }
             MxButton {

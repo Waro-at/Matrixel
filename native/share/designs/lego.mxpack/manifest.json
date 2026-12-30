@@ -1,0 +1,81 @@
+{
+  "order": 10,
+  "id": "lego",
+  "name": "Klemmbaustein",
+  "subtitle": "3D-Noppen & Einrast-Tasten",
+  "icon": "🧱",
+  "category": "classic",
+  "defaultMood": "light",
+  "surfaceStyle": "relief",
+  "soundProfile": "retro-click",
+  "fontSans": "Inter",
+  "fontMono": "JetBrains Mono",
+  "radiusCard": 6,
+  "radiusBtn": 5,
+  "radiusInput": 5,
+  "radiusModal": 8,
+  "menuRadius": 6,
+  "tooltipRadius": 4,
+  "borderWidth": 2,
+  "hasBevel": true,
+  "bottomLedgeHeight": 4,
+  "glassBlurRadius": 0,
+  "hasCardGradient": true,
+  "pressOffsetY": 2,
+  "defaultPatternId": "studs",
+  "defaultPatternOpacity": 0.16,
+  "wallpapers": [
+    {
+      "id": "default",
+      "name": "Bauplatte",
+      "lightStops": [
+        "#fef08a",
+        "#fef9c3",
+        "#fde047"
+      ],
+      "darkStops": [
+        "#172033",
+        "#1e293b",
+        "#0f172a"
+      ]
+    }
+  ],
+  "light": {
+    "bg": "#f8fafc",
+    "surface": "#f1f5f9",
+    "surfaceElevated": "#ffffff",
+    "cardBg": "#ffffff",
+    "cardBgBottom": "#f8fafc",
+    "cardBorder": "#dc2626",
+    "text": "#0f172a",
+    "textMuted": "#334155",
+    "accent": "#dc2626",
+    "accent2": "#2563eb",
+    "bottomLedgeColor": "#991b1b"
+  },
+  "dark": {
+    "bg": "#111827",
+    "surface": "#1f2937",
+    "surfaceElevated": "#283548",
+    "cardBg": "#1f2937",
+    "cardBgBottom": "#17202e",
+    "cardBorder": "#ef4444",
+    "text": "#f8fafc",
+    "textMuted": "#cbd5e1",
+    "accent": "#ef4444",
+    "accent2": "#eab308",
+    "bottomLedgeColor": "#7f1d1d"
+  },
+  "cornerStyle": "soft",
+  "radiusScale": 1.0,
+  "radiusWindow": 8,
+  "radiusPanel": 6,
+  "radiusControl": 5,
+  "radiusChip": 4,
+  "radiusTable": 4,
+  "radiusTooltip": 4,
+  "radiusBead": 5,
+  "radiusTrack": 2,
+  "radiusIndicator": 999,
+  "iconSet": "retro-pixel"
+}

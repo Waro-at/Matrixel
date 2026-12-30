@@ -8,7 +8,7 @@ var EMOJI_MAP = {
     "🗂️": "folder", "📁": "folder", "📂": "folder", "🏠": "house", "⬆️": "arrowUp", "↑": "arrowUp", "↓": "arrowDown",
     "💾": "save", "🗑️": "trash", "📎": "paperclip", "📌": "pin", "🔗": "link",
     "🔍": "search", "🧭": "compass", "⚙️": "settings", "🎛️": "sliders", "🌿": "leaf",
-    "🧠": "brain", "📖": "bookOpen", "📚": "bookOpen", "🗄️": "archive", "❓": "help", "?": "help",
+    "🧠": "brain", "📖": "bookOpen", "📕": "book", "📘": "manualBook", "📚": "library", "🗄️": "archive", "❓": "help", "?": "help",
     "🎤": "mic", "🎙️": "mic", "🔊": "volume", "🔇": "volumeOff", "😊": "smile",
     "🌐": "globe", "⚡": "bolt", "✨": "sparkles", "🪄": "sparkles",
     "🛡️": "shield", "🔒": "lock", "🔓": "unlock", "💻": "terminal", ">_": "terminal",
@@ -16,7 +16,7 @@ var EMOJI_MAP = {
     "＋": "plus", "+": "plus", "➕": "plus", "🔄": "refresh", "↺": "undo", "⏪": "undo",
     "📋": "copy", "🖨️": "printer", "📄": "file", "⬇️": "download", "📥": "download", "📤": "share", "⇥": "arrowEnd",
     "✂️": "scissors", "✂": "scissors", "❝": "quote", "💬": "quote", "🔀": "branch",
-    "📅": "calendar", "🎻": "sliders", "👑": "crown", "🦉": "matrixelOwl",
+    "📅": "calendar", "🎻": "music", "👑": "crown", "🦉": "matrixelOwl", "⏹": "stop", "⏹️": "stop", "✍️": "spellcheck", "✍": "spellcheck", "⋮": "dots", "🤖": "winAi", "💭": "brain",
     "☰": "list", "⊞": "grid", "▤": "columns", "⌨": "terminal", "👁️": "eye"
 };
 
@@ -32,6 +32,7 @@ function mapTokenToShape(tok) {
 function splitLeadingEmoji(label) {
     if (!label) return { shape: "", cleanText: "" };
     var s = String(label).trim();
+    if (EMOJI_MAP[s]) return { shape: EMOJI_MAP[s], cleanText: "" };
     var keys = Object.keys(EMOJI_MAP);
     for (var i = 0; i < keys.length; ++i) {
         var k = keys[i];
@@ -182,20 +183,30 @@ function paintExtraShape(ctx, shape, w, h) {
             return true;
         }
         if (shape === "help") {
-            ctx.beginPath(); ctx.arc(w * 0.50, h * 0.50, w * 0.35, 0, Math.PI * 2); ctx.stroke();
             ctx.beginPath();
-            ctx.arc(w * 0.50, h * 0.42, w * 0.11, Math.PI, 0, false);
-            ctx.quadraticCurveTo(w * 0.61, h * 0.52, w * 0.50, h * 0.58);
+            ctx.moveTo(w * 0.31, h * 0.34);
+            ctx.bezierCurveTo(w * 0.31, h * 0.19, w * 0.42, h * 0.14, w * 0.52, h * 0.14);
+            ctx.bezierCurveTo(w * 0.64, h * 0.14, w * 0.72, h * 0.22, w * 0.72, h * 0.33);
+            ctx.bezierCurveTo(w * 0.72, h * 0.45, w * 0.58, h * 0.50, w * 0.53, h * 0.56);
+            ctx.quadraticCurveTo(w * 0.50, h * 0.60, w * 0.50, h * 0.66);
             ctx.stroke();
-            ctx.beginPath(); ctx.arc(w * 0.50, h * 0.72, 1.4, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(w * 0.50, h * 0.82, Math.max(1.6, w * 0.06), 0, Math.PI * 2); ctx.fill();
             return true;
         }
+        // Linke Gehirnhälfte
         ctx.beginPath();
-        ctx.arc(w * 0.38, h * 0.42, w * 0.18, Math.PI * 0.6, Math.PI * 1.9);
-        ctx.arc(w * 0.62, h * 0.42, w * 0.18, Math.PI * 1.1, Math.PI * 0.4);
-        ctx.arc(w * 0.58, h * 0.64, w * 0.16, 0, Math.PI * 0.9);
-        ctx.arc(w * 0.42, h * 0.64, w * 0.16, Math.PI * 0.1, Math.PI);
-        ctx.closePath(); ctx.stroke();
+        ctx.moveTo(w * 0.48, h * 0.22);
+        ctx.bezierCurveTo(w * 0.24, h * 0.18, w * 0.14, h * 0.38, w * 0.22, h * 0.52);
+        ctx.bezierCurveTo(w * 0.14, h * 0.66, w * 0.26, h * 0.84, w * 0.48, h * 0.80);
+        ctx.closePath();
+        ctx.stroke();
+        // Rechte Gehirnhälfte
+        ctx.beginPath();
+        ctx.moveTo(w * 0.52, h * 0.22);
+        ctx.bezierCurveTo(w * 0.76, h * 0.18, w * 0.86, h * 0.38, w * 0.78, h * 0.52);
+        ctx.bezierCurveTo(w * 0.86, h * 0.66, w * 0.74, h * 0.84, w * 0.52, h * 0.80);
+        ctx.closePath();
+        ctx.stroke();
         return true;
     }
     if (shape === "mic" || shape === "volume" || shape === "volumeOff" || shape === "smile") {
@@ -433,6 +444,39 @@ function paintExtraShape(ctx, shape, w, h) {
         ctx.beginPath(); ctx.arc(w * 0.72, h * 0.50, w * 0.09, 0, Math.PI * 2);
         ctx.moveTo(w * 0.30, h * 0.33); ctx.lineTo(w * 0.30, h * 0.67);
         ctx.moveTo(w * 0.30, h * 0.42); ctx.quadraticCurveTo(w * 0.50, h * 0.42, w * 0.63, h * 0.50);
+        ctx.stroke();
+        return true;
+    }
+    if (shape === "stop") {
+        ctx.strokeRect(w * 0.27, h * 0.27, w * 0.46, h * 0.46);
+        return true;
+    }
+    if (shape === "smile") {
+        ctx.beginPath(); ctx.arc(w * 0.50, h * 0.50, Math.min(w, h) * 0.36, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(w * 0.50, h * 0.52, Math.min(w, h) * 0.18, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(w * 0.38, h * 0.42, Math.max(1.1, w * 0.05), 0, Math.PI * 2);
+        ctx.arc(w * 0.62, h * 0.42, Math.max(1.1, w * 0.05), 0, Math.PI * 2);
+        ctx.fill();
+        return true;
+    }
+    if (shape === "library") {
+        ctx.strokeRect(w * 0.18, h * 0.22, w * 0.14, h * 0.52);
+        ctx.strokeRect(w * 0.38, h * 0.18, w * 0.14, h * 0.56);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.58, h * 0.25); ctx.lineTo(w * 0.72, h * 0.22);
+        ctx.lineTo(w * 0.82, h * 0.72); ctx.lineTo(w * 0.68, h * 0.75);
+        ctx.closePath();
+        ctx.moveTo(w * 0.14, h * 0.82); ctx.lineTo(w * 0.86, h * 0.82);
+        ctx.stroke();
+        return true;
+    }
+    if (shape === "spellcheck") {
+        ctx.beginPath();
+        ctx.moveTo(w * 0.13, h * 0.69); ctx.lineTo(w * 0.36, h * 0.15); ctx.lineTo(w * 0.58, h * 0.69);
+        ctx.moveTo(w * 0.21, h * 0.51); ctx.lineTo(w * 0.50, h * 0.51);
+        ctx.moveTo(w * 0.13, h * 0.84); ctx.lineTo(w * 0.43, h * 0.84);
+        ctx.moveTo(w * 0.53, h * 0.71); ctx.lineTo(w * 0.66, h * 0.85); ctx.lineTo(w * 0.89, h * 0.57);
         ctx.stroke();
         return true;
     }

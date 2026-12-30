@@ -25,7 +25,7 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "⌨️ Wohnzimmer-Sofa-Bildschirmtastatur (DE/AT)"; color: Design.textMuted; font.pixelSize: 11; font.bold: true }
+            Text { text: "⌨️ Wohnzimmer-Sofa-Bildschirmtastatur (DE/AT)"; color: Design.textMuted; font.pixelSize: 11; font.weight: Font.Medium }
             Item { Layout.fillWidth: true }
             MxButton { compact: true; text: vkRoot.upper ? "⇧ GROSS" : "⇧ klein"; onClicked: vkRoot.upper = !vkRoot.upper }
             MxIconButton { iconText: "✕"; tooltipText: "Tastatur ausblenden"; onClicked: OsTools.virtualKeyboardVisible = false }

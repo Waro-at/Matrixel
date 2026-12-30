@@ -1,6 +1,7 @@
 #include <QMimeData>
 #include "os/MxLinuxUserContext.hpp"
 #include "ai/MxNativeAiEngine.hpp"
+#include "ai/MxUniversalAttachmentDecoder.hpp"
 
 #include <QBuffer>
 #include <QClipboard>
@@ -59,7 +60,9 @@ QVariantList MxNativeAiEngine::attachmentItems() const {
         m.insert(QStringLiteral("id"), it.id);
         m.insert(QStringLiteral("filePath"), it.filePath);
         m.insert(QStringLiteral("fileName"), it.fileName);
+        m.insert(QStringLiteral("kind"), it.kind);
         m.insert(QStringLiteral("isImage"), it.isImage);
+        m.insert(QStringLiteral("isAudio"), it.kind == QLatin1String("audio"));
         m.insert(QStringLiteral("isGif"), QFileInfo(it.filePath).suffix().compare(QLatin1String("gif"), Qt::CaseInsensitive) == 0);
         m.insert(QStringLiteral("kiLocked"), it.kiLocked);
         m.insert(QStringLiteral("quality"), it.quality);
@@ -173,6 +176,7 @@ bool MxNativeAiEngine::attachFileForContext(const QString& filePath, bool isKiLo
         item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         item.filePath = fi.absoluteFilePath();
         item.fileName = fi.fileName();
+        item.kind = QStringLiteral("image");
         item.isImage = true;
         item.kiLocked = diskLocked;
         item.quality = QStringLiteral("standard");
@@ -189,16 +193,9 @@ bool MxNativeAiEngine::attachFileForContext(const QString& filePath, bool isKiLo
         return true;
     }
 
-    if (diskLocked) {
-        m_statusText = QStringLiteral("🔒 KI-Schloss aktiv: Datei ist für jeden KI-Zugriff gesperrt!");
-        emit statusChanged();
-        return false;
-    }
-    QFile f(filePath);
-    if (!f.open(QIODevice::ReadOnly)) return false;
-    const QByteArray raw = f.read(96 * 1024);
-    if (raw.contains('\0')) {
-        m_statusText = QStringLiteral("⚠️ Binärdatei – bitte Bild (.png/.webp/.jpg) oder Text-/Code-Datei anhängen.");
+    const DecodedUniversalAttachment dec = MxUniversalAttachmentDecoder::decodeFile(fi.absoluteFilePath());
+    if (!dec.ok) {
+        m_statusText = QStringLiteral("⚠️ ") + (dec.errorMessage.isEmpty() ? QStringLiteral("Datei konnte nicht gelesen werden.") : dec.errorMessage);
         emit statusChanged();
         return false;
     }
@@ -206,13 +203,19 @@ bool MxNativeAiEngine::attachFileForContext(const QString& filePath, bool isKiLo
     item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     item.filePath = fi.absoluteFilePath();
     item.fileName = fi.fileName();
+    item.kind = dec.kind;
     item.isImage = false;
-    item.kiLocked = false;
-    item.sizeKb = qMax(1, static_cast<int>(raw.size() / 1024));
-    item.badgeLabel = fi.fileName() + QStringLiteral(" (%1 KB)").arg(item.sizeKb);
-    item.textContent = QStringLiteral("\n\n[Lokale Datei im KI-Rucksack: ") + filePath + QStringLiteral("]\n```\n")
-        + QString::fromUtf8(raw) + QStringLiteral("\n```");
+    item.kiLocked = diskLocked;
+    item.mimeType = dec.mimeType;
+    item.audioFormat = dec.audioFormat;
+    item.rawBytes = dec.rawBytes;
+    item.base64Payload = dec.base64Payload;
+    item.textContent = dec.textSummary;
+    item.sizeKb = dec.sizeKb;
+    item.badgeLabel = dec.badgeLabel.isEmpty() ? fi.fileName() : dec.badgeLabel;
     m_attachments.push_back(std::move(item));
+    m_attachedFilePath = fi.absoluteFilePath();
+    m_statusText = QStringLiteral("📎 %1 bereit (%2)").arg(item.badgeLabel, item.kind.toUpper());
     emit attachmentChanged();
     emit statusChanged();
     return true;

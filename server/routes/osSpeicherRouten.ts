@@ -61,7 +61,6 @@ export function registriereOsSpeicherRouten(app: Express): void {
         name: kontext.benutzer.name,
         emoji: kontext.benutzer.emoji,
         rolle: kontext.benutzer.rolle,
-        standardRaum: kontext.benutzer.standardRaum,
         pinGesetzt: Boolean(kontext.benutzer.pinHash),
       },
       uebersicht: osBenutzerEngine.holeUebersicht(kontext.benutzer.id),

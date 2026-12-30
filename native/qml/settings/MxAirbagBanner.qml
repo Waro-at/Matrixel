@@ -25,7 +25,7 @@ MxCard {
                 color: Design.textPrimary
                 font.family: Design.fontSans
                 font.pixelSize: 13
-                font.bold: true
+                font.weight: Font.Medium
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }

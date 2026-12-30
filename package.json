@@ -1,7 +1,7 @@
 {
   "name": "matrixel",
   "private": false,
-  "version": "2.24.3",
+  "version": "2.25.5",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -59,7 +59,7 @@
     "electron-builder": "^26.0.0"
   },
   "main": "electron-main.cjs",
-  "description": "Matrixel - Multi-Provider AI Workspace & Two-Level Memory",
+  "description": "Matrixel OS - Open-Source Native C++20/Qt6/Wayland AI Operating System, Cloudia Web & Android Companion",
   "author": "Walter (Matrixel Project)",
   "build": {
     "appId": "com.matrixel.app",

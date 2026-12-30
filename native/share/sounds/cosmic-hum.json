@@ -1,0 +1,38 @@
+{
+  "name": "Kosmos-Impuls",
+  "events": {
+    "click": {
+      "wave": "sine",
+      "freqStart": 240,
+      "freqEnd": 320,
+      "durationMs": 48,
+      "decay": 9,
+      "overtoneRatio": 1.5,
+      "overtoneMix": 0.28,
+      "noiseMix": 0.0,
+      "amp": 0.26
+    },
+    "send": {
+      "wave": "sine",
+      "freqStart": 260,
+      "freqEnd": 520,
+      "durationMs": 130,
+      "decay": 5.5,
+      "overtoneRatio": 1.5,
+      "overtoneMix": 0.34,
+      "noiseMix": 0.0,
+      "amp": 0.3
+    },
+    "preview": {
+      "wave": "sine",
+      "freqStart": 220,
+      "freqEnd": 440,
+      "durationMs": 160,
+      "decay": 5.0,
+      "overtoneRatio": 1.5,
+      "overtoneMix": 0.35,
+      "noiseMix": 0.0,
+      "amp": 0.33
+    }
+  }
+}

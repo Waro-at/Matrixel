@@ -7,7 +7,7 @@ export interface OsHeaderUserPillProps {
 }
 
 export const OsHeaderUserPill: React.FC<OsHeaderUserPillProps> = ({ onOpenUsersSettings }) => {
-  const [osState, setOsState] = useState(() => defaultOsBenutzerDomain.gibZustand());
+  const [, setOsState] = useState(() => defaultOsBenutzerDomain.gibZustand());
   const [hatLokalenOsServer, setHatLokalenOsServer] = useState(false);
   const [powerMenuOffen, setPowerMenuOffen] = useState(false);
   const [hinweis, setHinweis] = useState<string | null>(null);
@@ -36,7 +36,6 @@ export const OsHeaderUserPill: React.FC<OsHeaderUserPillProps> = ({ onOpenUsersS
   }, [powerMenuOffen]);
 
   const user = defaultOsBenutzerDomain.gibAktivenBenutzer();
-  const isShared = osState.aktiverRaumModus === 'gemeinsam';
   const darfPowerSteuern = hatLokalenOsServer && user.rolle === 'admin';
 
   const fuehrePowerAktionAus = async (
@@ -65,7 +64,7 @@ export const OsHeaderUserPill: React.FC<OsHeaderUserPillProps> = ({ onOpenUsersS
       <div className="inline-flex items-center rounded-full border border-black/10 dark:border-white/15 bg-black/[0.03] dark:bg-white/[0.05] p-0.5 text-xs">
         <span
           className="px-2 py-1 rounded-full font-semibold select-none"
-          title="👤 Persönlicher E2EE-Tresor (room:matrixel-privat)"
+          title="👤 Persönlicher E2EE-Tresor (matrixel-chats.sqlite)"
         >
           👤
         </span>
@@ -73,7 +72,7 @@ export const OsHeaderUserPill: React.FC<OsHeaderUserPillProps> = ({ onOpenUsersS
           type="button"
           onClick={onOpenUsersSettings}
           className="pr-2 pl-1 py-1 rounded-full font-semibold text-[#1F1F1F] dark:text-[#E2E8F0] hover:text-[var(--lumina-accent)] transition-colors truncate max-w-[105px]"
-          title="OS-Benutzer & Räume öffnen"
+          title="OS-Benutzer & Konten öffnen"
         >
           {user.emoji} {user.name}
         </button>

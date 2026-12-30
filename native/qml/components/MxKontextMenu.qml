@@ -57,7 +57,7 @@ MxPopover {
                 Rectangle {
                     width: parent.width
                     height: 30
-                    radius: Math.max(0, Design.menuRadius - 4)
+                    radius: Design.radiusTable
                     opacity: itemEnabled ? 1.0 : WinCfg.disabledIconOpacity
                     color: (itemEnabled && itemMouse.containsMouse)
                            ? (isDanger ? Design.dangerBg : Design.selectionBg)
@@ -82,7 +82,7 @@ MxPopover {
                                    : (isDanger ? Design.dangerFg : Design.textPrimary)
                             font.family: Design.fontSans
                             font.pixelSize: 12
-                            font.bold: itemEnabled && itemMouse.containsMouse
+                            font.weight: (itemEnabled && itemMouse.containsMouse) ? Font.Medium : Font.Normal
                             elide: Text.ElideRight
                         }
                     }

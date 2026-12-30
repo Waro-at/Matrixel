@@ -46,18 +46,18 @@ Rectangle {
                             text: (modelData.icon || "📋") + " " + modelData.name
                             color: active ? Design.btnPrimaryFg : Design.textPrimary
                             font.pixelSize: Math.round(12 * SettingsEngine.uiScale)
-                            font.bold: active
+                            font.weight: (active) ? Font.Medium : Font.Normal
                         }
                         Rectangle {
                             visible: (modelData.openCount || 0) > 0
-                            height: 18; width: Math.max(18, cntTxt.implicitWidth + 8); radius: 9
+                            height: 18; width: Math.max(18, cntTxt.implicitWidth + 8); radius: Math.min(9, Design.radiusChip)
                             color: active ? Qt.rgba(0, 0, 0, 0.22) : Design.surface
                             Text {
                                 id: cntTxt
                                 anchors.centerIn: parent
                                 text: String(modelData.openCount || 0)
                                 color: active ? Design.btnPrimaryFg : Design.textSecondary
-                                font.pixelSize: 10; font.bold: true
+                                font.pixelSize: 10; font.weight: Font.Medium
                             }
                         }
                     }
@@ -108,7 +108,7 @@ Rectangle {
                                 text: "Meine Gedanken & Aufgaben"
                                 color: Design.textPrimary
                                 font.pixelSize: Math.round(14 * SettingsEngine.uiScale)
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                             Text {
                                 readonly property int total: NotesSync.activeOpenCount + NotesSync.activeDoneCount
@@ -129,12 +129,12 @@ Rectangle {
                     // Grüner Fortschrittsbalken
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 5; radius: 3
+                        height: 5; radius: Math.min(3, Design.radiusTrack)
                         color: Design.surfaceElevated
                         Rectangle {
                             readonly property int total: NotesSync.activeOpenCount + NotesSync.activeDoneCount
                             width: total > 0 ? parent.width * (NotesSync.activeDoneCount / total) : 0
-                            height: parent.height; radius: 3
+                            height: parent.height; radius: Math.min(3, Design.radiusTrack)
                             color: Design.accent
                         }
                     }
@@ -220,13 +220,13 @@ Rectangle {
 
                                 // Rundes Checkbox-Auge
                                 Rectangle {
-                                    width: 20; height: 20; radius: 10
+                                    width: 20; height: 20; radius: Math.min(10, Design.radiusControl)
                                     color: modelData.done ? Design.accent : "transparent"
                                     border.width: 2; border.color: modelData.done ? Design.accent : Design.textMuted
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.done ? "✓" : ""
-                                        color: Design.btnPrimaryFg; font.pixelSize: 11; font.bold: true
+                                        color: Design.btnPrimaryFg; font.pixelSize: 11; font.weight: Font.Medium
                                     }
                                     MouseArea {
                                         anchors.fill: parent
@@ -292,7 +292,7 @@ Rectangle {
                                 text: "Notiz-Kärtchen & Pinwand"
                                 color: Design.textPrimary
                                 font.pixelSize: Math.round(14 * SettingsEngine.uiScale)
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                             Text {
                                 text: "Mit ⭐ Wichtiges nach oben heben · " + NotesSync.activeNotes.length + " Kärtchen"
@@ -328,7 +328,7 @@ Rectangle {
                                 { id: "rose", hex: "#fb7185" }
                             ]
                             delegate: Rectangle {
-                                width: 18; height: 18; radius: 9
+                                width: 18; height: 18; radius: Math.min(9, Design.radiusControl)
                                 color: modelData.hex
                                 border.width: NotesSync.noteColorFilter === modelData.id ? 2 : 0
                                 border.color: "#ffffff"
@@ -415,7 +415,7 @@ Rectangle {
                                         text: (modelData.pinned ? "⭐ " : "") + (modelData.title || "Notiz")
                                         color: Design.textPrimary
                                         font.pixelSize: Math.round(13 * SettingsEngine.uiScale)
-                                        font.bold: true
+                                        font.weight: Font.Medium
                                         elide: Text.ElideRight
                                     }
                                     MxIconButton {

@@ -1,4 +1,5 @@
 #include "memory/MxMemoryEngine.hpp"
+#include "memory/MxMemoryLlmCurator.hpp"
 
 #include <QDateTime>
 #include <QDir>
@@ -133,29 +134,38 @@ void MxMemoryEngine::removePinnedBlock(int index) {
 }
 
 void MxMemoryEngine::distillChatToGlobal() {
-    if (!m_vault || m_activeConvId.isEmpty()) return;
+    if (!m_vault || m_activeConvId.isEmpty() || m_busy) return;
     const auto msgs = m_vault->loadMessages(m_activeConvId);
     if (msgs.empty()) return;
-    const int n = static_cast<int>(msgs.size());
-    QStringList highlights;
-    for (int i = std::max(0, n - 8); i < n; ++i) {
-        const QString s = msgs[static_cast<size_t>(i)].content.simplified().left(140);
-        if (!s.isEmpty()) highlights << s;
-    }
-    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("dd.MM. HH:mm"));
-    const QString addition = QStringLiteral("\n• Destillat (%1 · %2): %3")
-        .arg(stamp, m_activeConvTitle, highlights.mid(0, 3).join(QStringLiteral(" | ")).left(340));
-    m_coreEssence = (m_coreEssence.trimmed() + addition).trimmed();
-    saveGlobalMemoryNow();
-    m_statusBanner = QStringLiteral("✨ Essenz aus „%1“ erfolgreich ins Über-Gedächtnis destilliert (%2).")
-        .arg(m_activeConvTitle, caretakerModelLabel());
+    if (!m_curator) return;
+
+    m_busy = true;
+    m_statusBanner = QStringLiteral("⚗️ Destilliere Gesprächs-Essenz mit %1 (st.mem.ebene3)…").arg(ebene3ModelLabel());
     emit statusChanged();
+
+    const QString convTitle = m_activeConvTitle;
+    m_curator->distillGlobalEssence(convTitle, m_coreEssence, msgs,
+        [this, convTitle](bool ok, const QString& updatedEssenz, const QString& modelLbl, const QString& err) {
+            m_busy = false;
+            if (ok && !updatedEssenz.trimmed().isEmpty()) {
+                m_coreEssence = updatedEssenz.trimmed();
+                saveGlobalMemoryNow();
+                m_statusBanner = QStringLiteral("✨ Essenz aus „%1“ mit %2 ins Über-Gedächtnis destilliert.")
+                    .arg(convTitle, modelLbl);
+            } else {
+                m_statusBanner = QStringLiteral("⚠️ Über-Gedächtnis-Destillation fehlgeschlagen (%1): %2")
+                    .arg(modelLbl, err.isEmpty() ? QStringLiteral("leere Antwort") : err);
+            }
+            emit globalChanged();
+            emit statusChanged();
+        });
 }
 
 void MxMemoryEngine::reloadCards() {
     m_allCards.clear();
     m_promptCardsCount = 0;
     m_lockedCardsCount = 0;
+    QSet<QString> seenIds;
     QFile f(m_knowledgeJsonPath);
     if (f.exists() && f.open(QIODevice::ReadOnly)) {
         const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
@@ -164,12 +174,14 @@ void MxMemoryEngine::reloadCards() {
             const QJsonArray arr = doc.object().value(QStringLiteral("cards")).toArray();
             for (const QJsonValue& v : arr) {
                 const QJsonObject o = v.toObject();
+                const QString cid = o.value(QStringLiteral("id")).toString();
+                if (!cid.isEmpty()) seenIds.insert(cid);
                 const bool inPrompt = o.value(QStringLiteral("immerImPrompt")).toBool(true);
                 const bool locked = o.value(QStringLiteral("gesperrt")).toBool(false);
                 if (inPrompt) ++m_promptCardsCount;
                 if (locked) ++m_lockedCardsCount;
                 m_allCards.push_back(QVariantMap{
-                    {QStringLiteral("id"), o.value(QStringLiteral("id")).toString()},
+                    {QStringLiteral("id"), cid},
                     {QStringLiteral("titel"), o.value(QStringLiteral("titel")).toString()},
                     {QStringLiteral("kategorie"), o.value(QStringLiteral("kategorie")).toString(QStringLiteral("architektur"))},
                     {QStringLiteral("kurzEssenz"), o.value(QStringLiteral("kurzEssenz")).toString()},
@@ -180,6 +192,23 @@ void MxMemoryEngine::reloadCards() {
                 });
             }
         }
+    }
+    if (m_manualCards.isEmpty()) loadBundledManualCards();
+    for (const QVariant& mv : m_manualCards) {
+        const QVariantMap mm = mv.toMap();
+        const QString mid = mm.value(QStringLiteral("id")).toString();
+        if (mid.isEmpty() || seenIds.contains(mid)) continue;
+        seenIds.insert(mid);
+        m_allCards.push_back(QVariantMap{
+            {QStringLiteral("id"), mid},
+            {QStringLiteral("titel"), mm.value(QStringLiteral("titel")).toString()},
+            {QStringLiteral("kategorie"), QStringLiteral("handbuch")},
+            {QStringLiteral("kurzEssenz"), mm.value(QStringLiteral("kurzEssenz")).toString()},
+            {QStringLiteral("inhalt"), mm.value(QStringLiteral("inhalt")).toString()},
+            {QStringLiteral("immerImPrompt"), false},
+            {QStringLiteral("gesperrt"), false},
+            {QStringLiteral("updatedAt"), 0LL}
+        });
     }
     rebuildFilteredCards();
     emit cardsChanged();
@@ -203,10 +232,26 @@ void MxMemoryEngine::setCardCategory(const QString& cat) {
 void MxMemoryEngine::rebuildFilteredCards() {
     m_filteredCards.clear();
     const QString q = m_cardSearch.trimmed().toLower();
+    auto matchesCategory = [](const QString& filterCat, const QString& cardKat) -> bool {
+        if (filterCat.isEmpty() || filterCat == QLatin1String("alle")) return true;
+        if (cardKat == filterCat) return true;
+        if (filterCat == QLatin1String("sicherheit"))
+            return cardKat == QLatin1String("sicherung") || cardKat == QLatin1String("tresor");
+        if (filterCat == QLatin1String("hardware"))
+            return cardKat == QLatin1String("raspberry") || cardKat == QLatin1String("infrastruktur");
+        if (filterCat == QLatin1String("module"))
+            return cardKat == QLatin1String("bauteile");
+        if (filterCat == QLatin1String("rezepte"))
+            return cardKat == QLatin1String("release") || cardKat == QLatin1String("build")
+                || cardKat == QLatin1String("betrieb") || cardKat == QLatin1String("system");
+        if (filterCat == QLatin1String("handbuch"))
+            return cardKat == QLatin1String("schnellstart");
+        return false;
+    };
     for (const QVariant& v : m_allCards) {
         const QVariantMap m = v.toMap();
         const QString kat = m.value(QStringLiteral("kategorie")).toString().toLower();
-        if (m_cardCategory != QLatin1String("alle") && kat != m_cardCategory) continue;
+        if (!matchesCategory(m_cardCategory, kat)) continue;
         if (!q.isEmpty()) {
             const QString hay = (m.value(QStringLiteral("titel")).toString() + QLatin1Char(' ')
                                + m.value(QStringLiteral("kurzEssenz")).toString() + QLatin1Char(' ')
@@ -258,7 +303,10 @@ bool MxMemoryEngine::upsertCard(const QString& id,
                                 const QString& inhalt,
                                 bool immerImPrompt,
                                 bool gesperrt) {
-    if (titel.trimmed().isEmpty() || kurzEssenz.trimmed().isEmpty()) return false;
+    if (titel.trimmed().isEmpty()) return false;
+    const QString effEssenz = kurzEssenz.trimmed().isEmpty()
+        ? (inhalt.simplified().isEmpty() ? titel.trimmed() : inhalt.simplified().left(140))
+        : kurzEssenz.trimmed();
     const QString cleanId = id.trimmed().isEmpty()
         ? QStringLiteral("card-%1").arg(QDateTime::currentMSecsSinceEpoch())
         : id.trimmed();
@@ -267,8 +315,8 @@ bool MxMemoryEngine::upsertCard(const QString& id,
         {QStringLiteral("id"), cleanId},
         {QStringLiteral("titel"), titel.trimmed()},
         {QStringLiteral("kategorie"), kategorie.trimmed().isEmpty() ? QStringLiteral("architektur") : kategorie.trimmed().toLower()},
-        {QStringLiteral("kurzEssenz"), kurzEssenz.trimmed()},
-        {QStringLiteral("inhalt"), inhalt.trimmed().isEmpty() ? kurzEssenz.trimmed() : inhalt.trimmed()},
+        {QStringLiteral("kurzEssenz"), effEssenz},
+        {QStringLiteral("inhalt"), inhalt.trimmed().isEmpty() ? effEssenz : inhalt.trimmed()},
         {QStringLiteral("immerImPrompt"), immerImPrompt},
         {QStringLiteral("gesperrt"), gesperrt},
         {QStringLiteral("updatedAt"), QDateTime::currentMSecsSinceEpoch()}

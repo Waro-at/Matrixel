@@ -10,6 +10,10 @@ export class MxLegacyVaultMigrator {
     store: MxChatSqliteStore,
     options?: { vaultV2Dir?: string; legacyCppSqlitePath?: string }
   ): { migratedChats: number; migratedMessages: number; alreadyMigrated: boolean } {
+    if (!options?.vaultV2Dir && !options?.legacyCppSqlitePath) {
+      store.setKv('legacy_v2_migrated_v1', { done: true, chats: 0, messages: 0 });
+      return { migratedChats: 0, migratedMessages: 0, alreadyMigrated: true };
+    }
     const marker = store.getKv<{ done?: boolean; chats?: number; messages?: number }>('legacy_v2_migrated_v1');
     if (marker?.done) {
       return { migratedChats: marker.chats ?? 0, migratedMessages: marker.messages ?? 0, alreadyMigrated: true };

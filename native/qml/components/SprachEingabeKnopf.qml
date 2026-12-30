@@ -25,7 +25,7 @@ Item {
         anchors.centerIn: parent
         width: parent.width + 6
         height: parent.height + 6
-        radius: Design.radiusBtn + 3
+        radius: Math.min(height * 0.5, Design.radiusControl)
         color: "transparent"
         border.width: VoiceTig.recording ? 2 : 0
         border.color: Design.dangerFg

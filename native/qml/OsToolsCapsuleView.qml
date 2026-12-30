@@ -67,7 +67,7 @@ Rectangle {
                         text: toolsRoot.calcOut
                         color: Design.accent
                         font.pixelSize: 22
-                        font.bold: true
+                        font.weight: Font.Medium
                         horizontalAlignment: Text.AlignRight
                     }
                 }
@@ -116,7 +116,7 @@ Rectangle {
                         text: OsTools.alarmRinging ? "🔔 " + I18n.t("os.tools.alarm.ringing", "Zeit abgelaufen!") : OsTools.timerLabel
                         color: OsTools.alarmRinging ? Design.danger : Design.accent
                         font.pixelSize: 34
-                        font.bold: true
+                        font.weight: Font.Medium
                     }
                     RowLayout {
                         visible: OsTools.alarmRinging
@@ -167,13 +167,13 @@ Rectangle {
                 delegate: Rectangle {
                     width: ListView.view.width
                     height: 28
-                    radius: 6
+                    radius: Design.radiusControl
                     color: Design.cardBg
                     RowLayout {
                         anchors.fill: parent
                         anchors.margins: 6
                         Text { text: modelData.pid; color: Design.textMuted; font.pixelSize: 11; Layout.preferredWidth: 58 }
-                        Text { text: modelData.name; color: Design.textPrimary; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Text { text: modelData.name; color: Design.textPrimary; font.pixelSize: 12; font.weight: Font.Medium; Layout.fillWidth: true; elide: Text.ElideRight }
                         Text { text: modelData.cpu; color: Design.accent; font.pixelSize: 11; Layout.preferredWidth: 58; horizontalAlignment: Text.AlignRight }
                         Text { text: modelData.ram; color: Design.textMuted; font.pixelSize: 11; Layout.preferredWidth: 70; horizontalAlignment: Text.AlignRight }
                     }

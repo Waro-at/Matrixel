@@ -39,6 +39,10 @@ MxSettingsEngine::MxSettingsEngine(MxSqliteVault* vault, MxNativeAiEngine* aiEng
                                    QObject* parent)
     : QObject(parent), m_vault(vault), m_ai(aiEngine), m_orchester(orchester), m_notesSync(notesSync) {
     loadOsUsersFromDisk();
+    if (m_vault) {
+        m_vault->setSetting(QStringLiteral("user.activeLabel"), activeUserName());
+        m_vault->setSetting(QStringLiteral("user.activeAvatar"), activeUserAvatar());
+    }
     loadKeysFromDisk();
     loadAllFromDisk();
     ensureAllLinuxRooms();

@@ -37,7 +37,7 @@ Item {
         y: scanRoot.activeCoarseRect.y + 3
         width: Math.max(0, scanRoot.activeCoarseRect.width - 6)
         height: Math.max(0, scanRoot.activeCoarseRect.height - 6)
-        radius: Design.radiusModal
+        radius: Design.radiusWindow
         color: Qt.rgba(Design.accent.r, Design.accent.g, Design.accent.b, 0.06)
         border.width: 3
         border.color: Design.accent
@@ -63,7 +63,7 @@ Item {
             height: Math.max(24, scanRoot.mag.pillThickness || 30)
             x: -width * 0.5
             y: -height * 0.5
-            radius: height * 0.5
+            radius: Math.min(height * 0.5, Design.radiusIndicator)
             rotation: scanRoot.mag.rotationDeg || 0
             color: Qt.rgba(Design.emerald.r, Design.emerald.g, Design.emerald.b, 0.16)
             border.width: 3
@@ -95,7 +95,7 @@ Item {
                 color: Design.textPrimary
                 font.family: Design.fontSans
                 font.pixelSize: 11
-                font.bold: true
+                font.weight: Font.Medium
             }
         }
     }

@@ -15,7 +15,7 @@ ColumnLayout {
         Layout.fillWidth: true
         ColumnLayout {
             width: parent.width; spacing: 10
-            Text { text: "🔒 KI-Grundregel für deine Heimat-Dateien"; color: Design.text; font.pixelSize: 15; font.bold: true }
+            Text { text: "🔒 KI-Grundregel für deine Heimat-Dateien"; color: Design.text; font.pixelSize: 15; font.weight: Font.Medium }
             RowLayout {
                 Layout.fillWidth: true; spacing: 10
                 MxButton {
@@ -53,7 +53,7 @@ ColumnLayout {
             width: parent.width; spacing: 10
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "💿 Wechselmedien & Zusatz-Mounts (udisksctl / SSHFS)"; color: Design.text; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true }
+                Text { text: "💿 Wechselmedien & Zusatz-Mounts (udisksctl / SSHFS)"; color: Design.text; font.pixelSize: 15; font.weight: Font.Medium; Layout.fillWidth: true }
                 MxButton { label: "🔄 Laufwerke scannen"; variant: "secondary"; onClicked: SettingsEngine.refreshRoomsAndKeys() }
             }
             Repeater {
@@ -109,7 +109,7 @@ ColumnLayout {
             width: parent.width; spacing: 8
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "🧠 Über-Gedächtnis-Datenbank (Ebene 3 · " + Vault.knowledgeCount + " Wissens-Karten)"; color: Design.text; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true }
+                Text { text: "🧠 Über-Gedächtnis-Datenbank (Ebene 3 · " + Vault.knowledgeCount + " Wissens-Karten)"; color: Design.text; font.pixelSize: 15; font.weight: Font.Medium; Layout.fillWidth: true }
                 MxButton { label: "🧠 Gedächtnis-Inspektor öffnen"; variant: "primary"; onClicked: root.openMemoryInspectorRequested() }
             }
             Text {

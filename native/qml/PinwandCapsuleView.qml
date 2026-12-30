@@ -78,7 +78,7 @@ Item {
                 Repeater {
                     model: pinRoot.colorPalette
                     delegate: Rectangle {
-                        width: 18; height: 18; radius: 9
+                        width: 18; height: 18; radius: Math.min(9, Design.radiusControl)
                         color: modelData.hex
                         border.width: NotesSync.noteColorFilter === modelData.key ? 2 : 1
                         border.color: NotesSync.noteColorFilter === modelData.key ? Design.textPrimary : Qt.rgba(0,0,0,0.25)
@@ -156,7 +156,7 @@ Item {
                     Repeater {
                         model: pinRoot.colorPalette
                         delegate: Rectangle {
-                            width: 18; height: 18; radius: 9
+                            width: 18; height: 18; radius: Math.min(9, Design.radiusControl)
                             color: modelData.hex
                             border.width: pinRoot.newColor === modelData.key ? 2 : 1
                             border.color: pinRoot.newColor === modelData.key ? Design.textPrimary : "transparent"
@@ -250,7 +250,7 @@ Item {
 
                                 Rectangle {
                                     id: dragHandle
-                                    width: 22; height: 22; radius: 6
+                                    width: 22; height: 22; radius: Math.min(11, Design.radiusControl)
                                     color: dragMa.pressed ? Qt.rgba(0,0,0,0.14) : "transparent"
                                     Text { anchors.centerIn: parent; text: "⠿"; font.pixelSize: 14; color: Design.textMuted }
                                     MouseArea {
@@ -289,7 +289,7 @@ Item {
                                     visible: !noteCard.isEditing
                                     text: noteCard.modelData.title || "Notiz"
                                     font.pixelSize: 14
-                                    font.bold: true
+                                    font.weight: Font.Medium
                                     color: Design.textPrimary
                                     elide: Text.ElideRight
                                 }
@@ -297,7 +297,7 @@ Item {
                                 Repeater {
                                     model: pinRoot.colorPalette
                                     delegate: Rectangle {
-                                        width: 13; height: 13; radius: 7
+                                        width: 13; height: 13; radius: Math.min(6.5, Design.radiusIndicator)
                                         color: modelData.hex
                                         border.width: (noteCard.modelData.color || "amber") === modelData.key ? 2 : 1
                                         border.color: (noteCard.modelData.color || "amber") === modelData.key ? Design.textPrimary : Qt.rgba(0,0,0,0.2)
@@ -356,7 +356,7 @@ Item {
                                 Repeater {
                                     model: noteCard.modelData.attachments || []
                                     delegate: Rectangle {
-                                        width: 124; height: 88; radius: 8; clip: true
+                                        width: 124; height: 88; radius: Design.radiusCard; clip: true
                                         color: Qt.rgba(0,0,0,0.08)
                                         border.width: 1; border.color: Design.border
                                         AnimatedImage { anchors.fill: parent; source: modelData.dataUrl || ""; fillMode: Image.PreserveAspectCrop; playing: true }

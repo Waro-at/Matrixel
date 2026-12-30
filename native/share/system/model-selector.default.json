@@ -77,36 +77,19 @@
   ],
   "defaultThinkingDepth": "auto",
   "temperatureRange": {
-    "min": 0.0,
+    "min": 0,
     "max": 1.5,
     "step": 0.1,
     "default": 0.7
   },
   "thinkingLevels": [
-    {
-      "id": "auto",
-      "iconKey": "thinking.auto",
-      "labelKey": "thinking.auto.label",
-      "tipKey": "thinking.auto.tip"
-    },
-    {
-      "id": "low",
-      "iconKey": "thinking.low",
-      "labelKey": "thinking.low.label",
-      "tipKey": "thinking.low.tip"
-    },
-    {
-      "id": "medium",
-      "iconKey": "thinking.medium",
-      "labelKey": "thinking.medium.label",
-      "tipKey": "thinking.medium.tip"
-    },
-    {
-      "id": "high",
-      "iconKey": "thinking.high",
-      "labelKey": "thinking.high.label",
-      "tipKey": "thinking.high.tip"
-    }
+    "auto",
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
   ],
   "selectorTabs": [
     {
@@ -133,22 +116,22 @@
   "uiMetrics": {
     "compactMinWidth": 154,
     "compactMaxWidth": 258,
-    "compactHeight": 26,
+    "compactHeight": 32,
     "regularMinWidth": 216,
     "regularMaxWidth": 320,
-    "regularHeight": 28,
+    "regularHeight": 34,
     "popoverWidth": 448,
     "popoverMaxHeight": 530,
     "popoverDesiredHeight": 492,
-    "rowHeight": 34,
-    "specialRowHeight": 30,
+    "rowHeight": 40,
+    "specialRowHeight": 36,
     "separatorHeight": 22,
-    "actionBoxSize": 24,
+    "actionBoxSize": 30,
     "disabledOpacity": 0.34,
     "tooltipDelayMs": 420,
     "quickBtnGap": 6,
-    "iconHaloSize": 26,
-    "iconHaloCompact": 20,
+    "iconHaloSize": 34,
+    "iconHaloCompact": 28,
     "vectorStrokeWidth": 1.45
   },
   "selectorPresets": {

@@ -1,0 +1,38 @@
+{
+  "name": "Klassik-Akkord",
+  "events": {
+    "click": {
+      "wave": "triangle",
+      "freqStart": 523,
+      "freqEnd": 523,
+      "durationMs": 36,
+      "decay": 11,
+      "overtoneRatio": 1.5,
+      "overtoneMix": 0.24,
+      "noiseMix": 0.01,
+      "amp": 0.26
+    },
+    "send": {
+      "wave": "sine",
+      "freqStart": 440,
+      "freqEnd": 659,
+      "durationMs": 110,
+      "decay": 6,
+      "overtoneRatio": 1.25,
+      "overtoneMix": 0.3,
+      "noiseMix": 0.0,
+      "amp": 0.3
+    },
+    "preview": {
+      "wave": "sine",
+      "freqStart": 440,
+      "freqEnd": 880,
+      "durationMs": 145,
+      "decay": 5.5,
+      "overtoneRatio": 1.5,
+      "overtoneMix": 0.32,
+      "noiseMix": 0.0,
+      "amp": 0.33
+    }
+  }
+}

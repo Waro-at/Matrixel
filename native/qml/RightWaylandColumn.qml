@@ -136,7 +136,7 @@ MxCard {
                             Text {
                                 Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter
                                 text: "🪟 Eigener Wayland-Compositor (" + StageCtrl.waylandSocketName + ")"
-                                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 14; font.bold: true
+                                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 14; font.weight: Font.Medium
                             }
                             Text {
                                 Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap

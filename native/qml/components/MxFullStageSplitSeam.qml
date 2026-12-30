@@ -50,7 +50,7 @@ Item {
         anchors.centerIn: parent
         width: fsSeamRoot.isVert ? 20 : 32
         height: fsSeamRoot.isVert ? 32 : 20
-        radius: 10
+        radius: Math.min(height * 0.5, Design.radiusControl)
         color: unbondMa.containsMouse ? Design.danger : Design.surfaceElevated
         border.width: 1
         border.color: unbondMa.containsMouse ? Design.danger : Design.accent

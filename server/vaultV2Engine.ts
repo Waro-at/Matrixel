@@ -189,9 +189,14 @@ export function registerVaultV2Routes(app: Express): void {
         ? req.query.activeId.trim()
         : (storedActiveId || catalog[0]?.id || null);
       const tailBlocks = req.query.tailBlocks ? Number(req.query.tailBlocks) : undefined;
-      const activeConversation = requestedId && requestedId !== '__new__'
-        ? adapter.loadConversation(requestedId, tailBlocks ? { tailBlocks } : undefined)
-        : null;
+      let activeConversation: Record<string, unknown> | null = null;
+      if (requestedId && requestedId !== '__new__') {
+        try {
+          activeConversation = adapter.loadConversation(requestedId, tailBlocks ? { tailBlocks } : undefined);
+        } catch {
+          activeConversation = null;
+        }
+      }
 
       res.json({
         exists: catalog.length > 0 || storedActiveId !== null,

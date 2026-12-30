@@ -1,0 +1,38 @@
+{
+  "name": "Sternenglanz",
+  "events": {
+    "click": {
+      "wave": "sine",
+      "freqStart": 784,
+      "freqEnd": 1046,
+      "durationMs": 55,
+      "decay": 9,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.32,
+      "noiseMix": 0.0,
+      "amp": 0.26
+    },
+    "send": {
+      "wave": "sine",
+      "freqStart": 659,
+      "freqEnd": 1318,
+      "durationMs": 140,
+      "decay": 5.5,
+      "overtoneRatio": 1.5,
+      "overtoneMix": 0.36,
+      "noiseMix": 0.0,
+      "amp": 0.3
+    },
+    "preview": {
+      "wave": "sine",
+      "freqStart": 587,
+      "freqEnd": 1174,
+      "durationMs": 165,
+      "decay": 5.0,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.38,
+      "noiseMix": 0.0,
+      "amp": 0.33
+    }
+  }
+}

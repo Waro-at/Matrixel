@@ -3535,6 +3535,33 @@ export default function App() {
                   (typeof window !== 'undefined' && 'speechSynthesis' in window)
                 }
                 userProfile={userProfile}
+                chatUserName={activeConversation.chatUserName}
+                chatUserAvatar={activeConversation.chatUserAvatar}
+                onUpdateChatUserIdentity={(uName, uAvatar) => {
+                  const targetId = activeConversation.id;
+                  const now = Date.now();
+                  setConversations((prev) =>
+                    prev.map((c) =>
+                      c.id !== targetId
+                        ? c
+                        : {
+                            ...c,
+                            chatUserName: uName || undefined,
+                            chatUserAvatar: uAvatar || undefined,
+                            updatedAt: now,
+                            messages: c.messages.map((m) =>
+                              m.role === 'user' && (uName || uAvatar)
+                                ? {
+                                    ...m,
+                                    ...(uName ? { senderName: uName } : {}),
+                                    ...(uAvatar ? { senderAvatar: uAvatar } : {}),
+                                  }
+                                : m
+                            ),
+                          }
+                    )
+                  );
+                }}
                 scrollContainerRef={mainScrollRef}
                 onScrollToBottom={() => {
                   isNearBottomRef.current = true;

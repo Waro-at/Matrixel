@@ -20,7 +20,7 @@ Rectangle {
             anchors.fill: parent
             anchors.margins: 18
             spacing: 12
-            Text { Layout.alignment: Qt.AlignHCenter; text: "🔒 Matrixel App-Sperre"; color: Design.accent; font.pixelSize: 18; font.bold: true }
+            Text { Layout.alignment: Qt.AlignHCenter; text: "🔒 Matrixel App-Sperre"; color: Design.accent; font.pixelSize: 18; font.weight: Font.Medium }
             TextField {
                 id: pinInput
                 Layout.fillWidth: true

@@ -62,6 +62,65 @@ QString MxSettingsEngine::createOsUser(const QString& name, const QString& emoji
     return slug;
 }
 
+QVariantList MxSettingsEngine::availableAvatars() const {
+    const QStringList candidates = {
+        QDir::currentPath() + QStringLiteral("/native/share/system/avatars.default.json"),
+        QDir::homePath() + QStringLiteral("/Matrixel/native/share/system/avatars.default.json"),
+        QStringLiteral("/usr/share/matrixel/system/avatars.default.json")
+    };
+    for (const QString& p : candidates) {
+        QFile f(p);
+        if (f.open(QIODevice::ReadOnly)) {
+            const QVariantList arr = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("avatars")).toArray().toVariantList();
+            if (!arr.isEmpty()) return arr;
+        }
+    }
+    return {};
+}
+
+QString MxSettingsEngine::activeUserAvatar() const {
+    for (const QVariant& v : m_osUsers) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == m_activeUserId) {
+            const QString av = m.value(QStringLiteral("avatar")).toString().trimmed();
+            if (!av.isEmpty()) return av;
+            const QString em = m.value(QStringLiteral("emoji")).toString().trimmed();
+            for (const QVariant& item : availableAvatars()) {
+                const QVariantMap im = item.toMap();
+                if (im.value(QStringLiteral("emoji")).toString() == em) return im.value(QStringLiteral("path")).toString();
+            }
+        }
+    }
+    return m_vault ? m_vault->getSetting(QStringLiteral("user.activeAvatar"), QStringLiteral("/avatars/eule.png"))
+                   : QStringLiteral("/avatars/eule.png");
+}
+
+void MxSettingsEngine::setActiveUserAvatar(const QString& avatarPath) {
+    const QString clean = avatarPath.trimmed();
+    if (clean.isEmpty()) return;
+    QString matchedEmoji = activeUserIcon();
+    for (const QVariant& item : availableAvatars()) {
+        const QVariantMap im = item.toMap();
+        if (im.value(QStringLiteral("path")).toString() == clean) {
+            const QString em = im.value(QStringLiteral("emoji")).toString(); if (!em.isEmpty()) matchedEmoji = em;
+            break;
+        }
+    }
+    for (int i = 0; i < m_osUsers.size(); ++i) {
+        QVariantMap m = m_osUsers[i].toMap();
+        if (m.value(QStringLiteral("id")).toString() == m_activeUserId) {
+            m.insert(QStringLiteral("avatar"), clean);
+            m.insert(QStringLiteral("emoji"), matchedEmoji);
+            m_osUsers[i] = m;
+            break;
+        }
+    }
+    saveOsUsersToDisk();
+    if (m_vault) m_vault->setSetting(QStringLiteral("user.activeAvatar"), clean);
+    emit usersChanged();
+    emit settingsChanged();
+}
+
 void MxSettingsEngine::updateOsUser(const QString& userId, const QString& name, const QString& emoji, const QString& role) {
     for (int i = 0; i < m_osUsers.size(); ++i) {
         QVariantMap m = m_osUsers[i].toMap();
@@ -71,6 +130,10 @@ void MxSettingsEngine::updateOsUser(const QString& userId, const QString& name, 
         }
     }
     saveOsUsersToDisk();
+    if (m_vault && userId == m_activeUserId) {
+        m_vault->setSetting(QStringLiteral("user.activeLabel"), name.trimmed());
+        m_vault->setSetting(QStringLiteral("user.activeAvatar"), activeUserAvatar());
+    }
     emit usersChanged(); emit settingsChanged();
 }
 
@@ -376,10 +439,10 @@ QVariantList MxSettingsEngine::cockpitTelemetry() const {
 QVariantList MxSettingsEngine::orderedBranches() const {
     QVariantList b = {
         QVariantMap{{QStringLiteral("id"), QStringLiteral("intelligence")}, {QStringLiteral("hex"), QStringLiteral("0x06")}, {QStringLiteral("icon"), QStringLiteral("🧠")}, {QStringLiteral("title"), QStringLiteral("Mein KI-Team & Orchester")}, {QStringLiteral("sub"), QStringLiteral("8 Hauptberufe, Stimmbuch & Motoren")}, {QStringLiteral("keywords"), QStringLiteral("ki modell orchester ollama openrouter gemini openai claude mistral stimmbuch gpu comfyui")}},
-        QVariantMap{{QStringLiteral("id"), QStringLiteral("account")},      {QStringLiteral("hex"), QStringLiteral("0x01")}, {QStringLiteral("icon"), QStringLiteral("👤")}, {QStringLiteral("title"), QStringLiteral("Mein Konto, E2EE & PIN")},      {QStringLiteral("sub"), QStringLiteral("Identität, 2-Schlüssel-Tresor & Sperre")}, {QStringLiteral("keywords"), QStringLiteral("konto profil avatar pin passwort e2ee schluessel sperre")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("account")},      {QStringLiteral("hex"), QStringLiteral("0x01")}, {QStringLiteral("icon"), QStringLiteral("👤")}, {QStringLiteral("title"), QStringLiteral("Mein Konto, E2EE & PIN")},      {QStringLiteral("sub"), QStringLiteral("Identität, Persönlicher E2EE-Tresor & Sperre")}, {QStringLiteral("keywords"), QStringLiteral("konto profil avatar pin passwort e2ee schluessel sperre")}},
         QVariantMap{{QStringLiteral("id"), QStringLiteral("appearance")},   {QStringLiteral("hex"), QStringLiteral("0x02")}, {QStringLiteral("icon"), QStringLiteral("🎨")}, {QStringLiteral("title"), QStringLiteral("Aussehen & Design-Welten")}, {QStringLiteral("sub"), QStringLiteral("Licht, Welten, Lebenswelt & Zoom")},     {QStringLiteral("keywords"), QStringLiteral("design theme dunkel hell zoom lebenswelt klemmbaustein retro")}},
         QVariantMap{{QStringLiteral("id"), QStringLiteral("voice")},        {QStringLiteral("hex"), QStringLiteral("0x03")}, {QStringLiteral("icon"), QStringLiteral("🗣️")}, {QStringLiteral("title"), QStringLiteral("Sprache, Stimme & Charakter")}, {QStringLiteral("sub"), QStringLiteral("13 Sprachen, Piper TTS, Whisper & Prompt")}, {QStringLiteral("keywords"), QStringLiteral("sprache deutsch englisch stimme vorlesen piper whisper mikrofon denktiefe")}},
-        QVariantMap{{QStringLiteral("id"), QStringLiteral("users")},        {QStringLiteral("hex"), QStringLiteral("0x04")}, {QStringLiteral("icon"), QStringLiteral("👥")}, {QStringLiteral("title"), QStringLiteral("Benutzer & Linux-Räume")},      {QStringLiteral("sub"), QStringLiteral("Admin, Mitglied, Kind, Gast & 0700")},   {QStringLiteral("keywords"), QStringLiteral("benutzer familie gast kind chmod 0700 gemeinsam privat")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("users")},        {QStringLiteral("hex"), QStringLiteral("0x04")}, {QStringLiteral("icon"), QStringLiteral("👥")}, {QStringLiteral("title"), QStringLiteral("Benutzer & Konten")},      {QStringLiteral("sub"), QStringLiteral("Admin, Mitglied, Kind, Gast & 0700")},   {QStringLiteral("keywords"), QStringLiteral("benutzer familie gast kind chmod 0700 gemeinsam privat")}},
         QVariantMap{{QStringLiteral("id"), QStringLiteral("network")},      {QStringLiteral("hex"), QStringLiteral("0x05")}, {QStringLiteral("icon"), QStringLiteral("🌐")}, {QStringLiteral("title"), QStringLiteral("Verbindungen, Pi & Tailscale")}, {QStringLiteral("sub"), QStringLiteral("1-TB-Pi, Kopplungscode, SSH & WoL")},     {QStringLiteral("keywords"), QStringLiteral("raspberry pi tailscale sync kopplung ssh wake on lan wol supabase")}},
         QVariantMap{{QStringLiteral("id"), QStringLiteral("storage")},      {QStringLiteral("hex"), QStringLiteral("0x07")}, {QStringLiteral("icon"), QStringLiteral("📁")}, {QStringLiteral("title"), QStringLiteral("Speicher, Mounts & KI-Schloss")}, {QStringLiteral("sub"), QStringLiteral("Zimmer-Schlösser, USB & Über-Gedächtnis")}, {QStringLiteral("keywords"), QStringLiteral("speicher mount usb ki schloss zero trust gedaechtnis wissenskarten")}},
         QVariantMap{{QStringLiteral("id"), QStringLiteral("system")},       {QStringLiteral("hex"), QStringLiteral("0x08")}, {QStringLiteral("icon"), QStringLiteral("🛡️")}, {QStringLiteral("title"), QStringLiteral("System, Airbag & Linux-Umzug")}, {QStringLiteral("sub"), QStringLiteral("Hardware, Notfall-Reset, Backup & Power")}, {QStringLiteral("keywords"), QStringLiteral("system hardware gpu cpu ram airbag backup umzug tar openssl neustart")}},

@@ -13,6 +13,7 @@ MxPopover {
     function ic(k, fb) { void(Design.iconRevision); return Design.icon(k, fb || ""); }
 
     readonly property var osPrograms: [
+        { appType: "heimat",     icon: "🏠",                     title: "Heimat-Gefährte",      sub: "Freies Plaudern mit Augen & Stimme (0 € lokal)" },
         { appType: "files",      icon: ic("os.folderNew", "📁"), title: "Dateimanager",        sub: "Heimat, Split-View & Vorschau" },
         { appType: "calendar",   icon: "📅",                     title: "Kalender",             sub: "Haushalt, Privat & AT-Feiertage" },
         { appType: "easel",      icon: ic("os.atelier", "🎨"),   title: "Bild-Atelier",         sub: "Leinwand, Leuchttisch & KI-Malerei" },
@@ -43,7 +44,7 @@ MxPopover {
             color: Design.textMuted
             font.family: Design.fontSans
             font.pixelSize: 10
-            font.bold: true
+            font.weight: Font.Medium
             font.letterSpacing: 0.6
         }
 
@@ -77,7 +78,7 @@ MxPopover {
                             color: Design.textPrimary
                             font.family: Design.fontSans
                             font.pixelSize: 12
-                            font.bold: true
+                            font.weight: Font.Medium
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }

@@ -30,7 +30,7 @@ Item {
                 text: "🔔 " + I18n.t("os.alarm.ringing", "Matrixel-Alarm aktiv") + ": " + OsTools.timerLabel
                 color: Design.textPrimary
                 font.pixelSize: 14
-                font.bold: true
+                font.weight: Font.Medium
                 Layout.fillWidth: true
             }
             MxButton {
@@ -54,7 +54,7 @@ Item {
         anchors.rightMargin: 16
         width: 310
         height: 48
-        radius: 24
+        radius: Math.min(24, Design.radiusPanel)
         color: Design.glassBg
         border.color: Design.accent
         border.width: 1
@@ -68,7 +68,7 @@ Item {
                 text: "🔍 Sofa-Zoom " + Math.round(OsTools.magnifierScale * 100) + "%"
                 color: Design.textPrimary
                 font.pixelSize: 12
-                font.bold: true
+                font.weight: Font.Medium
                 Layout.fillWidth: true
             }
             MxButton {
@@ -109,7 +109,7 @@ Item {
                     text: "🔐 Matrixel-OS gesperrt"
                     color: Design.textPrimary
                     font.pixelSize: 20
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
                 Text {
                     Layout.alignment: Qt.AlignHCenter

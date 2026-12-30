@@ -10,6 +10,10 @@ ScrollView {
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical.policy: ScrollBar.AsNeeded
     property bool showXray: false
+    property bool editingProfile: false
+    property string profileDraft: ""
+    property int editingBlockIdx: -1
+    property string blockDraft: "" 
 
     ColumnLayout {
         width: Math.max(200, convRoot.availableWidth - 14)
@@ -33,7 +37,7 @@ ScrollView {
                         text: MemoryEngine.cacheTimerLabel
                         color: MemoryEngine.cacheWarm ? "#22c55e" : Design.textMuted
                         font.pixelSize: 12
-                        font.bold: true
+                        font.weight: Font.Medium
                     }
                     MxBadge {
                         text: "-" + MemoryEngine.savedPercent + " % Token gespart"
@@ -77,7 +81,7 @@ ScrollView {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 1
-                                    Text { text: modelData.val; color: Design.textPrimary; font.pixelSize: 12; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: modelData.val; color: Design.textPrimary; font.pixelSize: 12; font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
                                     Text { text: modelData.sub; color: Design.textMuted; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }
                                 }
                             }
@@ -100,7 +104,7 @@ ScrollView {
                         text: "🎻 Pfleger: " + MemoryEngine.caretakerModelLabel
                         color: Design.accent
                         font.pixelSize: 10
-                        font.bold: true
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                         Layout.maximumWidth: 220
                     }
@@ -109,12 +113,12 @@ ScrollView {
                 Rectangle {
                     Layout.fillWidth: true
                     height: 7
-                    radius: 4
+                    radius: Math.min(height * 0.5, Design.radiusTrack)
                     color: Design.surfaceAlt
                     Rectangle {
                         width: parent.width * Math.max(0.04, Math.min(1.0, (100 - MemoryEngine.savedPercent) / 100.0))
                         height: parent.height
-                        radius: 4
+                        radius: Math.min(height * 0.5, Design.radiusTrack)
                         color: "#22c55e"
                     }
                 }
@@ -129,7 +133,7 @@ ScrollView {
             ColumnLayout {
                 width: parent.width
                 spacing: 6
-                Text { text: "🔬 Live-Prompt-Röntgen (exakte Token-Schichten)"; color: Design.accent; font.pixelSize: 12; font.bold: true }
+                Text { text: "🔬 Live-Prompt-Röntgen (exakte Token-Schichten)"; color: Design.accent; font.pixelSize: 12; font.weight: Font.Medium }
                 Text {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
@@ -154,7 +158,7 @@ ScrollView {
                 width: parent.width
                 spacing: 8
 
-                Text { text: "⚙️ Kurzzeit-Fenster, Thermik & Medien-Diät"; color: Design.textPrimary; font.pixelSize: 12; font.bold: true }
+                Text { text: "⚙️ Kurzzeit-Fenster, Thermik & Medien-Diät"; color: Design.textPrimary; font.pixelSize: 12; font.weight: Font.Medium }
 
                 GridLayout {
                     Layout.fillWidth: true
@@ -262,7 +266,7 @@ ScrollView {
                             color: Design.textPrimary
                             font.family: Design.fontSans
                             font.pixelSize: 11
-                            font.weight: Font.Bold
+                            font.weight: Font.DemiBold
                             wrapMode: Text.WordWrap
                         }
 
@@ -273,7 +277,7 @@ ScrollView {
                             color: Design.isLightMode ? "#D83B01" : "#FF8A00"
                             font.family: Design.fontSans
                             font.pixelSize: 11
-                            font.weight: Font.Black
+                            font.weight: Font.DemiBold
                             wrapMode: Text.WordWrap
                         }
 
@@ -343,19 +347,44 @@ ScrollView {
 
         // 3. BEZIEHUNGS- & STIL-PROFIL DES AKTUELLEN CHATS
         MxCard {
-            visible: MemoryEngine.relationshipProfile.length > 0
             Layout.fillWidth: true
             padding: 10
             ColumnLayout {
                 width: parent.width
-                spacing: 4
-                Text { text: "🧭 Beziehungs- & Stil-Profil (Ebene 2)"; color: Design.accent; font.pixelSize: 11; font.bold: true }
-                Text {
+                spacing: 6
+                RowLayout {
                     Layout.fillWidth: true
-                    text: MemoryEngine.relationshipProfile
+                    Text { Layout.fillWidth: true; text: "🧭 Beziehungs- & Stil-Profil (Ebene 2)"; color: Design.accent; font.pixelSize: 11; font.weight: Font.Medium }
+                    MxButton {
+                        compact: true
+                        iconText: convRoot.editingProfile ? "💾" : "✏️"
+                        text: convRoot.editingProfile ? "Speichern" : "Bearbeiten"
+                        onClicked: {
+                            if (convRoot.editingProfile) {
+                                MemoryEngine.relationshipProfile = convRoot.profileDraft;
+                                convRoot.editingProfile = false;
+                            } else {
+                                convRoot.profileDraft = MemoryEngine.relationshipProfile;
+                                convRoot.editingProfile = true;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    visible: !convRoot.editingProfile
+                    Layout.fillWidth: true
+                    text: MemoryEngine.relationshipProfile.length > 0 ? MemoryEngine.relationshipProfile : "Noch kein spezifisches Gesprächs-Profil hinterlegt."
                     color: Design.textSecondary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
+                }
+                MxTextArea {
+                    visible: convRoot.editingProfile
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 90
+                    submitOnEnter: false
+                    text: convRoot.profileDraft
+                    onTextChanged: if (text !== convRoot.profileDraft) convRoot.profileDraft = text
                 }
             }
         }
@@ -376,7 +405,7 @@ ScrollView {
                         text: "🧱 Verdichten der verdichteten Blöcke (Epochen-Bündelung)"
                         color: Design.textPrimary
                         font.pixelSize: 12
-                        font.bold: true
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                     MxCheckBox {
@@ -386,15 +415,25 @@ ScrollView {
                     }
                 }
 
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: Design.textMuted
+                    font.pixelSize: 11
+                    text: "Aktuell im SQLite-Tresor: " + MemoryEngine.compressedBlockCount + " Blöcke gesamt ("
+                        + MemoryEngine.singleBlockCount + " Einzel-Block/Blöcke · "
+                        + MemoryEngine.epochBlockCount + " Sammel-Epoche(n)) · Station: " + MemoryEngine.caretakerModelLabel
+                }
+
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
-                    Text { text: "Max. Einzel-Blöcke:"; color: Design.textSecondary; font.pixelSize: 11; Layout.preferredWidth: 135 }
+                    Text { text: "Max. Blöcke gesamt:"; color: Design.textSecondary; font.pixelSize: 11; Layout.preferredWidth: 135 }
                     MxSlider {
                         Layout.fillWidth: true
-                        from: 4; to: 30; stepSize: 1
+                        from: 2; to: 24; stepSize: 1
                         value: MemoryEngine.maxSummaryBlocks
-                        onMoved: function(val) { MemoryEngine.maxSummaryBlocks = Math.round(val) }
+                        onMoved: MemoryEngine.maxSummaryBlocks = Math.round(value)
                     }
                     MxBadge { text: "ab " + MemoryEngine.maxSummaryBlocks + " Blöcken" }
                 }
@@ -407,7 +446,7 @@ ScrollView {
                         Layout.fillWidth: true
                         from: 2; to: 8; stepSize: 1
                         value: MemoryEngine.superCompressBatch
-                        onMoved: function(val) { MemoryEngine.superCompressBatch = Math.round(val) }
+                        onMoved: MemoryEngine.superCompressBatch = Math.round(value)
                     }
                     MxBadge { text: MemoryEngine.superCompressBatch + " Alt-Blöcke → 1" }
                 }
@@ -418,21 +457,30 @@ ScrollView {
                     MxButton {
                         compact: true
                         primary: MemoryEngine.compressedBlockCount >= MemoryEngine.maxSummaryBlocks
-                        enabled: MemoryEngine.compressedBlockCount >= 2
-                        iconText: "🧱"
-                        text: "Älteste " + Math.min(MemoryEngine.superCompressBatch, Math.max(2, MemoryEngine.compressedBlockCount)) + " Blöcke jetzt zu 1 Epoche verdichten"
-                        tooltip: "Fasst die ältesten bereits komprimierten Blöcke platzsparend zu einem Sammel-Epochenblock zusammen"
+                        enabled: !MemoryEngine.busy && MemoryEngine.compressedBlockCount >= 2
+                        iconText: MemoryEngine.busy ? "⏳" : "🧱"
+                        text: "Älteste " + Math.min(MemoryEngine.superCompressBatch, Math.max(2, MemoryEngine.compressedBlockCount)) + " Blöcke zu 1 Kapitel-Epoche verschmelzen"
+                        tooltipText: "Verschmilzt die ältesten Kapitel-Blöcke semantisch mit dem Ebene-2-Modell (st.mem.ebene2)"
                         onClicked: MemoryEngine.superCompressBlocksNow()
+                    }
+                    MxButton {
+                        compact: true
+                        variant: "secondary"
+                        enabled: !MemoryEngine.busy && MemoryEngine.compressedBlockCount >= 1
+                        iconText: MemoryEngine.busy ? "⏳" : "✨"
+                        text: "Kapitel-Inhaltsverzeichnis mit KI neu aufbauen"
+                        tooltipText: "Ersetzt alte Roh-Schnipsel in bestehenden Blöcken durch ein echtes semantisches Kapitel-Inhaltsverzeichnis (st.mem.ebene2)"
+                        onClicked: MemoryEngine.rebuildChapterIndexWithAi()
                     }
                 }
             }
         }
 
-                Text {
-            text: "🧱 Komprimierte Gedächtnis-Blöcke (" + MemoryEngine.compressedBlockCount + ")"
+        Text {
+            text: "📖 Semantisches Kapitel-Inhaltsverzeichnis (" + MemoryEngine.compressedBlockCount + " Blöcke)"
             color: Design.textPrimary
             font.pixelSize: 12
-            font.bold: true
+            font.weight: Font.Medium
         }
 
         Repeater {
@@ -456,11 +504,27 @@ ScrollView {
                             tooltipText: "Springt im echten Chatverlauf direkt zu den Original-Nachrichten dieses Gedächtnis-Blocks"
                             onClicked: {
                                 var targetIdx = Math.max(0, (modelData.fromIndex || 1) - 1);
+                                StageCtrl.chatSheetCollapsed = false;
                                 AiEngine.requestJumpToMessage(targetIdx);
                                 StageCtrl.showOsToast("📖 Gesprungen zu Original-Nachricht #" + (targetIdx + 1));
                             }
                         }
                         Item { Layout.fillWidth: true }
+                        MxButton {
+                            compact: true
+                            primary: convRoot.editingBlockIdx === index
+                            iconText: convRoot.editingBlockIdx === index ? "💾" : "✏️"
+                            tooltipText: convRoot.editingBlockIdx === index ? "Änderung am Block speichern" : "Zusammenfassung dieses Blocks bearbeiten"
+                            onClicked: {
+                                if (convRoot.editingBlockIdx === index) {
+                                    MemoryEngine.updateSummaryBlock(index, convRoot.blockDraft);
+                                    convRoot.editingBlockIdx = -1;
+                                } else {
+                                    convRoot.blockDraft = modelData.summary || "";
+                                    convRoot.editingBlockIdx = index;
+                                }
+                            }
+                        }
                         MxButton {
                             compact: true
                             iconText: "📌"
@@ -477,11 +541,21 @@ ScrollView {
                     }
 
                     Text {
+                        visible: convRoot.editingBlockIdx !== index
                         Layout.fillWidth: true
                         text: modelData.summary || ""
                         color: Design.textPrimary
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
+                    }
+
+                    MxTextArea {
+                        visible: convRoot.editingBlockIdx === index
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 95
+                        submitOnEnter: false
+                        text: convRoot.blockDraft
+                        onTextChanged: if (text !== convRoot.blockDraft) convRoot.blockDraft = text
                     }
                 }
             }

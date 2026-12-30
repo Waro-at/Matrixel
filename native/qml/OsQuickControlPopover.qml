@@ -40,7 +40,7 @@ Rectangle {
                     color: Design.textPrimary
                     font.family: Design.fontSans
                     font.pixelSize: 13
-                    font.bold: true
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }
@@ -48,7 +48,7 @@ Rectangle {
             }
 
             // 1) 1-Klick Profil-Umschalter (Walter / Romana / Kind / Gast)
-            Text { text: "Aktives Haus-Profil"; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 10; font.bold: true }
+            Text { text: "Aktives Haus-Profil"; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 10; font.weight: Font.Medium }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 6
@@ -74,7 +74,7 @@ Rectangle {
             }
 
             // 2) Lebenswelten-Schnellwahl
-            Text { text: "OS-Lebenswelt"; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 10; font.bold: true }
+            Text { text: "OS-Lebenswelt"; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 10; font.weight: Font.Medium }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 6

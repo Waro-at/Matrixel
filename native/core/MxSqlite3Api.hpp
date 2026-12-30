@@ -15,6 +15,12 @@ enum class SqlColType : int {
     Null    = 5
 };
 
+enum class SqlStepStatus : int {
+    Row   = 0,
+    Done  = 1,
+    Error = 2
+};
+
 class MxSqlStmt;
 
 class MxSqlDb {
@@ -75,8 +81,10 @@ public:
     bool bindInt64(int idx, int64_t val);
     bool bindDouble(int idx, double val);
     bool bindText(int idx, std::string_view val);
+    bool bindBlob(int idx, const void* data, int byteLen);
     bool bindNull(int idx);
 
+    SqlStepStatus stepStatus();
     bool stepRow();
     bool stepDone();
 
@@ -88,6 +96,7 @@ public:
     int64_t colInt64(int col) const;
     double colDouble(int col) const;
     std::string colText(int col) const;
+    std::vector<uint8_t> colBlob(int col) const;
 
 private:
     MxSqlDb* m_owner = nullptr;

@@ -51,6 +51,18 @@ export abstract class MxMessage {
     this.updatedAtMs = nowMs;
   }
 
+  public static safeParseJsonRecord(raw: string | null | undefined): Record<string, unknown> {
+    if (!raw || typeof raw !== 'string') return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
   public abstract toChatMessage(displayMsgIndex?: number): ChatMessage;
 }
 
@@ -94,10 +106,8 @@ export class MxUserMessage extends MxMessage {
   }
 
   public toChatMessage(displayMsgIndex?: number): ChatMessage {
-    const extra = this.metaJson ? (JSON.parse(this.metaJson) as Record<string, unknown>) : {};
-    const att = this.attachmentsJson
-      ? (JSON.parse(this.attachmentsJson) as Record<string, unknown>)
-      : {};
+    const extra = MxMessage.safeParseJsonRecord(this.metaJson);
+    const att = MxMessage.safeParseJsonRecord(this.attachmentsJson);
     return {
       ...extra,
       ...att,
@@ -182,10 +192,8 @@ export class MxAiMessage extends MxMessage {
   }
 
   public toChatMessage(displayMsgIndex?: number): ChatMessage {
-    const extra = this.metaJson ? (JSON.parse(this.metaJson) as Record<string, unknown>) : {};
-    const att = this.attachmentsJson
-      ? (JSON.parse(this.attachmentsJson) as Record<string, unknown>)
-      : {};
+    const extra = MxMessage.safeParseJsonRecord(this.metaJson);
+    const att = MxMessage.safeParseJsonRecord(this.attachmentsJson);
     return {
       ...extra,
       ...att,

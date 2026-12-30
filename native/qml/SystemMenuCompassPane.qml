@@ -18,7 +18,7 @@ MxCard {
             color: Design.textPrimary
             font.family: Design.fontSans
             font.pixelSize: 13
-            font.bold: true
+            font.weight: Font.Medium
         }
 
         Rectangle {
@@ -49,7 +49,7 @@ MxCard {
                         color: Design.accent
                         font.family: Design.fontMono
                         font.pixelSize: 10
-                        font.bold: true
+                        font.weight: Font.Medium
                     }
                 }
 
@@ -75,13 +75,13 @@ MxCard {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             height: 6
-                            radius: 3
+                            radius: Math.min(3, Design.radiusTrack)
                             color: Design.withAlpha(Design.border, 0.85)
 
                             Rectangle {
                                 width: Math.round(parent.width * slimVolSlider.ratio)
                                 height: parent.height
-                                radius: 3
+                                radius: Math.min(3, Design.radiusTrack)
                                 color: Cockpit.audioMuted ? Design.textMuted : Design.accent
                             }
                         }
@@ -89,7 +89,7 @@ MxCard {
                         Rectangle {
                             width: 12
                             height: 12
-                            radius: 6
+                            radius: Math.min(6, Design.radiusTrack)
                             x: Math.round((slimVolSlider.width - width) * slimVolSlider.ratio)
                             anchors.verticalCenter: parent.verticalCenter
                             color: Cockpit.audioMuted ? Design.textMuted : Design.accent
@@ -121,7 +121,7 @@ MxCard {
             color: Design.textMuted
             font.family: Design.fontSans
             font.pixelSize: 11
-            font.bold: true
+            font.weight: Font.Medium
         }
 
         ListView {
@@ -150,7 +150,7 @@ MxCard {
                         color: Design.textPrimary
                         font.family: Design.fontSans
                         font.pixelSize: 11
-                        font.bold: true
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -177,7 +177,7 @@ MxCard {
             color: Design.textMuted
             font.family: Design.fontSans
             font.pixelSize: 11
-            font.bold: true
+            font.weight: Font.Medium
         }
 
         Repeater {

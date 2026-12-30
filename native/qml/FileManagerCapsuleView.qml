@@ -135,7 +135,7 @@ Rectangle {
             visible: fmRoot.isPartnerPicker
             Layout.fillWidth: true
             implicitHeight: 34
-            radius: Design.radiusSm
+            radius: Design.radiusTable
             color: Design.withAlpha(Design.accent, 0.16)
             border.width: 1
             border.color: Design.accent
@@ -148,7 +148,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: "📎 Partner-Auswahl: Datei anklicken oder übergeben"
                     color: Design.textPrimary
-                    font.pixelSize: 11; font.bold: true
+                    font.pixelSize: 11; font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
                 MxButton {
@@ -302,12 +302,12 @@ Rectangle {
                 spacing: 3
                 interactive: contentHeight > height
                 model: fmRoot.entries
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: MxScrollBar { policy: ScrollBar.AsNeeded }
 
                 delegate: Rectangle {
                     width: dirList.width - 6
                     height: 32
-                    radius: Design.radiusSm
+                    radius: Design.radiusTable
                     color: fmRoot.selectedIndex === index
                         ? Design.withAlpha(Design.accent, 0.16)
                         : (rowMa.containsMouse ? Design.surfaceAlt : "transparent")
@@ -325,7 +325,7 @@ Rectangle {
                             text: modelData.name
                             color: modelData.isDir ? Design.accent : Design.textPrimary
                             font.pixelSize: 12
-                            font.bold: modelData.isDir
+                            font.weight: (modelData.isDir) ? Font.Medium : Font.Normal
                             elide: Text.ElideMiddle
                         }
                         Text {
@@ -373,7 +373,7 @@ Rectangle {
                 cellHeight: 104
                 interactive: contentHeight > height
                 model: fmRoot.entries
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: MxScrollBar { policy: ScrollBar.AsNeeded }
 
                 delegate: Item {
                     width: tileGrid.cellWidth
@@ -382,7 +382,7 @@ Rectangle {
                     Rectangle {
                         anchors.fill: parent
                         anchors.margins: 4
-                        radius: Design.radiusSm
+                        radius: Design.radiusTable
                         color: fmRoot.selectedIndex === index
                             ? Design.withAlpha(Design.accent, 0.16)
                             : (tileMa.containsMouse ? Design.surfaceAlt : Design.surfaceElevated)
@@ -421,7 +421,7 @@ Rectangle {
                                 text: modelData.name
                                 color: Design.textPrimary
                                 font.pixelSize: 11
-                                font.bold: modelData.isDir
+                                font.weight: (modelData.isDir) ? Font.Medium : Font.Normal
                                 elide: Text.ElideMiddle
                             }
                         }
@@ -451,7 +451,7 @@ Rectangle {
                 cellHeight: 28
                 interactive: contentHeight > height
                 model: fmRoot.entries
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: MxScrollBar { policy: ScrollBar.AsNeeded }
 
                 delegate: Item {
                     width: compactGrid.cellWidth
@@ -460,7 +460,7 @@ Rectangle {
                     Rectangle {
                         anchors.fill: parent
                         anchors.margins: 2
-                        radius: Design.radiusSm
+                        radius: Design.radiusTable
                         color: fmRoot.selectedIndex === index
                             ? Design.withAlpha(Design.accent, 0.16)
                             : (cmpMa.containsMouse ? Design.surfaceAlt : "transparent")
@@ -579,29 +579,9 @@ Rectangle {
         }
     }
 
-    MxPopover {
+    MxNewFolderPopover {
         id: newFolderPop
-        preferredWidth: 260
-        ColumnLayout {
-            width: parent.width
-            spacing: 8
-            Text { text: "📁 Neuen Ordner anlegen"; color: Design.textPrimary; font.pixelSize: 12; font.bold: true }
-            MxInput {
-                id: nfInput
-                Layout.fillWidth: true
-                placeholderText: "Ordnername..."
-                onAccepted: {
-                    if (text.trim().length > 0 && FileMgr.createSubfolder(fmRoot.currentDir, text.trim())) {
-                        text = "";
-                        newFolderPop.close();
-                        fmRoot.reloadDir(fmRoot.currentDir);
-                    }
-                }
-            }
-            MxButton {
-                compact: true; primary: true; text: "Anlegen"
-                onClicked: nfInput.accepted()
-            }
-        }
+        targetDir: fmRoot.currentDir
+        onFolderCreated: function(dirPath) { fmRoot.reloadDir(dirPath); }
     }
 }

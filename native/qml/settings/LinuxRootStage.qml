@@ -35,7 +35,7 @@ ColumnLayout {
                     color: Design.textPrimary
                     font.family: Design.fontSans
                     font.pixelSize: 14
-                    font.bold: true
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
                 }
 
@@ -113,7 +113,7 @@ ColumnLayout {
                 color: Design.textPrimary
                 font.family: Design.fontSans
                 font.pixelSize: 13
-                font.bold: true
+                font.weight: Font.Medium
             }
 
             Repeater {
@@ -141,7 +141,7 @@ ColumnLayout {
                                 color: Design.textPrimary
                                 font.family: Design.fontSans
                                 font.pixelSize: 12
-                                font.bold: true
+                                font.weight: Font.Medium
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -186,7 +186,7 @@ ColumnLayout {
                 color: Design.textPrimary
                 font.family: Design.fontSans
                 font.pixelSize: 13
-                font.bold: true
+                font.weight: Font.Medium
             }
 
             Repeater {

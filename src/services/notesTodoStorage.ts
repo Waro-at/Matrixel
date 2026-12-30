@@ -4,6 +4,7 @@ import {
   type BoardActionReceiptPayload,
 } from './notes/NotesBoardActionReceiptBus';
 import { defaultOsZustandsClient } from '../core/os/storage/OsZustandsClient';
+import { defaultAndroidCoreVaultClient } from './MxAndroidCoreVaultClient';
 import { baueAktivenNotesTodoPromptBlock, type NotesTodoPromptBuildOptions } from './notesTodoPromptIndex';
 export type { NotesTodoPromptBuildOptions };
 
@@ -427,6 +428,9 @@ function persistiereBoardZustandAufOs(
     state,
     state.updatedAt || Date.now()
   );
+  if (!sendeRemoteApplyEvent && defaultAndroidCoreVaultClient.istAktiv()) {
+    void defaultAndroidCoreVaultClient.schreibeBoard(state);
+  }
   schreibeSchlankenBootSpiegel(state);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: state.categories }));

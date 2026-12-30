@@ -109,7 +109,7 @@ export class KiStimmbuchWerkzeuge {
     const wr = (quelle.webRecherche ?? {}) as Partial<KiWebRechercheKonfig>;
     const wa = (quelle.werkzeugAgent ?? {}) as Partial<KiWerkzeugAgentKonfig>;
     const rundenStufen = Array.isArray(wa.rundenStufen)
-      ? wa.rundenStufen.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 1 && n <= 40).map((n) => Math.round(n))
+      ? wa.rundenStufen.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 1 && n <= 100).map((n) => Math.round(n))
       : basis.werkzeugAgent.rundenStufen;
     const terminalTimeoutStufenSek = Array.isArray(wa.terminalTimeoutStufenSek)
       ? wa.terminalTimeoutStufenSek.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 30 && n <= 1800).map((n) => Math.round(n))
@@ -158,9 +158,9 @@ export class KiStimmbuchWerkzeuge {
         suchZusammenfassungsPrompt: textOderFallback(wr.suchZusammenfassungsPrompt, basis.webRecherche.suchZusammenfassungsPrompt, 12),
       },
       werkzeugAgent: {
-        standardMaxRunden: Math.round(zahlImBereich(wa.standardMaxRunden, basis.werkzeugAgent.standardMaxRunden, 3, 40)),
-        maxErlaubteRunden: Math.round(zahlImBereich(wa.maxErlaubteRunden, basis.werkzeugAgent.maxErlaubteRunden, 5, 40)),
-        ohneAutopilotMaxRunden: Math.round(zahlImBereich(wa.ohneAutopilotMaxRunden, basis.werkzeugAgent.ohneAutopilotMaxRunden, 3, 25)),
+        standardMaxRunden: Math.round(zahlImBereich(wa.standardMaxRunden, basis.werkzeugAgent.standardMaxRunden, 3, 100)),
+        maxErlaubteRunden: Math.round(zahlImBereich(wa.maxErlaubteRunden, basis.werkzeugAgent.maxErlaubteRunden, 5, 100)),
+        ohneAutopilotMaxRunden: Math.round(zahlImBereich(wa.ohneAutopilotMaxRunden, basis.werkzeugAgent.ohneAutopilotMaxRunden, 3, 60)),
         rundenStufen: rundenStufen.length > 0 ? rundenStufen : basis.werkzeugAgent.rundenStufen,
         standardTerminalTimeoutSek: Math.round(zahlImBereich(wa.standardTerminalTimeoutSek, basis.werkzeugAgent.standardTerminalTimeoutSek, 30, 1800)),
         maxTerminalTimeoutSek: Math.round(zahlImBereich(wa.maxTerminalTimeoutSek, basis.werkzeugAgent.maxTerminalTimeoutSek, 60, 1800)),

@@ -142,24 +142,11 @@ WaylandCompositor {
                     readonly property int arenaX: (!sidebarDockedRight && showChatSidebar) ? (activeSidebarW + sidebarSplitterW) : 0
                     readonly property int arenaWidth: Math.max(360, width - activeSidebarW - sidebarSplitterW)
 
-                    Rectangle {
+                    MxCinemaBackdrop {
                         id: stageAtmoRect
+                        objectName: "mxStageCinemaBackdrop"
                         anchors.fill: parent
                         z: -10
-                        readonly property var wpStops: {
-                            const list = Design.currentWallpapers || [];
-                            const cur = Design.activeWallpaperPreset;
-                            for (let i = 0; i < list.length; ++i) {
-                                if (list[i].id === cur) return [list[i].c0, list[i].c1, list[i].c2];
-                            }
-                            return list.length > 0 ? [list[0].c0, list[0].c1, list[0].c2] : [Design.bg, Design.surface, Design.bg];
-                        }
-                        gradient: Gradient {
-                            orientation: Gradient.Vertical
-                            GradientStop { position: 0.0; color: stageAtmoRect.wpStops[0] }
-                            GradientStop { position: 0.52; color: stageAtmoRect.wpStops[1] }
-                            GradientStop { position: 1.0; color: stageAtmoRect.wpStops[2] }
-                        }
                     }
 
                     // 1) CHATMENÜ-FENSTER (Links oder Rechts andockbar + schwebende Pille + MxSchiebeGriff)
@@ -334,6 +321,7 @@ WaylandCompositor {
                             SofaChatRolloOverlay {
                                 id: centralSofaRollo
                                 anchors.fill: parent
+                                backdropBlurSource: stageAtmoRect
                                 contextTitle: DesktopGrid.activeFullStageId === "" ? "Matrixel-Schreibtisch" : DesktopGrid.activeFullStageTitle
                                 onOpenModelSelectorRequested: topHeaderBar.openPrimaryModelPopup()
                                 onOpenFilePickerRequested: DesktopGrid.requestPartnerFilePicker("chat", "Chat-Zentrale", "")
@@ -406,14 +394,14 @@ WaylandCompositor {
                         anchors.top: parent.top; anchors.topMargin: 8
                         anchors.left: parent.left; anchors.leftMargin: 12
                         z: 920
-                        height: 28; width: zenRetTxt.implicitWidth + 20; radius: 14
+                        height: 28; width: zenRetTxt.implicitWidth + 20; radius: Math.min(14, Design.radiusChip)
                         color: "#CC181C24"; border.color: "#F59E0B"; border.width: 1
                         opacity: zenRetHover.containsMouse ? 1.0 : 0.55
                         Behavior on opacity { NumberAnimation { duration: 140 } }
                         Text {
                             id: zenRetTxt; anchors.centerIn: parent
                             text: "⛶ Leisten einblenden (F11)"
-                            color: "#FEF3C7"; font.pixelSize: 11; font.bold: true
+                            color: "#FEF3C7"; font.pixelSize: 11; font.weight: Font.Medium
                         }
                         MouseArea {
                             id: zenRetHover; anchors.fill: parent
@@ -425,11 +413,11 @@ WaylandCompositor {
                     Rectangle {
                         visible: OsTools.magnifierActive
                         anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 14
-                        z: 860; width: 230; height: 40; radius: 20
+                        z: 860; width: 230; height: 40; radius: Math.min(20, Design.radiusPanel)
                         color: Design.surface; border.color: Design.accent
                         RowLayout {
                             anchors.fill: parent; anchors.margins: 8
-                            Text { text: "🔍 Zoom " + Math.round(SettingsEngine.uiScale * 100) + "%"; color: Design.accent; font.pixelSize: 12; font.bold: true }
+                            Text { text: "🔍 Zoom " + Math.round(SettingsEngine.uiScale * 100) + "%"; color: Design.accent; font.pixelSize: 12; font.weight: Font.Medium }
                             MxButton { compact: true; text: "−"; onClicked: SettingsEngine.uiScale = Math.max(0.85, SettingsEngine.uiScale - 0.1) }
                             MxButton { compact: true; text: "+"; onClicked: SettingsEngine.uiScale = Math.min(1.6, SettingsEngine.uiScale + 0.1) }
                             MxIconButton { iconText: "✕"; tooltipText: "Lupe schließen"; onClicked: OsTools.magnifierActive = false }
@@ -441,12 +429,12 @@ WaylandCompositor {
                         z: 9900
                         anchors.top: parent.top; anchors.topMargin: 12
                         anchors.horizontalCenter: parent.horizontalCenter
-                        height: 34; width: toastLbl.implicitWidth + 28; radius: 17
+                        height: 34; width: toastLbl.implicitWidth + 28; radius: Math.min(17, Design.radiusPanel)
                         color: Design.cardBg; border.color: Design.accent; border.width: 1
                         Text {
                             id: toastLbl; anchors.centerIn: parent
                             text: StageCtrl.osToastMessage
-                            color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true
+                            color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Medium
                         }
                     }
                     }
@@ -553,14 +541,14 @@ WaylandCompositor {
                 z: 9800
                 x: root.width - width - 10
                 y: 10
-                height: 30; width: zenExitRow.implicitWidth + 20; radius: 15
+                height: 30; width: zenExitRow.implicitWidth + 20; radius: Math.min(15, Design.radiusChip)
                 color: Design.cardBg
                 opacity: zenExitMa.containsMouse ? 0.98 : 0.72
                 border.width: 1; border.color: Design.accent
                 RowLayout {
                     id: zenExitRow; anchors.centerIn: parent; spacing: 6
                     MxVectorIcon { width: 13; height: 13; shape: "zenCollapse"; strokeColor: Design.accent }
-                    Text { text: "Leisten einblenden (F11)"; font.pixelSize: 11; font.bold: true; color: Design.textPrimary }
+                    Text { text: "Leisten einblenden (F11)"; font.pixelSize: 11; font.weight: Font.Medium; color: Design.textPrimary }
                 }
                 MouseArea {
                     id: zenExitMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor

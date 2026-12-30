@@ -89,7 +89,7 @@ Rectangle {
                     text: pickerOverlay.saveMode
                           ? "💾 Bild speichern unter (Ordner & Dateiname frei wählbar)"
                           : "📁 Matrixel Datei- & Bildwähler (0 GTK-Fenster · prüft 🔒 KI-Schloss)"
-                    color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 14; font.bold: true; Layout.fillWidth: true
+                    color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 14; font.weight: Font.Medium; Layout.fillWidth: true
                 }
                 MxButton { compact: true; variant: "danger"; text: "✕"; onClicked: pickerOverlay.visible = false }
             }
@@ -146,7 +146,7 @@ Rectangle {
                         Text { text: modelData.isDir ? "📁" : (modelData.kiLocked ? "🔒" : "🖼️"); font.pixelSize: 14 }
                         Text {
                             Layout.fillWidth: true; text: modelData.name
-                            color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: modelData.isDir; elide: Text.ElideMiddle
+                            color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.weight: (modelData.isDir) ? Font.Medium : Font.Normal; elide: Text.ElideMiddle
                         }
                         Text { text: modelData.sizeLabel || ""; color: Design.textMuted; font.family: Design.fontMono; font.pixelSize: 10 }
                     }
@@ -158,7 +158,7 @@ Rectangle {
                 Layout.fillWidth: true; spacing: 8
                 Text {
                     text: "Dateiname:"
-                    color: Design.textSecondary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true
+                    color: Design.textSecondary; font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Medium
                 }
                 MxInput {
                     Layout.fillWidth: true

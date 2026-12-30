@@ -25,7 +25,7 @@ ColumnLayout {
                 color: Design.textPrimary
                 font.family: Design.fontSans
                 font.pixelSize: 11
-                font.bold: true
+                font.weight: Font.Medium
             }
         }
 

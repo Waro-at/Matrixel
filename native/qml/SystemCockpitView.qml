@@ -24,8 +24,8 @@ ScrollView {
                 implicitHeight: cpuCol.implicitHeight + 20
                 ColumnLayout {
                     id: cpuCol; width: parent.width; spacing: 4
-                    Text { text: "⚡ CPU (" + Cockpit.cpuCores + " Threads)"; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 11; font.bold: true }
-                    Text { text: Cockpit.cpuPercent + " %"; color: Design.textPrimary; font.family: Design.fontMono; font.pixelSize: 20; font.bold: true }
+                    Text { text: "⚡ CPU (" + Cockpit.cpuCores + " Threads)"; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.Medium }
+                    Text { text: Cockpit.cpuPercent + " %"; color: Design.textPrimary; font.family: Design.fontMono; font.pixelSize: 20; font.weight: Font.Medium }
                     Text { text: Cockpit.kernelLabel; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }
                 }
             }
@@ -37,8 +37,8 @@ ScrollView {
                 implicitHeight: ramCol.implicitHeight + 20
                 ColumnLayout {
                     id: ramCol; width: parent.width; spacing: 4
-                    Text { text: "🧠 Arbeitsspeicher"; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 11; font.bold: true }
-                    Text { text: Cockpit.ramUsedGb.toFixed(1) + " / " + Cockpit.ramTotalGb.toFixed(0) + " GB"; color: Design.textPrimary; font.family: Design.fontMono; font.pixelSize: 18; font.bold: true }
+                    Text { text: "🧠 Arbeitsspeicher"; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.Medium }
+                    Text { text: Cockpit.ramUsedGb.toFixed(1) + " / " + Cockpit.ramTotalGb.toFixed(0) + " GB"; color: Design.textPrimary; font.family: Design.fontMono; font.pixelSize: 18; font.weight: Font.Medium }
                     Text { text: Cockpit.ramPercent + " % belegt"; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 10 }
                 }
             }
@@ -50,8 +50,8 @@ ScrollView {
                 implicitHeight: gpuCol.implicitHeight + 20
                 ColumnLayout {
                     id: gpuCol; width: parent.width; spacing: 4
-                    Text { text: "🎮 " + Cockpit.gpuLabel; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 11; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                    Text { text: Cockpit.gpuPercent + " % · " + Cockpit.gpuTempC + " °C"; color: Design.textPrimary; font.family: Design.fontMono; font.pixelSize: 18; font.bold: true }
+                    Text { text: "🎮 " + Cockpit.gpuLabel; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 11; font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
+                    Text { text: Cockpit.gpuPercent + " % · " + Cockpit.gpuTempC + " °C"; color: Design.textPrimary; font.family: Design.fontMono; font.pixelSize: 18; font.weight: Font.Medium }
                     Text { text: "VRAM: " + Cockpit.vramUsedGb.toFixed(1) + " / " + Cockpit.vramTotalGb.toFixed(0) + " GB"; color: Design.textMuted; font.family: Design.fontSans; font.pixelSize: 10 }
                 }
             }
@@ -70,7 +70,7 @@ ScrollView {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
-                    Text { text: "🔊 PipeWire-Audio & Linux-Energieprofil (Qt6::DBus)"; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+                    Text { text: "🔊 PipeWire-Audio & Linux-Energieprofil (Qt6::DBus)"; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
                     MxButton {
                         compact: true
                         variant: Cockpit.audioMuted ? "danger" : "soft"
@@ -110,7 +110,7 @@ ScrollView {
 
             ColumnLayout {
                 id: netCol; width: parent.width; spacing: 8
-                Text { text: "🍓 1-TB-Pi Heimnetz · Tailscale · Multi-PC Wake-on-LAN"; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.bold: true }
+                Text { text: "🍓 1-TB-Pi Heimnetz · Tailscale · Multi-PC Wake-on-LAN"; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Medium }
                 Text {
                     text: "Netzwerk: " + Cockpit.networkStatus + " · Tailscale: " + Cockpit.tailscaleIp
                           + " · Pi-LAN: " + (Cockpit.piLanOnline ? "✅ Online" : "⚪ Offline")
@@ -144,7 +144,7 @@ ScrollView {
                 id: monCol; width: parent.width; spacing: 8
                 RowLayout {
                     Layout.fillWidth: true
-                    Text { text: "🖥️ Multimonitor (" + DisplayPolkit.screenCount + ") & 🛡️ Polkit-Privilegien-Airbag"; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+                    Text { text: "🖥️ Multimonitor (" + DisplayPolkit.screenCount + ") & 🛡️ Polkit-Privilegien-Airbag"; color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
                     MxButton {
                         compact: true
                         activeState: DisplayPolkit.fullscreenKiosk

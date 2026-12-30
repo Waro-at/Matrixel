@@ -70,7 +70,7 @@ Item {
                 color: Design.textPrimary
                 font.family: Design.fontSans
                 font.pixelSize: 15
-                font.bold: true
+                font.weight: Font.Medium
             }
 
             MxIconButton {
@@ -112,7 +112,7 @@ Item {
                     color: index >= 5 ? Design.accent : Design.textMuted
                     font.family: Design.fontSans
                     font.pixelSize: 11
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
             }
         }
@@ -152,7 +152,7 @@ Item {
                             color: isToday ? Design.accent : Design.textPrimary
                             font.family: Design.fontSans
                             font.pixelSize: 12
-                            font.bold: isToday || holName.length > 0
+                            font.weight: (isToday || holName.length > 0) ? Font.Medium : Font.Normal
                         }
 
                         Text {

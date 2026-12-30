@@ -12,11 +12,11 @@ fi
 
 # Eigenständiges Matrixel-App-Fenster öffnen
 if command -v chromium >/dev/null 2>&1; then
-  chromium --app=http://localhost:3000 >/dev/null 2>&1 & disown
+  chromium --app=http://127.0.0.1:3000 >/dev/null 2>&1 & disown
 elif command -v google-chrome >/dev/null 2>&1; then
-  google-chrome --app=http://localhost:3000 >/dev/null 2>&1 & disown
+  google-chrome --app=http://127.0.0.1:3000 >/dev/null 2>&1 & disown
 elif command -v brave-browser >/dev/null 2>&1; then
-  brave-browser --app=http://localhost:3000 >/dev/null 2>&1 & disown
+  brave-browser --app=http://127.0.0.1:3000 >/dev/null 2>&1 & disown
 else
-  xdg-open http://localhost:3000 >/dev/null 2>&1 & disown
+  xdg-open http://127.0.0.1:3000 >/dev/null 2>&1 & disown
 fi

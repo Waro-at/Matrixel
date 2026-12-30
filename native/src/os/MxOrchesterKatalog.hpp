@@ -81,6 +81,8 @@ public:
     Q_INVOKABLE bool updateStimmbuchRole(const QString& roleKey, const QString& systemPrompt, double temperature);
     Q_INVOKABLE bool resetStimmbuchToDefault();
 
+    Q_INVOKABLE QString effectiveModelForPult(const QString& pultId) const;
+    Q_INVOKABLE QString effectiveLabelForPult(const QString& pultId) const;
     QVariantMap exportAssignmentsSnapshot() const;
     void restoreAssignmentsSnapshot(const QVariantMap& snap);
     void rebuildLists();

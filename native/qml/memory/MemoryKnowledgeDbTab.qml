@@ -164,7 +164,7 @@ ColumnLayout {
                     text: "➕ Neue Wissenskarte anlegen"
                     color: Design.textPrimary
                     font.pixelSize: 13
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
                 MxButton {
                     compact: true
@@ -230,7 +230,7 @@ ColumnLayout {
         clip: true
         spacing: 6
         model: MemoryEngine.filteredCards
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: MxScrollBar { policy: ScrollBar.AsNeeded }
 
         delegate: MxCard {
             readonly property bool isExpanded: kdbRoot.expandedId === modelData.id
@@ -259,7 +259,7 @@ ColumnLayout {
                                 text: isExpanded ? "▾" : "▸"
                                 color: Design.accent
                                 font.pixelSize: 13
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                             Text {
                                 id: titleRowTxt
@@ -267,7 +267,7 @@ ColumnLayout {
                                 text: modelData.titel || modelData.id || ""
                                 color: Design.textPrimary
                                 font.pixelSize: 12
-                                font.bold: true
+                                font.weight: Font.Medium
                                 wrapMode: isExpanded ? Text.WordWrap : Text.NoWrap
                                 elide: isExpanded ? Text.ElideNone : Text.ElideRight
                             }

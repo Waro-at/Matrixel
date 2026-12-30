@@ -49,7 +49,7 @@ Rectangle {
                         text: "📘 Matrixel OS – Starthilfe & Ausgeliefertes Handbuch (" + (MemoryEngine.manualCards ? MemoryEngine.manualCards.length : 0) + " Kapitel)"
                         color: Design.textPrimary
                         font.pixelSize: 13
-                        font.bold: true
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                     MxCheckBox {
@@ -97,7 +97,7 @@ Rectangle {
             clip: true
             spacing: 6
             model: manRoot.visibleCards
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: MxScrollBar { policy: ScrollBar.AsNeeded }
 
             delegate: MxCard {
                 readonly property bool open: manRoot.expandedCardId === modelData.id
@@ -115,14 +115,14 @@ Rectangle {
                         RowLayout {
                             anchors.fill: parent
                             spacing: 6
-                            Text { text: open ? "▾" : "▸"; color: Design.accent; font.pixelSize: 13; font.bold: true }
+                            Text { text: open ? "▾" : "▸"; color: Design.accent; font.pixelSize: 13; font.weight: Font.Medium }
                             Text {
                                 id: mTitle
                                 Layout.fillWidth: true
                                 text: modelData.titel || ""
                                 color: Design.textPrimary
                                 font.pixelSize: 12
-                                font.bold: true
+                                font.weight: Font.Medium
                                 wrapMode: Text.WordWrap
                             }
                             MxBadge { text: modelData.kategorie === "quickstart" ? "Start-Hilfe" : "Handbuch" }

@@ -1,4 +1,5 @@
 #include <node_api.h>
+#include "MxCoreNapiSqlBridge.hpp"
 
 #include "../MxCoreBlockMover.hpp"
 #include "../MxCoreCrypto.hpp"
@@ -178,8 +179,10 @@ napi_value fnHubRespondInvite(napi_env env, napi_callback_info info) {
 napi_value fnClientMigrate(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 4);
     if (argv.empty()) return makeString(env, errJson("missing_db_path"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
 
     const char* homeEnv = std::getenv("HOME");
     const std::filesystem::path home = (homeEnv && *homeEnv) ? homeEnv : "/home/matrixel";
@@ -207,8 +210,10 @@ napi_value fnClientMigrate(napi_env env, napi_callback_info info) {
 napi_value fnClientStatus(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 2);
     if (argv.empty()) return makeString(env, errJson("missing_db_path"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
     const std::string uid = (argv.size() >= 2) ? argString(env, argv[1]) : "";
     MxJsonValue res = MxJsonValue::makeObject();
     res.set("ok", true);
@@ -219,8 +224,10 @@ napi_value fnClientStatus(napi_env env, napi_callback_info info) {
 napi_value fnClientEnqueueUser(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 2);
     if (argv.size() < 2) return makeString(env, errJson("missing_args"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
     const int64_t cnt = MxCoreSyncEngine::enqueueFullUserSnapshot(db, argString(env, argv[1]));
     MxJsonValue res = MxJsonValue::makeObject();
     res.set("ok", true);
@@ -231,8 +238,10 @@ napi_value fnClientEnqueueUser(napi_env env, napi_callback_info info) {
 napi_value fnClientBuildPush(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 4);
     if (argv.size() < 3) return makeString(env, errJson("missing_args"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
     const std::string userId = argString(env, argv[1]);
     const std::string pass = argString(env, argv[2]);
     const int64_t lim = (argv.size() >= 4) ? argInt64(env, argv[3], 500) : 500;
@@ -244,8 +253,10 @@ napi_value fnClientBuildPush(napi_env env, napi_callback_info info) {
 napi_value fnClientAckPush(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 3);
     if (argv.size() < 3) return makeString(env, errJson("missing_args"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
     const std::string userId = argString(env, argv[1]);
     int64_t maxSeq = argInt64(env, argv[2], 0);
     if (maxSeq <= 0) {
@@ -261,8 +272,10 @@ napi_value fnClientAckPush(napi_env env, napi_callback_info info) {
 napi_value fnClientPullWindow(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 2);
     if (argv.size() < 2) return makeString(env, errJson("missing_args"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
     const auto w = MxCoreSyncEngine::currentPullWindow(db, argString(env, argv[1]));
     MxJsonValue res = MxJsonValue::makeObject();
     res.set("ok", true);
@@ -275,8 +288,10 @@ napi_value fnClientPullWindow(napi_env env, napi_callback_info info) {
 napi_value fnClientApplyPull(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 4);
     if (argv.size() < 4) return makeString(env, errJson("missing_args"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
     const std::string userId = argString(env, argv[1]);
     std::string a2 = argString(env, argv[2]);
     std::string a3 = argString(env, argv[3]);
@@ -317,8 +332,10 @@ napi_value fnClientApplyPull(napi_env env, napi_callback_info info) {
 napi_value fnClientGrantEntity(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 6);
     if (argv.size() < 5) return makeString(env, errJson("missing_args"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
     const bool ok = MxCoreSyncEngine::grantEntityAccess(
         db,
         argString(env, argv[1]),
@@ -334,8 +351,10 @@ napi_value fnClientGrantEntity(napi_env env, napi_callback_info info) {
 napi_value fnClientMoveBlocks(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 4);
     if (argv.size() < 2) return makeString(env, errJson("missing_args"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
     std::vector<std::string> ids;
     std::string targetChatId;
     std::string reason;
@@ -370,8 +389,10 @@ napi_value fnClientMoveBlocks(napi_env env, napi_callback_info info) {
 napi_value fnClientUndoMove(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 2);
     if (argv.size() < 2) return makeString(env, errJson("missing_args"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
     const bool ok = MxCoreBlockMover::undoMoveBatch(db, argString(env, argv[1]));
     MxJsonValue out = MxJsonValue::makeObject();
     out.set("ok", ok);
@@ -381,8 +402,10 @@ napi_value fnClientUndoMove(napi_env env, napi_callback_info info) {
 napi_value fnClientSplitChat(napi_env env, napi_callback_info info) {
     auto argv = getArgs(env, info, 4);
     if (argv.size() < 4) return makeString(env, errJson("missing_args"));
-    MxSqlDb db;
-    if (!db.open(argString(env, argv[0]))) return makeString(env, errJson("client_db_open_failed"));
+    std::lock_guard<std::mutex> clientDbLk(mx::core::napi::MxClientDbRegistry::mutex());
+    MxSqlDb* dbPtr = mx::core::napi::MxClientDbRegistry::getOrOpen(argString(env, argv[0]));
+    if (!dbPtr) return makeString(env, errJson("client_db_open_failed"));
+    MxSqlDb& db = *dbPtr;
     std::vector<std::string> ids;
     const MxJsonValue arr = MxJsonValue::parse(argString(env, argv[2]));
     if (arr.isArray()) {
@@ -490,6 +513,7 @@ napi_value initModule(napi_env env, napi_value exports) {
     exportFn(env, exports, "syncIsForeignLeaderActive", fnSyncIsForeignLeaderActive);
     exportFn(env, exports, "syncTryAcquireRunLock", fnSyncTryAcquireRunLock);
     exportFn(env, exports, "syncReleaseRunLock", fnSyncReleaseRunLock);
+    mx::core::napi::registerSqlBridgeExports(env, exports);
     return exports;
 }
 

@@ -9,7 +9,7 @@ Flickable {
     contentHeight: foldersCol.implicitHeight + 12
     clip: true
     boundsBehavior: Flickable.StopAtBounds
-    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+    ScrollBar.vertical: MxScrollBar { policy: ScrollBar.AsNeeded }
 
     property bool addingFolder: false
     property string renamingFolderOld: ""
@@ -31,7 +31,7 @@ Flickable {
                 color: Design.textMuted
                 font.family: Design.fontSans
                 font.pixelSize: 9
-                font.bold: true
+                font.weight: Font.Medium
                 Layout.fillWidth: true
             }
             MxButton {
@@ -87,7 +87,7 @@ Flickable {
                     id: folderHdr
                     Layout.fillWidth: true
                     height: 30
-                    radius: Design.radiusSm
+                    radius: Design.radiusTable
                     color: fHdrMa.containsMouse ? Design.accentSoft : Design.btnSoftBg
                     border.width: 1
                     border.color: Design.cardBorder
@@ -110,7 +110,7 @@ Flickable {
                             color: Design.textPrimary
                             font.family: Design.fontSans
                             font.pixelSize: 12
-                            font.bold: true
+                            font.weight: Font.Medium
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -137,7 +137,7 @@ Flickable {
                         }
 
                         Rectangle {
-                            radius: 4
+                            radius: Design.radiusTable
                             color: Design.badgeBg
                             implicitWidth: fCnt.implicitWidth + 8
                             implicitHeight: 16
@@ -147,19 +147,19 @@ Flickable {
                                 text: String(folderBlock.fData.count || 0)
                                 color: Design.badgeFg
                                 font.pixelSize: 9
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                         }
 
                         Rectangle {
-                            width: 20; height: 20; radius: 5; z: 3
+                            width: 20; height: 20; radius: Math.min(10, Design.radiusControl); z: 3
                             color: fAddMa.containsMouse ? Design.activeItemBg : "transparent"
                             Text {
                                 anchors.centerIn: parent
                                 text: Design.icon("chat.newChat")
                                 color: Design.accent
                                 font.pixelSize: 12
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                             MouseArea {
                                 id: fAddMa
@@ -205,7 +205,7 @@ Flickable {
                         Layout.leftMargin: 14
                         Layout.fillHeight: true
                         width: 1.5
-                        radius: 1
+                        radius: Math.min(1, Design.radiusTrack)
                         color: Design.treeLineColor
                     }
 
@@ -254,7 +254,7 @@ Flickable {
             color: Design.textMuted
             font.family: Design.fontSans
             font.pixelSize: 9
-            font.bold: true
+            font.weight: Font.Medium
         }
 
         Repeater {

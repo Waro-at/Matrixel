@@ -30,7 +30,7 @@ Item {
         height: horizontalEdge
                 ? (root.expanded ? Math.round(WinCfg.edgePillExpandedThickness * root.pillScale) : Math.round(WinCfg.edgePillRestThickness * root.pillScale))
                 : (root.expanded ? Math.round(WinCfg.edgePillExpandedLength * root.pillScale) : Math.round(WinCfg.edgePillRestLength * root.pillScale))
-        radius: Math.max(width, height)
+        radius: Math.min(Math.min(width, height) * 0.5, Design.radiusBead)
         color: root.expanded ? Design.surfaceElevated : Design.accent
         opacity: !root.pillEnabled
                  ? WinCfg.disabledIconOpacity
@@ -46,7 +46,7 @@ Item {
             visible: root.expanded
             text: root.arrowGlyph
             font.pixelSize: horizontalEdge ? 13 : 15
-            font.bold: true
+            font.weight: Font.Medium
             color: Design.accent
         }
     }

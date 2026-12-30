@@ -83,7 +83,7 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
               <span>ROOM // MODULES & PEERS</span>
             </div>
             <div className="text-xs font-semibold text-[#1F1F1F] dark:text-white truncate mt-1">
-              {defaultOsBenutzerDomain.gibEffektivenSyncRaum()} · {activeModuleCount} Äste
+              {defaultOsBenutzerDomain.gibAktiveBenutzerId()} · {activeModuleCount} Äste
             </div>
           </div>
         </div>
@@ -122,7 +122,7 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
         />
       )}
 
-      {/* 0x04: Benutzer & Linux-Räume (chmod 700) */}
+      {/* 0x04: Benutzer & Konten (chmod 700) */}
       {ctrl.activeBranch === 'users' && (
         <BenutzerUndRaeumeStage
           isLivingRoom={ctrl.isLivingRoom}
@@ -163,7 +163,7 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
                   </div>
                   <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                     Überträgt alle {props.totalChatsCount ?? 0} Chats verschlüsselt auf deinen
-                    Raspberry-Heim-Server bzw. aktiven Sync-Raum.
+                    1-TB-Raspberry-Pi (persönlicher Benutzer-Tresor).
                   </p>
                 </div>
                 <button
@@ -241,7 +241,7 @@ export const SettingsBranchStage: React.FC<SettingsBranchStageProps> = ({
               <span>Eigene Benutzer-Programme (.mxapp-Kapseln)</span>
             </div>
             <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-              Eigene Apps, die du mit der KI baust, landen künftig isoliert in deinem Benutzer-Raum{' '}
+              Eigene Apps, die du mit der KI baust, landen künftig isoliert in deinem Benutzer-Ordner{' '}
               <code className="font-mono">{activeOsUser.linuxPfad || '~/Matrixel-Heimat/users'}/Apps/</code>{' '}
               und bleiben bei jedem Matrixel-OS-Update zu 100 % unangetastet erhalten.
             </p>

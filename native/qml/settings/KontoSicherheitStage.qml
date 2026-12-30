@@ -20,61 +20,73 @@ ColumnLayout {
     }
     Component.onCompleted: SettingsEngine.refreshPiRoomSeals()
 
-    // 1. Profil & Identität
+    MxUserIdentityPopover {
+        id: defaultIdentityPop
+        onIdentityApplied: function(uName, uAvatar) {
+            SettingsEngine.activeUserName = uName;
+            SettingsEngine.activeUserAvatar = uAvatar;
+        }
+    }
+
+    // 1. Profil & Standard-Identität
     MxCard {
         Layout.fillWidth: true
         ColumnLayout {
             width: parent.width
             spacing: 10
-            Text { text: "👤 Mein Konto & Identität"; color: Design.text; font.pixelSize: 15; font.bold: true }
+            Text { text: "👤 Mein Konto & Standard-Identität"; color: Design.text; font.pixelSize: Design.fontSizeTitle; font.weight: Font.Medium }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 10
-                Text { text: SettingsEngine.activeUserIcon; font.pixelSize: 28 }
+                spacing: 12
+
+                MxAvatarBadge {
+                    id: settingsAvatarBadge
+                    badgeSize: 48
+                    avatarPath: SettingsEngine.activeUserAvatar
+                    fallbackIcon: SettingsEngine.activeUserIcon
+                    interactive: true
+                    highlighted: true
+                    tooltipText: I18n.t("prof.editIdentityTip")
+                    onClicked: function(anchorItem) {
+                        defaultIdentityPop.openForAnchor(anchorItem, false, SettingsEngine.activeUserName, SettingsEngine.activeUserAvatar, false);
+                    }
+                }
+
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 4
-                    Text { text: "Anzeigename:"; color: Design.textMuted; font.pixelSize: 11 }
+                    Text { text: I18n.t("prof.nameLabel"); color: Design.textMuted; font.pixelSize: Design.fontSizeCaption }
                     MxInput {
                         Layout.fillWidth: true
                         text: SettingsEngine.activeUserName
                         onEditingFinished: SettingsEngine.activeUserName = text
                     }
                 }
-                ColumnLayout {
-                    spacing: 4
-                    Text { text: "Avatar-Emblem wählen:"; color: Design.textMuted; font.pixelSize: 11 }
-                    RowLayout {
-                        spacing: 4
-                        Repeater {
-                            model: ["🦊", "🌸", "🦉", "🏔️", "🐯", "🛠️", "🎨", "⭐"]
-                            delegate: MxButton {
-                                compact: true
-                                variant: SettingsEngine.activeUserIcon === modelData ? "primary" : "soft"
-                                label: modelData
-                                onClicked: SettingsEngine.activeUserIcon = modelData
-                            }
-                        }
-                    }
+
+                MxButton {
+                    compact: false
+                    variant: "soft"
+                    label: "🖼️ " + I18n.t("prof.galleryTitle")
+                    onClicked: defaultIdentityPop.openForAnchor(settingsAvatarBadge, false, SettingsEngine.activeUserName, SettingsEngine.activeUserAvatar, false)
                 }
             }
             Text {
                 text: "Aktive Linux-OS-Rolle: " + SettingsEngine.activeUserRole + " · Konto-ID: " + SettingsEngine.activeUserId
                 color: Design.accent
-                font.pixelSize: 12
-                font.bold: true
+                font.pixelSize: Design.fontSizeCaption
+                font.weight: Font.Medium
             }
         }
     }
 
-    // 2. 2-Schlüssel-E2EE-Tresor (Persönlich vs. Gemeinsam mit 4-stelliger Prüf-ID #XXXX)
+    // 2. Persönlicher E2EE-Tresor (mit 4-stelliger Prüf-ID #XXXX)
     MxCard {
         Layout.fillWidth: true
         tintRole: "sky"
         ColumnLayout {
             width: parent.width
             spacing: 12
-            Text { text: "🔐 2-Schlüssel-E2EE-Tresor (AES-256-GCM · PBKDF2-SHA256)"; color: Design.text; font.pixelSize: 15; font.bold: true }
+            Text { text: "🔐 Persönlicher E2EE-Tresor (AES-256-GCM · PBKDF2-SHA256)"; color: Design.text; font.pixelSize: 15; font.weight: Font.Medium }
             Text {
                 text: "Dein persönlicher E2EE-Benutzerschlüssel verschlüsselt deinen gesamten Tresor Ende-zu-Ende. Anhand der 4-stelligen Prüf-ID (#XXXX) siehst du sofort, ob auf PC, 1-TB-Pi und Tablet dasselbe Passwort aktiv ist. Teilen mit anderen läuft direkt per Einladung (WhatsApp-Prinzip) – ganz ohne Räume."
                 color: Design.textMuted
@@ -114,7 +126,7 @@ ColumnLayout {
                     spacing: 4
                     RowLayout {
                         Layout.fillWidth: true
-                        Text { text: "🔐 Persönlicher E2EE-Benutzerschlüssel"; color: Design.text; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+                        Text { text: "🔐 Persönlicher E2EE-Benutzerschlüssel"; color: Design.text; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
                         Text {
                             text: accRoot.personalPass.length > 0
                                 ? ("Entwurf: " + SettingsEngine.previewKeyCheckId(accRoot.personalPass) + " · Aktiv: " + SettingsEngine.personalE2eeKeyId)
@@ -122,7 +134,7 @@ ColumnLayout {
                             color: Design.accent
                             font.family: Design.fontMono
                             font.pixelSize: 12
-                            font.bold: true
+                            font.weight: Font.Medium
                         }
                     }
                     RowLayout {
@@ -149,7 +161,7 @@ ColumnLayout {
                     Text {
                         text: accRoot.personalEval.text || ""
                         font.pixelSize: 11
-                        font.bold: accRoot.personalEval.tone === "err" || accRoot.personalEval.tone === "ok"
+                        font.weight: (accRoot.personalEval.tone === "err" || accRoot.personalEval.tone === "ok") ? Font.Medium : Font.Normal
                         color: accRoot.personalEval.tone === "ok" ? Design.successFg
                              : accRoot.personalEval.tone === "err" ? Design.dangerFg
                              : accRoot.personalEval.tone === "warn" ? Design.warningFg
@@ -172,7 +184,7 @@ ColumnLayout {
                     spacing: 4
                     RowLayout {
                         Layout.fillWidth: true
-                        Text { text: "🏠 2. Gemeinsamer Familienschlüssel (Wohnzimmer & Heim-Sync)"; color: Design.text; font.pixelSize: 13; font.bold: true; Layout.fillWidth: true }
+                        Text { text: "🏠 2. Gemeinsamer Familienschlüssel (Wohnzimmer & Heim-Sync)"; color: Design.text; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
                         Text {
                             text: accRoot.sharedPass.length > 0
                                 ? ("Entwurf: " + SettingsEngine.previewKeyCheckId(accRoot.sharedPass) + " · Aktiv: " + SettingsEngine.sharedE2eeKeyId)
@@ -180,7 +192,7 @@ ColumnLayout {
                             color: Design.successFg
                             font.family: Design.fontMono
                             font.pixelSize: 12
-                            font.bold: true
+                            font.weight: Font.Medium
                         }
                     }
                     RowLayout {
@@ -207,7 +219,7 @@ ColumnLayout {
                     Text {
                         text: accRoot.sharedEval.text || ""
                         font.pixelSize: 11
-                        font.bold: accRoot.sharedEval.tone === "err" || accRoot.sharedEval.tone === "ok"
+                        font.weight: (accRoot.sharedEval.tone === "err" || accRoot.sharedEval.tone === "ok") ? Font.Medium : Font.Normal
                         color: accRoot.sharedEval.tone === "ok" ? Design.successFg
                              : accRoot.sharedEval.tone === "err" ? Design.dangerFg
                              : accRoot.sharedEval.tone === "warn" ? Design.warningFg
@@ -226,12 +238,12 @@ ColumnLayout {
             spacing: 10
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "🔒 Lokale App-PIN-Sperre & Auto-Sperr-Timer"; color: Design.text; font.pixelSize: 14; font.bold: true; Layout.fillWidth: true }
+                Text { text: "🔒 Lokale App-PIN-Sperre & Auto-Sperr-Timer"; color: Design.text; font.pixelSize: 14; font.weight: Font.Medium; Layout.fillWidth: true }
                 Text {
                     text: OsTools.hasPinConfigured ? "✅ PIN ist aktiv hinterlegt" : "⚪ Noch keine PIN gesetzt"
                     color: OsTools.hasPinConfigured ? Design.successFg : Design.textMuted
                     font.pixelSize: 12
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
             }
             RowLayout {

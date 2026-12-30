@@ -1,5 +1,5 @@
-import { defaultSyncRaumWaechter } from '../services/heimSync/SyncRaumWaechter';
 import { loadSingleChatFromVault, hydrateMessagesMediaForLlm } from '../services/localDiskVault';
+import { defaultAndroidCoreVaultClient } from '../services/MxAndroidCoreVaultClient';
 import { p2pSync } from '../services/p2pSync';
 import {
   NOTES_TODO_CLOUD_SYNC_ID,
@@ -479,7 +479,7 @@ export function useCloudSyncEngine({
         if (existingCloudIds.has(safeId) || explicitlyDeletedIdsRef.current.has(safeId)) {
           return false;
         }
-        if (!defaultSyncRaumWaechter.darfInZielRaumHochladen(c, uid)) {
+        if (c.syncOwnerUid && c.syncOwnerUid !== uid) {
           return false;
         }
         return (
@@ -1416,7 +1416,37 @@ export function useCloudSyncEngine({
     }
   };
 
+  useEffect(() => {
+    if (!defaultAndroidCoreVaultClient.istAktiv() || typeof window === 'undefined') return;
+    const onAndroidStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ status?: 'syncing' | 'synced' | 'error'; error?: string | null }>).detail;
+      if (!detail?.status) return;
+      setCloudSyncStatus(detail.status);
+      setCloudSyncError(detail.status === 'error' ? detail.error ?? null : null);
+    };
+    window.addEventListener('matrixel:android-sync-status', onAndroidStatus);
+    return () => window.removeEventListener('matrixel:android-sync-status', onAndroidStatus);
+  }, [setCloudSyncError, setCloudSyncStatus]);
+
   const handleManualSyncNow = async () => {
+    if (defaultAndroidCoreVaultClient.istAktiv() && syncProvider !== 'firebase') {
+      setCloudSyncStatus('syncing');
+      setCloudSyncError(null);
+      const res = await defaultAndroidCoreVaultClient.syncJetzt(true);
+      if (res.ok) {
+        setCloudSyncStatus('synced');
+      } else {
+        setCloudSyncStatus('error');
+        const msg =
+          res.error === 'missing_e2ee_passphrase'
+            ? 'Bitte unter Mein Konto & Schlüssel den persönlichen E2EE-Schlüssel eintragen.'
+            : res.error === 'missing_hub_url'
+              ? 'Bitte unter Verbindungen & Netzwerk die 1-TB-Pi Adresse eintragen.'
+              : res.error || t('app.syncFailed');
+        setCloudSyncError(msg);
+      }
+      return;
+    }
     if (!cloudUser || syncProvider === 'none' || syncProvider === 'p2p' || !cloudSyncEnabled) {
       return;
     }

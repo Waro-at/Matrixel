@@ -18,7 +18,7 @@ void MxOpenRouterStreamProvider::startStream(const StreamTurnRequest& req) {
 
     const int n = static_cast<int>(req.history.size());
     bool seenFirstUser = false;
-    for (int i = std::max(0, n - 22); i < n; ++i) {
+    for (int i = 0; i < n; ++i) {
         const auto& row = req.history[static_cast<std::size_t>(i)];
         if (row.role != QLatin1String("user") && row.role != QLatin1String("assistant")) continue;
         if (!seenFirstUser && row.role != QLatin1String("user")) continue;
@@ -49,19 +49,39 @@ void MxOpenRouterStreamProvider::startStream(const StreamTurnRequest& req) {
                     {QStringLiteral("text"), cleanTxt}
                 });
             }
-            auto addImg = [&](const QString& mime, const QByteArray& b64) {
+            auto addMedia = [&](const QString& mime, const QByteArray& b64, const QString& fileName, const QString& audioFmt) {
                 if (b64.isEmpty()) return;
-                contentArr.append(QJsonObject{
-                    {QStringLiteral("type"), QStringLiteral("image_url")},
-                    {QStringLiteral("image_url"), QJsonObject{
-                        {QStringLiteral("url"), QStringLiteral("data:") + mime + QStringLiteral(";base64,") + QString::fromLatin1(b64)}
-                    }}
-                });
+                if (mime.startsWith(QLatin1String("audio/"), Qt::CaseInsensitive) || !audioFmt.isEmpty()) {
+                    const QString fmt = !audioFmt.isEmpty() ? audioFmt : QStringLiteral("wav");
+                    contentArr.append(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("input_audio")},
+                        {QStringLiteral("input_audio"), QJsonObject{
+                            {QStringLiteral("data"), QString::fromLatin1(b64)},
+                            {QStringLiteral("format"), fmt}
+                        }}
+                    });
+                } else if (mime.compare(QLatin1String("application/pdf"), Qt::CaseInsensitive) == 0) {
+                    contentArr.append(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("file")},
+                        {QStringLiteral("file"), QJsonObject{
+                            {QStringLiteral("filename"), fileName.isEmpty() ? QStringLiteral("document.pdf") : fileName},
+                            {QStringLiteral("file_data"), QStringLiteral("data:application/pdf;base64,") + QString::fromLatin1(b64)}
+                        }}
+                    });
+                } else if (mime.startsWith(QLatin1String("image/"), Qt::CaseInsensitive) || mime.isEmpty()) {
+                    const QString effMime = mime.isEmpty() ? QStringLiteral("image/png") : mime;
+                    contentArr.append(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("image_url")},
+                        {QStringLiteral("image_url"), QJsonObject{
+                            {QStringLiteral("url"), QStringLiteral("data:") + effMime + QStringLiteral(";base64,") + QString::fromLatin1(b64)}
+                        }}
+                    });
+                }
             };
             if (!req.visionItems.empty()) {
-                for (const auto& vi : req.visionItems) addImg(vi.mimeType, vi.base64Data);
+                for (const auto& vi : req.visionItems) addMedia(vi.mimeType, vi.base64Data, vi.fileName, vi.audioFormat);
             } else {
-                addImg(req.visionMimeType, req.visionBase64);
+                addMedia(req.visionMimeType, req.visionBase64, QString(), QString());
             }
             o.insert(QStringLiteral("content"), contentArr);
         } else {
@@ -128,8 +148,12 @@ void MxOpenRouterStreamProvider::parseLine(const QByteArray& line) {
     }
     const QJsonObject usage = root.value(QStringLiteral("usage")).toObject();
     if (!usage.isEmpty()) {
+        const QJsonObject pDetails = usage.value(QStringLiteral("prompt_tokens_details")).toObject();
+        int cachedTok = pDetails.value(QStringLiteral("cached_tokens")).toInt();
+        if (cachedTok <= 0) cachedTok = usage.value(QStringLiteral("prompt_cache_hit_tokens")).toInt();
         emit usageReceived(usage.value(QStringLiteral("prompt_tokens")).toInt(),
-                           usage.value(QStringLiteral("completion_tokens")).toInt());
+                           usage.value(QStringLiteral("completion_tokens")).toInt(),
+                           std::max(0, cachedTok));
     }
     const QJsonArray choices = root.value(QStringLiteral("choices")).toArray();
     if (choices.isEmpty()) return;
@@ -156,7 +180,7 @@ void MxAnthropicStreamProvider::startStream(const StreamTurnRequest& req) {
     QJsonArray msgs;
     const int n = static_cast<int>(req.history.size());
     bool seenFirstUser = false;
-    for (int i = std::max(0, n - 22); i < n; ++i) {
+    for (int i = 0; i < n; ++i) {
         const auto& row = req.history[static_cast<std::size_t>(i)];
         if (row.role != QLatin1String("user") && row.role != QLatin1String("assistant")) continue;
         if (!seenFirstUser && row.role != QLatin1String("user")) continue;
@@ -170,14 +194,25 @@ void MxAnthropicStreamProvider::startStream(const StreamTurnRequest& req) {
         if (hasVis) {
             auto addImg = [&](const QString& mime, const QByteArray& b64) {
                 if (b64.isEmpty()) return;
-                parts.append(QJsonObject{
-                    {QStringLiteral("type"), QStringLiteral("image")},
-                    {QStringLiteral("source"), QJsonObject{
-                        {QStringLiteral("type"), QStringLiteral("base64")},
-                        {QStringLiteral("media_type"), mime.isEmpty() ? QStringLiteral("image/png") : mime},
-                        {QStringLiteral("data"), QString::fromLatin1(b64)}
-                    }}
-                });
+                if (mime.compare(QLatin1String("application/pdf"), Qt::CaseInsensitive) == 0) {
+                    parts.append(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("document")},
+                        {QStringLiteral("source"), QJsonObject{
+                            {QStringLiteral("type"), QStringLiteral("base64")},
+                            {QStringLiteral("media_type"), QStringLiteral("application/pdf")},
+                            {QStringLiteral("data"), QString::fromLatin1(b64)}
+                        }}
+                    });
+                } else if (mime.startsWith(QLatin1String("image/"), Qt::CaseInsensitive) || mime.isEmpty()) {
+                    parts.append(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("image")},
+                        {QStringLiteral("source"), QJsonObject{
+                            {QStringLiteral("type"), QStringLiteral("base64")},
+                            {QStringLiteral("media_type"), mime.isEmpty() ? QStringLiteral("image/png") : mime},
+                            {QStringLiteral("data"), QString::fromLatin1(b64)}
+                        }}
+                    });
+                }
             };
             if (!req.visionItems.empty()) {
                 for (const auto& vi : req.visionItems) addImg(vi.mimeType, vi.base64Data);
@@ -250,7 +285,11 @@ void MxAnthropicStreamProvider::parseLine(const QByteArray& line) {
     }
     if (type == QLatin1String("message_start")) {
         const QJsonObject u = root.value(QStringLiteral("message")).toObject().value(QStringLiteral("usage")).toObject();
-        if (!u.isEmpty()) emit usageReceived(u.value(QStringLiteral("input_tokens")).toInt(), u.value(QStringLiteral("output_tokens")).toInt());
+        if (!u.isEmpty()) {
+            emit usageReceived(u.value(QStringLiteral("input_tokens")).toInt(),
+                               u.value(QStringLiteral("output_tokens")).toInt(),
+                               u.value(QStringLiteral("cache_read_input_tokens")).toInt());
+        }
         return;
     }
     if (type == QLatin1String("message_delta")) {

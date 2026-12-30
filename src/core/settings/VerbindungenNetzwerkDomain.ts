@@ -1,4 +1,17 @@
-import { defaultSyncRaumWaechter } from '../../services/heimSync/SyncRaumWaechter';
+function leseAktiveSyncBenutzerId(): string {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('mx.os.benutzer.v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { aktiverBenutzerId?: unknown };
+        if (typeof parsed.aktiverBenutzerId === 'string' && parsed.aktiverBenutzerId.trim()) {
+          return parsed.aktiverBenutzerId.trim().toLowerCase();
+        }
+      }
+    } catch {}
+  }
+  return 'walter';
+}
 import {
   clearSupabaseCredentials,
   getSupabaseConfigInfo,
@@ -26,7 +39,6 @@ export interface MatrixelNetzwerkZustand {
   aktiverModus: MatrixelSyncModus;
   /** 🍓 Eigener Matrixel-Server im Heim-WLAN */
   heimServerUrl: string;
-  heimRaumName: string;
   heimBenutzerName: string;
   heimServerSchluessel: string;
   /** 🌍 Eigene Tailscale-Adresse für unterwegs */
@@ -155,7 +167,6 @@ export class VerbindungenNetzwerkDomain {
     const standard: MatrixelNetzwerkZustand = {
       aktiverModus: 'lokal',
       heimServerUrl: 'http://192.168.0.145:3000',
-      heimRaumName: 'matrixel-privat',
       heimBenutzerName: '',
       heimServerSchluessel: DEFAULT_HEIM_KEY,
       tailscaleUrl: 'http://100.122.208.56:3000',
@@ -197,14 +208,12 @@ export class VerbindungenNetzwerkDomain {
     if (supa.url) {
       if (supa.url.includes('100.') || supa.url.includes('.ts.net')) {
         zustand.tailscaleUrl = supa.url;
-        if (altRaum) zustand.heimRaumName = altRaum;
         if (aktProv === 'supabase') zustand.aktiverModus = 'tailscale';
       } else if (istLokaleOderTailscaleUrl(supa.url)) {
         zustand.heimServerUrl = supa.url;
         if (supa.anonKey && supa.anonKey.length > 10) {
           zustand.heimServerSchluessel = supa.anonKey;
         }
-        if (altRaum) zustand.heimRaumName = altRaum;
         if (aktProv === 'supabase') zustand.aktiverModus = 'heim-server';
       } else {
         zustand.supabaseCloudUrl = supa.url;
@@ -234,7 +243,6 @@ export class VerbindungenNetzwerkDomain {
       supabaseCloudUrl: sanitizeSupabaseUrl(
         teilUpdate.supabaseCloudUrl ?? aktuell.supabaseCloudUrl
       ),
-      heimRaumName: (teilUpdate.heimRaumName ?? aktuell.heimRaumName).trim(),
       heimBenutzerName: (teilUpdate.heimBenutzerName ?? aktuell.heimBenutzerName).trim(),
       raspberrySshZiel: (teilUpdate.raspberrySshZiel ?? aktuell.raspberrySshZiel).trim(),
       hausOllamaUrl: (teilUpdate.hausOllamaUrl ?? aktuell.hausOllamaUrl).trim(),
@@ -280,7 +288,7 @@ export class VerbindungenNetzwerkDomain {
         z.heimServerSchluessel && z.heimServerSchluessel.length > 10
           ? z.heimServerSchluessel
           : DEFAULT_HEIM_KEY;
-      const raum = defaultSyncRaumWaechter.berechneEffektivenHeimRaum(z.heimRaumName);
+      const raum = leseAktiveSyncBenutzerId();
       const primaerUrl = z.heimServerUrl || z.tailscaleUrl;
       saveSupabaseCredentials(primaerUrl, schluessel);
       setSupabaseRoomId(raum);
@@ -304,7 +312,7 @@ export class VerbindungenNetzwerkDomain {
         z.heimServerSchluessel && z.heimServerSchluessel.length > 10
           ? z.heimServerSchluessel
           : DEFAULT_HEIM_KEY;
-      const raum = defaultSyncRaumWaechter.berechneEffektivenHeimRaum(z.heimRaumName);
+      const raum = leseAktiveSyncBenutzerId();
       saveSupabaseCredentials(zielUrl, schluessel);
       setSupabaseRoomId(raum);
       setCloudSyncEnabled(true);
@@ -408,7 +416,6 @@ export class VerbindungenNetzwerkDomain {
       mxPairingV1: true,
       aktiverModus: z.aktiverModus === 'tailscale' ? 'tailscale' : 'heim-server',
       heimServerUrl: z.heimServerUrl,
-      heimRaumName: z.heimRaumName || 'matrixel-privat',
       heimServerSchluessel: z.heimServerSchluessel || DEFAULT_HEIM_KEY,
       tailscaleUrl: z.tailscaleUrl,
       autoRoamingTailscale: z.autoRoamingTailscale,
@@ -438,7 +445,6 @@ export class VerbindungenNetzwerkDomain {
         {
           aktiverModus: daten.aktiverModus || 'heim-server',
           heimServerUrl: daten.heimServerUrl,
-          heimRaumName: daten.heimRaumName,
           heimServerSchluessel: daten.heimServerSchluessel,
           tailscaleUrl: daten.tailscaleUrl,
           autoRoamingTailscale: Boolean(daten.autoRoamingTailscale),
@@ -449,7 +455,7 @@ export class VerbindungenNetzwerkDomain {
       );
       return {
         ok: true,
-        nachricht: `Haus-Verbindung übernommen (${daten.heimServerUrl || 'Matrixel-Server'} · Raum „${daten.heimRaumName}“)!`,
+        nachricht: `Haus-Verbindung übernommen (${daten.heimServerUrl || 'Matrixel-Server'})!`,
       };
     } catch {
       return { ok: false, nachricht: 'Kopplungscode ist beschädigt oder unvollständig.' };

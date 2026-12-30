@@ -35,7 +35,7 @@ Item {
         anchors.centerIn: parent
         width: grip.vertical ? 10 : (grip.activeHover ? 108 : 68)
         height: grip.vertical ? (grip.activeHover ? 108 : 68) : 10
-        radius: 5
+        radius: Math.min(height * 0.5, Design.radiusControl)
         color: grip.activeHover
                ? Qt.rgba(Design.surface.r, Design.surface.g, Design.surface.b, 0.96)
                : Qt.rgba(Design.cardBg.r, Design.cardBg.g, Design.cardBg.b, 0.88)
@@ -50,7 +50,7 @@ Item {
             anchors.centerIn: parent
             width: grip.vertical ? 3 : (grip.activeHover ? 84 : 44)
             height: grip.vertical ? (grip.activeHover ? 84 : 44) : 3
-            radius: 1.5
+            radius: Math.min(1.5, Design.radiusTrack)
             color: grip.activeHover ? Design.accent : Design.textMuted
 
             Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }

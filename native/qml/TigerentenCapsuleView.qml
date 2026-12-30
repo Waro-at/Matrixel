@@ -128,7 +128,7 @@ ColumnLayout {
                                 Text {
                                     Layout.fillWidth: true; wrapMode: Text.WordWrap
                                     text: modelData[tigRoot.selectedLang] || modelData.de
-                                    color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.bold: true
+                                    color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Medium
                                 }
                                 Text {
                                     visible: tigRoot.selectedLang !== "de"
@@ -193,7 +193,7 @@ ColumnLayout {
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.title
-                                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.bold: true
+                                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Medium
                             }
                             MxButton {
                                 compact: true; variant: "primary"
@@ -220,7 +220,7 @@ ColumnLayout {
 
                 Text {
                     text: "🐯🦆 Freie Lebenshilfe-Edition (Schenkung ohne Lizenzkosten · 100 % lokal DSGVO-geschützt)"
-                    color: Design.accent; font.family: Design.fontSans; font.pixelSize: 13; font.bold: true
+                    color: Design.accent; font.family: Design.fontSans; font.pixelSize: 13; font.weight: Font.Medium
                     wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
                 Text {

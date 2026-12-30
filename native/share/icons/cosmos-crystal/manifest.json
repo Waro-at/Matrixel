@@ -1,0 +1,22 @@
+{
+  "id": "cosmos-crystal",
+  "name": "Cosmos Crystal",
+  "description": "Feine Kristall-Facetten mit Diamant-Eckpunkten",
+  "version": "2.0",
+  "tintable": true,
+  "pixelPerfect": false,
+  "fallbackSet": "studio-clean",
+  "untintedIcons": [
+    "brand-badge"
+  ],
+  "aliases": {
+    "gear": "settings",
+    "cog": "settings",
+    "find": "search",
+    "audio": "sound",
+    "gallery": "image",
+    "photo": "image",
+    "add": "plus",
+    "x": "close"
+  }
+}

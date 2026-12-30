@@ -23,7 +23,7 @@ struct NativeToolRoundEntry {
 };
 
 struct ToolAgentPolicy {
-    std::size_t maxRounds = 25;
+    std::size_t maxRounds = 50;
     int terminalTimeoutMs = 900000;
     QString synthesisPrompt;
     QString fallbackNotice;

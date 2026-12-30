@@ -83,6 +83,7 @@ MxAppCapsuleWindow {
             if (t === "apps") return appsComp;
             if (t === "ai-center") return aiCenterComp;
             if (t === "network-center") return networkCenterComp;
+            if (t === "heimat" || t === "companion") return heimatComp;
             if (t === "manual") return manualComp;
             if (t === "settings") return settingsComp;
             return filesComp;
@@ -134,6 +135,7 @@ MxAppCapsuleWindow {
         }
     }
     Component { id: manualComp; ManualCapsuleView {} }
+    Component { id: heimatComp; HeimatCompanionCapsuleView {} }
     Component { id: libComp; HausBibliothekarCapsuleView {} }
     Component { id: calComp; KalenderCapsuleView {} }
     Component { id: padComp; NotepadCapsuleView { instanceId: snapWin.windowId; initialPath: snapWin.capsuleData.targetPath || "" } }

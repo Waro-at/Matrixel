@@ -113,7 +113,7 @@ MxSidebarPanelWindow {
                 model: Easel.threads
                 delegate: Rectangle {
                     width: 54; height: 54
-                    radius: 8
+                    radius: Design.radiusCard
                     color: Design.bg
                     border.width: modelData.threadId === Easel.activeThreadId ? 2 : 1
                     border.color: modelData.threadId === Easel.activeThreadId ? Design.accent : Design.cardBorder
@@ -207,7 +207,7 @@ MxSidebarPanelWindow {
                         anchors.margins: 6
                         height: 24
                         width: cZoomRow.implicitWidth + 12
-                        radius: 12
+                        radius: Math.min(12, Design.radiusChip)
                         color: Qt.rgba(Design.surfaceElevated.r, Design.surfaceElevated.g, Design.surfaceElevated.b, 0.9)
                         border.width: 1
                         border.color: Design.cardBorder
@@ -250,7 +250,7 @@ MxSidebarPanelWindow {
                 text: "✨ Dein Bildwunsch"
                 color: Design.accent
                 font.pixelSize: Math.round(12 * SettingsEngine.uiScale)
-                font.bold: true
+                font.weight: Font.Medium
             }
 
             TextArea {
@@ -358,7 +358,7 @@ MxSidebarPanelWindow {
                         text: "🗂️ Figuren-, Stil- & Skizzen-Tresor (" + Easel.referenceCards.length + ")"
                         color: Design.textPrimary
                         font.pixelSize: 11
-                        font.bold: true
+                        font.weight: Font.Medium
                     }
                     MxButton {
                         Layout.fillWidth: true

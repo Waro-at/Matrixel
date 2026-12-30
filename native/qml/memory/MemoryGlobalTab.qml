@@ -6,6 +6,16 @@ import "../components"
 ScrollView {
     id: globalRoot
     clip: true
+
+    Connections {
+        target: MemoryEngine
+        function onGlobalChanged() {
+            if (!essenceArea.activeFocus && essenceArea.text !== MemoryEngine.coreEssence)
+                essenceArea.text = MemoryEngine.coreEssence;
+            if (!directiveArea.activeFocus && directiveArea.text !== MemoryEngine.architectureDirective)
+                directiveArea.text = MemoryEngine.architectureDirective;
+        }
+    }
     contentWidth: availableWidth
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical.policy: ScrollBar.AsNeeded
@@ -29,7 +39,7 @@ ScrollView {
                         text: "🌐 Chat-übergreifendes Über-Gedächtnis (Ebene 3)"
                         color: Design.textPrimary
                         font.pixelSize: 13
-                        font.bold: true
+                        font.weight: Font.Medium
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                     }
@@ -78,7 +88,7 @@ ScrollView {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         text: "💎 Übergreifende Essenz & Langzeit-Kern"
-                        color: Design.accent; font.pixelSize: 12; font.bold: true
+                        color: Design.accent; font.pixelSize: 12; font.weight: Font.Medium
                     }
                     MxButton {
                         compact: true
@@ -136,7 +146,7 @@ ScrollView {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         text: "🏛️ Architektur-Direktive & System-Leitplanken"
-                        color: Design.accent; font.pixelSize: 12; font.bold: true
+                        color: Design.accent; font.pixelSize: 12; font.weight: Font.Medium
                     }
                     MxButton {
                         compact: true
@@ -189,7 +199,7 @@ ScrollView {
             ColumnLayout {
                 width: parent.width
                 spacing: 6
-                Text { text: "📌 Festgepinnte Langzeit-Erkenntnisse (" + MemoryEngine.pinnedBlocks.length + ")"; color: Design.textPrimary; font.pixelSize: 12; font.bold: true }
+                Text { text: "📌 Festgepinnte Langzeit-Erkenntnisse (" + MemoryEngine.pinnedBlocks.length + ")"; color: Design.textPrimary; font.pixelSize: 12; font.weight: Font.Medium }
                 Repeater {
                     model: MemoryEngine.pinnedBlocks
                     delegate: Rectangle {
@@ -206,7 +216,7 @@ ScrollView {
                             spacing: 4
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { Layout.fillWidth: true; text: modelData.title || ("Pin #" + (index + 1)); color: Design.accent; font.pixelSize: 11; font.bold: true; elide: Text.ElideRight }
+                                Text { Layout.fillWidth: true; text: modelData.title || ("Pin #" + (index + 1)); color: Design.accent; font.pixelSize: 11; font.weight: Font.Medium; elide: Text.ElideRight }
                                 MxButton { compact: true; variant: "danger"; iconText: "✕"; tooltipText: "Pin lösen"; onClicked: MemoryEngine.removePinnedBlock(index) }
                             }
                             Text { Layout.fillWidth: true; text: modelData.summary || modelData.text || ""; color: Design.textSecondary; font.pixelSize: 11; wrapMode: Text.WordWrap }

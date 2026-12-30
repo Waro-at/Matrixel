@@ -136,7 +136,7 @@ Item {
             spacing: 12
             Text {
                 text: "🐍 Glas-Snake · P1 (Pfeile): " + snakeOverlay.p1Score + "  |  P2 (WASD): " + snakeOverlay.p2Score
-                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true
+                color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Medium
             }
             MxButton { compact: true; text: snakeOverlay.paused ? "▶ Weiter" : "⏸ Pause"; onClicked: { snakeOverlay.paused = !snakeOverlay.paused; snakeOverlay.forceActiveFocus(); } }
             MxButton { compact: true; text: "🔄 Neu"; onClicked: snakeOverlay.resetGame() }

@@ -32,7 +32,7 @@ Rectangle {
                 Layout.fillWidth: true; spacing: 8
                 Text {
                     text: "🎻 Lokales 0-€-KI-Orchester & 🛡️ C++20 Datenschutz-Zöllner"
-                    color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 15; font.bold: true; Layout.fillWidth: true
+                    color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 15; font.weight: Font.Medium; Layout.fillWidth: true
                 }
                 MxButton { compact: true; iconText: "🔄"; text: "Stimmbuch laden"; onClicked: Orchester.reloadMusicians() }
                 MxButton { compact: true; variant: "danger"; text: "✕"; onClicked: orchRoot.visible = false }
@@ -49,7 +49,7 @@ Rectangle {
                         Layout.fillWidth: true; spacing: 2
                         Text {
                             text: "🛡️ 0-ms Lokaler C++20 Datenschutz-Zöllner (Geschützt bisher: " + Orchester.maskedTotal + ")"
-                            color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.bold: true
+                            color: Design.textPrimary; font.family: Design.fontSans; font.pixelSize: 12; font.weight: Font.Medium
                         }
                         Text {
                             text: Orchester.lastZoellnerNote + " · Lokale Ollama-Modelle bleiben immer ungekürzt im Haus."

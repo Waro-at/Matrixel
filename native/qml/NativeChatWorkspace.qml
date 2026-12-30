@@ -105,12 +105,16 @@ MxCard {
                     onClicked: chatRoot.sidebarVisible = true
                 }
 
+                MxVectorIcon {
+                    width: 18; height: 18
+                    shape: "winAi"; strokeColor: Design.accent
+                }
                 Text {
-                    text: "💬 " + AiEngine.activeConversationTitle
+                    text: AiEngine.activeConversationTitle
                     color: Design.textPrimary
                     font.family: Design.fontSans
                     font.pixelSize: 14
-                    font.bold: true
+                    font.weight: Font.Medium
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
@@ -141,7 +145,7 @@ MxCard {
                             color: Design.accent
                             font.family: Design.fontSans
                             font.pixelSize: 11
-                            font.bold: true
+                            font.weight: Font.Medium
                             Layout.fillWidth: true
                         }
                         MxButton {
@@ -195,10 +199,8 @@ MxCard {
                         width: 1
                         height: Math.round(76 * SettingsEngine.uiScale)
                     }
-                    ScrollBar.vertical: ScrollBar {
-                        policy: ScrollBar.AsNeeded
-                        minimumSize: 0.06
-                    }
+                    cacheBuffer: 1600
+                    ScrollBar.vertical: MxScrollBar { policy: ScrollBar.AsNeeded }
 
                     MxCard {
                         visible: msgList.count === 0
@@ -217,7 +219,7 @@ MxCard {
                                 color: Design.textPrimary
                                 font.family: Design.fontSans
                                 font.pixelSize: 15
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -241,6 +243,11 @@ MxCard {
                         readonly property string mergedThoughts: isUser ? "" : chatRoot.extractEmbeddedThinking(model.content, model.reasoning)
                         readonly property bool isLiveGenerating: !isUser && !isNotice && AiEngine.generating && (index === msgList.count - 1)
                         property bool showThoughts: false
+                        readonly property real effListW: msgList.width > 140 ? msgList.width : 680
+                        readonly property real corridorW: Math.max(200, Math.min(effListW - 12, 840))
+                        readonly property real bubbleW: isUser ? Math.max(180, Math.min(corridorW * 0.84, 640)) : corridorW
+                        readonly property int bubblePad: isUser ? 11 : 14
+                        readonly property real bubbleInnerW: Math.max(140, bubbleW - bubblePad * 2)
                         height: isNotice ? noticePill.implicitHeight : corridorBox.implicitHeight
 
                         ListModel { id: segModel }
@@ -282,53 +289,105 @@ MxCard {
 
                         Item {
                             id: corridorBox
-                            width: Math.min(msgRow.width - 12, 840)
+                            width: msgRow.corridorW
                             anchors.horizontalCenter: parent.horizontalCenter
                             implicitHeight: msgRow.isTerminalLog ? termCapsule.implicitHeight : bubbleCard.implicitHeight
 
                             ChatTerminalLogCapsule {
                                 id: termCapsule
                                 visible: msgRow.isTerminalLog
-                                width: parent.width
+                                width: msgRow.corridorW
                                 rawContent: msgRow.cleanText
                             }
 
                             MxCard {
                                 id: bubbleCard
                                 visible: !msgRow.isNotice && !msgRow.isTerminalLog
-                                width: msgRow.isUser ? Math.min(parent.width * 0.84, 640) : parent.width
+                                width: msgRow.bubbleW
+                                implicitHeight: bubbleCol.implicitHeight + padding * 2 + (tintRole === "studio" ? 0 : Design.bottomLedgeHeight)
                                 anchors.right: msgRow.isUser ? parent.right : undefined
                                 anchors.left: msgRow.isUser ? undefined : parent.left
                                 tintRole: msgRow.isUser ? "emerald" : "none"
                                 surfaceRole: !msgRow.isUser
-                                padding: msgRow.isUser ? 11 : 14
+                                padding: msgRow.bubblePad
 
                                 ColumnLayout {
-                                    width: parent.width
+                                    id: bubbleCol
+                                    width: msgRow.bubbleInnerW
                                     spacing: 8
 
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        spacing: 6
+                                        spacing: 7
+
+                                        MxAvatarBadge {
+                                            id: userMsgAvatarBadge
+                                            visible: msgRow.isUser
+                                            badgeSize: 24
+                                            avatarPath: AiEngine.activeChatUserAvatar.length > 0
+                                                        ? AiEngine.activeChatUserAvatar
+                                                        : ((model.senderAvatar && model.senderAvatar.length > 0) ? model.senderAvatar : SettingsEngine.activeUserAvatar)
+                                            fallbackIcon: SettingsEngine.activeUserIcon
+                                            interactive: true
+                                            tooltipText: I18n.t("prof.editIdentityTip")
+                                            onClicked: function(anchorItem) {
+                                                var effName = AiEngine.activeChatUserName.length > 0
+                                                    ? AiEngine.activeChatUserName
+                                                    : ((model.modelLabel && model.modelLabel.length > 0) ? model.modelLabel : SettingsEngine.activeUserName);
+                                                var effAvatar = AiEngine.activeChatUserAvatar.length > 0
+                                                    ? AiEngine.activeChatUserAvatar
+                                                    : ((model.senderAvatar && model.senderAvatar.length > 0) ? model.senderAvatar : SettingsEngine.activeUserAvatar);
+                                                var hasOvr = AiEngine.activeChatUserName.length > 0 || AiEngine.activeChatUserAvatar.length > 0;
+                                                chatIdentityPop.openForAnchor(anchorItem, true, effName, effAvatar, hasOvr);
+                                            }
+                                        }
+
+                                        MxVectorIcon {
+                                            visible: !msgRow.isUser
+                                            width: 18; height: 18
+                                            shape: String(model.modelLabel || "").toLowerCase().indexOf("ollama") >= 0
+                                                   || String(model.modelLabel || "").toLowerCase().indexOf("lokal") >= 0
+                                                   ? "localAi" : "sparkles"
+                                            strokeColor: Design.accent
+                                        }
 
                                         Text {
                                             text: msgRow.isUser
-                                                  ? (SettingsEngine.activeUserIcon + " " + SettingsEngine.activeUserLabel)
-                                                  : ("🤖 " + (model.modelLabel.length > 0 ? model.modelLabel : AiEngine.activeModelLabel)
-                                                     + (model.durationLabel.length > 0 ? " · ⏱ " + model.durationLabel : ""))
+                                                  ? (AiEngine.activeChatUserName.length > 0
+                                                     ? AiEngine.activeChatUserName
+                                                     : ((model.modelLabel && model.modelLabel.length > 0) ? model.modelLabel : SettingsEngine.activeUserLabel))
+                                                  : ((model.modelLabel.length > 0 ? model.modelLabel : AiEngine.activeModelLabel)
+                                                     + (model.durationLabel.length > 0 ? " · " + model.durationLabel : ""))
                                             color: msgRow.isUser ? Design.accent : Design.textMuted
                                             font.family: Design.fontSans
-                                            font.pixelSize: 11
-                                            font.bold: true
+                                            font.pixelSize: Design.fontSizeCaption
+                                            font.weight: Font.Medium
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                enabled: msgRow.isUser
+                                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                cursorShape: msgRow.isUser ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                onClicked: {
+                                                    var effName = AiEngine.activeChatUserName.length > 0
+                                                        ? AiEngine.activeChatUserName
+                                                        : ((model.modelLabel && model.modelLabel.length > 0) ? model.modelLabel : SettingsEngine.activeUserName);
+                                                    var effAvatar = AiEngine.activeChatUserAvatar.length > 0
+                                                        ? AiEngine.activeChatUserAvatar
+                                                        : ((model.senderAvatar && model.senderAvatar.length > 0) ? model.senderAvatar : SettingsEngine.activeUserAvatar);
+                                                    var hasOvr = AiEngine.activeChatUserName.length > 0 || AiEngine.activeChatUserAvatar.length > 0;
+                                                    chatIdentityPop.openForAnchor(userMsgAvatarBadge, true, effName, effAvatar, hasOvr);
+                                                }
+                                            }
                                         }
 
                                         MxButton {
                                             visible: !msgRow.isUser && msgRow.mergedThoughts.length > 0
                                             compact: true
                                             variant: "soft"
-                                            iconText: "🧠"
+                                            vectorShape: "brain"
                                             text: (msgRow.showThoughts || (msgRow.isLiveGenerating && msgRow.cleanText.length === 0)) ? "Denken ▴" : "Denken ▾"
                                             tooltip: "Deutsches Denk-Protokoll ein-/ausklappen"
                                             onClicked: msgRow.showThoughts = !msgRow.showThoughts
@@ -350,22 +409,27 @@ MxCard {
                                         padding: 8
 
                                         Flickable {
+                                            id: thinkFlick
                                             anchors.fill: parent
                                             clip: true
                                             contentWidth: width
                                             contentHeight: thinkEdit.implicitHeight
-                                            contentY: thinkCard.compactLivePreview ? Math.max(0, contentHeight - height) : contentY
                                             interactive: !thinkCard.compactLivePreview
+                                            onContentHeightChanged: {
+                                                if (thinkCard.compactLivePreview)
+                                                    contentY = Math.max(0, contentHeight - height);
+                                            }
 
                                             TextEdit {
                                                 id: thinkEdit
-                                                width: (parent && parent.width > 80) ? parent.width : Math.max(220, msgRow.width - 88)
+                                                width: Math.max(120, msgRow.bubbleInnerW - 16)
                                                 readOnly: true
                                                 selectByMouse: !thinkCard.compactLivePreview
                                                 wrapMode: TextEdit.Wrap
-                                                text: msgRow.mergedThoughts.length > 0
-                                                      ? ("💭 " + msgRow.mergedThoughts)
-                                                      : "⏳ Verbindet über IPv4 & denkt nach …"
+                                                text: !thinkCard.visible ? ""
+                                                      : (msgRow.mergedThoughts.length > 0
+                                                         ? msgRow.mergedThoughts
+                                                         : "Verbindet & denkt nach …")
                                                 color: Design.textMuted
                                                 font.family: Design.fontSans
                                                 font.pixelSize: 12
@@ -379,6 +443,7 @@ MxCard {
                                         boardReceipt: model.boardReceipt || ""
                                         imagePath: model.imagePath || ""
                                         imagePaths: model.imagePaths || []
+                                        docAttachments: model.docAttachments || []
                                         onOpenStaffeleiRequested: function(p) { chatRoot.staffeleiImagePath = p; }
                                     }
 
@@ -386,7 +451,10 @@ MxCard {
                                     Repeater {
                                         model: segModel
                                         delegate: Loader {
+                                            width: msgRow.bubbleInnerW
                                             Layout.fillWidth: true
+                                            Layout.preferredWidth: msgRow.bubbleInnerW
+                                            Layout.preferredHeight: item ? item.implicitHeight : 0
                                             readonly property string segKind: model.kind
                                             readonly property string segContent: model.content
                                             readonly property string segLang: model.lang
@@ -432,7 +500,7 @@ MxCard {
                         Component {
                             id: proseComp
                             TextEdit {
-                                width: (parent && parent.width > 80) ? parent.width : Math.max(220, msgRow.width - 72)
+                                width: (parent && parent.width > 80) ? parent.width : msgRow.bubbleInnerW
                                 readOnly: true
                                 selectByMouse: true
                                 textFormat: TextEdit.MarkdownText
@@ -449,7 +517,7 @@ MxCard {
                         Component {
                             id: tableComp
                             MxMarkdownTable {
-                                width: (parent && parent.width > 80) ? parent.width : Math.max(220, msgRow.width - 72)
+                                width: (parent && parent.width > 80) ? parent.width : msgRow.bubbleInnerW
                                 headers: segHeaders
                                 rows: segRows
                             }
@@ -458,7 +526,7 @@ MxCard {
                         Component {
                             id: codeComp
                             MxCodeBlock {
-                                width: (parent && parent.width > 80) ? parent.width : Math.max(220, msgRow.width - 72)
+                                width: (parent && parent.width > 80) ? parent.width : msgRow.bubbleInnerW
                                 language: segLang
                                 codeText: segContent
                                 ptyUnlocked: StageCtrl.terminalUnlocked
@@ -508,6 +576,16 @@ MxCard {
                     DesktopGrid.summonOrToggleChatMenuLeft();
                 }
             }
+        }
+    }
+
+    MxUserIdentityPopover {
+        id: chatIdentityPop
+        onIdentityApplied: function(uName, uAvatar) {
+            AiEngine.setActiveChatUserIdentity(uName, uAvatar);
+        }
+        onResetToDefaultRequested: {
+            AiEngine.setActiveChatUserIdentity("", "");
         }
     }
 

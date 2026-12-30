@@ -19,6 +19,9 @@ namespace mx {
 struct VisionPayloadItem {
     QString mimeType;
     QByteArray base64Data;
+    QString fileName;
+    QString audioFormat;
+    QString extractedText;
 };
 
 struct StreamTurnRequest {
@@ -48,7 +51,7 @@ public:
 
 signals:
     void deltaReceived(const QString& contentDelta, const QString& reasoningDelta);
-    void usageReceived(int inputTokens, int outputTokens);
+    void usageReceived(int inputTokens, int outputTokens, int cachedInputTokens = 0);
     void toolCallsRequested(const std::vector<NativeToolCall>& calls);
     void streamFinished(const QString& errorMessage);
 
@@ -63,6 +66,8 @@ protected:
     QPointer<QNetworkReply> m_reply;
     QPointer<QSslSocket> m_sslSock;
     QPointer<QTimer> m_ipv4Timer;
+    QByteArray m_pendingWriteBuf;
+    qint64 m_pendingWriteOffset {0};
     QByteArray m_rawSockBuf;
     QByteArray m_ssePayloadBuf;
     QByteArray m_lineBuffer;

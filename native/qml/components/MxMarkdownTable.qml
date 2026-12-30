@@ -7,6 +7,7 @@ MxCard {
     property var headers: []
     property var rows: []
 
+    role: "table"
     padding: 0
     surfaceRole: true
     implicitHeight: tblCol.implicitHeight + 2
@@ -21,7 +22,7 @@ MxCard {
             Layout.fillWidth: true
             implicitHeight: hdrRow.implicitHeight + 14
             color: Design.selectionBg
-            radius: Math.max(0, Design.radiusCard - 2)
+            radius: Math.max(0, Design.radiusTable - 1)
 
             RowLayout {
                 id: hdrRow
@@ -39,7 +40,7 @@ MxCard {
                         color: Design.accent
                         font.family: Design.fontSans
                         font.pixelSize: 12
-                        font.bold: true
+                        font.weight: Font.Medium
                         wrapMode: Text.WordWrap
                     }
                 }

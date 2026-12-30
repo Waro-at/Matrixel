@@ -38,7 +38,7 @@ MxCard {
                 text: "🗂️ Sammelmappe & Leuchttisch (" + mappeRoot.sheets.length + " Blätter)"
                 color: Design.accent
                 font.pixelSize: 13
-                font.bold: true
+                font.weight: Font.Medium
                 elide: Text.ElideRight
             }
             MxButton {
@@ -153,7 +153,7 @@ MxCard {
                                 text: modelData.name
                                 color: Design.textPrimary
                                 font.pixelSize: 11
-                                font.bold: true
+                                font.weight: Font.Medium
                                 elide: Text.ElideMiddle
                             }
 

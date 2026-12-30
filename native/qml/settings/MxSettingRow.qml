@@ -46,13 +46,13 @@ MxCard {
                         color: Design.textPrimary
                         font.family: Design.fontSans
                         font.pixelSize: 13
-                        font.bold: true
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
 
                     Rectangle {
-                        radius: 9
+                        radius: Math.min(height * 0.5, Design.radiusChip)
                         implicitHeight: 19
                         implicitWidth: originLbl.implicitWidth + 12
                         color: rowCard.isMod
@@ -70,7 +70,7 @@ MxCard {
                             color: rowCard.isMod ? Design.accent : Design.textMuted
                             font.family: Design.fontSans
                             font.pixelSize: 10
-                            font.bold: rowCard.isMod || rowCard.sScope === "root"
+                            font.weight: (rowCard.isMod || rowCard.sScope === "root") ? Font.Medium : Font.Normal
                         }
                     }
                 }
@@ -138,7 +138,7 @@ MxCard {
                         color: Design.textPrimary
                         font.family: Design.fontMono
                         font.pixelSize: 11
-                        font.bold: true
+                        font.weight: Font.Medium
                     }
                 }
 

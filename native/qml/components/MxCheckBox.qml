@@ -19,7 +19,7 @@ Item {
 
         Rectangle {
             width: 20; height: 20
-            radius: Math.min(6, Design.radiusSm)
+            radius: Math.min(6, Design.radiusInput)
             color: chkRoot.checked ? Design.accent : Design.inputBg
             border.width: chkRoot.checked ? 0 : 1.5
             border.color: chkMa.containsMouse ? Design.accent : Design.inputBorder

@@ -23,7 +23,7 @@ Rectangle {
                 text: "🧩 Steckdosen-App-Schrank (" + MiniSdk.pluggedAppCount + " Mini-SDK-Apps)"
                 color: Design.textPrimary
                 font.pixelSize: 14
-                font.bold: true
+                font.weight: Font.Medium
             }
             Item { Layout.fillWidth: true }
             MxButton {
@@ -66,7 +66,7 @@ Rectangle {
                             text: (modelData.title || modelData.id) + "  ·  v" + (modelData.version || "1.0")
                             color: Design.textPrimary
                             font.pixelSize: 13
-                            font.bold: true
+                            font.weight: Font.Medium
                             elide: Text.ElideRight
                         }
                         Text {

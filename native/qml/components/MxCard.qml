@@ -3,7 +3,9 @@ import QtQuick
 Item {
     id: card
     // tintRole: "none" | "rose" | "amber" | "emerald" | "sky" | "violet" | "studio" (Studio-Insel-Schutz!)
+    property string role: "card"
     property string tintRole: "none"
+    readonly property int effectiveRadius: role === "table" ? Design.radiusTable : (role === "panel" ? Design.radiusPanel : (role === "window" ? Design.radiusWindow : Design.radiusCard))
     property bool surfaceRole: false
     property bool activeHighlight: false
     property bool clickable: false
@@ -55,7 +57,7 @@ Item {
         anchors.fill: bodyRect
         anchors.topMargin: Design.bottomLedgeHeight
         anchors.bottomMargin: -Design.bottomLedgeHeight
-        radius: Design.radiusCard
+        radius: card.effectiveRadius
         color: Design.bottomLedgeColor
     }
 
@@ -66,7 +68,7 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.bottomMargin: card.tintRole === "studio" ? 0 : Design.bottomLedgeHeight
-        radius: Design.radiusCard
+        radius: card.effectiveRadius
         color: card.topFill
         border.width: (card.activeHighlight || card.isHovered) ? Math.max(2, Design.borderWidth + 1) : Design.borderWidth
         border.color: card.frameBorder
@@ -84,8 +86,9 @@ Item {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
+            anchors.margins: Math.max(1, bodyRect.border.width)
             height: Math.min(parent.height * 0.48, 46)
-            radius: Design.radiusCard
+            radius: Math.max(0, card.effectiveRadius - bodyRect.border.width)
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Design.withAlpha(card.activeHighlight ? Design.accent : Design.topHighlightColor, card.isHovered ? 0.30 : 0.18) }
                 GradientStop { position: 1.0; color: "transparent" }
@@ -93,34 +96,40 @@ Item {
         }
 
         Rectangle {
-            visible: !Design.hasBevel && card.tintRole !== "studio"
+            visible: !Design.hasBevel && card.tintRole !== "studio" && width > 4
             anchors.top: parent.top
-            anchors.topMargin: Math.max(1, Design.borderWidth)
+            anchors.topMargin: Math.max(1, bodyRect.border.width)
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: Math.max(2, Design.radiusCard)
-            anchors.rightMargin: Math.max(2, Design.radiusCard)
+            anchors.leftMargin: Math.max(2, card.effectiveRadius + 1)
+            anchors.rightMargin: Math.max(2, card.effectiveRadius + 1)
             height: 1
             color: Design.topHighlightColor
         }
 
         Rectangle {
-            visible: Design.hasBevel && card.tintRole !== "studio"
+            visible: Design.hasBevel && card.tintRole !== "studio" && width > 4
             anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-            height: 2; color: Design.bevelTopLeftColor
+            anchors.topMargin: card.effectiveRadius > 4 ? Math.max(1, bodyRect.border.width) : 0
+            anchors.leftMargin: card.effectiveRadius > 4 ? (card.effectiveRadius + 1) : 0
+            anchors.rightMargin: card.effectiveRadius > 4 ? (card.effectiveRadius + 1) : 0
+            height: card.effectiveRadius > 4 ? 1 : 2; color: Design.bevelTopLeftColor
         }
         Rectangle {
-            visible: Design.hasBevel && card.tintRole !== "studio"
+            visible: Design.hasBevel && card.tintRole !== "studio" && card.effectiveRadius <= 4
             anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.left: parent.left
             width: 2; color: Design.bevelTopLeftColor
         }
         Rectangle {
-            visible: Design.hasBevel && card.tintRole !== "studio"
+            visible: Design.hasBevel && card.tintRole !== "studio" && width > 4
             anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-            height: 2; color: Design.bevelBottomRightColor
+            anchors.bottomMargin: card.effectiveRadius > 4 ? Math.max(1, bodyRect.border.width) : 0
+            anchors.leftMargin: card.effectiveRadius > 4 ? (card.effectiveRadius + 1) : 0
+            anchors.rightMargin: card.effectiveRadius > 4 ? (card.effectiveRadius + 1) : 0
+            height: card.effectiveRadius > 4 ? 1 : 2; color: Design.bevelBottomRightColor
         }
         Rectangle {
-            visible: Design.hasBevel && card.tintRole !== "studio"
+            visible: Design.hasBevel && card.tintRole !== "studio" && card.effectiveRadius <= 4
             anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right
             width: 2; color: Design.bevelBottomRightColor
         }

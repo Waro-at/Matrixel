@@ -68,6 +68,8 @@ private:
     void loadUserDictionary();
     void saveUserDictionary() const;
     bool shouldSkipToken(const QString& token) const;
+    QByteArray encodeForHunspell(const QString& word) const;
+    QString decodeFromHunspell(const char* raw) const;
 
     MxSqliteVault* m_vault {nullptr};
     QString m_mode {QStringLiteral("highlight")};
@@ -79,6 +81,8 @@ private:
 
     QLibrary m_hunLib;
     void* m_hunHandle {nullptr};
+    bool m_hunIso88591 {false};
+    mutable QHash<QString, QStringList> m_suggestCache;
     using FnCreate  = void* (*)(const char*, const char*);
     using FnDestroy = void (*)(void*);
     using FnSpell   = int (*)(void*, const char*);

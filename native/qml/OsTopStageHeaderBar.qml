@@ -7,7 +7,7 @@ import "components"
 Rectangle {
     id: barRoot
     Layout.fillWidth: true
-    Layout.preferredHeight: 42
+    Layout.preferredHeight: 48
     color: Design.surface
     border.color: Design.border
     border.width: Design.borderWidth
@@ -59,15 +59,16 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
+        implicitHeight: parent.height
         anchors.leftMargin: 10
         anchors.rightMargin: 10
         spacing: 6
 
         Rectangle {
             id: owlSystemBtn
-            width: 34
-            height: 32
-            radius: 16
+            width: 42
+            height: 40
+            radius: Math.min(height * 0.5, Design.radiusControl)
             color: (DesktopGrid.systemMenuOpen || owlHoverArea.containsMouse)
                    ? Design.withAlpha(Design.accent, 0.18)
                    : "transparent"
@@ -88,8 +89,8 @@ Rectangle {
             Canvas {
                 id: owlRoundCanvas
                 anchors.centerIn: parent
-                width: 28
-                height: 28
+                width: 38
+                height: 38
                 renderTarget: Canvas.Image
                 smooth: true
                 Component.onCompleted: {
@@ -156,7 +157,7 @@ Rectangle {
             height: 34
             readonly property real maxTrackW: Math.max(240, barRoot.width * 0.44)
             implicitWidth: Math.min(maxTrackW, switcherContentRow.implicitWidth + 8)
-            radius: 17
+            radius: Math.min(height * 0.5, Design.radiusPanel)
             color: Design.withAlpha(Design.bg, Design.darkMode ? 0.55 : 0.72)
             border.width: 1
             border.color: Design.withAlpha(Design.border, 0.85)
@@ -182,7 +183,7 @@ Rectangle {
                         id: desktopPill
                         height: 28
                         width: deskPillRow.implicitWidth + 20
-                        radius: 14
+                        radius: Math.min(height * 0.5, Design.radiusChip)
                         color: barRoot.onDesktop ? Design.cardBg : (deskHover.hovered ? Design.withAlpha(Design.cardBg, 0.55) : "transparent")
                         border.width: barRoot.onDesktop ? 1 : 0
                         border.color: barRoot.onDesktop ? Design.activeItemBorder : "transparent"
@@ -204,7 +205,7 @@ Rectangle {
                                 color: barRoot.onDesktop ? Design.textPrimary : Design.textMuted
                                 font.family: Design.fontSans
                                 font.pixelSize: 12
-                                font.bold: barRoot.onDesktop
+                                font.weight: (barRoot.onDesktop) ? Font.Medium : Font.Normal
                             }
                         }
 
@@ -227,7 +228,7 @@ Rectangle {
                             readonly property bool isActive: DesktopGrid.activeFullStageId === instId
                             height: 28
                             width: stageTabRow.implicitWidth + 16
-                            radius: 14
+                            radius: Math.min(height * 0.5, Design.radiusChip)
                             color: isActive ? Design.selectionBg : (tabHover.hovered ? Design.cardBg : Design.withAlpha(Design.cardBg, 0.45))
                             border.width: 1
                             border.color: isActive ? Design.accent : (tabHover.hovered ? Design.activeItemBorder : Design.withAlpha(Design.cardBorder, 0.55))
@@ -252,7 +253,7 @@ Rectangle {
                                         color: stageTabPill.isActive ? Design.accent : Design.textPrimary
                                         font.family: Design.fontSans
                                         font.pixelSize: 12
-                                        font.bold: stageTabPill.isActive
+                                        font.weight: (stageTabPill.isActive) ? Font.Medium : Font.Normal
                                         elide: Text.ElideRight
                                     }
 
@@ -295,7 +296,7 @@ Rectangle {
 
                                 // ICON 1: KLEINMACHEN (❐ Zurück als verschiebbares Fenster / Randleiste)
                                 Rectangle {
-                                    width: 20; height: 20; radius: 10
+                                    width: 20; height: 20; radius: Math.min(10, Design.radiusControl)
                                     color: restoreMa.containsMouse ? Design.withAlpha(Design.accent, 0.20) : "transparent"
                                     opacity: (stageTabPill.isActive || tabHover.hovered) ? 1.0 : 0.72
 
@@ -324,7 +325,7 @@ Rectangle {
 
                                 // ICON 2: BEENDEN (✕ Fenster schließen)
                                 Rectangle {
-                                    width: 20; height: 20; radius: 10
+                                    width: 20; height: 20; radius: Math.min(10, Design.radiusControl)
                                     color: closeMa.containsMouse ? Design.dangerBg : "transparent"
                                     opacity: (stageTabPill.isActive || tabHover.hovered) ? 1.0 : 0.72
 
@@ -401,8 +402,18 @@ Rectangle {
             onClicked: Design.toggleDarkMode()
         }
         MxButton {
-            compact: true; variant: "soft"; iconText: barRoot.ic("model.thinking")
-            text: String(MemoryEngine.totalCardsCount)
+            compact: true
+            activeState: barRoot.hasFullStageApp("memory")
+            variant: barRoot.hasFullStageApp("memory") ? "primary" : "soft"
+            iconText: barRoot.ic("model.thinking", "🧠")
+            text: MemoryEngine.compressedBlockCount > 0
+                  ? ("Gedächtnis (" + MemoryEngine.compressedBlockCount + " · " + MemoryEngine.promptCardsCount + ")")
+                  : ("Gedächtnis (" + MemoryEngine.promptCardsCount + ")")
+            tooltip: "🧠 3-Schichten-Gedächtnis & Wissens-DB öffnen ("
+                     + MemoryEngine.compressedBlockCount + " Gesprächs-Blöcke · "
+                     + MemoryEngine.promptCardsCount + " aktive Prompt-Karten / "
+                     + MemoryEngine.totalCardsCount + " gesamt · Cache: "
+                     + MemoryEngine.cacheTimerLabel + ")"
             onClicked: barRoot.openMemoryInspectorRequested()
         }
         MxButton {
@@ -459,7 +470,7 @@ Rectangle {
             id: piTopSyncPill
             height: 22
             width: piTopRow.implicitWidth + 14
-            radius: 11
+            radius: Math.min(height * 0.5, Design.radiusChip)
             readonly property string amp: NotesSync.syncAmpel
             readonly property bool busy: NotesSync.syncing || amp === "syncing"
             color: Design.withAlpha(Design.cardBg, 0.78)
@@ -473,7 +484,7 @@ Rectangle {
                 anchors.centerIn: parent
                 spacing: 5
                 Rectangle {
-                    width: 7; height: 7; radius: 3.5
+                    width: 7; height: 7; radius: Math.min(3.5, Design.radiusIndicator)
                     anchors.verticalCenter: parent.verticalCenter
                     color: piTopSyncPill.busy ? "#F59E0B"
                          : (piTopSyncPill.amp === "green" ? "#22C55E"
@@ -493,7 +504,7 @@ Rectangle {
                     color: Design.textSecondary
                     font.family: Design.fontSans
                     font.pixelSize: 10
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
             }
 
@@ -510,7 +521,7 @@ Rectangle {
         Rectangle {
             height: 22
             width: verTopTxt.implicitWidth + 12
-            radius: 11
+            radius: Math.min(height * 0.5, Design.radiusChip)
             color: Design.withAlpha(Design.cardBg, 0.72)
             border.width: 1
             border.color: Design.withAlpha(Design.accent, 0.45)
@@ -522,7 +533,7 @@ Rectangle {
                 color: Design.accent
                 font.family: Design.fontMono
                 font.pixelSize: 10
-                font.bold: true
+                font.weight: Font.Medium
             }
         }
 

@@ -13,7 +13,7 @@ Item {
     readonly property bool hasContent: (stripRoot.spellIssues && stripRoot.spellIssues.length > 0) || stripRoot.undoLabel.length > 0
     visible: hasContent
     implicitHeight: hasContent ? 24 : 0
-    implicitWidth: spellRow.implicitWidth
+    implicitWidth: 120
 
     Flickable {
         id: spellFlick
@@ -58,7 +58,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     height: 22
                     width: spRow.implicitWidth + 14
-                    radius: 11
+                    radius: Math.min(height * 0.5, Design.radiusChip)
                     color: Design.withAlpha(Design.surface, 0.94)
                     border.width: 1
                     border.color: Design.warningFg
@@ -88,7 +88,7 @@ Item {
                             color: Design.accent
                             font.family: Design.fontSans
                             font.pixelSize: 10
-                            font.bold: true
+                            font.weight: Font.Medium
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor

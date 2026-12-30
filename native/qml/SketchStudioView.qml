@@ -128,10 +128,10 @@ Rectangle {
         anchors.top: studioToolbar.visible ? studioToolbar.bottom : parent.top
         anchors.topMargin: 10
         anchors.horizontalCenter: parent.horizontalCenter
-        height: 26; width: measTxt.implicitWidth + 20; radius: 13
+        height: 26; width: measTxt.implicitWidth + 20; radius: Math.min(13, Design.radiusChip)
         color: "#E6111827"; border.color: "#38BDF8"; border.width: 1
         z: 40
-        Text { id: measTxt; anchors.centerIn: parent; text: "📐 " + sketchArea.liveMeasureText; color: "#E0F2FE"; font.pixelSize: 11; font.bold: true }
+        Text { id: measTxt; anchors.centerIn: parent; text: "📐 " + sketchArea.liveMeasureText; color: "#E0F2FE"; font.pixelSize: 11; font.weight: Font.Medium }
     }
 
     // EDLES MILCHGLAS-SCHWEBEDOCK (durchscheinend über der Zeichnung + sanft vom Untergrund abgehoben!)
@@ -139,13 +139,13 @@ Rectangle {
         visible: studioToolbar.visible
         x: studioToolbar.x + 1; y: studioToolbar.y + 4
         width: studioToolbar.width - 2; height: studioToolbar.height
-        radius: 17; color: "#220F172A"; z: 34
+        radius: Design.radiusPanel + 1; color: "#220F172A"; z: 34
     }
     Rectangle {
         visible: studioToolbar.visible
         x: studioToolbar.x - 2; y: studioToolbar.y + 7
         width: studioToolbar.width + 4; height: studioToolbar.height + 2
-        radius: 19; color: "#120F172A"; z: 33
+        radius: Design.radiusPanel + 2; color: "#120F172A"; z: 33
     }
 
     Rectangle {
@@ -155,7 +155,7 @@ Rectangle {
         anchors.left: parent.left; anchors.leftMargin: 12
         anchors.right: parent.right; anchors.rightMargin: 12
         height: barCol.implicitHeight + 16
-        radius: 16
+        radius: Design.radiusPanel
         color: "#DCF8FAFC"          // Milchig-warmes Frosted-Studio-Glas (lässt die Zeichnung sanft durchschimmern!)
         border.color: "#F8FFFFFF"   // Feine Lichtkante
         border.width: 1
@@ -163,7 +163,7 @@ Rectangle {
 
         // Äußere haarfeine Konturkante für klaren Halt auch auf reinweißem Papier
         Rectangle {
-            anchors.fill: parent; radius: parent.radius
+            anchors.fill: parent; radius: parent.radius // Abgeleitet von parent (Design.radiusControl)
             color: "transparent"; border.color: "#2E0F172A"; border.width: 1
         }
 
@@ -204,7 +204,7 @@ Rectangle {
                         Rectangle {
                             id: toolBtn
                             readonly property bool act: sketchArea.activeTool === modelData.id
-                            height: 34; width: tRow.implicitWidth + 12; radius: 10
+                            height: 34; width: tRow.implicitWidth + 12; radius: Math.min(17, Design.radiusControl)
                             color: act ? "#FFFFFF" : (tMa.containsMouse ? "#F1F5F9" : "#88FFFFFF")
                             border.color: act ? "#D97706" : "#300F172A"
                             border.width: act ? 2 : 1
@@ -214,7 +214,7 @@ Rectangle {
                                 Text {
                                     text: modelData.label
                                     color: toolBtn.act ? "#0F172A" : "#334155"
-                                    font.pixelSize: 11; font.bold: toolBtn.act
+                                    font.pixelSize: 11; font.weight: (toolBtn.act) ? Font.Medium : Font.Normal
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
                             }
@@ -232,10 +232,10 @@ Rectangle {
                 // Kontur / Gefüllt bei Rechteck & Kreis
                 Rectangle {
                     visible: sketchArea.activeTool === "rect" || sketchArea.activeTool === "circle"
-                    height: 34; width: flTxt.implicitWidth + 14; radius: 10
+                    height: 34; width: flTxt.implicitWidth + 14; radius: Math.min(17, Design.radiusControl)
                     color: sketchArea.shapeFilled ? "#0284C7" : "#FFFFFF"
                     border.color: sketchArea.shapeFilled ? "#0369A1" : "#CBD5E1"; border.width: 1
-                    Text { id: flTxt; anchors.centerIn: parent; text: sketchArea.shapeFilled ? "■ Gefüllt" : "□ Kontur"; color: sketchArea.shapeFilled ? "#FFFFFF" : "#1E293B"; font.pixelSize: 11; font.bold: true }
+                    Text { id: flTxt; anchors.centerIn: parent; text: sketchArea.shapeFilled ? "■ Gefüllt" : "□ Kontur"; color: sketchArea.shapeFilled ? "#FFFFFF" : "#1E293B"; font.pixelSize: 11; font.weight: Font.Medium }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sketchArea.shapeFilled = !sketchArea.shapeFilled }
                 }
 
@@ -244,13 +244,13 @@ Rectangle {
                 // KOMPAKTE PALETTE & STÄRKE (ohne Text "Farbrad" – spart ordentlich Platz!)
                 Rectangle {
                     id: wheelTrigger
-                    height: 34; width: wheelRow.implicitWidth + 14; radius: 10
+                    height: 34; width: wheelRow.implicitWidth + 14; radius: Math.min(17, Design.radiusControl)
                     color: "#FFFFFF"; border.color: "#CBD5E1"; border.width: 1
                     Row {
                         id: wheelRow; anchors.centerIn: parent; spacing: 5
                         MxRasterIcon { name: "palette"; iconSize: 22; anchors.verticalCenter: parent.verticalCenter }
-                        Rectangle { width: 15; height: 15; radius: 8; color: sketchArea.strokeColor; border.color: "#0F172A"; border.width: 1; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: Math.round(sketchArea.strokeWidth) + "px"; color: "#1E293B"; font.pixelSize: 11; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                        Rectangle { width: 15; height: 15; radius: Math.min(7.5, Design.radiusIndicator); color: sketchArea.strokeColor; border.color: "#0F172A"; border.width: 1; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: Math.round(sketchArea.strokeWidth) + "px"; color: "#1E293B"; font.pixelSize: 11; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                     }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -266,12 +266,12 @@ Rectangle {
                 // +Bild aufs Blatt legen
                 Rectangle {
                     id: addImgBtn
-                    height: 34; width: imgRow.implicitWidth + 12; radius: 10
+                    height: 34; width: imgRow.implicitWidth + 12; radius: Math.min(17, Design.radiusControl)
                     color: "#FFFFFF"; border.color: "#CBD5E1"; border.width: 1
                     Row {
                         id: imgRow; anchors.centerIn: parent; spacing: 5
                         MxRasterIcon { name: "add-image"; iconSize: 22; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: "+Bild"; color: "#1E293B"; font.pixelSize: 11; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: "+Bild"; color: "#1E293B"; font.pixelSize: 11; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                     }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -285,19 +285,19 @@ Rectangle {
 
                 // Undo / Redo / Blatt leeren
                 Rectangle {
-                    height: 34; width: 32; radius: 10; color: "#FFFFFF"; border.color: "#CBD5E1"; border.width: 1
+                    height: 34; width: 32; radius: Math.min(16, Design.radiusControl); color: "#FFFFFF"; border.color: "#CBD5E1"; border.width: 1
                     opacity: sketchArea.canUndo ? 1.0 : 0.4
                     MxVectorIcon { anchors.centerIn: parent; shape: "undo"; width: 15; height: 15; strokeColor: "#1E293B" }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sketchArea.undo() }
                 }
                 Rectangle {
-                    height: 34; width: 32; radius: 10; color: "#FFFFFF"; border.color: "#CBD5E1"; border.width: 1
+                    height: 34; width: 32; radius: Math.min(16, Design.radiusControl); color: "#FFFFFF"; border.color: "#CBD5E1"; border.width: 1
                     opacity: sketchArea.canRedo ? 1.0 : 0.4
                     MxVectorIcon { anchors.centerIn: parent; shape: "redo"; width: 15; height: 15; strokeColor: "#1E293B" }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sketchArea.redo() }
                 }
                 Rectangle {
-                    height: 34; width: 32; radius: 10; color: "#FFF1F2"; border.color: "#FECDD3"; border.width: 1
+                    height: 34; width: 32; radius: Math.min(16, Design.radiusControl); color: "#FFF1F2"; border.color: "#FECDD3"; border.width: 1
                     MxVectorIcon { anchors.centerIn: parent; shape: "trash"; width: 14; height: 14; strokeColor: "#BE123C" }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -310,13 +310,13 @@ Rectangle {
                 // Blatt- & Studio-Einstellungen auf-/zuklappen (trennt Einstellungen sauber von Malwerkzeugen!)
                 Rectangle {
                     id: cfgToggleBtn
-                    height: 34; width: cfgRow.implicitWidth + 14; radius: 10
+                    height: 34; width: cfgRow.implicitWidth + 14; radius: Math.min(17, Design.radiusControl)
                     color: studioRoot.settingsRowOpen ? "#1E293B" : "#FFFFFF"
                     border.color: studioRoot.settingsRowOpen ? "#0F172A" : "#CBD5E1"; border.width: 1
                     Row {
                         id: cfgRow; anchors.centerIn: parent; spacing: 5
                         MxVectorIcon { shape: "sliders"; width: 14; height: 14; strokeColor: studioRoot.settingsRowOpen ? "#FFFFFF" : "#334155"; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: "Blatt & Ebenen"; color: studioRoot.settingsRowOpen ? "#FFFFFF" : "#1E293B"; font.pixelSize: 11; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: "Blatt & Ebenen"; color: studioRoot.settingsRowOpen ? "#FFFFFF" : "#1E293B"; font.pixelSize: 11; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                     }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -328,8 +328,8 @@ Rectangle {
 
                 // Direkt in KI-Chat übergeben
                 Rectangle {
-                    height: 34; width: chatSendTxt.implicitWidth + 16; radius: 10; color: "#D97706"
-                    Text { id: chatSendTxt; anchors.centerIn: parent; text: "In Chat"; color: "#FFFFFF"; font.pixelSize: 11; font.bold: true }
+                    height: 34; width: chatSendTxt.implicitWidth + 16; radius: Math.min(17, Design.radiusControl); color: "#D97706"
+                    Text { id: chatSendTxt; anchors.centerIn: parent; text: "In Chat"; color: "#FFFFFF"; font.pixelSize: 11; font.weight: Font.Medium }
                     MouseArea {
                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                         onClicked: {
@@ -344,7 +344,7 @@ Rectangle {
                 // KOMPAKTER PFEIL NACH OBEN ("^"): Blendet die gesamte Werkzeugleiste nach oben aus!
                 Rectangle {
                     id: collapseUpBtn
-                    height: 34; width: 34; radius: 10
+                    height: 34; width: 34; radius: Math.min(17, Design.radiusControl)
                     color: "#FFFFFF"; border.color: "#CBD5E1"; border.width: 1
                     MxVectorIcon { anchors.centerIn: parent; shape: "chevronUp"; width: 16; height: 16; strokeColor: "#0F172A" }
                     MouseArea {
@@ -360,7 +360,7 @@ Rectangle {
             RowLayout {
                 visible: studioRoot.layersOpen
                 Layout.fillWidth: true; spacing: 8
-                Text { text: "Ebenen (Radierer wirkt nur auf aktive Ebene):"; color: "#334155"; font.pixelSize: 11; font.bold: true }
+                Text { text: "Ebenen (Radierer wirkt nur auf aktive Ebene):"; color: "#334155"; font.pixelSize: 11; font.weight: Font.Medium }
                 Repeater {
                     model: [
                         { idx: 0, name: "1 · Hintergrund & Fotos", vis: sketchArea.layer0Visible },
@@ -368,7 +368,7 @@ Rectangle {
                         { idx: 2, name: "3 · Text & Stempel",      vis: sketchArea.layer2Visible }
                     ]
                     delegate: Rectangle {
-                        height: 26; width: lRow.implicitWidth + 18; radius: 13
+                        height: 26; width: lRow.implicitWidth + 18; radius: Math.min(13, Design.radiusChip)
                         color: sketchArea.activeLayer === modelData.idx ? "#0284C7" : "#2A3140"
                         Row {
                             id: lRow; anchors.centerIn: parent; spacing: 6
@@ -384,7 +384,7 @@ Rectangle {
                                     }
                                 }
                             }
-                            Text { text: modelData.name; color: "#FFFFFF"; font.pixelSize: 11; font.bold: sketchArea.activeLayer === modelData.idx }
+                            Text { text: modelData.name; color: "#FFFFFF"; font.pixelSize: 11; font.weight: (sketchArea.activeLayer === modelData.idx) ? Font.Medium : Font.Normal}
                         }
                         MouseArea {
                             anchors.fill: parent; z: -1; cursorShape: Qt.PointingHandCursor
@@ -397,11 +397,11 @@ Rectangle {
             Flow {
                 visible: sketchArea.studioMode === "kind"
                 Layout.fillWidth: true; spacing: 6
-                Text { text: "Zauberstempel:"; color: "#FDE68A"; font.pixelSize: 11; font.bold: true }
+                Text { text: "Zauberstempel:"; color: "#FDE68A"; font.pixelSize: 11; font.weight: Font.Medium }
                 Repeater {
                     model: ["☀️", "🦋", "🚀", "🐱", "🌈", "❤️", "👑", "🦕"]
                     delegate: Rectangle {
-                        width: 30; height: 28; radius: 8
+                        width: 30; height: 28; radius: Math.min(14, Design.radiusControl)
                         color: (sketchArea.activeTool === "stamp" && sketchArea.activeStamp === modelData) ? "#F59E0B" : "#2A3140"
                         Text { anchors.centerIn: parent; text: modelData; font.pixelSize: 16 }
                         MouseArea {
@@ -411,8 +411,8 @@ Rectangle {
                     }
                 }
                 Rectangle {
-                    height: 28; width: storyTxt.implicitWidth + 18; radius: 14; color: "#EC4899"
-                    Text { id: storyTxt; anchors.centerIn: parent; text: "🧚 Geschichte erzählen!"; color: "#FFFFFF"; font.pixelSize: 11; font.bold: true }
+                    height: 28; width: storyTxt.implicitWidth + 18; radius: Math.min(14, Design.radiusChip); color: "#EC4899"
+                    Text { id: storyTxt; anchors.centerIn: parent; text: "🧚 Geschichte erzählen!"; color: "#FFFFFF"; font.pixelSize: 11; font.weight: Font.Medium }
                     MouseArea {
                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                         onClicked: {
@@ -428,7 +428,7 @@ Rectangle {
             Flow {
                 visible: sketchArea.studioMode === "philosoph"
                 Layout.fillWidth: true; spacing: 6
-                Text { text: "🌿 Denkbühnen:"; color: "#FDE68A"; font.pixelSize: 11; font.bold: true }
+                Text { text: "🌿 Denkbühnen:"; color: "#FDE68A"; font.pixelSize: 11; font.weight: Font.Medium }
                 Repeater {
                     model: [
                         { id: "polarity", label: "⚖️ Polarität & Mitte" },
@@ -436,7 +436,7 @@ Rectangle {
                         { id: "fruit",    label: "🌀 Ursprung → Verwandlung → Frucht" }
                     ]
                     delegate: Rectangle {
-                        height: 26; width: phTxt.implicitWidth + 16; radius: 13; color: "#2A3140"
+                        height: 26; width: phTxt.implicitWidth + 16; radius: Math.min(13, Design.radiusChip); color: "#2A3140"
                         Text { id: phTxt; anchors.centerIn: parent; text: modelData.label; color: "#E2E8F0"; font.pixelSize: 11 }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sketchArea.placePhilosophyTemplate(modelData.id) }
                     }
@@ -451,7 +451,7 @@ Rectangle {
         visible: studioRoot.toolbarCollapsed && !studioRoot.sammelmappeOpen
         anchors.top: parent.top; anchors.topMargin: 10
         anchors.right: parent.right; anchors.rightMargin: 12
-        height: 32; width: 38; radius: 12
+        height: 32; width: 38; radius: Math.min(16, Design.radiusControl)
         color: "#DCF8FAFC"; border.color: "#380F172A"; border.width: 1
         z: 45
         MxVectorIcon { anchors.centerIn: parent; shape: "chevronDown"; width: 16; height: 16; strokeColor: "#0F172A" }

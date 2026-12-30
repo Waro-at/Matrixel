@@ -24,7 +24,7 @@ MxPopover {
                 color: Design.textPrimary
                 font.family: Design.fontSans
                 font.pixelSize: 14
-                font.bold: true
+                font.weight: Font.Medium
             }
             MxButton {
                 visible: PersonalOs.canUndo
@@ -77,7 +77,7 @@ MxPopover {
                         color: presetCard.isSel ? Design.accent : Design.textPrimary
                         font.family: Design.fontSans
                         font.pixelSize: 12
-                        font.bold: true
+                        font.weight: Font.Medium
                     }
                     Text {
                         Layout.fillWidth: true
@@ -107,7 +107,7 @@ MxPopover {
             color: Design.textSecondary
             font.family: Design.fontSans
             font.pixelSize: 11
-            font.bold: true
+            font.weight: Font.Medium
         }
 
         RowLayout {

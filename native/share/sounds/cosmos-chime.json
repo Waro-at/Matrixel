@@ -1,0 +1,60 @@
+{
+  "name": "Cosmos Chime",
+  "events": {
+    "click": {
+      "wave": "sine",
+      "freqStart": 880,
+      "freqEnd": 1320,
+      "durationMs": 46,
+      "decay": 9,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.28,
+      "noiseMix": 0.0,
+      "amp": 0.24
+    },
+    "send": {
+      "wave": "sine",
+      "freqStart": 660,
+      "freqEnd": 1320,
+      "durationMs": 96,
+      "decay": 6,
+      "overtoneRatio": 1.5,
+      "overtoneMix": 0.3,
+      "noiseMix": 0.0,
+      "amp": 0.28
+    },
+    "rollo": {
+      "wave": "sine",
+      "freqStart": 528,
+      "freqEnd": 792,
+      "durationMs": 74,
+      "decay": 7,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.2,
+      "noiseMix": 0.0,
+      "amp": 0.22
+    },
+    "snap": {
+      "wave": "sine",
+      "freqStart": 1046,
+      "freqEnd": 1568,
+      "durationMs": 50,
+      "decay": 10,
+      "overtoneRatio": 2.0,
+      "overtoneMix": 0.25,
+      "noiseMix": 0.0,
+      "amp": 0.25
+    },
+    "preview": {
+      "wave": "sine",
+      "freqStart": 660,
+      "freqEnd": 1320,
+      "durationMs": 130,
+      "decay": 5,
+      "overtoneRatio": 1.5,
+      "overtoneMix": 0.32,
+      "noiseMix": 0.0,
+      "amp": 0.32
+    }
+  }
+}

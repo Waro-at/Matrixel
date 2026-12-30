@@ -1,6 +1,11 @@
 #include "MxSqlite3Api.hpp"
 
+#if defined(MX_STATIC_SQLITE3) || defined(MX_SQLITE_STATIC_LINK)
+#include "third_party/sqlite3/sqlite3.h"
+#else
 #include <dlfcn.h>
+#endif
+#include <cstring>
 #include <utility>
 
 namespace mx::core {
@@ -12,6 +17,7 @@ constexpr int kSqliteRow = 100;
 constexpr int kSqliteDone = 101;
 constexpr int kOpenReadWrite = 0x00000002;
 constexpr int kOpenCreate = 0x00000004;
+constexpr int kOpenUri = 0x00000040;
 constexpr int kOpenFullMutex = 0x00010000;
 
 using SqliteDestructor = void (*)(void*);
@@ -37,6 +43,7 @@ struct SqliteDynApi {
     int (*bind_int64)(void*, int, int64_t) = nullptr;
     int (*bind_double)(void*, int, double) = nullptr;
     int (*bind_text)(void*, int, const char*, int, SqliteDestructor) = nullptr;
+    int (*bind_blob)(void*, int, const void*, int, SqliteDestructor) = nullptr;
     int (*bind_null)(void*, int) = nullptr;
 
     int (*column_count)(void*) = nullptr;
@@ -46,6 +53,7 @@ struct SqliteDynApi {
     int64_t (*column_int64)(void*, int) = nullptr;
     double (*column_double)(void*, int) = nullptr;
     const unsigned char* (*column_text)(void*, int) = nullptr;
+    const void* (*column_blob)(void*, int) = nullptr;
     int (*column_bytes)(void*, int) = nullptr;
     bool ready = false;
 };
@@ -53,14 +61,50 @@ struct SqliteDynApi {
 const SqliteDynApi& sqliteApi() {
     static SqliteDynApi api = []() {
         SqliteDynApi a;
-        const char* candidates[] = {"libsqlite3.so.0", "libsqlite3.so"};
-        for (const char* name : candidates) {
-            a.handle = dlopen(name, RTLD_LAZY | RTLD_LOCAL);
-            if (a.handle) break;
+#if defined(MX_STATIC_SQLITE3) || defined(MX_SQLITE_STATIC_LINK)
+        a.open_v2 = reinterpret_cast<decltype(a.open_v2)>(&sqlite3_open_v2);
+        a.close_v2 = reinterpret_cast<decltype(a.close_v2)>(&sqlite3_close_v2);
+        a.busy_timeout = reinterpret_cast<decltype(a.busy_timeout)>(&sqlite3_busy_timeout);
+        a.exec = reinterpret_cast<decltype(a.exec)>(&sqlite3_exec);
+        a.free_mem = reinterpret_cast<decltype(a.free_mem)>(&sqlite3_free);
+        a.errmsg = reinterpret_cast<decltype(a.errmsg)>(&sqlite3_errmsg);
+        a.changes = reinterpret_cast<decltype(a.changes)>(&sqlite3_changes);
+        a.last_insert_rowid = reinterpret_cast<decltype(a.last_insert_rowid)>(&sqlite3_last_insert_rowid);
+        a.prepare_v2 = reinterpret_cast<decltype(a.prepare_v2)>(&sqlite3_prepare_v2);
+        a.step = reinterpret_cast<decltype(a.step)>(&sqlite3_step);
+        a.reset = reinterpret_cast<decltype(a.reset)>(&sqlite3_reset);
+        a.clear_bindings = reinterpret_cast<decltype(a.clear_bindings)>(&sqlite3_clear_bindings);
+        a.finalize = reinterpret_cast<decltype(a.finalize)>(&sqlite3_finalize);
+        a.bind_int = reinterpret_cast<decltype(a.bind_int)>(&sqlite3_bind_int);
+        a.bind_int64 = reinterpret_cast<decltype(a.bind_int64)>(&sqlite3_bind_int64);
+        a.bind_double = reinterpret_cast<decltype(a.bind_double)>(&sqlite3_bind_double);
+        a.bind_text = reinterpret_cast<decltype(a.bind_text)>(&sqlite3_bind_text);
+        a.bind_blob = reinterpret_cast<decltype(a.bind_blob)>(&sqlite3_bind_blob);
+        a.bind_null = reinterpret_cast<decltype(a.bind_null)>(&sqlite3_bind_null);
+        a.column_count = reinterpret_cast<decltype(a.column_count)>(&sqlite3_column_count);
+        a.column_name = reinterpret_cast<decltype(a.column_name)>(&sqlite3_column_name);
+        a.column_type = reinterpret_cast<decltype(a.column_type)>(&sqlite3_column_type);
+        a.column_int = reinterpret_cast<decltype(a.column_int)>(&sqlite3_column_int);
+        a.column_int64 = reinterpret_cast<decltype(a.column_int64)>(&sqlite3_column_int64);
+        a.column_double = reinterpret_cast<decltype(a.column_double)>(&sqlite3_column_double);
+        a.column_text = reinterpret_cast<decltype(a.column_text)>(&sqlite3_column_text);
+        a.column_blob = reinterpret_cast<decltype(a.column_blob)>(&sqlite3_column_blob);
+        a.column_bytes = reinterpret_cast<decltype(a.column_bytes)>(&sqlite3_column_bytes);
+        a.ready = true;
+        return a;
+#else
+        void* symSource = RTLD_DEFAULT;
+        if (!dlsym(RTLD_DEFAULT, "sqlite3_open_v2") || !dlsym(RTLD_DEFAULT, "sqlite3_prepare_v2")) {
+            const char* candidates[] = {"libsqlite3.so.0", "libsqlite3.so"};
+            for (const char* name : candidates) {
+                a.handle = dlopen(name, RTLD_LAZY | RTLD_LOCAL);
+                if (a.handle) break;
+            }
+            if (!a.handle) return a;
+            symSource = a.handle;
         }
-        if (!a.handle) return a;
 
-        auto sym = [&](const char* fn) -> void* { return dlsym(a.handle, fn); };
+        auto sym = [&](const char* fn) -> void* { return dlsym(symSource, fn); };
         a.open_v2 = reinterpret_cast<decltype(a.open_v2)>(sym("sqlite3_open_v2"));
         a.close_v2 = reinterpret_cast<decltype(a.close_v2)>(sym("sqlite3_close_v2"));
         a.busy_timeout = reinterpret_cast<decltype(a.busy_timeout)>(sym("sqlite3_busy_timeout"));
@@ -80,6 +124,7 @@ const SqliteDynApi& sqliteApi() {
         a.bind_int64 = reinterpret_cast<decltype(a.bind_int64)>(sym("sqlite3_bind_int64"));
         a.bind_double = reinterpret_cast<decltype(a.bind_double)>(sym("sqlite3_bind_double"));
         a.bind_text = reinterpret_cast<decltype(a.bind_text)>(sym("sqlite3_bind_text"));
+        a.bind_blob = reinterpret_cast<decltype(a.bind_blob)>(sym("sqlite3_bind_blob"));
         a.bind_null = reinterpret_cast<decltype(a.bind_null)>(sym("sqlite3_bind_null"));
 
         a.column_count = reinterpret_cast<decltype(a.column_count)>(sym("sqlite3_column_count"));
@@ -89,14 +134,17 @@ const SqliteDynApi& sqliteApi() {
         a.column_int64 = reinterpret_cast<decltype(a.column_int64)>(sym("sqlite3_column_int64"));
         a.column_double = reinterpret_cast<decltype(a.column_double)>(sym("sqlite3_column_double"));
         a.column_text = reinterpret_cast<decltype(a.column_text)>(sym("sqlite3_column_text"));
+        a.column_blob = reinterpret_cast<decltype(a.column_blob)>(sym("sqlite3_column_blob"));
         a.column_bytes = reinterpret_cast<decltype(a.column_bytes)>(sym("sqlite3_column_bytes"));
 
         a.ready = a.open_v2 && a.close_v2 && a.busy_timeout && a.exec && a.free_mem && a.errmsg &&
                   a.changes && a.last_insert_rowid && a.prepare_v2 && a.step && a.reset &&
                   a.clear_bindings && a.finalize && a.bind_int && a.bind_int64 && a.bind_double &&
-                  a.bind_text && a.bind_null && a.column_count && a.column_name && a.column_type &&
-                  a.column_int && a.column_int64 && a.column_double && a.column_text && a.column_bytes;
+                  a.bind_text && a.bind_blob && a.bind_null && a.column_count && a.column_name &&
+                  a.column_type && a.column_int && a.column_int64 && a.column_double &&
+                  a.column_text && a.column_blob && a.column_bytes;
         return a;
+#endif
     }();
     return api;
 }
@@ -136,7 +184,7 @@ bool MxSqlDb::open(const std::string& path) {
         return false;
     }
     void* raw = nullptr;
-    const int rc = api.open_v2(path.c_str(), &raw, kOpenReadWrite | kOpenCreate | kOpenFullMutex, nullptr);
+    const int rc = api.open_v2(path.c_str(), &raw, kOpenReadWrite | kOpenCreate | kOpenUri | kOpenFullMutex, nullptr);
     if (rc != kSqliteOk || !raw) {
         if (raw) {
             m_db = raw;
@@ -181,6 +229,7 @@ bool MxSqlDb::exec(std::string_view sql) {
         return false;
     }
     if (errMsg) sqliteApi().free_mem(errMsg);
+    m_lastError.clear();
     return true;
 }
 
@@ -192,6 +241,7 @@ MxSqlStmt MxSqlDb::prepare(std::string_view sql) {
         captureError();
         return {};
     }
+    m_lastError.clear();
     return MxSqlStmt(this, stmt);
 }
 
@@ -277,24 +327,39 @@ bool MxSqlStmt::bindText(int idx, std::string_view val) {
     return sqliteApi().bind_text(m_stmt, idx, ptr, static_cast<int>(val.size()), transient) == kSqliteOk;
 }
 
+bool MxSqlStmt::bindBlob(int idx, const void* data, int byteLen) {
+    if (!m_stmt) return false;
+    const auto transient = reinterpret_cast<SqliteDestructor>(static_cast<intptr_t>(-1));
+    const void* ptr = (data && byteLen > 0) ? data : "";
+    return sqliteApi().bind_blob(m_stmt, idx, ptr, byteLen > 0 ? byteLen : 0, transient) == kSqliteOk;
+}
+
 bool MxSqlStmt::bindNull(int idx) {
     return m_stmt && sqliteApi().bind_null(m_stmt, idx) == kSqliteOk;
 }
 
-bool MxSqlStmt::stepRow() {
-    if (!m_stmt) return false;
+SqlStepStatus MxSqlStmt::stepStatus() {
+    if (!m_stmt) return SqlStepStatus::Error;
     const int rc = sqliteApi().step(m_stmt);
-    if (rc == kSqliteRow) return true;
-    if (rc != kSqliteDone && m_owner) m_owner->captureError();
-    return false;
+    if (rc == kSqliteRow) {
+        if (m_owner) m_owner->m_lastError.clear();
+        return SqlStepStatus::Row;
+    }
+    if (rc == kSqliteDone) {
+        if (m_owner) m_owner->m_lastError.clear();
+        return SqlStepStatus::Done;
+    }
+    if (m_owner) m_owner->captureError();
+    return SqlStepStatus::Error;
+}
+
+bool MxSqlStmt::stepRow() {
+    return stepStatus() == SqlStepStatus::Row;
 }
 
 bool MxSqlStmt::stepDone() {
-    if (!m_stmt) return false;
-    const int rc = sqliteApi().step(m_stmt);
-    if (rc == kSqliteDone || rc == kSqliteRow) return true;
-    if (m_owner) m_owner->captureError();
-    return false;
+    const auto st = stepStatus();
+    return st == SqlStepStatus::Done || st == SqlStepStatus::Row;
 }
 
 int MxSqlStmt::colCount() const {
@@ -334,6 +399,15 @@ std::string MxSqlStmt::colText(int col) const {
     const int len = sqliteApi().column_bytes(m_stmt, col);
     if (!p || len <= 0) return {};
     return std::string(reinterpret_cast<const char*>(p), static_cast<size_t>(len));
+}
+
+std::vector<uint8_t> MxSqlStmt::colBlob(int col) const {
+    if (!m_stmt) return {};
+    const void* p = sqliteApi().column_blob(m_stmt, col);
+    const int len = sqliteApi().column_bytes(m_stmt, col);
+    if (!p || len <= 0) return {};
+    const auto* bytes = static_cast<const uint8_t*>(p);
+    return std::vector<uint8_t>(bytes, bytes + static_cast<size_t>(len));
 }
 
 } // namespace mx::core

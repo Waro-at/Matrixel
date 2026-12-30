@@ -34,7 +34,7 @@ Rectangle {
 
     width: 268
     height: 356
-    radius: 20
+    radius: Design.radiusWindow
     visible: false
     z: 90
     // Studio-Insel-Farben: immer farbneutrales Dunkel-Anthrazit für unverfälschte Farbwahrnehmung!
@@ -52,23 +52,23 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Rectangle {
-                width: 22; height: 22; radius: 11
+                width: 22; height: 22; radius: Math.min(11, Design.radiusControl)
                 color: wheelPop.currentColor
                 border.color: "#FFFFFF"; border.width: 2
             }
             Text {
                 text: "Farbenrad & Pinsel"
                 color: "#F8FAFC"
-                font.pixelSize: 12; font.bold: true
+                font.pixelSize: 12; font.weight: Font.Medium
                 Layout.fillWidth: true
             }
             Rectangle {
-                width: 68; height: 24; radius: 12
+                width: 68; height: 24; radius: Math.min(12, Design.radiusControl)
                 color: "#2A3241"; border.color: "#F59E0B"; border.width: 1
                 Row {
                     anchors.centerIn: parent; spacing: 5
                         MxRasterIcon { name: "pipette"; iconSize: 18; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: "Pipette"; color: "#FDE68A"; font.pixelSize: 11; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: "Pipette"; color: "#FDE68A"; font.pixelSize: 11; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
                 }
                 MouseArea {
                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -76,8 +76,8 @@ Rectangle {
                 }
             }
             Rectangle {
-                width: 24; height: 24; radius: 12; color: "#2A3241"
-                Text { anchors.centerIn: parent; text: "✕"; color: "#CBD5E1"; font.pixelSize: 11; font.bold: true }
+                width: 24; height: 24; radius: Math.min(12, Design.radiusControl); color: "#2A3241"
+                Text { anchors.centerIn: parent; text: "✕"; color: "#CBD5E1"; font.pixelSize: 11; font.weight: Font.Medium }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: wheelPop.visible = false }
             }
         }
@@ -108,11 +108,11 @@ Rectangle {
             }
 
             // Hue-Anfasser auf dem Ring
-            Rectangle {
+            MxSurface { allowCustomRadius: true; customRadius: 7;
                 readonly property real ang: wheelPop.hueVal * Math.PI * 2
                 x: 88 + Math.cos(ang) * 72 - 7
                 y: 88 + Math.sin(ang) * 72 - 7
-                width: 14; height: 14; radius: 7
+                width: 14; height: 14
                 color: "transparent"; border.color: "#FFFFFF"; border.width: 2
             }
 
@@ -120,11 +120,11 @@ Rectangle {
             Rectangle {
                 id: svBox
                 anchors.centerIn: parent
-                width: 78; height: 78; radius: 6
+                width: 78; height: 78; radius: Design.radiusInput
                 color: Qt.hsva(wheelPop.hueVal, 1.0, 1.0, 1.0)
 
                 Rectangle {
-                    anchors.fill: parent; radius: 6
+                    anchors.fill: parent; radius: Design.radiusInput
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0.0; color: "#FFFFFF" }
@@ -132,7 +132,7 @@ Rectangle {
                     }
                 }
                 Rectangle {
-                    anchors.fill: parent; radius: 6
+                    anchors.fill: parent; radius: Design.radiusInput
                     gradient: Gradient {
                         orientation: Gradient.Vertical
                         GradientStop { position: 0.0; color: "#00000000" }
@@ -142,7 +142,7 @@ Rectangle {
                 Rectangle {
                     x: wheelPop.satVal * parent.width - 6
                     y: (1.0 - wheelPop.valBrightness) * parent.height - 6
-                    width: 12; height: 12; radius: 6
+                    width: 12; height: 12; radius: Math.min(6, Design.radiusIndicator)
                     color: "transparent"; border.color: "#FFFFFF"; border.width: 2
                 }
                 MouseArea {
@@ -183,7 +183,7 @@ Rectangle {
             Repeater {
                 model: wheelPop.favoriteColors
                 delegate: Rectangle {
-                    width: 19; height: 19; radius: 10
+                    width: 19; height: 19; radius: Math.min(9.5, Design.radiusIndicator)
                     color: modelData
                     border.color: String(wheelPop.currentColor).toLowerCase() === modelData.toLowerCase() ? "#F59E0B" : "#475569"
                     border.width: String(wheelPop.currentColor).toLowerCase() === modelData.toLowerCase() ? 2 : 1

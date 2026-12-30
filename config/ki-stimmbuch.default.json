@@ -44,13 +44,15 @@
     "suchZusammenfassungsPrompt": "Recherchiere kurz und sachlich folgende Suchanfrage und fasse aktuelle Fakten, Daten und Eckwerte kompakt ohne Floskeln zusammen (in der Sprache der Anfrage): {{query}}"
   },
   "werkzeugAgent": {
-    "standardMaxRunden": 25,
-    "maxErlaubteRunden": 40,
-    "ohneAutopilotMaxRunden": 10,
+    "standardMaxRunden": 50,
+    "maxErlaubteRunden": 60,
+    "ohneAutopilotMaxRunden": 25,
     "rundenStufen": [
       10,
       25,
-      40
+      40,
+      50,
+      60
     ],
     "standardTerminalTimeoutSek": 900,
     "maxTerminalTimeoutSek": 1800,

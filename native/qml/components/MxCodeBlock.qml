@@ -39,7 +39,7 @@ Rectangle {
                     color: Design.accent
                     font.family: Design.fontMono
                     font.pixelSize: 11
-                    font.bold: true
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
                 }
 

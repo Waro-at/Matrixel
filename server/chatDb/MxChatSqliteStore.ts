@@ -9,13 +9,38 @@ import type {
   ChatSearchHitDto,
   IMxChatDbAdapter,
 } from '../../src/core/chatDb/IMxChatDbAdapter';
-import { MxAiMessage, MxKompBlock, MxUserMessage } from '../../src/core/chatDb/MxMessage';
+import { MxAiMessage, MxKompBlock, MxMessage, MxUserMessage } from '../../src/core/chatDb/MxMessage';
 import { MxStatusReport, type MxStatusPlacement, type MxStatusReportKind } from '../../src/core/chatDb/MxStatusReport';
 import { MxMessageBlock } from '../../src/core/chatDb/MxMessageBlock';
 import { initializeChatSqliteSchema, resolveCanonicalChatDbPath } from './MxChatSqliteSchema';
 import { MxSqliteChatUpserter } from './MxSqliteChatUpserter';
 import { MxSqliteMemoryHydrator } from './MxSqliteMemoryHydrator';
 import { openNativeSqlite, type SqliteDatabaseLike } from './nodeSqliteTypes';
+
+function resolveNormalizedModelMeta(rawModelId: unknown, meta: Record<string, unknown>): Record<string, unknown> {
+  const raw = typeof rawModelId === 'string' ? rawModelId.trim().replace(/::/g, ':') : '';
+  const out: Record<string, unknown> = {};
+  const curProf = typeof meta.profileId === 'string' ? meta.profileId.trim().replace(/::/g, ':') : '';
+  const curOvr = typeof meta.modelOverride === 'string' ? meta.modelOverride.trim().replace(/::/g, ':') : '';
+  const candidate = curOvr || raw || curProf;
+  if (!candidate) return out;
+  const colonIdx = candidate.indexOf(':');
+  if (colonIdx > 0) {
+    const prov = candidate.slice(0, colonIdx).toLowerCase();
+    if (['openrouter', 'openai', 'anthropic', 'mistral'].includes(prov)) return { profileId: 'gemini-cloud', modelOverride: candidate };
+    if (prov === 'gemini') return { profileId: 'gemini-cloud', modelOverride: candidate.slice(colonIdx + 1) };
+    if (prov === 'ollama') return { profileId: 'local-ollama', modelOverride: candidate.slice(colonIdx + 1) };
+  }
+  if (!curProf && raw) {
+    if (raw.startsWith('gemini-') || raw.startsWith('~google/') || raw.includes('/')) {
+      out.profileId = 'gemini-cloud';
+      out.modelOverride = raw;
+    } else {
+      out.profileId = raw;
+    }
+  }
+  return out;
+}
 
 export class MxChatSqliteStore implements IMxChatDbAdapter {
   public readonly dbPath: string;
@@ -112,7 +137,7 @@ export class MxChatSqliteStore implements IMxChatDbAdapter {
         ...meta,
         id: String(r.chat_id),
         title: String(r.title || 'Chat'),
-        ...(r.model_id && !meta.profileId ? { profileId: String(r.model_id) } : {}),
+        ...resolveNormalizedModelMeta(r.model_id, meta),
         
         ...(folder ? { category: folder, folder } : { category: undefined, folder: undefined }),
         pinned: Number(r.pinned) !== 0,
@@ -252,7 +277,7 @@ export class MxChatSqliteStore implements IMxChatDbAdapter {
       .get(chatId);
     if (!chatRow) return null;
 
-    const rawMeta = typeof chatRow.meta_json === 'string' ? (JSON.parse(chatRow.meta_json) as Record<string, unknown>) : {};
+    const rawMeta = MxMessage.safeParseJsonRecord(typeof chatRow.meta_json === 'string' ? chatRow.meta_json : null);
     const hydratedMemory = MxSqliteMemoryHydrator.hydrateConversationMemory(this.db, chatId, rawMeta.memory);
     const meta = hydratedMemory ? { ...rawMeta, memory: hydratedMemory } : rawMeta;
     const folder = String(chatRow.folder_name || '');
@@ -263,7 +288,7 @@ export class MxChatSqliteStore implements IMxChatDbAdapter {
       ...meta,
       id: String(chatRow.chat_id),
       title: String(chatRow.title || 'Chat'),
-      ...(chatRow.model_id && !meta.profileId ? { profileId: String(chatRow.model_id) } : {}),
+      ...resolveNormalizedModelMeta(chatRow.model_id, meta),
       
       ...(folder ? { category: folder, folder } : {}),
       pinned: Number(chatRow.pinned) !== 0,
@@ -307,7 +332,7 @@ export class MxChatSqliteStore implements IMxChatDbAdapter {
           patch.archived !== undefined
             ? (patch.archived ? Number(patch.archivedAt || now) : null)
             : (row.archived_at_ms as number | null);
-        const prevMeta = typeof row.meta_json === 'string' ? JSON.parse(row.meta_json) : {};
+        const prevMeta = MxMessage.safeParseJsonRecord(typeof row.meta_json === 'string' ? row.meta_json : null);
         const { id: _i, title: _t, category: _c, folder: _f, pinned: _p, archived: _a, messages: _m, updatedAt: patchUpdatedAt, ...rest } = patch;
         const nextMetaJson = JSON.stringify({ ...prevMeta, ...rest });
         const prevFolder = String(row.folder_name || '');
@@ -476,9 +501,17 @@ export class MxChatSqliteStore implements IMxChatDbAdapter {
     const blockIds = blockRows.map((r) => String(r.block_id));
     const ph = blockIds.map(() => '?').join(',');
 
-    const userRows = this.db
-      .prepare(`SELECT * FROM user_messages WHERE block_id IN (${ph}) AND deleted_at_ms IS NULL`)
-      .all(...blockIds);
+    let userRows: Array<Record<string, unknown>> = [];
+    try {
+      userRows = this.db
+        .prepare(`SELECT * FROM user_messages WHERE block_id IN (${ph}) AND deleted_at_ms IS NULL`)
+        .all(...blockIds) as Array<Record<string, unknown>>;
+    } catch {
+      const single = this.db.prepare(`SELECT * FROM user_messages WHERE block_id = ? AND deleted_at_ms IS NULL`);
+      for (const bId of blockIds) {
+        try { userRows.push(...(single.all(bId) as Array<Record<string, unknown>>)); } catch { /* skip corrupt B-Tree row */ }
+      }
+    }
     const aiRows = this.db
       .prepare(`SELECT * FROM ai_messages WHERE block_id IN (${ph}) AND deleted_at_ms IS NULL ORDER BY seq_in_block ASC, created_at_ms ASC`)
       .all(...blockIds);

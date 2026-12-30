@@ -109,7 +109,7 @@ Item {
                 height: wallRoot.isVertical
                         ? wallRoot.barLength
                         : (stripMouse.containsMouse ? wallRoot.barHoverThick : wallRoot.barRestThick)
-                radius: Math.min(width, height) * 0.5
+                radius: Math.min(Math.min(width, height) * 0.5, Design.radiusTrack)
                 color: Design.accent
                 opacity: stripMouse.containsMouse ? 1.0 : 0.88
 
@@ -157,7 +157,7 @@ Item {
                     color: Design.textPrimary
                     font.family: Design.fontSans
                     font.pixelSize: 12
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
             }
 

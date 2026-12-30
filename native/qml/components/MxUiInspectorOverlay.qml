@@ -30,7 +30,7 @@ Item {
                 y: modelData.y
                 width: Math.max(2, modelData.w)
                 height: Math.max(2, modelData.h)
-                radius: 3.5
+                radius: Math.min(4, Design.radiusTable)
                 color: fillA > 0.001 ? Qt.rgba(baseCol.r, baseCol.g, baseCol.b, fillA) : "transparent"
                 border.width: modelData.isFocused ? 2.6 : (modelData.isSurround ? 1.5 : 1.9)
                 border.color: baseCol
@@ -76,7 +76,7 @@ Item {
                     y: parent.ay - 2.5
                     width: 5
                     height: 5
-                    radius: 2.5
+                    radius: Math.min(2.5, Design.radiusIndicator)
                     color: modelData.color
                     border.width: 1
                     border.color: "#060a11"
@@ -100,7 +100,7 @@ Item {
                 y: modelData.badgeY
                 width: Math.max(20, numTxt.implicitWidth + 8)
                 height: 16
-                radius: 4.5
+                radius: Math.min(8, Design.radiusChip)
                 color: modelData.color
                 opacity: 0.98
                 border.width: 1.6
@@ -113,7 +113,7 @@ Item {
                     color: "#060a11"
                     font.family: Design.fontMono
                     font.pixelSize: 9
-                    font.bold: true
+                    font.weight: Font.Medium
                 }
             }
         }
@@ -136,7 +136,7 @@ Item {
             y: parent.y > 26 ? -24 : 4
             width: lassoLbl.implicitWidth + 14
             height: 20
-            radius: 6
+            radius: Math.min(10, Design.radiusChip)
             color: "#0b101b"
             border.width: 1
             border.color: "#38bdf8"
@@ -149,7 +149,7 @@ Item {
                 color: "#e0f2fe"
                 font.family: Design.fontMono
                 font.pixelSize: 10
-                font.bold: true
+                font.weight: Font.Medium
             }
         }
     }
@@ -161,7 +161,7 @@ Item {
         visible: xrayOverlay.inspectShowing && UiInspector.layerStack.length > 0
         width: Math.min(540, Math.max(360, hudCol.implicitWidth + 24))
         height: hudCol.implicitHeight + 20
-        radius: 11
+        radius: Design.radiusPanel
         color: "#0b111e"
         opacity: 0.97
         border.width: 1.5
@@ -189,7 +189,7 @@ Item {
                 color: "#38bdf8"
                 font.family: Design.fontSans
                 font.pixelSize: 11
-                font.bold: true
+                font.weight: Font.Medium
                 Layout.fillWidth: true
                 elide: Text.ElideRight
             }
@@ -199,7 +199,7 @@ Item {
                 visible: xrayOverlay.hasSummary
                 Layout.fillWidth: true
                 implicitHeight: dolmetscherCol.implicitHeight + 14
-                radius: 8
+                radius: Design.radiusCard
                 color: "#131c2e"
                 border.width: 1.2
                 border.color: String(xrayOverlay.summary.color || "#38bdf8")
@@ -217,7 +217,7 @@ Item {
                         Rectangle {
                             width: Math.max(28, bigNrTxt.implicitWidth + 10)
                             height: 20
-                            radius: 5
+                            radius: Math.min(10, Design.radiusChip)
                             color: String(xrayOverlay.summary.color || "#10b981")
 
                             Text {
@@ -227,7 +227,7 @@ Item {
                                 color: "#060a11"
                                 font.family: Design.fontMono
                                 font.pixelSize: 11
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                         }
 
@@ -236,7 +236,7 @@ Item {
                             color: "#fef08a"
                             font.family: Design.fontSans
                             font.pixelSize: 13
-                            font.bold: true
+                            font.weight: Font.Medium
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                         }
@@ -246,7 +246,7 @@ Item {
                             color: "#e2e8f0"
                             font.family: Design.fontMono
                             font.pixelSize: 11
-                            font.bold: true
+                            font.weight: Font.Medium
                         }
                     }
 
@@ -269,7 +269,7 @@ Item {
                         color: "#fbbf24"
                         font.family: Design.fontSans
                         font.pixelSize: 10
-                        font.bold: true
+                        font.weight: Font.Medium
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                     }
@@ -293,7 +293,7 @@ Item {
                     required property var modelData
                     Layout.fillWidth: true
                     implicitHeight: 20
-                    radius: 5
+                    radius: Design.radiusTable
                     color: modelData.isFocused ? Qt.rgba(0.22, 0.74, 0.97, 0.20) : "transparent"
                     border.width: modelData.isFocused ? 1 : 0
                     border.color: modelData.color
@@ -305,7 +305,7 @@ Item {
                         spacing: 5
 
                         Rectangle {
-                            width: 22; height: 15; radius: 4
+                            width: 22; height: 15; radius: Math.min(7.5, Design.radiusChip)
                             color: modelData.isFocused ? modelData.color : "#111827"
                             border.width: 1
                             border.color: modelData.color
@@ -315,7 +315,7 @@ Item {
                                 color: modelData.isFocused ? "#060a11" : modelData.color
                                 font.family: Design.fontMono
                                 font.pixelSize: 9
-                                font.bold: true
+                                font.weight: Font.Medium
                             }
                         }
 
@@ -327,7 +327,7 @@ Item {
                             color: modelData.isFocused ? "#fef08a" : (modelData.isSurround ? "#93c5fd" : "#f1f5f9")
                             font.family: Design.fontSans
                             font.pixelSize: 10
-                            font.bold: modelData.isFocused
+                            font.weight: (modelData.isFocused) ? Font.Medium : Font.Normal
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -338,7 +338,7 @@ Item {
                             color: "#fbbf24"
                             font.family: Design.fontMono
                             font.pixelSize: 9
-                            font.bold: true
+                            font.weight: Font.Medium
                         }
 
                         Text {
@@ -376,7 +376,7 @@ Item {
         y: UiInspector.flashY
         width: Math.max(8, UiInspector.flashW)
         height: Math.max(8, UiInspector.flashH)
-        radius: 6
+        radius: Design.radiusCard
         color: Qt.rgba(0.06, 0.73, 0.51, 0.14)
         border.width: 2
         border.color: "#10b981"
@@ -386,7 +386,7 @@ Item {
             y: parent.y > 28 ? -25 : 4
             width: okTxt.implicitWidth + 16
             height: 22
-            radius: 7
+            radius: Math.min(11, Design.radiusChip)
             color: "#064e3b"
             border.width: 1
             border.color: "#10b981"
@@ -398,7 +398,7 @@ Item {
                 color: "#ecfdf5"
                 font.family: Design.fontSans
                 font.pixelSize: 11
-                font.bold: true
+                font.weight: Font.Medium
             }
         }
     }

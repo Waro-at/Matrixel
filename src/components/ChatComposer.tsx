@@ -309,6 +309,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   const {
     handleSubmit,
+    handleUnlockAndSend,
     handleVisionSubmit,
     handleWorkbenchSubmit,
     handleKeyDown,
@@ -522,45 +523,22 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             }}
           >
             <ComposerActionToolbar
-              conversationId={conversationId}
-              fileInputRef={fileInputRef}
-              textareaRef={textareaRef}
-              handleFiles={handleFiles}
-              attachMenuOpen={attachMenuOpen}
-              setAttachMenuOpen={setAttachMenuOpen}
-              handlePasteFromContextMenu={handlePasteFromContextMenu}
-              input={input}
-              setInput={setInput}
-              emojiPickerOpen={emojiPickerOpen}
-              setEmojiPickerOpen={setEmojiPickerOpen}
-              simpleMode={simpleMode}
-              isNoAiMode={isNoAiMode}
-              isGeminiDirectModel={isGeminiDirectModel}
-              hebammeActiveSpot={hebammeActiveSpot}
-              imageMode={imageMode}
-              setImageMode={setImageMode}
-              isListening={isListening}
-              isTranscribing={isTranscribing}
-              toggleVoice={toggleVoice}
-              autoSpeak={autoSpeak}
-              isSpeakingAny={isSpeakingAny}
-              onToggleAutoSpeak={onToggleAutoSpeak}
-              manualHelpOn={manualHelpOn}
-              allowArchiveAccess={allowArchiveAccess}
-              onToggleArchive={onToggleArchive}
-              webEnabled={webEnabled}
-              webSearchDepth={webSearchDepth}
-              onToggleWeb={onToggleWeb}
-              onChangeWebSearch={onChangeWebSearch}
-              webSearchOptions={webSearchOptions}
-              activeProfile={activeProfile}
-              activeCloudMeta={activeCloudMeta}
-              effectiveThinkingSelection={effectiveThinkingSelection}
-              thinkingModeOptions={thinkingModeOptions}
-              onChangeThinkingMode={onChangeThinkingMode}
-              onChangeThinkingSelection={onChangeThinkingSelection}
-              getUnifiedSwitchClass={getUnifiedSwitchClass}
-              t={t}
+              conversationId={conversationId} fileInputRef={fileInputRef} textareaRef={textareaRef}
+              handleFiles={handleFiles} attachMenuOpen={attachMenuOpen} setAttachMenuOpen={setAttachMenuOpen}
+              handlePasteFromContextMenu={handlePasteFromContextMenu} input={input} setInput={setInput}
+              emojiPickerOpen={emojiPickerOpen} setEmojiPickerOpen={setEmojiPickerOpen}
+              simpleMode={simpleMode} isNoAiMode={isNoAiMode} isGeminiDirectModel={isGeminiDirectModel}
+              hebammeActiveSpot={hebammeActiveSpot} imageMode={imageMode} setImageMode={setImageMode}
+              isListening={isListening} isTranscribing={isTranscribing} toggleVoice={toggleVoice}
+              autoSpeak={autoSpeak} isSpeakingAny={isSpeakingAny} onToggleAutoSpeak={onToggleAutoSpeak}
+              manualHelpOn={manualHelpOn} allowArchiveAccess={allowArchiveAccess} onToggleArchive={onToggleArchive}
+              webEnabled={webEnabled} webSearchDepth={webSearchDepth} onToggleWeb={onToggleWeb}
+              onChangeWebSearch={onChangeWebSearch} webSearchOptions={webSearchOptions}
+              activeProfile={activeProfile} activeCloudMeta={activeCloudMeta}
+              effectiveThinkingSelection={effectiveThinkingSelection} thinkingModeOptions={thinkingModeOptions}
+              onChangeThinkingMode={onChangeThinkingMode} onChangeThinkingSelection={onChangeThinkingSelection}
+              isGenerating={isGenerating} onUnlockAndSend={handleUnlockAndSend}
+              getUnifiedSwitchClass={getUnifiedSwitchClass} t={t}
             />
           </div>
 
